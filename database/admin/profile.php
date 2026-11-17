@@ -71,7 +71,7 @@ require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
   <div><h1>My Profile</h1><p>Update your name, photo and public author details</p></div>
-  <?php if (!empty($me['username'])): ?><a class="btn ghost" href="<?= e(author_url((string) $me['username'])) ?>" target="_blank">View public profile</a><?php endif; ?>
+  <?php if (!empty($me['username'])): ?><a class="btn ghost" href="<?= e(author_url((string) $me['username'])) ?>" target="_blank"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>View public profile</a><?php endif; ?>
 </div>
 
 <?php if ($flash !== null): ?><div class="alert alert-success"><?= e((string) $flash) ?></div><?php endif; ?>
@@ -92,8 +92,8 @@ require __DIR__ . '/includes/head.php';
         <label for="av_image" style="font-size:var(--fs-sm);font-weight:600;display:block;margin-bottom:4px">Profile photo</label>
         <div style="display:flex;gap:8px">
           <input id="av_image" name="avatar" value="<?= e($form['avatar']) ?>" data-preview="#av_prev" placeholder="/assets/uploads/…  or click Upload (blank = initials)">
-          <button type="button" class="btn media-pick-btn" data-target="#av_image">Media</button>
-          <button type="button" class="btn ghost media-upload-btn" data-target="#av_image" data-crop="1:1">Upload</button>
+          <button type="button" class="btn media-pick-btn" data-target="#av_image"><i class="fa-solid fa-images" aria-hidden="true"></i>Media</button>
+          <button type="button" class="btn ghost media-upload-btn" data-target="#av_image" data-crop="1:1"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload</button>
         </div>
         <div id="av_prev" class="media-prev" style="width:90px;height:90px;border-radius:50%;margin-top:8px"></div>
       </div>
@@ -107,7 +107,7 @@ require __DIR__ . '/includes/head.php';
 
       <label class="f-label">New password<input type="password" name="password" placeholder="leave blank to keep current" autocomplete="new-password"></label>
 
-      <div><button class="btn" type="submit">Save Profile</button></div>
+      <div><button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save Profile</button></div>
     </form>
   </div>
 </div>

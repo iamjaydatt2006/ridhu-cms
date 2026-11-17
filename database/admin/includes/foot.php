@@ -139,8 +139,8 @@
       '<p style="margin:0 0 12px;font-size:var(--fs-sm);color:#555555">YouTube / X (Twitter) / Instagram / TikTok / Facebook ka embed code ya seedha URL paste karein.</p>' +
       '<textarea style="width:100%;min-height:130px;padding:12px 12px;border:1px solid #d0d0d0;border-radius:0;font:12.5px/1.5 monospace;background:inherit;color:inherit" placeholder=\'<iframe src="https://www.youtube.com/embed/…"></iframe>\'></textarea>' +
       '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">' +
-      '<button type="button" data-x style="padding:8px 16px;border:1px solid #d0d0d0;border-radius:0;background:none;color:inherit;cursor:pointer">Cancel</button>' +
-      '<button type="button" data-ok style="padding:8px 16px;border:0;border-radius:0;background:var(--brand);color:#fff;cursor:pointer;font-weight:600">Insert</button>' +
+      '<button type="button" data-x style="padding:8px 16px;border:1px solid #d0d0d0;border-radius:0;background:none;color:inherit;cursor:pointer"><i class="fa-solid fa-xmark" aria-hidden="true"></i>Cancel</button>' +
+      '<button type="button" data-ok style="padding:8px 16px;border:0;border-radius:0;background:var(--brand);color:#fff;cursor:pointer;font-weight:600"><i class="fa-solid fa-check" aria-hidden="true"></i>Insert</button>' +
       '</div></div>';
     document.body.appendChild(ov);
     var ta = ov.querySelector('textarea'); ta.focus();

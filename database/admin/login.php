@@ -57,12 +57,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
       <div class="pw-wrap">
         <input class="inp" id="adminPw" type="password" name="password" placeholder="••••••••" autocomplete="current-password" required>
         <button class="pw-eye" type="button" id="pwEye" aria-label="Show password" aria-pressed="false" title="Show password">
-          <svg class="eye-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C6.5 5 2.1 8.4 1 12c1.1 3.6 5.5 7 11 7s9.9-3.4 11-7c-1.1-3.6-5.5-7-11-7zm0 11.5a4.5 4.5 0 110-9 4.5 4.5 0 010 9zm0-7a2.5 2.5 0 100 5 2.5 2.5 0 000-5z"/></svg>
-          <svg class="eye-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.3 3.7L3.7 2.3l18 18-1.4 1.4-3.2-3.2A12 12 0 0112 19C6.5 19 2.1 15.6 1 12c.6-1.9 1.9-3.7 3.7-5.1L2.3 3.7zM12 7a5 5 0 015 5c0 .6-.1 1.1-.3 1.6l-1.6-1.6A3 3 0 0012 9l-1.6-1.6C10.9 7.1 11.4 7 12 7zm0-2c5.5 0 9.9 3.4 11 7-.5 1.5-1.5 3-2.9 4.2l-1.4-1.4A8.6 8.6 0 0021 12c-1.1-2.9-4.5-5-9-5-.9 0-1.7.1-2.5.3L7.9 5.7C9.2 5.2 10.6 5 12 5z"/></svg>
+          <i class="fa-solid fa-eye eye-on" aria-hidden="true"></i><i class="fa-solid fa-eye-slash eye-off" aria-hidden="true"></i>
         </button>
       </div>
     </div>
-    <button class="btn" type="submit">Sign In</button>
+    <button class="btn" type="submit"><i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>Sign In</button>
   </form>
   <script>
   (function () {

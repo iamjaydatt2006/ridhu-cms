@@ -50,7 +50,7 @@ $waiting = (App\Auth::can('verify') || $authorId > 0) ? Database::select("SELECT
 $delta = static function (int $now, int $prev): string {
     if ($now === $prev) { return '<span class="kd flat">same as yesterday</span>'; }
     $d = $now - $prev;
-    return '<span class="kd ' . ($d > 0 ? 'up' : 'down') . '">' . ($d > 0 ? '▲ +' : '▼ ') . $d . ' vs yesterday</span>';
+    return '<span class="kd ' . ($d > 0 ? 'up' : 'down') . '">' . ($d > 0 ? '<i class="fa-solid fa-arrow-trend-up" aria-hidden="true"></i> +' : '<i class="fa-solid fa-arrow-trend-down" aria-hidden="true"></i> ') . $d . ' vs yesterday</span>';
 };
 $hour  = (int) date('G');
 $greet = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good evening');
@@ -61,16 +61,17 @@ $adminTitle  = 'Dashboard';
 $adminActive = 'dashboard';
 require __DIR__ . '/includes/head.php';
 
-/* Quick-access tiles: one per sidebar item, built from the same $nav definition as the
-   sidebar (includes/head.php), so routes, permissions, icons and badges always match. */
+/* "All sections": every sidebar item except the dashboard itself, grouped exactly like the
+   sidebar — built from the same $nav definition (includes/head.php), so routes, permission
+   checks, icons and badges always match. */
 $tileGroups = [];
-foreach ($nav as [$gLabel, $gItems]) {
+foreach ($nav as $gKey => [$gLabel, $gItems]) {
     $items = [];
-    foreach ($gItems as [$href, , $label, $ic, , $badge]) {
+    foreach ($gItems as [$href, $key, $label, $ic, , $badge]) {
         if ($href === 'index.php') { continue; }
-        $items[] = ['href' => $href, 'icon' => $ic, 'label' => $label, 'badge' => $badge > 0 ? (string) $badge : ''];
+        $items[] = ['href' => $href, 'key' => $key, 'icon' => $ic, 'label' => $label, 'badge' => (int) $badge];
     }
-    if ($items !== []) { $tileGroups[] = ['title' => $gLabel, 'items' => $items]; }
+    if ($items !== []) { $tileGroups[] = ['key' => $gKey, 'title' => $gLabel, 'icon' => $navGroupIcons[$gKey] ?? 'fa-folder', 'items' => $items]; }
 }
 
 $statusPill = static function (string $s): string {
@@ -84,12 +85,12 @@ $statusPill = static function (string $s): string {
 ?>
 <div class="page-head">
   <div><h1><?= e($greet) ?>, <?= e(explode(' ', trim((string) (App\Auth::user()['name'] ?? 'Admin')))[0]) ?></h1><p><?= e(date('l, j F Y')) ?> — here is what is happening in the newsroom today.</p></div>
-  <div class="qbtns"><a class="btn" href="article-edit.php"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add New Article</a><?php if (App\Auth::can('verify')): ?><a class="btn alt" href="verify-news.php">Review queue (<?= (int) $awaiting ?>)</a><?php endif; ?><a class="btn alt" href="<?= e(base_url()) ?>" target="_blank" rel="noopener">View site &#8599;</a></div>
+  <div class="qbtns"><a class="btn" href="article-edit.php"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add New Article</a><?php if (App\Auth::can('verify')): ?><a class="btn alt" href="verify-news.php"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i>Review queue (<?= (int) $awaiting ?>)</a><?php endif; ?><a class="btn alt" href="<?= e(base_url()) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>View site</a></div>
 </div>
 
 <?php if ($usingDefaultPw): ?>
 <div class="alert alert-info">
-  <strong>Security:</strong> You are still using the default admin password. <a href="reporters.php?edit=<?= (int) App\Auth::id() ?>">Change it now &rarr;</a>
+  <strong>Security:</strong> You are still using the default admin password. <a href="reporters.php?edit=<?= (int) App\Auth::id() ?>">Change it now <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
 </div>
 <?php endif; ?>
 
@@ -177,21 +178,35 @@ $statusPill = static function (string $s): string {
   </div>
 </div>
 
-<section aria-labelledby="allSections" class="section-stack">
-<h2 class="qa-sec" id="allSections">All sections</h2>
-<?php foreach ($tileGroups as $g): ?>
-<div>
-  <h3 class="qa-sec" style="margin-bottom:var(--sp-2)"><?= e($g['title']) ?></h3>
-  <div class="qa-grid">
-    <?php foreach ($g['items'] as $it): ?>
-    <a class="qa-tile" href="<?= e($it['href']) ?>">
-      <span class="qa-ic"><i class="fa-solid <?= e($it['icon']) ?>" aria-hidden="true"></i></span>
-      <span class="qa-name"><?= e($it['label']) ?></span>
-      <?php if ($it['badge'] !== ''): ?><span class="qa-badge"><?= e($it['badge']) ?></span><?php endif; ?>
-    </a>
-    <?php endforeach; ?>
+<section class="panel" aria-labelledby="allSections">
+  <div class="panel-head">
+    <h2 class="panel-title" id="allSections">All sections</h2>
+    <p>Every part of the admin you have access to, grouped as in the sidebar.</p>
   </div>
-</div>
-<?php endforeach; ?>
+  <div class="panel-body">
+    <div class="nav-grid">
+      <?php foreach ($tileGroups as $g): $n = count($g['items']); ?>
+      <nav class="nav-group" aria-labelledby="ng-<?= e($g['key']) ?>">
+        <h3 class="nav-group-head" id="ng-<?= e($g['key']) ?>">
+          <i class="fa-solid <?= e($g['icon']) ?>" aria-hidden="true"></i>
+          <span class="nav-group-title"><?= e($g['title']) ?></span>
+          <span class="count" aria-label="<?= $n ?> item<?= $n === 1 ? '' : 's' ?>"><?= $n ?></span>
+        </h3>
+        <ul class="nav-list">
+          <?php foreach ($g['items'] as $it): $on = $it['key'] === $adminActive; ?>
+          <li>
+            <a class="nav-item<?= $on ? ' active' : '' ?>" href="<?= e($it['href']) ?>"<?= $on ? ' aria-current="page"' : '' ?>>
+              <i class="fa-solid <?= e($it['icon']) ?> nav-item-ic" aria-hidden="true"></i>
+              <span class="nav-item-label"><?= e($it['label']) ?></span>
+              <?php if ($it['badge'] > 0): ?><span class="sb-badge" aria-label="<?= $it['badge'] ?> pending"><?= $it['badge'] ?></span><?php endif; ?>
+              <i class="fa-solid fa-chevron-right nav-item-go" aria-hidden="true"></i>
+            </a>
+          </li>
+          <?php endforeach; ?>
+        </ul>
+      </nav>
+      <?php endforeach; ?>
+    </div>
+  </div>
 </section>
 <?php require __DIR__ . '/includes/foot.php';

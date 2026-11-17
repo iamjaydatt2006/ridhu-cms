@@ -172,7 +172,7 @@ require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
   <div><h1><?= e($adminTitle) ?></h1><p><?= $editing ? 'Update the story details below.' : 'Fill in the details to publish a new story.' ?></p></div>
-  <a class="btn ghost" href="articles.php">&larr; Back to list</a>
+  <a class="btn ghost" href="articles.php"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Back to list</a>
 </div>
 
 <?php if ($errors !== []): ?>
@@ -218,7 +218,7 @@ require __DIR__ . '/includes/head.php';
         <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><input type="checkbox" name="is_featured" value="1"<?= $form['is_featured'] ? ' checked' : '' ?>> Featured (hero)</label>
         <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><input type="checkbox" name="is_trending" value="1"<?= $form['is_trending'] ? ' checked' : '' ?>> Trending</label>
         <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="is_breaking" value="1"<?= $form['is_breaking'] ? ' checked' : '' ?>> Breaking news</label>
-        <button class="btn" type="submit" style="width:100%;justify-content:center;margin-top:16px"><?= $mustReview ? ($editing ? 'Update &amp; send for review' : 'Submit for review') : ($editing ? 'Update Article' : 'Create Article') ?></button>
+        <button class="btn" type="submit" style="width:100%;justify-content:center;margin-top:16px"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i><?= $mustReview ? ($editing ? 'Update &amp; send for review' : 'Submit for review') : ($editing ? 'Update Article' : 'Create Article') ?></button>
       </div>
 
       <div class="panel" style="padding:20px;margin-bottom:20px">
@@ -230,11 +230,11 @@ require __DIR__ . '/includes/head.php';
             <label class="cat-chip<?= $on ? ' on' : '' ?><?= $cid === (int) $form['category_id'] ? ' main' : '' ?>" data-id="<?= $cid ?>">
               <input type="checkbox" name="categories[]" value="<?= $cid ?>"<?= $on ? ' checked' : '' ?>>
               <span><?= e(($c['parent_id'] ? '— ' : '') . $c['name']) ?></span>
-              <button type="button" class="cat-star" title="मुख्य श्रेणी बनाएँ">&#9733;</button>
+              <button type="button" class="cat-star" title="मुख्य श्रेणी बनाएँ" aria-label="Make main category"><i class="fa-solid fa-star" aria-hidden="true"></i></button>
             </label>
             <?php endforeach; ?>
           </div>
-          <small style="display:block;margin-top:8px;color:var(--muted);font-size:var(--fs-xs)">पहली चुनी गई श्रेणी <b>&#9733; मुख्य</b> होती है (URL और बैज इसी से)। किसी और को मुख्य बनाना हो तो उसके &#9733; पर क्लिक करें। बाकी चुनी गई श्रेणियों के पेज पर भी खबर दिखेगी।</small>
+          <small style="display:block;margin-top:8px;color:var(--muted);font-size:var(--fs-xs)">पहली चुनी गई श्रेणी <b><i class="fa-solid fa-star" aria-hidden="true"></i> मुख्य</b> होती है (URL और बैज इसी से)। किसी और को मुख्य बनाना हो तो उसके <i class="fa-solid fa-star" aria-hidden="true"></i> पर क्लिक करें। बाकी चुनी गई श्रेणियों के पेज पर भी खबर दिखेगी।</small>
         </div>
         <div style="margin-bottom:12px">
           <label class="f-label-above" for="artTags">Tags <span style="font-weight:400;color:var(--muted)">&mdash; comma separated</span></label>
@@ -261,7 +261,7 @@ require __DIR__ . '/includes/head.php';
 
       <div class="panel" style="padding:20px">
         <h2 class="panel-title side-title">Media</h2>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="fe_image">Featured image</label><div style="display:flex;gap:8px;margin-top:4px"><input id="fe_image" type="text" name="featured_image" maxlength="255" value="<?= e($form['featured_image']) ?>" placeholder="https://… / pick / upload" data-preview="#fe_image_prev"><button type="button" class="btn media-pick-btn" data-target="#fe_image">Media</button><button type="button" class="btn ghost media-upload-btn" data-target="#fe_image" data-crop="16:9">Upload</button></div></div>
+        <div style="margin-bottom:12px"><label class="f-label-above" for="fe_image">Featured image</label><div style="display:flex;gap:8px;margin-top:4px"><input id="fe_image" type="text" name="featured_image" maxlength="255" value="<?= e($form['featured_image']) ?>" placeholder="https://… / pick / upload" data-preview="#fe_image_prev"><button type="button" class="btn media-pick-btn" data-target="#fe_image"><i class="fa-solid fa-images" aria-hidden="true"></i>Media</button><button type="button" class="btn ghost media-upload-btn" data-target="#fe_image" data-crop="16:9"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload</button></div></div>
         <div id="fe_image_prev" class="media-prev" style="width:100%;height:auto;aspect-ratio:16/9;margin-bottom:12px"></div>
         <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-caption">Image caption</label><input id="f-image-caption" type="text" name="image_caption" maxlength="255" value="<?= e($form['image_caption']) ?>"></div>
         <div style="margin-bottom:12px" data-type="video"><label class="f-label-above" for="f-video-url">Video URL</label><input id="f-video-url" type="url" name="video_url" maxlength="255" value="<?= e($form['video_url']) ?>" placeholder="https://youtube.com/watch?v=…"></div>
@@ -359,7 +359,7 @@ require __DIR__ . '/includes/head.php';
   function tags(){ return inp.value.split(',').map(function(s){return s.trim();}).filter(Boolean); }
   function render(){
     box.innerHTML = tags().map(function(t, i){
-      return '<span class="chip"><b>#'+t.replace(/</g,'&lt;')+'</b><button type="button" data-i="'+i+'" title="Remove">&times;</button></span>';
+      return '<span class="chip"><b>#'+t.replace(/</g,'&lt;')+'</b><button type="button" data-i="'+i+'" title="Remove" aria-label="Remove tag"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></span>';
     }).join('');
   }
   box.addEventListener('click', function(e){

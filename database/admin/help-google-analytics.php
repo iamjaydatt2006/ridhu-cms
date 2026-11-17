@@ -35,14 +35,14 @@ require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
   <div><h1>Google Analytics ID और key कैसे बनाएँ</h1><p>How to get the Measurement ID and API secret — about 5 minutes, free</p></div>
-  <a class="btn ghost" href="settings.php">&larr; Back to Site Settings</a>
+  <a class="btn ghost" href="settings.php"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Back to Site Settings</a>
 </div>
 
 <div class="panel" style="max-width:820px">
   <div class="panel-head"><h2 class="panel-title">वीडियो ट्यूटोरियल / Video tutorials</h2></div>
   <div class="panel-body pad" style="display:flex;gap:12px;flex-wrap:wrap">
-    <a class="btn" href="<?= e($videoSearchHi) ?>" target="_blank" rel="noopener">▶ हिंदी वीडियो देखें</a>
-    <a class="btn ghost" href="<?= e($videoSearch) ?>" target="_blank" rel="noopener">▶ English videos</a>
+    <a class="btn" href="<?= e($videoSearchHi) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-circle-play" aria-hidden="true"></i>हिंदी वीडियो देखें</a>
+    <a class="btn ghost" href="<?= e($videoSearch) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-circle-play" aria-hidden="true"></i>English videos</a>
     <a class="btn ghost" href="https://support.google.com/analytics/answer/9304153" target="_blank" rel="noopener">Google की official guide</a>
   </div>
 </div>

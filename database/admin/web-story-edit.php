@@ -102,7 +102,7 @@ require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
   <div><h1><?= e($adminTitle) ?></h1><p>Full-screen tap-through story · slides show in order.</p></div>
-  <a class="btn ghost" href="web-stories.php">&larr; Back to list</a>
+  <a class="btn ghost" href="web-stories.php"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Back to list</a>
 </div>
 
 <?php if ($errors !== []): ?>
@@ -140,8 +140,8 @@ require __DIR__ . '/includes/head.php';
         </div>
         <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><input type="checkbox" name="is_featured" value="1"<?= $form['is_featured'] ? ' checked' : '' ?>> Featured (shows first)</label>
         <div style="margin:12px 0"><label class="f-label-above" for="f-position">Order position</label><input id="f-position" type="number" name="position" value="<?= (int) $form['position'] ?>"></div>
-        <button class="btn" type="submit" style="width:100%;justify-content:center;margin-top:8px"><?= $editing ? 'Update Story' : 'Create Story' ?></button>
-        <?php if ($editing): ?><a href="<?= e(base_url('web-story/' . rawurlencode((string) $form['slug']))) ?>" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:12px;font-size:var(--fs-sm);color:var(--brand)">Preview story ↗</a><?php endif; ?>
+        <button class="btn" type="submit" style="width:100%;justify-content:center;margin-top:8px"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $editing ? 'Update Story' : 'Create Story' ?></button>
+        <?php if ($editing): ?><a href="<?= e(base_url('web-story/' . rawurlencode((string) $form['slug']))) ?>" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:12px;font-size:var(--fs-sm);color:var(--brand)"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> Preview story</a><?php endif; ?>
       </div>
 
       <div class="panel" style="padding:20px;margin-bottom:20px">
@@ -150,7 +150,7 @@ require __DIR__ . '/includes/head.php';
         <div style="margin-bottom:8px"><label class="f-label-above" for="coverImg">Cover image <span style="color:var(--muted);font-weight:400">— blank = 1st slide</span></label>
           <div style="display:flex;gap:8px;margin-top:4px">
             <input id="coverImg" type="text" name="cover_image" maxlength="255" value="<?= e($form['cover_image']) ?>" placeholder="/assets/…" data-preview="#coverPrev">
-            <button type="button" class="btn ghost media-pick-btn" data-target="#coverImg">Media</button>
+            <button type="button" class="btn ghost media-pick-btn" data-target="#coverImg"><i class="fa-solid fa-images" aria-hidden="true"></i>Media</button>
           </div>
         </div>
         <div id="coverPrev" style="width:100%;aspect-ratio:3/4;max-width:120px;border-radius:0;background:#0002 center/cover no-repeat;margin-top:6px<?= $form['cover_image'] ? ';background-image:url(' . e($form['cover_image']) . ')' : '' ?>"></div>
@@ -171,15 +171,15 @@ require __DIR__ . '/includes/head.php';
     <div class="slide-main">
       <div class="slide-imgrow">
         <input class="slide-img-inp" type="text" name="slide_img[]" placeholder="Image URL / path" autocomplete="off">
-        <button type="button" class="s-btn s-media">Media</button>
-        <button type="button" class="s-btn s-upload">Upload</button>
+        <button type="button" class="s-btn s-media"><i class="fa-solid fa-images" aria-hidden="true"></i>Media</button>
+        <button type="button" class="s-btn s-upload"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload</button>
       </div>
       <input class="slide-head-inp" type="text" name="slide_heading[]" placeholder="Heading (use &lt;span class=&quot;hl&quot;&gt; to highlight)" maxlength="240">
       <textarea class="slide-body-inp" name="slide_body[]" placeholder="Caption / body text" rows="2"></textarea>
     </div>
     <div class="slide-side">
-      <button type="button" class="s-ic s-up" title="Move up" aria-label="Move up">▲</button>
-      <button type="button" class="s-ic s-down" title="Move down" aria-label="Move down">▼</button>
+      <button type="button" class="s-ic s-up" title="Move up" aria-label="Move up"><i class="fa-solid fa-chevron-up" aria-hidden="true"></i></button>
+      <button type="button" class="s-ic s-down" title="Move down" aria-label="Move down"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
       <button type="button" class="s-ic s-del" title="Remove" aria-label="Remove"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
   </div>

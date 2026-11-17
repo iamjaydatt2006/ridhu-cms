@@ -108,7 +108,7 @@ require __DIR__ . '/includes/head.php';
       </div>
       <div style="display:flex;gap:12px;margin-top:16px;align-items:flex-end;flex-wrap:wrap">
         <label style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:4px;font-size:var(--fs-sm);font-weight:600">Alt text (optional)<input name="alt_text"></label>
-        <button class="btn" type="submit">Upload</button>
+        <button class="btn" type="submit"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload</button>
       </div>
     </form>
   </div>
@@ -141,7 +141,7 @@ require __DIR__ . '/includes/head.php';
 <!-- Attachment details modal -->
 <div class="wp-modal" id="wpModal">
   <div class="wp-modal-box">
-    <button type="button" class="wp-modal-x" id="wpModalX" title="Close" aria-label="Close">&times;</button>
+    <button type="button" class="wp-modal-x" id="wpModalX" title="Close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     <div class="wp-modal-grid">
       <div class="wp-modal-img"><img id="wpmImg" src="" alt=""></div>
       <div class="wp-modal-info">
@@ -154,12 +154,12 @@ require __DIR__ . '/includes/head.php';
         </dl>
         <label style="display:flex;flex-direction:column;gap:4px;font-size:var(--fs-sm);font-weight:600">File URL<input id="wpmUrl" readonly onclick="this.select()"></label>
         <div style="display:flex;gap:8px;margin-top:16px;align-items:center">
-          <button type="button" class="btn" id="wpmCopy">Copy URL</button>
+          <button type="button" class="btn" id="wpmCopy"><i class="fa-solid fa-copy" aria-hidden="true"></i>Copy URL</button>
           <form method="post" id="wpmDel" onsubmit="return confirm('Delete this image permanently?');" style="margin-left:auto">
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="delete">
             <input type="hidden" name="id" id="wpmDelId" value="">
-            <button type="submit" class="btn danger">Delete</button>
+            <button type="submit" class="btn danger"><i class="fa-solid fa-trash" aria-hidden="true"></i>Delete</button>
           </form>
         </div>
       </div>

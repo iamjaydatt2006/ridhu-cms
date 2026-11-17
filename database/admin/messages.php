@@ -51,7 +51,7 @@ $snippet = static function (string $t, int $n = 90): string {
 <?php $total = count($rows); $readN = $total - $unread; ?>
 <div class="page-head">
   <div>
-    <h1><i class="fa-regular fa-envelope" aria-hidden="true"></i>Messages</h1>
+    <h1><i class="fa-solid fa-envelope" aria-hidden="true"></i>Messages</h1>
     <p><span id="msgCount"><?= $total ?> message<?= $total === 1 ? '' : 's' ?></span> &middot; <span id="unreadCount"><?= $unread ?></span> unread &middot; from the website contact form</p>
   </div>
   <?php if ($rows !== []): ?>
@@ -67,7 +67,7 @@ $snippet = static function (string $t, int $n = 90): string {
 <?php endif; ?>
 
 <?php if ($rows === []): ?>
-  <div class="panel"><div class="empty"><i class="fa-regular fa-envelope-open" aria-hidden="true"></i><p>No messages yet. Submissions from the Contact form will appear here.</p></div></div>
+  <div class="panel"><div class="empty"><i class="fa-solid fa-envelope-open" aria-hidden="true"></i><p>No messages yet. Submissions from the Contact form will appear here.</p></div></div>
 <?php else: ?>
 <div class="inbox" id="inbox">
   <section class="inbox-list" aria-label="Inbox">
@@ -112,7 +112,7 @@ $snippet = static function (string $t, int $n = 90): string {
               </div>
               <div class="iv-act">
                 <a class="btn" href="mailto:<?= e($m['email']) ?>?subject=<?= e(rawurlencode('Re: ' . $subj)) ?>"><i class="fa-solid fa-reply" aria-hidden="true"></i>Reply</a>
-                <button type="button" class="btn ghost js-toggle-read"><i class="fa-regular fa-envelope" aria-hidden="true"></i><span><?= $isRead ? 'Mark unread' : 'Mark read' ?></span></button>
+                <button type="button" class="btn ghost js-toggle-read"><i class="fa-solid fa-envelope" aria-hidden="true"></i><span><?= $isRead ? 'Mark unread' : 'Mark read' ?></span></button>
                 <button type="button" class="btn danger js-del"><i class="fa-solid fa-trash" aria-hidden="true"></i>Delete</button>
               </div>
             </div>
@@ -125,7 +125,7 @@ $snippet = static function (string $t, int $n = 90): string {
     </ul>
   </section>
   <section class="inbox-view" id="mView" aria-label="Message" aria-live="polite">
-    <div class="iv-empty" id="mPlaceholder"><i class="fa-regular fa-envelope-open" aria-hidden="true"></i><p>Select a message to read it.</p></div>
+    <div class="iv-empty" id="mPlaceholder"><i class="fa-solid fa-envelope-open" aria-hidden="true"></i><p>Select a message to read it.</p></div>
     <div id="mDetail"></div>
   </section>
 </div>

@@ -61,7 +61,7 @@ $qs  = static fn (array $p): string => 'tags.php?' . http_build_query(array_filt
   <div><h1>Tags</h1><p><?= number_format($total) ?> tag<?= $total === 1 ? '' : 's' ?><?= $q !== '' ? ' matching “' . e($q) . '”' : '' ?> &mdash; खबरों के “Tags” फ़ील्ड से अपने-आप बनते हैं</p></div>
   <form method="get" class="page-actions" role="search">
     <label class="search-field" style="flex:1 1 220px"><span class="sr-only">Search tags</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" name="q" value="<?= e($q) ?>" placeholder="Search tags…"></label>
-    <button class="btn" type="submit">Search</button>
+    <button class="btn" type="submit"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>Search</button>
   </form>
 </div>
 
@@ -86,7 +86,7 @@ $qs  = static fn (array $p): string => 'tags.php?' . http_build_query(array_filt
                 <?= csrf_field() ?>
                 <input type="hidden" name="action" value="rename"><input type="hidden" name="id" value="<?= $tid ?>"><input type="hidden" name="q" value="<?= e($q) ?>">
                 <input name="name" value="<?= e($t['name']) ?>" maxlength="100" required autofocus style="padding:8px 12px">
-                <button class="btn" type="submit" style="padding:8px 16px">Save</button>
+                <button class="btn" type="submit" style="padding:8px 16px"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save</button>
                 <a href="<?= e($qs(['page' => $page])) ?>" style="font-size:var(--fs-sm)">Cancel</a>
               </form>
               <div style="font-size:var(--fs-xs);color:var(--muted);margin-top:4px">किसी मौजूदा टैग का नाम देंगे तो दोनों एक हो जाएँगे (merge)।</div>
@@ -127,7 +127,7 @@ $qs  = static fn (array $p): string => 'tags.php?' . http_build_query(array_filt
           <?= csrf_field() ?>
           <input type="hidden" name="action" value="create">
           <label class="f-label">Name<input name="name" maxlength="100" required placeholder="जैसे: जोधपुर, क्रिकेट, IPL 2026"></label>
-          <button class="btn" type="submit" style="justify-content:center">Add Tag</button>
+          <button class="btn" type="submit" style="justify-content:center"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add Tag</button>
         </form>
         <p style="font-size:var(--fs-xs);color:var(--muted);margin:12px 0 0;line-height:1.6">नए टैग पोस्ट लिखते समय सुझाव में दिखेंगे। हर टैग का अपना पेज बनता है, जैसे <code>/tag/jodhapur</code>।</p>
       </div>
@@ -139,7 +139,7 @@ $qs  = static fn (array $p): string => 'tags.php?' . http_build_query(array_filt
           <?= csrf_field() ?>
           <input type="hidden" name="action" value="sync">
           <p style="font-size:var(--fs-sm);color:var(--muted);margin:0 0 12px;line-height:1.6">सभी खबरों के Tags फ़ील्ड से टैग लिस्ट दोबारा बनाएँ (गिनती गलत लगे तो)।</p>
-          <button class="btn ghost" type="submit" style="justify-content:center;width:100%">Rebuild tags</button>
+          <button class="btn ghost" type="submit" style="justify-content:center;width:100%"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>Rebuild tags</button>
         </form>
       </div>
     </div>

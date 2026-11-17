@@ -31,14 +31,14 @@ require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
   <div><h1>YouTube Data API v3 key कैसे बनाएँ</h1><p>How to create a YouTube API key for the Live TV page — about 5 minutes, free</p></div>
-  <a class="btn ghost" href="live-tv.php">&larr; Back to Live TV</a>
+  <a class="btn ghost" href="live-tv.php"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Back to Live TV</a>
 </div>
 
 <div class="panel" style="max-width:820px">
   <div class="panel-head"><h2 class="panel-title">वीडियो ट्यूटोरियल / Video tutorials</h2></div>
   <div class="panel-body pad" style="display:flex;gap:12px;flex-wrap:wrap">
-    <a class="btn" href="<?= e($videoSearchHi) ?>" target="_blank" rel="noopener">▶ हिंदी वीडियो देखें</a>
-    <a class="btn ghost" href="<?= e($videoSearch) ?>" target="_blank" rel="noopener">▶ English videos</a>
+    <a class="btn" href="<?= e($videoSearchHi) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-circle-play" aria-hidden="true"></i>हिंदी वीडियो देखें</a>
+    <a class="btn ghost" href="<?= e($videoSearch) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-circle-play" aria-hidden="true"></i>English videos</a>
     <a class="btn ghost" href="https://developers.google.com/youtube/v3/getting-started" target="_blank" rel="noopener">Google की official guide</a>
   </div>
 </div>
@@ -78,7 +78,7 @@ require __DIR__ . '/includes/head.php';
       जब आप YouTube पर <b>लाइव</b> जाएँ, तब उस लाइव का लिंक/ID यहाँ डालें — Live TV पेज और कैटेगरी पेजों के साइडबार प्लेयर में वही लाइव चलेगा।
     </p>
     <div style="display:flex;gap:12px;flex-wrap:wrap">
-      <a class="btn" href="<?= e('https://www.youtube.com/results?search_query=' . rawurlencode('youtube live stream kaise kare')) ?>" target="_blank" rel="noopener">▶ YouTube पर लाइव कैसे करें (वीडियो)</a>
+      <a class="btn" href="<?= e('https://www.youtube.com/results?search_query=' . rawurlencode('youtube live stream kaise kare')) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-circle-play" aria-hidden="true"></i>YouTube पर लाइव कैसे करें (वीडियो)</a>
       <a class="btn ghost" href="https://support.google.com/youtube/answer/2474026" target="_blank" rel="noopener">YouTube की official live guide</a>
     </div>
     <?php

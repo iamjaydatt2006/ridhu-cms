@@ -52,7 +52,7 @@ require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
   <div><h1>Live TV &amp; YouTube</h1><p>Connect a YouTube channel &mdash; its videos show on the Live TV page automatically</p></div>
-  <a class="btn ghost" target="_blank" rel="noopener" href="<?= e(base_url('live-tv.php')) ?>">View Live TV page &rarr;</a>
+  <a class="btn ghost" target="_blank" rel="noopener" href="<?= e(base_url('live-tv.php')) ?>">View Live TV page<i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i><span class="sr-only"> (opens in a new tab)</span></a>
 </div>
 
 <?php if ($flash !== null): ?>
@@ -89,7 +89,7 @@ require __DIR__ . '/includes/head.php';
       <label class="f-label">YouTube Data API v3 key
         <span style="font-weight:400;color:var(--muted)">Required to pull the channel's videos. Create one in Google Cloud Console.
           <a href="help-youtube-api.php" style="font-weight:600;color:var(--brand)">Key कैसे बनाएँ? (step-by-step help)</a> &middot;
-          <a href="https://www.youtube.com/results?search_query=<?= rawurlencode('youtube data api v3 key kaise banaye') ?>" target="_blank" rel="noopener" style="font-weight:600;color:var(--brand)">▶ Video tutorial</a></span>
+          <a href="https://www.youtube.com/results?search_query=<?= rawurlencode('youtube data api v3 key kaise banaye') ?>" target="_blank" rel="noopener" style="font-weight:600;color:var(--brand)"><i class="fa-solid fa-circle-play" aria-hidden="true"></i>Video tutorial</a></span>
         <input name="youtube_api_key" value="<?= e($apiKey) ?>" placeholder="AIza…">
       </label>
       <label class="f-label">Videos to show
@@ -98,10 +98,10 @@ require __DIR__ . '/includes/head.php';
       <label class="f-label">Live video ID <span style="font-weight:400;color:var(--muted)">(optional — set only when you go live with a specific stream/video)</span>
         <span style="font-weight:400;color:var(--muted)">Paste the live/video link or its ID. Leave empty to play the whole channel.
           <a href="help-youtube-api.php#live-id" style="font-weight:600;color:var(--brand)">Live ID कैसे मिलेगा? (help)</a> &middot;
-          <a href="https://www.youtube.com/results?search_query=<?= rawurlencode('youtube live stream kaise kare') ?>" target="_blank" rel="noopener" style="font-weight:600;color:var(--brand)">▶ YouTube पर लाइव कैसे करें</a></span>
+          <a href="https://www.youtube.com/results?search_query=<?= rawurlencode('youtube live stream kaise kare') ?>" target="_blank" rel="noopener" style="font-weight:600;color:var(--brand)"><i class="fa-solid fa-circle-play" aria-hidden="true"></i>YouTube पर लाइव कैसे करें</a></span>
         <input name="youtube_live_id" value="<?= e($liveIdV) ?>" placeholder="https://www.youtube.com/live/… or dQw4w9WgXcQ" style="max-width:460px">
       </label>
-      <div><button class="btn" type="submit" style="padding:12px 24px">Save &amp; Connect</button></div>
+      <div><button class="btn" type="submit" style="padding:12px 24px"><i class="fa-solid fa-plug" aria-hidden="true"></i>Save &amp; Connect</button></div>
     </div>
   </div>
 </form>

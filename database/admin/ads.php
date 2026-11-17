@@ -95,7 +95,7 @@ require __DIR__ . '/includes/head.php';
         <thead><tr><th scope="col">Ad</th><th scope="col">Placement</th><th scope="col">Images</th><th scope="col">Active</th><th scope="col">Action</th></tr></thead>
         <tbody>
         <?php if ($ads === []): ?>
-          <tr><td colspan="5" style="text-align:center;padding:32px;color:var(--muted)">No ads yet. Add one &rarr;</td></tr>
+          <tr><td colspan="5" style="text-align:center;padding:32px;color:var(--muted)">No ads yet. Add one using the form.</td></tr>
         <?php else: foreach ($ads as $a): $imgs = ad_images($a); ?>
           <tr>
             <td><div style="display:flex;gap:12px;align-items:center"><span style="position:relative;flex-shrink:0"><img src="<?= e($imgs[0] ?? '') ?>" alt="<?= e($a['title']) ?>" title="<?= e($a['title']) ?>" style="width:64px;height:34px;object-fit:cover;border-radius:0;background:#eee;display:block"><?php if (count($imgs) > 1): ?><b style="position:absolute;bottom:2px;right:2px;background:rgba(0,0,0,.65);color:#fff;font-size:var(--fs-2xs);font-weight:700;padding:0 4px;border-radius:0">+<?= count($imgs) - 1 ?></b><?php endif; ?></span><div class="t-title"><?= e($a['title']) ?></div></div></td>
@@ -130,15 +130,15 @@ require __DIR__ . '/includes/head.php';
           <div style="display:flex;gap:8px;align-items:flex-start">
             <textarea id="ad_image" aria-label="Image URLs, one per line" name="image" rows="3" placeholder="Har line par ek image URL — Media/Upload se add karein" style="resize:vertical;font-size:var(--fs-sm);line-height:1.55"><?= e($form['image']) ?></textarea>
             <div style="display:flex;flex-direction:column;gap:8px">
-              <button type="button" class="btn media-pick-btn" data-target="#ad_image" data-append style="padding:8px 12px;white-space:nowrap">Media</button>
-              <button type="button" class="btn ghost media-upload-btn" data-target="#ad_image" data-append>Upload</button>
+              <button type="button" class="btn media-pick-btn" data-target="#ad_image" data-append style="padding:8px 12px;white-space:nowrap"><i class="fa-solid fa-images" aria-hidden="true"></i>Media</button>
+              <button type="button" class="btn ghost media-upload-btn" data-target="#ad_image" data-append><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload</button>
             </div>
           </div>
           <div id="ad_image_prev" class="ad-img-strip"></div>
         </div>
         <label class="f-label">Target URL<input name="target_url" value="<?= e($form['target_url']) ?>" placeholder="https://…"></label>
         <label style="display:flex;gap:8px;align-items:center;font-size:var(--fs-sm);font-weight:600"><input type="checkbox" name="is_active" <?= $form['is_active'] ? 'checked' : '' ?>> Active</label>
-        <button class="btn" type="submit" style="justify-content:center"><?= $form['id'] ? 'Update Ad' : 'Create Ad' ?></button>
+        <button class="btn" type="submit" style="justify-content:center"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $form['id'] ? 'Update Ad' : 'Create Ad' ?></button>
         <?php if ($form['id']): ?><a href="ads.php" style="text-align:center;font-size:var(--fs-sm);color:var(--muted)">Cancel edit</a><?php endif; ?>
       </form>
     </div>
@@ -151,7 +151,7 @@ require __DIR__ . '/includes/head.php';
   function urls(){ return ta.value.split(/[\r\n]+/).map(function(s){return s.trim();}).filter(Boolean); }
   function render(){
     strip.innerHTML = urls().map(function(u, i){
-      return '<span class="ad-img-thumb"><img src="'+u.replace(/"/g,'&quot;')+'" alt=""><b>'+(i+1)+'</b><button type="button" data-i="'+i+'" title="Remove">&times;</button></span>';
+      return '<span class="ad-img-thumb"><img src="'+u.replace(/"/g,'&quot;')+'" alt=""><b>'+(i+1)+'</b><button type="button" data-i="'+i+'" title="Remove image" aria-label="Remove image '+(i+1)+'"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></span>';
     }).join('');
   }
   strip.addEventListener('click', function(e){

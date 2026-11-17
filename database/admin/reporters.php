@@ -43,7 +43,7 @@ require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
   <div><h1>People &amp; Reporters</h1><p><?= $totalU ?> user<?= $totalU === 1 ? '' : 's' ?></p></div>
-  <a class="btn" href="reporter-edit.php">+ Add User</a>
+  <a class="btn" href="reporter-edit.php"><i class="fa-solid fa-user-plus" aria-hidden="true"></i>Add User</a>
 </div>
 
 <?php if ($flash !== null): ?>
@@ -78,7 +78,7 @@ require __DIR__ . '/includes/head.php';
               <input type="hidden" name="action" value="toggle">
               <input type="hidden" name="id" value="<?= (int) $u['id'] ?>">
               <input type="hidden" name="to" value="<?= $u['status'] === 'active' ? 'suspended' : 'active' ?>">
-              <button type="submit" title="<?= $u['status'] === 'active' ? 'Suspend' : 'Activate' ?>" aria-label="<?= $u['status'] === 'active' ? 'Suspend' : 'Activate' ?>" style="color:<?= $u['status'] === 'active' ? 'var(--muted)' : 'var(--success)' ?>"><?= $u['status'] === 'active' ? '&#10005;' : '&#10003;' ?></button>
+              <button type="submit" title="<?= $u['status'] === 'active' ? 'Suspend' : 'Activate' ?>" aria-label="<?= $u['status'] === 'active' ? 'Suspend' : 'Activate' ?>" style="color:<?= $u['status'] === 'active' ? 'var(--muted)' : 'var(--success)' ?>"><i class="fa-solid <?= $u['status'] === 'active' ? 'fa-user-slash' : 'fa-user-check' ?>" aria-hidden="true"></i></button>
             </form>
             <?php endif; ?>
           </div></td>

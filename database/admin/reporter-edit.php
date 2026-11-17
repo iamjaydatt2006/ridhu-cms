@@ -72,7 +72,7 @@ require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
   <div><h1><?= $form['id'] ? 'Edit User' : 'Add User' ?></h1><p><?= $form['id'] ? 'Update account &amp; author profile' : 'Create a staff / author account' ?></p></div>
-  <a class="btn ghost" href="reporters.php">&larr; Back to list</a>
+  <a class="btn ghost" href="reporters.php"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Back to list</a>
 </div>
 
 <?php if ($errors !== []): ?>
@@ -111,8 +111,8 @@ require __DIR__ . '/includes/head.php';
         <label for="av_image" style="font-size:var(--fs-sm);font-weight:600;display:block;margin-bottom:4px">Profile photo</label>
         <div style="display:flex;gap:8px">
           <input id="av_image" name="avatar" value="<?= e($form['avatar']) ?>" data-preview="#av_prev" placeholder="/assets/uploads/…  or click Upload (blank = initials)">
-          <button type="button" class="btn media-pick-btn" data-target="#av_image">Media</button>
-          <button type="button" class="btn ghost media-upload-btn" data-target="#av_image" data-crop="1:1">Upload</button>
+          <button type="button" class="btn media-pick-btn" data-target="#av_image"><i class="fa-solid fa-images" aria-hidden="true"></i>Media</button>
+          <button type="button" class="btn ghost media-upload-btn" data-target="#av_image" data-crop="1:1"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload</button>
         </div>
         <div id="av_prev" class="media-prev" style="width:90px;height:90px;border-radius:50%;margin-top:8px"></div>
       </div>
@@ -123,10 +123,10 @@ require __DIR__ . '/includes/head.php';
       </div>
 
       <div style="display:flex;gap:12px;align-items:center;margin-top:4px">
-        <button class="btn" type="submit"><?= $form['id'] ? 'Update User' : 'Create User' ?></button>
+        <button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $form['id'] ? 'Update User' : 'Create User' ?></button>
         <a href="reporters.php" style="font-size:var(--fs-sm);color:var(--muted)">Cancel</a>
         <?php if ($form['id'] && $form['username']): ?>
-        <a href="author-view.php?id=<?= (int) $form['id'] ?>" style="font-size:var(--fs-sm)">View details &rarr;</a>
+        <a href="author-view.php?id=<?= (int) $form['id'] ?>" style="font-size:var(--fs-sm)">View details <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
         <?php endif; ?>
       </div>
     </form>

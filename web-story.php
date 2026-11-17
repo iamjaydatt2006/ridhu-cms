@@ -66,6 +66,7 @@ $metaDesc = $story['meta_desc'] ?: ($story['sub'] ?: trim(strip_tags((string) ($
   html,body{ height:100%; overflow:hidden; }
   body{ background:var(--bg); color:var(--ink); font-family:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari",sans-serif; }
   svg{ display:block; }
+  .icon{ fill:currentColor; }
   :focus-visible{ outline:2px solid #fff; outline-offset:2px; }
   .sr-only{ position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 
@@ -99,7 +100,7 @@ $metaDesc = $story['meta_desc'] ?: ($story['sub'] ?: trim(strip_tags((string) ($
   .navbtn:hover{ background:#fff; color:#000; border-color:#fff; }
   .navbtn.prev{ left:12px; } .navbtn.next{ right:12px; }
   .navbtn[disabled]{ opacity:.25; pointer-events:none; }
-  .navbtn svg{ width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  .navbtn svg{width:16px; height:16px; fill:currentColor; }
 
   .counter{ position:absolute; top:12px; right:14px; z-index:20; background:var(--panel); border:1px solid var(--line);
     padding:4px 10px; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; }
@@ -107,10 +108,10 @@ $metaDesc = $story['meta_desc'] ?: ($story['sub'] ?: trim(strip_tags((string) ($
   .ws-close{ position:absolute; top:11px; left:14px; z-index:20; width:34px; height:34px; display:grid; place-items:center;
     background:var(--panel); border:1px solid var(--line); color:#fff; }
   .ws-close:hover{ background:#fff; color:#000; }
-  .ws-close svg{ width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; }
+  .ws-close svg{width:16px; height:16px; fill:currentColor; }
 
   .hint{ display:inline-flex; align-items:center; gap:8px; margin-top:14px; font-size:12px; color:rgba(255,255,255,.75); }
-  .hint svg{ width:14px; height:14px; fill:currentColor; }
+  .hint svg{width:16px; height:16px; fill:currentColor; }
 
   /* end screen */
   .end{ position:absolute; inset:0; z-index:30; background:#000; display:none; overflow-y:auto; padding:26px 18px calc(30px + env(safe-area-inset-bottom)); }
@@ -131,7 +132,7 @@ $metaDesc = $story['meta_desc'] ?: ($story['sub'] ?: trim(strip_tags((string) ($
   .pg-btn{ width:36px; height:36px; border:1px solid var(--line); background:transparent; color:#fff; cursor:pointer; display:grid; place-items:center; }
   .pg-btn:hover:not([disabled]){ background:#fff; color:#000; border-color:#fff; }
   .pg-btn[disabled]{ opacity:.3; pointer-events:none; }
-  .pg-btn svg{ width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  .pg-btn svg{width:16px; height:16px; fill:currentColor; }
   .pg-dots{ display:flex; gap:7px; align-items:center; }
   .pg-dots button{ width:8px; height:8px; border:0; padding:0; cursor:pointer; background:rgba(255,255,255,.3); }
   .pg-dots button.on{ background:#fff; }
@@ -154,7 +155,7 @@ $metaDesc = $story['meta_desc'] ?: ($story['sub'] ?: trim(strip_tags((string) ($
   </div>
 
   <div class="ws-stage">
-    <a class="ws-close" href="<?= e(base_url()) ?>" title="Close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
+    <a class="ws-close" href="<?= e(base_url()) ?>" title="Close" aria-label="Close"><?= icon('close') ?></a>
     <div class="counter" aria-live="polite"><b id="curSlide">1</b>/<?= count($slides) ?></div>
 
     <div class="ws-track" id="wsTrack">
@@ -167,7 +168,7 @@ $metaDesc = $story['meta_desc'] ?: ($story['sub'] ?: trim(strip_tags((string) ($
           <div class="cap-in">
             <?php if ($s['heading'] !== ''): ?><h2><?= Html::clean($s['heading']) ?></h2><?php endif; ?>
             <?php if ($s['body'] !== ''): ?><p><?= Html::clean($s['body']) ?></p><?php endif; ?>
-            <?php if ($i === 0): ?><span class="hint">Tap to continue <svg viewBox="0 0 24 24"><path d="M5 12h12M13 6l6 6-6 6"/></svg></span><?php endif; ?>
+            <?php if ($i === 0): ?><span class="hint">Tap to continue <?= icon('arrow-right') ?></span><?php endif; ?>
           </div>
         </div>
         <?php endif; ?>
@@ -178,8 +179,8 @@ $metaDesc = $story['meta_desc'] ?: ($story['sub'] ?: trim(strip_tags((string) ($
 
     <div class="tapzone prev" id="tapPrev" aria-hidden="true"></div>
     <div class="tapzone next" id="tapNext" aria-hidden="true"></div>
-    <button type="button" class="navbtn prev" id="navPrev" title="Previous" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
-    <button type="button" class="navbtn next" id="navNext" title="Next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+    <button type="button" class="navbtn prev" id="navPrev" title="Previous" aria-label="Previous"><?= icon('chevron-left') ?></button>
+    <button type="button" class="navbtn next" id="navNext" title="Next" aria-label="Next"><?= icon('chevron-right') ?></button>
 
     <div class="end" id="wsEnd">
       <div class="end-in">
@@ -197,9 +198,9 @@ $metaDesc = $story['meta_desc'] ?: ($story['sub'] ?: trim(strip_tags((string) ($
           <?php endforeach; ?>
         </div>
         <div class="ws-pager" id="wsPager" hidden>
-          <button type="button" class="pg-btn" id="pgPrev" title="Previous page" aria-label="Previous page"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <button type="button" class="pg-btn" id="pgPrev" title="Previous page" aria-label="Previous page"><?= icon('chevron-left') ?></button>
           <div class="pg-dots" id="pgDots"></div>
-          <button type="button" class="pg-btn" id="pgNext" title="Next page" aria-label="Next page"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+          <button type="button" class="pg-btn" id="pgNext" title="Next page" aria-label="Next page"><?= icon('chevron-right') ?></button>
         </div>
         <a class="end-home" href="<?= e(base_url()) ?>"><?= icon('arrow-left') ?>Back to <?= e($siteName) ?></a>
       </div>

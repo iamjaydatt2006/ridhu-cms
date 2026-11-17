@@ -118,7 +118,7 @@
     function build(){
       modal = document.createElement('div');
       modal.className = 'media-modal';
-      modal.innerHTML = '<div class="media-modal-box"><div class="media-modal-head"><strong>Media Library</strong><button type="button" class="media-modal-x" aria-label="Close">&times;</button></div><div class="media-modal-grid"></div></div>';
+      modal.innerHTML = '<div class="media-modal-box"><div class="media-modal-head"><strong>Media Library</strong><button type="button" class="media-modal-x" aria-label="Close" title="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><div class="media-modal-grid"></div></div>';
       document.body.appendChild(modal);
       modal.addEventListener('click', function(e){ if(e.target===modal || e.target.classList.contains('media-modal-x')) shut(); });
       return modal;
@@ -248,7 +248,7 @@
 
 /* Show/hide eye on every password field (login pages have their own button and are skipped). */
 (function(){
-  var EYE='<svg class="eye-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5C6.5 5 2.1 8.4 1 12c1.1 3.6 5.5 7 11 7s9.9-3.4 11-7c-1.1-3.6-5.5-7-11-7zm0 11.5a4.5 4.5 0 110-9 4.5 4.5 0 010 9zm0-7a2.5 2.5 0 100 5 2.5 2.5 0 000-5z"/></svg><svg class="eye-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.3 3.7L3.7 2.3l18 18-1.4 1.4-3.2-3.2A12 12 0 0112 19C6.5 19 2.1 15.6 1 12c.6-1.9 1.9-3.7 3.7-5.1L2.3 3.7zM12 7a5 5 0 015 5c0 .6-.1 1.1-.3 1.6l-1.6-1.6A3 3 0 0012 9l-1.6-1.6C10.9 7.1 11.4 7 12 7zm-5 5a5 5 0 005 5c.6 0 1.1-.1 1.6-.3l-1.6-1.6a3 3 0 01-3-3L7.3 10.4C7.1 10.9 7 11.4 7 12z"/></svg>';
+  var EYE='<i class="fa-solid fa-eye eye-on" aria-hidden="true"></i><i class="fa-solid fa-eye-slash eye-off" aria-hidden="true"></i>';
   function addEye(i){
     if (i.dataset.eye || (i.parentNode && i.parentNode.classList.contains('pw-wrap'))) return;
     i.dataset.eye = '1';

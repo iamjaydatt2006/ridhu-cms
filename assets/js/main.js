@@ -157,9 +157,10 @@
       b.innerHTML = glyph;
       return b;
     };
-    const chev = (d) => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' + d + '"/></svg>';
-    const aL = mkArrow('left', chev('M15 6l-6 6 6 6'));
-    const aR = mkArrow('right', chev('M9 6l6 6-6 6'));
+    /* Font Awesome chevron-left / chevron-right (same set as icon() in helpers.php) */
+    const chev = (vb, d) => '<svg class="icon" viewBox="' + vb + '" aria-hidden="true" focusable="false"><path d="' + d + '"/></svg>';
+    const aL = mkArrow('left', chev('0 0 320 512', 'M9.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l192 192c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256 246.6 86.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-192 192z'));
+    const aR = mkArrow('right', chev('0 0 320 512', 'M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256 73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z'));
     catWrap.insertBefore(aL, catMenu);
     catWrap.insertBefore(aR, catMenu.nextSibling);
     const STEP = 180;

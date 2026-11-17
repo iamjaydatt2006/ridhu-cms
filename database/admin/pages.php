@@ -65,7 +65,7 @@ require __DIR__ . '/includes/head.php';
 
 <?php if ($editing !== null): ?>
   <div class="panel">
-    <div class="panel-head"><h2 class="panel-title">Editing: <?= e($editing['title']) ?></h2><a href="pages.php" style="margin-left:auto;font-size:var(--fs-sm);color:var(--muted)">&larr; Back to list</a></div>
+    <div class="panel-head"><h2 class="panel-title">Editing: <?= e($editing['title']) ?></h2><a href="pages.php" style="margin-left:auto;font-size:var(--fs-sm);color:var(--muted)"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Back to list</a></div>
     <div class="panel-body pad">
       <form method="post" autocomplete="off" style="display:flex;flex-direction:column;gap:16px">
         <?= csrf_field() ?>
@@ -74,8 +74,8 @@ require __DIR__ . '/includes/head.php';
         <label class="f-label">Meta description (SEO)<input name="meta_desc" value="<?= e((string) ($editing['meta_desc'] ?? '')) ?>"></label>
         <label class="f-label">Body<textarea data-richtext name="body" rows="22" style="resize:vertical"><?= e((string) ($editing['body'] ?? '')) ?></textarea></label>
         <div style="display:flex;gap:12px">
-          <button class="btn" type="submit" style="padding:12px 24px">Save Page</button>
-          <a class="btn ghost" target="_blank" rel="noopener" href="<?= e(base_url($editing['slug'] . '.php')) ?>">View page &rarr;</a>
+          <button class="btn" type="submit" style="padding:12px 24px"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save Page</button>
+          <a class="btn ghost" target="_blank" rel="noopener" href="<?= e(base_url($editing['slug'] . '.php')) ?>">View page<i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i><span class="sr-only"> (opens in a new tab)</span></a>
         </div>
       </form>
     </div>
@@ -93,7 +93,7 @@ require __DIR__ . '/includes/head.php';
             <td><div class="t-title"><?= e($p['title']) ?></div></td>
             <td><a href="<?= e(base_url($p['slug'] . '.php')) ?>" target="_blank" rel="noopener" style="color:inherit;font-size:var(--fs-sm)">/<?= e($p['slug']) ?>.php</a></td>
             <td><?= e($p['updated_at'] ? fmt_date($p['updated_at'], 'M j, Y') : '—') ?></td>
-            <td><a class="btn" href="pages.php?edit=<?= e(urlencode($p['slug'])) ?>" style="padding:4px 16px">Edit</a></td>
+            <td><a class="btn" href="pages.php?edit=<?= e(urlencode($p['slug'])) ?>" style="padding:4px 16px"><i class="fa-solid fa-pen" aria-hidden="true"></i>Edit</a></td>
           </tr>
         <?php endforeach; endif; ?>
         </tbody>

@@ -80,22 +80,23 @@ require __DIR__ . '/includes/head.php';
           <td><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <?php
             $btn = static function (string $action, string $label, string $colour, string $title) use ($c, $status): void {
+                $ic = ['approved' => 'fa-check', 'pending' => 'fa-clock', 'spam' => 'fa-ban', 'trash' => 'fa-trash-can'][$action] ?? 'fa-circle';
                 if ($c['status'] === $action) { return; }
                 echo '<form method="post" style="display:inline">' . csrf_field()
                    . '<input type="hidden" name="id" value="' . (int) $c['id'] . '">'
                    . '<input type="hidden" name="action" value="' . $action . '">'
                    . '<input type="hidden" name="return_status" value="' . e($status) . '">'
-                   . '<button type="submit" title="' . e($title) . '" class="btn sm ghost" style="color:' . $colour . ';border-color:' . $colour . '">' . e($label) . '</button></form>';
+                   . '<button type="submit" title="' . e($title) . '" class="btn sm ghost" style="color:' . $colour . '"><i class="fa-solid ' . $ic . '" aria-hidden="true"></i>' . e($label) . '</button></form>';
             };
-            $btn('approved', 'Approve', '#1a7f37', 'Approve');
-            $btn('spam', 'Spam', '#17181c', 'Mark as spam');
+            $btn('approved', 'Approve', 'var(--success)', 'Approve');
+            $btn('spam', 'Spam', 'var(--soft)', 'Mark as spam');
             ?>
             <form method="post" style="display:inline" onsubmit="return confirm('Delete this comment permanently?');">
               <?= csrf_field() ?>
               <input type="hidden" name="id" value="<?= (int) $c['id'] ?>">
               <input type="hidden" name="action" value="delete">
               <input type="hidden" name="return_status" value="<?= e($status) ?>">
-              <button type="submit" title="Delete" class="btn sm danger">Delete</button>
+              <button type="submit" title="Delete" class="btn sm danger"><i class="fa-solid fa-trash" aria-hidden="true"></i>Delete</button>
             </form>
           </div></td>
         </tr>

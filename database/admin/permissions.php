@@ -54,12 +54,12 @@ require __DIR__ . '/includes/head.php';
       <tbody>
         <tr>
           <td><strong>News</strong><br><small>Write and edit own news (reporter news goes to Verify first)</small></td>
-          <td style="text-align:center">&#10003;</td><td style="text-align:center">&#10003;</td><td style="text-align:center">&#10003;</td><td style="text-align:center">&#10003;</td>
+          <td style="text-align:center"><i class="fa-solid fa-check" style="color:var(--success)" aria-hidden="true"></i><span class="sr-only">Allowed</span></td><td style="text-align:center"><i class="fa-solid fa-check" style="color:var(--success)" aria-hidden="true"></i><span class="sr-only">Allowed</span></td><td style="text-align:center"><i class="fa-solid fa-check" style="color:var(--success)" aria-hidden="true"></i><span class="sr-only">Allowed</span></td><td style="text-align:center"><i class="fa-solid fa-check" style="color:var(--success)" aria-hidden="true"></i><span class="sr-only">Allowed</span></td>
         </tr>
         <?php foreach (Permissions::CATALOG as $key => $def): ?>
         <tr>
           <td><strong><?= e($def[0]) ?></strong><br><small><?= e($def[1]) ?></small></td>
-          <td style="text-align:center">&#10003;</td>
+          <td style="text-align:center"><i class="fa-solid fa-check" style="color:var(--success)" aria-hidden="true"></i><span class="sr-only">Allowed</span></td>
           <?php foreach (Permissions::ROLES as $role): ?>
           <td style="text-align:center">
             <input type="checkbox" name="perm[<?= e($role) ?>][]" value="<?= e($key) ?>" style="width:18px;height:18px"
@@ -70,15 +70,15 @@ require __DIR__ . '/includes/head.php';
         <?php endforeach; ?>
         <tr>
           <td><strong>Site Settings and People</strong><br><small>Settings, users and this screen — admin only, so no role can give itself admin rights</small></td>
-          <td style="text-align:center">&#10003;</td><td style="text-align:center">&mdash;</td><td style="text-align:center">&mdash;</td><td style="text-align:center">&mdash;</td>
+          <td style="text-align:center"><i class="fa-solid fa-check" style="color:var(--success)" aria-hidden="true"></i><span class="sr-only">Allowed</span></td><td style="text-align:center"><span aria-hidden="true" class="muted">&mdash;</span><span class="sr-only">Not allowed</span></td><td style="text-align:center"><span aria-hidden="true" class="muted">&mdash;</span><span class="sr-only">Not allowed</span></td><td style="text-align:center"><span aria-hidden="true" class="muted">&mdash;</span><span class="sr-only">Not allowed</span></td>
         </tr>
       </tbody>
     </table>
   </div>
   <div class="panel-body" style="display:flex;gap:12px;flex-wrap:wrap">
-    <button class="btn" type="submit">Save permissions</button>
+    <button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save permissions</button>
     <button class="btn ghost" type="submit" name="action" value="reset"
-            onclick="return confirm('Reset all permissions to the defaults?')">Reset to defaults</button>
+            onclick="return confirm('Reset all permissions to the defaults?')"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Reset to defaults</button>
   </div>
 </form>
 <?php require __DIR__ . '/includes/foot.php';

@@ -30,8 +30,8 @@ require __DIR__ . '/includes/head.php';
 <div class="page-head">
   <div><h1>Author details</h1><p>Profile &amp; published articles</p></div>
   <div style="display:flex;gap:8px">
-    <a class="btn ghost" href="reporters.php">&larr; Back</a>
-    <a class="btn" href="reporter-edit.php?id=<?= (int) $u['id'] ?>">Edit</a>
+    <a class="btn ghost" href="reporters.php"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Back</a>
+    <a class="btn" href="reporter-edit.php?id=<?= (int) $u['id'] ?>"><i class="fa-solid fa-pen" aria-hidden="true"></i>Edit</a>
   </div>
 </div>
 
@@ -57,7 +57,7 @@ require __DIR__ . '/includes/head.php';
       <?php if (!empty($u['bio'])): ?>
       <p style="text-align:left;font-size:var(--fs-md);line-height:1.6;color:var(--ink);margin-top:12px"><?= e($u['bio']) ?></p>
       <?php endif; ?>
-      <a class="btn ghost" style="margin-top:16px;width:100%;justify-content:center" href="<?= e(author_url((string) $u['username'])) ?>" target="_blank">View public profile &rarr;</a>
+      <a class="btn ghost" style="margin-top:16px;width:100%;justify-content:center" href="<?= e(author_url((string) $u['username'])) ?>" target="_blank">View public profile <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
     </div>
   </div>
 

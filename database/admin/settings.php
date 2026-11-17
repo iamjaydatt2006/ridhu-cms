@@ -270,7 +270,7 @@ require __DIR__ . '/includes/head.php';
           <span class="bimg" data-key="<?= e($key) ?>" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:2px">
             <img class="bimg-prev" src="<?= e(brand_asset($key, $imageDefaults[$key] ?? 'img/logo.webp')) ?>" alt="<?= e($label) ?>" title="<?= e($label) ?>" onerror="this.src='<?= e(asset($imageDefaults[$key] ?? 'img/logo.webp')) ?>'" style="max-height:46px;max-width:150px;background:<?= $key === 'brand_logo_light' ? 'var(--ink)' : '#f6f8fb' ?>;border:1px solid var(--bd,#e6e8ec);border-radius:0;padding:4px;object-fit:contain">
             <input type="file" name="<?= e($key) ?>" accept="image/png,image/jpeg,image/webp,image/gif,.ico" style="font:inherit;font-size:var(--fs-sm);font-weight:500">
-            <button type="button" class="bimg-remove btn btn-ghost" style="<?= $val === '' ? 'display:none' : '' ?>">Remove (use default)</button>
+            <button type="button" class="bimg-remove btn btn-ghost" style="<?= $val === '' ? 'display:none' : '' ?>"><i class="fa-solid fa-xmark" aria-hidden="true"></i>Remove (use default)</button>
             <span class="bimg-msg" style="font-size:var(--fs-xs);font-weight:600"><?= $val === '' ? '<span style="color:var(--muted);font-weight:500">default image</span>' : '' ?></span>
           </span>
         </label>
@@ -285,7 +285,7 @@ require __DIR__ . '/includes/head.php';
     </div>
   </div>
   <?php endforeach; ?>
-  <button class="btn" type="submit" style="padding:12px 32px">Save Settings</button>
+  <button class="btn" type="submit" style="padding:12px 32px"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save Settings</button>
 </form>
 
 <script>

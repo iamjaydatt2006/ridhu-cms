@@ -59,6 +59,8 @@ $nav = [
         ['pages.php',        'pages',       'Pages',         'fa-file-lines', $can('pages'), 0],
     ]],
 ];
+/* one icon per navigation group (sidebar rail tooltips, dashboard "All sections") */
+$navGroupIcons = ['main' => 'fa-house', 'news' => 'fa-newspaper', 'engagement' => 'fa-comments', 'assets' => 'fa-photo-film', 'people' => 'fa-users', 'settings' => 'fa-gear'];
 foreach ($nav as $k => [$label, $items]) {                     // drop items/groups the user can't see
     $nav[$k][1] = array_values(array_filter($items, static fn (array $i): bool => (bool) $i[4]));
     if ($nav[$k][1] === []) { unset($nav[$k]); }
@@ -144,7 +146,7 @@ foreach ($nav as $k => [, $items]) {
   <div class="t-actions">
     <a class="icon-btn" href="<?= e(base_url()) ?>" target="_blank" rel="noopener" aria-label="View site (opens in a new tab)" title="View site"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
     <?php if ($can('messages')): ?>
-    <a class="icon-btn t-notif" href="messages.php" aria-label="Messages<?= $unreadMsgN > 0 ? ', ' . (int) $unreadMsgN . ' unread' : '' ?>" title="Messages"><i class="fa-regular fa-envelope" aria-hidden="true"></i><?php if ($unreadMsgN > 0): ?><span class="dot-count" aria-hidden="true"><?= (int) $unreadMsgN ?></span><?php endif; ?></a>
+    <a class="icon-btn t-notif" href="messages.php" aria-label="Messages<?= $unreadMsgN > 0 ? ', ' . (int) $unreadMsgN . ' unread' : '' ?>" title="Messages"><i class="fa-solid fa-envelope" aria-hidden="true"></i><?php if ($unreadMsgN > 0): ?><span class="dot-count" aria-hidden="true"><?= (int) $unreadMsgN ?></span><?php endif; ?></a>
     <?php endif; ?>
     <div class="dd" data-dd>
       <button type="button" class="t-user" aria-haspopup="menu" aria-expanded="false" aria-controls="acctMenu">

@@ -67,7 +67,7 @@ $statusPill = static fn (string $s): string => match ($s) {
 $qs = static fn (array $extra): string => '?' . http_build_query(array_merge(['status' => $status, 'q' => $q, 'sort' => $sort, 'dir' => $dir], $extra));
 $sortTh = static function (string $col, string $label) use ($status, $q, $sort, $dir): string {
     $nextDir = ($sort === $col && $dir === 'asc') ? 'desc' : 'asc';
-    $arrow   = $sort === $col ? ($dir === 'asc' ? ' &#9650;' : ' &#9660;') : '';
+    $arrow   = $sort === $col ? ' <i class="fa-solid ' . ($dir === 'asc' ? 'fa-sort-up' : 'fa-sort-down') . '" aria-hidden="true"></i><span class="sr-only">' . ($dir === 'asc' ? '(ascending)' : '(descending)') . '</span>' : ' <i class="fa-solid fa-sort" aria-hidden="true" style="opacity:.35"></i>';
     $url     = '?' . http_build_query(['status' => $status, 'q' => $q, 'sort' => $col, 'dir' => $nextDir]);
     return '<a href="' . e($url) . '" style="color:inherit;text-decoration:none;white-space:nowrap">' . e($label) . $arrow . '</a>';
 };

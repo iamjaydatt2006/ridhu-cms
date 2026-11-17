@@ -134,7 +134,7 @@ require __DIR__ . '/includes/head.php';
         </div>
         <label style="display:flex;gap:8px;align-items:center;font-size:var(--fs-sm);font-weight:600"><input type="checkbox" name="is_active" <?= $form['is_active'] ? 'checked' : '' ?>> Active</label>
         <label style="display:flex;gap:8px;align-items:center;font-size:var(--fs-sm);font-weight:600"><input type="checkbox" name="show_in_menu" <?= $form['show_in_menu'] ? 'checked' : '' ?>> Show in menu</label>
-        <button class="btn" type="submit" style="justify-content:center"><?= $form['id'] ? 'Update Category' : 'Create Category' ?></button>
+        <button class="btn" type="submit" style="justify-content:center"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $form['id'] ? 'Update Category' : 'Create Category' ?></button>
         <?php if ($form['id']): ?><a href="categories.php" style="text-align:center;font-size:var(--fs-sm);color:var(--muted)">Cancel edit</a><?php endif; ?>
       </form>
     </div>
