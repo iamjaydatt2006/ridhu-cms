@@ -61,7 +61,7 @@ The repository ships configured for **Blue Tick News** ([blueticknews.com](https
 | Web server | Apache with `mod_rewrite` (`.htaccess` included) or Nginx; PHP's built-in server for development |
 | Front end | Plain HTML, CSS and JavaScript, with no framework and no bundler |
 | Editor | CKEditor 5 (vendored in `assets/vendor/ckeditor5`) |
-| Icons | Font Awesome Free 6.7.2 (admin, vendored in `assets/vendor/fontawesome`) |
+| Icons | Font Awesome Free 6.7.2, the one icon set for the whole CMS. Admin: self-hosted webfont in `assets/vendor/fontawesome`. Public site: the same glyphs inlined as SVG by `icon()` in `includes/helpers.php` (no font download) |
 | Fonts | Inter (Google Fonts) |
 | PHP extensions | `pdo_mysql`, `mbstring`, `openssl` (web push signing), `dom`/`libxml` (HTML sanitiser) |
 
