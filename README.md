@@ -1,0 +1,217 @@
+# Ridhu CMS
+
+Ridhu CMS is a news and content management system written in plain PHP 8 and MySQL, with no framework and no build step. It runs a full editorial website (home page, sections, articles, web stories, search, feeds) and a newsroom admin panel with roles, a review workflow, media library, ads, comments, contact messages and browser push notifications. A JSON API serves the same content to mobile apps.
+
+The repository ships configured for **Blue Tick News** ([blueticknews.com](https://blueticknews.com)). The site name, logo, colours and contact details all come from one file, [`config/brand.php`](config/brand.php), and can be overridden in *Admin → Site Settings*, so the same code can run any publication.
+
+![Home page](docs/screenshots/home.jpg)
+
+## Contents
+
+- [Features](#features)
+- [Technology stack](#technology-stack)
+- [Screenshots](#screenshots)
+- [Project structure](#project-structure)
+- [Installation](#installation)
+- [Configuration](#configuration)
+- [Development](#development)
+- [Deployment](#deployment)
+- [Security](#security)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Features
+
+**Public website**
+
+- Editorial home page: lead story, headline rows, "Just In" timeline, category blocks, numbered "Most Read" and a web stories rail
+- Category pages with sub-categories, tag pages, author pages and full-text search, all paginated
+- Article pages with byline, related stories, tags, share buttons, likes and moderated reader comments
+- Web Stories: a full-screen, swipeable photo story player and an index page
+- About, Contact (with a spam honeypot and rate limit), Advertise and legal pages, all editable in the admin
+- Breaking-news ticker and trending-topics bar
+- Ad placements (leaderboard, in-content, sidebar boxes, footer) with rotating multi-image ads
+- SEO: canonical URLs, Open Graph and Twitter cards, Schema.org JSON-LD, `sitemap.xml`, `news-sitemap.xml`, RSS (`/feed`, `/feed/{category}`) and IndexNow pings
+- Web push notifications (VAPID, implemented in PHP with no third-party service), PWA manifest and service worker
+- Responsive editorial layout, one stylesheet ([`assets/css/site.css`](assets/css/site.css)) built on design tokens; no shadows or gradients
+
+**Admin panel** (`/admin/`)
+
+- Dashboard: story, view, comment and message stats, a 14-day publishing chart, top categories, most read and a "needs attention" list
+- Articles: create, edit, schedule, trash; CKEditor 5 with image upload and resizing; several categories per story; tags; SEO fields; featured, trending and breaking flags
+- Review workflow: reporters submit, editors verify and publish
+- Categories (nested), tags (rename and merge), web story editor, static pages
+- Comments moderation, a contact-message inbox, and push notifications (automatic or manual sending)
+- Media library with drag-and-drop upload; ad management
+- Users and reporters, plus a per-role permissions matrix (admin, editor, reporter, author)
+- Site settings: branding colours and logos, contact details, social links, analytics IDs, YouTube / Live TV
+- Collapsible sidebar groups, an icon-only rail mode, compact tables and a fixed-width option, saved per browser
+- Self-hosted Font Awesome 6 icons; works on screens from 320px up
+
+**REST API** (`/api/v1/`): read endpoints for config, categories, home, articles, search, tags, web stories, videos, pages and ads, plus rate-limited write endpoints for views, likes, comments, contact and push subscriptions. See [API.md](API.md).
+
+**Installer**: [`install.php`](install.php) checks requirements, tests the database connection, imports the schema and sample content, writes `config/config.php` and creates the admin account.
+
+## Technology stack
+
+| Layer | Used |
+|---|---|
+| Language | PHP 8.1+ (`declare(strict_types=1)`, PSR-4 style autoloader for `App\` → `src/`) |
+| Database | MySQL 5.7+ / MariaDB 10.4+ via PDO (native prepared statements, utf8mb4) |
+| Web server | Apache with `mod_rewrite` (`.htaccess` included) or Nginx; PHP's built-in server for development |
+| Front end | Plain HTML, CSS and JavaScript, with no framework and no bundler |
+| Editor | CKEditor 5 (vendored in `assets/vendor/ckeditor5`) |
+| Icons | Font Awesome Free 6.7.2 (admin, vendored in `assets/vendor/fontawesome`) |
+| Fonts | Inter (Google Fonts) |
+| PHP extensions | `pdo_mysql`, `mbstring`, `openssl` (web push signing), `dom`/`libxml` (HTML sanitiser) |
+
+There is no Composer or npm dependency to install.
+
+## Screenshots
+
+| Admin dashboard | Push notifications |
+|---|---|
+| ![Admin dashboard](docs/screenshots/admin-dashboard.jpg) | ![Push notifications](docs/screenshots/admin-push.jpg) |
+
+| Article on a phone |
+|---|
+| <img src="docs/screenshots/article-mobile.jpg" alt="Article page on a phone" width="300"> |
+
+## Project structure
+
+```
+├── index.php, article.php, category.php, …   Public page controllers (one file per page type)
+├── router.php                                 Clean URLs for PHP's built-in dev server (Apache uses .htaccess)
+├── install.php                                Web installer
+├── api/index.php                              REST API v1 (see API.md)
+├── src/                                       Domain classes: Articles, Auth, Permissions, WebPush, Html (sanitiser), …
+│   └── Upgrade.php                            Idempotent schema upgrades, run on every request
+├── includes/
+│   ├── bootstrap.php                          Config, autoloader, DB, session, security headers
+│   ├── helpers.php                            Escaping, URLs, SEO, icons, pager, ads, share buttons
+│   └── partials/                              Header, footer, cards, comments, home sections
+├── database/
+│   ├── schema.sql                             Minimal schema + demo users
+│   ├── install.sql                            Full schema + sample content (used by install.php)
+│   ├── seed/                                  Extra sample content (JSON)
+│   └── admin/                                 Admin panel source; deploy it to /admin/
+├── config/
+│   ├── brand.php                              Publication identity (name, logo, colours, contact)
+│   └── config.sample.php                      Template for config/config.php (not committed)
+├── assets/
+│   ├── css/site.css                           Public design system
+│   ├── js/main.js, js/push.js                 Public interactions, push opt-in
+│   ├── img/                                   Logos, favicons, Open Graph image
+│   ├── uploads/                               Uploaded media (sample ad banners included)
+│   └── vendor/                                CKEditor 5, Font Awesome
+├── storage/cache/                             File cache (must be writable)
+└── docs/screenshots/                          README images
+```
+
+The admin panel code lives in `database/admin/` and expects to be served from `/admin/` (it includes `../includes/bootstrap.php`). Copy or symlink it there; see [Deployment](#deployment).
+
+## Installation
+
+**Requirements:** PHP 8.1 or newer with the extensions listed above, MySQL 5.7+ or MariaDB 10.4+, and Apache with `mod_rewrite` or Nginx.
+
+```bash
+git clone https://github.com/iamjaydatt2006/ridhu-cms.git
+cd ridhu-cms
+ln -s database/admin admin          # the admin panel is served from /admin/
+```
+
+### Option A: web installer
+
+1. Create an empty MySQL database and user.
+2. Point the web server at the project folder and open `https://your-site/install.php`.
+3. Enter the database details, site URL and an admin username and password.
+4. Delete `install.php` and `database/install.sql` from the server afterwards (the installer reminds you).
+
+The sample data's other user accounts are imported **locked** (their password hash is the placeholder `!disabled`). Set their passwords in *Admin → People*, or delete them.
+
+### Option B: manual
+
+```bash
+mysql -u root -p -e "CREATE DATABASE ridhu CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+mysql -u root -p ridhu < database/install.sql
+cp config/config.sample.php config/config.php    # then edit it (see below)
+```
+
+Then set the admin password with PHP's `password_hash()`:
+
+```bash
+php -r 'echo password_hash("choose-a-strong-password", PASSWORD_BCRYPT), "\n";'
+mysql -u root -p ridhu -e "UPDATE users SET password_hash='<paste hash>' WHERE username='admin'"
+```
+
+[INSTALL.md](INSTALL.md) covers Nginx and other details.
+
+## Configuration
+
+Ridhu CMS does not read environment variables or a `.env` file. Server-specific settings live in **`config/config.php`**, a PHP array copied from [`config/config.sample.php`](config/config.sample.php). It is listed in `.gitignore`; never commit it.
+
+| Key | Meaning |
+|---|---|
+| `db.host`, `db.port` | Database server (`127.0.0.1`, `3306`) |
+| `db.name`, `db.user`, `db.pass` | Database name and credentials |
+| `db.charset` | Keep `utf8mb4` |
+| `app.name` | Fallback site name |
+| `app.debug` | `true` only for local development. It is ignored on non-local hosts anyway |
+| `app.base_url` | Absolute site URL without a trailing slash; `''` auto-detects |
+| `app.timezone` | PHP and MySQL session time zone, e.g. `Asia/Kolkata` |
+| `app.locale` | Open Graph locale, e.g. `en_IN` |
+
+For local testing you can add `config/config.local.php` (also git-ignored). If it exists, it is loaded instead of `config.php`.
+
+**Publication identity** (name, domain, tagline, editor, contact details, brand colours, logos, social links) is set in [`config/brand.php`](config/brand.php). Any value can be overridden for a running site in *Admin → Site Settings*. Logos and favicons are in `assets/img/` or can be uploaded in Settings. Two static files are not generated: `.htaccess` (canonical host redirect) and `robots.txt` (sitemap URLs). Edit them by hand when the domain changes.
+
+**Runtime settings** stored in the database and edited in the admin include analytics IDs, site verification codes, the YouTube API key and channel, push mode, trending tags and the IndexNow key. VAPID keys for web push are generated automatically on first use.
+
+## Development
+
+```bash
+php -S 127.0.0.1:8099 router.php
+```
+
+Open http://127.0.0.1:8099 for the site and http://127.0.0.1:8099/admin/ for the admin panel. `router.php` reproduces the `.htaccess` clean URLs and blocks access to `src/`, `config/`, `database/` and dump files.
+
+Schema changes go in `src/Upgrade.php`, which runs idempotent migrations at bootstrap, so existing sites upgrade without manual SQL.
+
+Checks that CI runs and you can run locally:
+
+```bash
+git ls-files -z '*.php' | xargs -0 -n1 php -l > /dev/null && echo "PHP OK"
+git ls-files '*.js' ':!assets/vendor/**' | xargs -n1 node --check && echo "JS OK"
+```
+
+## Deployment
+
+1. Upload the project to the web root, **without** `config/config.php` from your machine.
+2. Make the admin available at `/admin/`: upload `database/admin/` to `admin/` in the web root, or create a symlink there.
+3. Create `config/config.php` on the server with production credentials, and `app.debug => false`.
+4. Make `storage/cache/` and `assets/uploads/` writable by the web server.
+5. Apache: the bundled `.htaccess` provides clean URLs, the canonical-host redirect, security headers and blocks for `src/`, `includes/`, `database/`, `config/` and `storage/`. For Nginx, use the rules in [INSTALL.md](INSTALL.md).
+6. Serve the site over HTTPS. Web push and secure session cookies require it, and HSTS is sent automatically on HTTPS.
+7. Remove `install.php` and `database/install.sql` once the site is installed.
+
+## Security
+
+- **SQL:** all database access goes through PDO prepared statements with native binding.
+- **Passwords:** bcrypt (`password_hash`), rehashed automatically when the cost changes.
+- **Logins:** brute-force throttling via the `login_attempts` table.
+- **Sessions:** HTTP-only, `SameSite=Lax`, `Secure` on HTTPS, regenerated on login.
+- **CSRF:** a token on every state-changing form and AJAX request.
+- **Editor HTML:** cleaned by `App\Html` (allow-listed tags, attributes and embed providers) before display.
+- **Security headers:** Content-Security-Policy, X-Frame-Options, Referrer-Policy, Permissions-Policy and X-Content-Type-Options from `includes/bootstrap.php`.
+- **Errors:** debug output is never shown on non-local hosts, and errors are logged instead.
+- **Spam:** honeypot fields and rate limits on contact, comment and API write endpoints.
+
+Keep `config/config.php`, database dumps and `storage/` out of version control and out of the public web root's reach (the bundled rules deny them). To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## Contributing
+
+Bug reports and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. Changes are tracked in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+No open-source license has been chosen yet, so all rights are reserved by the author. You may read the code on GitHub, but copying, modifying or redistributing it requires the owner's permission. A license file will be added if that changes.

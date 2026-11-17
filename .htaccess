@@ -1,0 +1,108 @@
+# ============================================================================
+#  Blue Tick News — Apache config: clean URLs, security headers, hardening.
+# ============================================================================
+
+# ---- Default document: PHP first ----
+DirectoryIndex index.php index.html
+
+# ---- No directory listings ----
+Options -Indexes
+
+# ---- Security response headers ----
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+</IfModule>
+
+# ---- Block source, data and dotfiles from the web ----
+<FilesMatch "(^\.|\.(sql|md|lock|dist|log|ini|sample|sh|bak|env)$|composer\.json)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# ---- Custom error page ----
+ErrorDocument 404 /404.php
+
+# ---- Clean URLs ----
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # --- One canonical address: https://blueticknews.com (no www, no plain http) ---
+  # Skipped on localhost so local testing keeps working.
+  RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
+  RewriteRule ^ https://%1%{REQUEST_URI} [R=301,L,NE]
+  RewriteCond %{HTTPS} off
+  RewriteCond %{HTTP:X-Forwarded-Proto} !https
+  RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L,NE]
+  # If the site lives in a subfolder, set this to "/subfolder/".
+  # RewriteBase /
+
+  # --- Never serve hidden folders (.git …) or internal code/data folders ---
+  RewriteRule (^|/)\.(?!well-known/) - [F,L]
+  RewriteRule ^(src|includes|database|config|storage)(/|$) - [F,L]
+  RewriteRule ^(_diag\.php|ok\.txt|lcj|.*\.sql)$ - [F,L]
+
+  # IndexNow key file: /{key}.txt (answered only when it matches the saved key — see indexnow-key.php)
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^([A-Za-z0-9\-]{8,128})\.txt$ indexnow-key.php?k=$1 [L]
+
+  # Dynamic XML sitemap
+  RewriteRule ^sitemap\.xml$ sitemap.php [L]
+  RewriteRule ^news-sitemap\.xml$ news-sitemap.php [L]
+  RewriteRule ^(feed|rss|rss\.xml|feed\.xml)/?$ feed.php [L]
+  RewriteRule ^feed/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ feed.php?category=$1 [L,QSA]
+
+  # /article/{slug}
+  RewriteRule ^article/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ article.php?slug=$1 [L,QSA]
+
+  # /web-story (index grid), /web-stories (alias), and /web-story/{slug} (viewer)
+  RewriteRule ^web-stor(y|ies)/?$ web-stories.php [L,QSA]
+  RewriteRule ^web-story/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-story.php?slug=$1 [L,QSA]
+
+  # App REST API: /api/v1/… -> api/index.php
+  RewriteRule ^api/v1/?(.*)$ api/index.php?route=$1 [L,QSA]
+
+  # /tag/{slug}
+  RewriteRule ^tag/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ tag.php?slug=$1 [L,QSA]
+
+  # /category/{slug}
+  RewriteRule ^category/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ category.php?slug=$1 [L,QSA]
+
+  # /author/{username}
+  RewriteRule ^author/([A-Za-z0-9][A-Za-z0-9_.-]*)/?$ author.php?author=$1 [L,QSA]
+
+  # /search
+  RewriteRule ^search/?$ search.php [L,QSA]
+
+  # /team page was removed — send old links to About Us
+  RewriteRule ^team(\.php)?/?$ /about-us.php [R=301,L]
+</IfModule>
+
+# ---- Long-cache static assets ----
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/css "access plus 1 year"
+  ExpiresByType application/javascript "access plus 1 year"
+  ExpiresByType image/svg+xml "access plus 30 days"
+  ExpiresByType image/png "access plus 30 days"
+  ExpiresByType image/jpeg "access plus 30 days"
+  ExpiresByType image/webp "access plus 30 days"
+  ExpiresByType image/x-icon "access plus 30 days"
+</IfModule>
+
+# ---- Gzip / text compression (speed) ----
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/plain text/css text/xml
+  AddOutputFilterByType DEFLATE application/javascript application/json
+  AddOutputFilterByType DEFLATE application/xml application/rss+xml image/svg+xml
+</IfModule>
+

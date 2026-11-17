@@ -1,0 +1,43 @@
+# Contributing to Ridhu CMS
+
+Thanks for helping. This project is plain PHP 8.1+, MySQL and vanilla JavaScript, so a PHP install and a database are all you need.
+
+## Getting set up
+
+1. Fork and clone the repository.
+2. Create a database, import `database/install.sql`, and copy `config/config.sample.php` to `config/config.local.php` with your local credentials and `'debug' => true`.
+3. Link the admin panel: `ln -s database/admin admin`.
+4. Run `php -S 127.0.0.1:8099 router.php`.
+
+## Making a change
+
+- Branch from `main` (`git switch -c fix/short-description`).
+- Follow the existing style: `declare(strict_types=1)`, 4-space indentation in PHP, 2 spaces in CSS and JS (see `.editorconfig`).
+- **Output:** escape every value with `e()`.
+- **Database:** use `App\Database` with bound parameters; never concatenate input into SQL.
+- **Forms:** every state-changing form or request needs `csrf_field()` / `csrf_check()`.
+- **Schema changes:** put them in `src/Upgrade.php` as an idempotent step, not as SQL you run by hand.
+- **Styles:**
+  - Public site: `assets/css/site.css`, using the tokens in §1 of that file.
+  - Admin panel: `database/admin/admin.css`.
+  - Keep the plain style: no shadows, gradients or decorative radii.
+- **Icons:**
+  - Public site: `icon('name')` from `includes/helpers.php`.
+  - Admin panel: Font Awesome classes (`fa-solid fa-…`).
+  - Don't use emoji as icons.
+- Check the affected pages at phone (≈390px) and desktop widths.
+
+## Before opening a pull request
+
+```bash
+git ls-files -z '*.php' | xargs -0 -n1 php -l > /dev/null && echo "PHP OK"
+git ls-files '*.js' ':!assets/vendor/**' | xargs -n1 node --check && echo "JS OK"
+```
+
+- Never commit `config/config.php`, `config/config.local.php`, database dumps, `.env` files, keys or personal data. CI fails if any of these are tracked.
+- Add a line to `CHANGELOG.md` under **Unreleased** for user-visible changes.
+- Fill in the pull request template.
+
+## Reporting bugs
+
+Use the issue templates. Leave credentials and server paths out of public issues. Security problems go through [SECURITY.md](SECURITY.md).

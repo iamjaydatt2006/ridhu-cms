@@ -1,0 +1,977 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+/**
+ * One-time data fixes applied to an existing database on the first request after
+ * deploy. Each step is guarded by a settings flag so it runs exactly once.
+ */
+final class Upgrade
+{
+    public static function run(): void
+    {
+        try {
+            if (Settings::get('upgrade_brand_contact_v1') === null) {
+                self::applyContactDetails();
+                Settings::set('upgrade_brand_contact_v1', date('c'));
+            }
+            if (Settings::get('upgrade_live_tv_v3') === null) {
+                // Live TV = our own channel. A manual live/video ID would override it, so clear the
+                // leftover third-party video (News18); set a new one in Admin → Live TV when going live.
+                Settings::set('youtube_channel_id', 'https://www.youtube.com/@mahekasansar');
+                Settings::set('youtube_live_id', '');
+                foreach (glob(APP_ROOT . '/storage/cache/yt_*.cache') ?: [] as $f) {
+                    @unlink($f);
+                }
+                Settings::set('upgrade_live_tv_v3', date('c'));
+            }
+            if (Settings::get('logo_theme_2026_09') === null) {
+                // Black + red palette of the logo; category badges follow the brand colour.
+                Settings::setMany(['brand_color' => '#e00000', 'button_color' => '#e00000', 'icon_color' => '#e4121b']);
+                Database::execute("UPDATE categories SET color = '#e00000'");
+                Database::execute(
+                    "UPDATE advertisements SET image = REPLACE(REPLACE(REPLACE(image,
+                        'mahekasansar-ad-wide-1.jpg', 'mahekasansar-ad-wide-1-v2.jpg'),
+                        'mahekasansar-ad-wide-2.jpg', 'mahekasansar-ad-wide-2-v2.jpg'),
+                        'mahekasansar-ad-box.jpg', 'mahekasansar-ad-box-v2.jpg')"
+                );
+                foreach (glob(APP_ROOT . '/storage/cache/home_*.cache') ?: [] as $f) {
+                    @unlink($f);
+                }
+                Settings::set('logo_theme_2026_09', date('c'));
+            }
+            if (Settings::get('hindi_content_2026_09') === null && is_file(APP_ROOT . '/database/seed/hindi-content-2026-09.json')) {
+                self::applyHindiContent(APP_ROOT . '/database/seed/hindi-content-2026-09.json');
+                Settings::set('hindi_content_2026_09', date('c'));
+            }
+            if (Settings::get('house_ads_2026_09') === null && is_file(APP_ROOT . '/assets/uploads/ads/mahekasansar-ad-box-v3.jpg')) {
+                self::houseAds();
+                Settings::set('house_ads_2026_09', date('c'));
+            }
+            if (Settings::get('seed_news_2026_09') === null && is_file(APP_ROOT . '/database/seed/news-2026-09.json')) {
+                self::seedArticles(APP_ROOT . '/database/seed/news-2026-09.json');
+                Settings::set('seed_news_2026_09', date('c'));
+            }
+            if (Settings::get('seed_webstories_2026_09') === null && is_file(APP_ROOT . '/database/seed/webstories-2026-09.json')) {
+                self::replaceWebStories(APP_ROOT . '/database/seed/webstories-2026-09.json');
+                Settings::set('seed_webstories_2026_09', date('c'));
+            }
+            if (Settings::get('house_ads_v3_2026_10') === null) {
+                // New Maheka Sansar "advertise with us" banners (the old ones showed the previous brand and number).
+                foreach (['wide-1', 'wide-2', 'box'] as $n) {
+                    Database::execute(
+                        'UPDATE advertisements SET image = REPLACE(REPLACE(image, :v2, :new2), :v1, :new1)',
+                        [':v2' => "mahekasansar-ad-$n-v2.jpg", ':new2' => "mahekasansar-ad-$n-v3.jpg",
+                         ':v1' => "mahekasansar-ad-$n.jpg", ':new1' => "mahekasansar-ad-$n-v3.jpg"]
+                    );
+                }
+                foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+                    @unlink($f);
+                }
+                Settings::set('house_ads_v3_2026_10', date('c'));
+            }
+            if (Settings::get('ads_variety_2026_10') === null) {
+                // Give every slot its own banner pair, so ads stacked on a page never look the same.
+                $ad = static fn (string $n): string => '/assets/uploads/ads/mahekasansar-ad-' . $n . '.jpg';
+                foreach ([
+                    'header_leaderboard' => [$ad('wide-1-v3'), $ad('wide-2-v3')],
+                    'below_hero'         => [$ad('wide-4'), $ad('wide-3')],
+                    'home_mid_1'         => [$ad('wide-3'), $ad('wide-1-v3')],
+                    'home_mid_2'         => [$ad('wide-2-v3'), $ad('wide-4')],
+                    'home_mid_3'         => [$ad('wide-3'), $ad('wide-4')],
+                    'footer'             => [$ad('wide-2-v3'), $ad('wide-1-v3')],
+                    'sidebar_300x250'    => [$ad('box-v3'), $ad('box-2')],
+                ] as $placement => $images) {
+                    // Only our own house banners are swapped — a paid ad in a slot is left alone.
+                    Database::execute(
+                        "UPDATE advertisements SET image = :img WHERE placement = :p AND image LIKE '%mahekasansar-ad-%'",
+                        [':img' => implode("\n", $images), ':p' => $placement]
+                    );
+                }
+                foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+                    @unlink($f);
+                }
+                Settings::set('ads_variety_2026_10', date('c'));
+            }
+            if (Settings::get('hindi_menu_2026_10') === null) {
+                // Menu in Hindi: rename the bundled categories (only ones still carrying their English name).
+                foreach ([
+                    'India' => 'देश',
+                    'World' => 'दुनिया',
+                    'Sports' => 'खेल',
+                    'Entertainment' => 'मनोरंजन',
+                    'Technology' => 'टेक्नोलॉजी',
+                    'Photos' => 'फोटो',
+                    'Lifestyle' => 'लाइफस्टाइल',
+                    'Health' => 'सेहत',
+                    'Business' => 'बिज़नेस',
+                    'Explainer' => 'एक्सप्लेनर',
+                    'City' => 'शहर',
+                    'Politics' => 'राजनीति',
+                    'Viral' => 'वायरल',
+                    'Opinion' => 'विचार',
+                    'Elections' => 'चुनाव',
+                    'Auto' => 'ऑटो',
+                    'Education & Career' => 'शिक्षा-करियर',
+                    'Movie Reviews' => 'मूवी रिव्यू',
+                ] as $en => $hi) {
+                    Database::execute('UPDATE categories SET name = :hi WHERE name = :en', [':hi' => $hi, ':en' => $en]);
+                }
+                foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+                    @unlink($f);
+                }
+                Settings::set('hindi_menu_2026_10', date('c'));
+            }
+            if (Settings::get('theme_black_red_2026_10') === null) {
+                // Theme: navy → black, gold → red (only colours still on the old navy/gold defaults).
+                $navy = ['', '#0c1f4a'];
+                foreach (['brand_color' => '#e00000', 'button_color' => '#e00000'] as $k => $v) {
+                    if (in_array(strtolower((string) Settings::get($k, '')), $navy, true)) {
+                        Settings::set($k, $v);
+                    }
+                }
+                if (in_array(strtolower((string) Settings::get('icon_color', '')), ['', '#a97c0f'], true)) {
+                    Settings::set('icon_color', '#d7141a');
+                }
+                Database::execute("UPDATE categories SET color = '#e00000' WHERE LOWER(color) = '#0c1f4a'");
+                foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+                    @unlink($f);
+                }
+                Settings::set('theme_black_red_2026_10', date('c'));
+            }
+            if (Settings::get('pages_v2_2026_10') === null && is_file(APP_ROOT . '/database/seed/pages-2026-10.json')) {
+                // Fuller About / Contact / Advertise / policy pages — only where the text is still the original.
+                $pages = json_decode((string) file_get_contents(APP_ROOT . '/database/seed/pages-2026-10.json'), true) ?: [];
+                foreach ($pages as $slug => $p) {
+                    $cur = Pages::bySlug((string) $slug);
+                    if ($cur === null) {
+                        continue;
+                    }
+                    $body = trim((string) ($cur['body'] ?? ''));
+                    if ($body === '' || in_array(md5($body), (array) ($p['replace_if_md5'] ?? []), true)) {
+                        Pages::save((string) $slug, ['title' => $p['title'], 'meta_desc' => $p['meta_desc'], 'body' => $p['body']]);
+                    }
+                }
+                Settings::set('pages_v2_2026_10', date('c'));
+            }
+            if (Settings::get('seed_news_2026_10') === null && is_file(APP_ROOT . '/database/seed/news-2026-10.json')) {
+                // Latest stories (5 per category) researched from reputable sources, with WebP card images.
+                self::seedArticles(APP_ROOT . '/database/seed/news-2026-10.json');
+                Settings::set('seed_news_2026_10', date('c'));
+            }
+            if (Settings::get('tags_sync_2026_10') === null) {
+                Tags::syncAll();   // build the tag list from the Tags field of existing stories
+                Settings::set('tags_sync_2026_10', date('c'));
+            }
+            if (Settings::get('brand_logo_2026_10') === null) {
+                // Uploaded logo/favicon were the old brand — fall back to the bundled Maheka Sansar files.
+                Settings::setMany(['brand_logo' => '', 'brand_logo_light' => '', 'brand_favicon' => '']);
+                Settings::set('brand_logo_2026_10', date('c'));
+            }
+            if (Settings::get('rebrand_mahekasansar_2026_10') === null) {
+                self::rebrandMahekaSansar();
+                Settings::set('rebrand_mahekasansar_2026_10', date('c'));
+            }
+            if (Settings::get('contact_mahekasansar_2026_10') === null) {
+                // Jodhpur office, new phone and chief editor (config/brand.php) over the old saved values.
+                self::applyContactDetails();
+                foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+                    @unlink($f);
+                }
+                Settings::set('contact_mahekasansar_2026_10', date('c'));
+            }
+            if (Settings::get('prgi_clear_2026_10') === null) {
+                // The saved PRGI number belonged to the old brand — hide it until Maheka Sansar's is added.
+                if (trim((string) Settings::raw('prgi_reg_no')) === 'DLHIN/26/A7850') {
+                    Settings::set('prgi_reg_no', '');
+                }
+                foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+                    @unlink($f);
+                }
+                Settings::set('prgi_clear_2026_10', date('c'));
+            }
+            if (Settings::get('categories_v2_2026_10') === null) {
+                self::applyCategoryList();
+                foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+                    @unlink($f);
+                }
+                Settings::set('categories_v2_2026_10', date('c'));
+            }
+            if (Settings::get('categories_v3_2026_10') === null) {
+                // राजस्थान, उत्तर प्रदेश, गुजरात, दिल्ली, महाराष्ट्र, उत्तराखंड move out of राज्य into the menu bar
+                self::applyCategoryList();
+                foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+                    @unlink($f);
+                }
+                Settings::set('categories_v3_2026_10', date('c'));
+            }
+            if (Settings::get('theme_logo_colors_2026_10') === null) {
+                // Only the logo's colours: globe blue for brand/buttons, ring green for icons.
+                // Values an admin picked by hand (anything but the old defaults) are kept.
+                $old = static fn (string $k, array $defaults): bool =>
+                    in_array(strtolower(trim((string) Settings::raw($k))), $defaults, true);
+                foreach (['brand_color', 'button_color'] as $k) {
+                    if ($old($k, ['', '#e00000', '#0c1f4a', '#111111'])) {
+                        Settings::set($k, '#0b4fb3');
+                    }
+                }
+                if ($old('icon_color', ['', '#e4121b', '#d7141a', '#a97c0f'])) {
+                    Settings::set('icon_color', '#3a9a14');
+                }
+                Database::execute("UPDATE categories SET color = '#0b4fb3' WHERE LOWER(color) IN ('#e00000', '#d11a2a', '#0c1f4a')");
+                foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+                    @unlink($f);
+                }
+                Settings::set('theme_logo_colors_2026_10', date('c'));
+            }
+            if (Settings::get('house_ads_v4_2026_10') === null) {
+                // House banners redrawn in the logo colours (blue / green / black) with the new masthead.
+                foreach ([
+                    'wide-1-v3' => 'wide-1-v4', 'wide-2-v3' => 'wide-2-v4', 'wide-3' => 'wide-3-v4',
+                    'wide-4' => 'wide-4-v4', 'box-v3' => 'box-1-v4', 'box-2' => 'box-2-v4',
+                ] as $old => $new) {
+                    Database::execute(
+                        'UPDATE advertisements SET image = REPLACE(image, :o, :n)',
+                        [':o' => "/mahekasansar-ad-$old.jpg", ':n' => "/mahekasansar-ad-$new.jpg"]
+                    );
+                }
+                foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+                    @unlink($f);
+                }
+                Settings::set('house_ads_v4_2026_10', date('c'));
+            }
+            if (Settings::get('seed_news_2026_10_19') === null && is_file(APP_ROOT . '/database/seed/news-2026-10-19.json')) {
+                // 5 latest stories per category, written in Hindi from the day's RSS, each with its photo.
+                self::seedArticles(APP_ROOT . '/database/seed/news-2026-10-19.json');
+                Settings::set('seed_news_2026_10_19', date('c'));
+            }
+            if (Settings::get('seed_webstories_2026_10_19') === null && is_file(APP_ROOT . '/database/seed/webstories-2026-10-19.json')) {
+                // 10 web stories built from the same day's news; each slide links to the full story.
+                self::replaceWebStories(APP_ROOT . '/database/seed/webstories-2026-10-19.json');
+                Settings::set('seed_webstories_2026_10_19', date('c'));
+            }
+            if (Settings::get('og_image_fix_2026_10') === null) {
+                // A share image pinned to the old domain's og-cover breaks link previews — fall back to the bundled one.
+                if (preg_match('#^https?://(www\.)?(mahekasansar\.com|newsspeaks\.in)/assets/img/og-cover\.jpg$#i', (string) Settings::raw('og_default_image'))) {
+                    Settings::set('og_default_image', '');
+                }
+                Settings::set('og_image_fix_2026_10', date('c'));
+            }
+            // Actress photo stories (free-licence Wikimedia Commons photos) arrive in batches —
+            // each webstories-actresses-N.json loads once, after the stories already live.
+            foreach (glob(APP_ROOT . '/database/seed/webstories-actresses-*.json') ?: [] as $file) {
+                $flag = 'seed_' . basename($file, '.json');
+                if (Settings::get($flag) === null) {
+                    self::replaceWebStories($file, false);
+                    Settings::set($flag, date('c'));
+                }
+            }
+            // Keep this step last: it also cleans up anything the older steps above seeded.
+            if (Settings::get('rebrand_gaurkiaavaj_2026_10') === null) {
+                self::replaceBrandText([
+                    'mahekasansar.com' => 'bharatvistaar.com',
+                    'Maheka Sansar'    => 'Bharat Vistaar',
+                    'MAHEKA SANSAR'    => 'BHARAT VISTAAR',
+                    'महका संसार'         => 'भारत विस्तार',
+                ]);
+                Settings::set('rebrand_gaurkiaavaj_2026_10', date('c'));
+            }
+            if (Settings::get('contact_gaurkiaavaj_2026_10') === null) {
+                self::applyBrandContact();
+                Settings::set('contact_gaurkiaavaj_2026_10', date('c'));
+            }
+            if (Settings::get('categories_gaurkiaavaj_2026_10') === null) {
+                self::applyBrandCategories();
+                Settings::set('categories_gaurkiaavaj_2026_10', date('c'));
+            }
+            if (Settings::get('ad_links_relative_2026_10') === null) {
+                // House-ad banners link to this site's own advertise page, so they work on any host (local, staging, live).
+                Database::execute("UPDATE advertisements SET target_url = '/advertise.php' WHERE target_url LIKE '%/advertise.php'");
+                Settings::set('ad_links_relative_2026_10', date('c'));
+            }
+            if (Settings::get('theme_logo_exact_2026_10') === null) {
+                // The logo's own red and blue (config/brand.php): red menu bar and icons, blue links and buttons.
+                // A colour an admin picked by hand (anything but the previous defaults) is kept.
+                $blues = ['', '#0b4fb3', '#e00000'];
+                foreach (['brand_color' => $blues, 'button_color' => $blues, 'icon_color' => ['', '#3a9a14', '#e4121b'], 'menu_bar_color' => ['', '#111316']] as $k => $old) {
+                    if (in_array(strtolower(trim((string) Settings::raw($k))), $old, true)) {
+                        Settings::set($k, Settings::brand($k));
+                    }
+                }
+                Database::execute(
+                    "UPDATE categories SET color = :c WHERE LOWER(color) IN ('#0b4fb3', '#e00000', '#d11a2a')",
+                    [':c' => Settings::brand('brand_color')]
+                );
+                foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+                    @unlink($f);
+                }
+                Settings::set('theme_logo_exact_2026_10', date('c'));
+            }
+            if (Settings::get('assets_gaurkiaavaj_2026_10') === null) {
+                // House-ad files carry the new name; the previous brand's YouTube channel is cleared until Bharat Vistaar's is added.
+                Database::execute("UPDATE advertisements SET image = REPLACE(image, 'mahekasansar-ad-', 'gaurkiaavaj-ad-')");
+                foreach (['youtube_channel_id', 'youtube_live_id', 'social_youtube'] as $k) {
+                    if (stripos((string) Settings::raw($k), 'mahekasansar') !== false) {
+                        Settings::set($k, '');
+                    }
+                }
+                foreach (glob(APP_ROOT . '/storage/cache/*') ?: [] as $f) {
+                    if (is_file($f) && basename($f) !== '.htaccess') {
+                        @unlink($f);
+                    }
+                }
+                Settings::set('assets_gaurkiaavaj_2026_10', date('c'));
+            }
+            // The step names above are history keys (they make each step run once on a database that
+            // already ran it) — leave them. This one turns a database that still carries the previous
+            // brand into Bharat Vistaar (superseded by rebrand_blueticknews_2026_11 below).
+            if (Settings::get('rebrand_bharatvistaar_2026_10') === null) {
+                self::applyBharatVistaarBrand();
+                Settings::set('rebrand_bharatvistaar_2026_10', date('c'));
+            }
+            if (Settings::get('indexnow_2026_10') === null) {
+                // IndexNow (Bing / Yandex ping on publish): on by default, with its own key
+                if (Settings::raw('indexnow_enabled') === null) {
+                    Settings::set('indexnow_enabled', '1');
+                }
+                IndexNow::key();
+                Settings::set('indexnow_2026_10', date('c'));
+            }
+            if (Settings::get('avatars_2026_10') === null) {
+                // Author photos that point to another site's image, or to an upload that no longer exists, would show
+                // someone else's logo or a broken picture. Those authors fall back to their initial.
+                foreach (Database::select("SELECT id, avatar FROM users WHERE avatar IS NOT NULL AND avatar <> ''") as $u) {
+                    $av  = (string) $u['avatar'];
+                    $bad = false;
+                    if (preg_match('#^https?://#i', $av)) {
+                        $bad = (bool) preg_match('#agendapost\.com|gaurkiaavaj|mahekasansar|newsspeaks#i', $av);
+                    } elseif (str_starts_with($av, '/assets/uploads/') || str_starts_with($av, 'assets/uploads/')) {
+                        $bad = !is_file(APP_ROOT . '/' . ltrim($av, '/'));
+                    }
+                    if ($bad) {
+                        Database::execute("UPDATE users SET avatar = '' WHERE id = :id", [':id' => $u['id']]);
+                    }
+                }
+                Settings::set('avatars_2026_10', date('c'));
+            }
+            // Bharat Vistaar → Blue Tick News. Keep this step last: it also cleans up anything the older steps above seeded.
+            if (Settings::get('rebrand_blueticknews_2026_11') === null) {
+                self::applyBlueTickNewsBrand();
+                Settings::set('rebrand_blueticknews_2026_11', date('c'));
+            }
+            if (Settings::get('contact_blueticknews_2026_11') === null) {
+                // The inbox name now matches the new brand too (config/brand.php).
+                self::replaceBrandText(['bharatvistaarnews@gmail.com' => 'blueticknews@gmail.com']);
+                Settings::setMany([
+                    'contact_email'         => Settings::brand('contact_email'),
+                    'contact_ads_email'     => Settings::brand('contact_ads_email'),
+                    'contact_general_email' => Settings::brand('contact_general_email'),
+                    'editorial_email'       => Settings::brand('editorial_email'),
+                ]);
+                Settings::set('contact_blueticknews_2026_11', date('c'));
+            }
+            if (Settings::get('seed_news_2026_11') === null && is_file(APP_ROOT . '/database/seed/news-blueticknews-2026-11.json')) {
+                // 5 stories per category (research + original write-up), each with a free-licence photo.
+                self::seedArticles(APP_ROOT . '/database/seed/news-blueticknews-2026-11.json');
+                Settings::set('seed_news_2026_11', date('c'));
+            }
+            if (Settings::get('local_agra_2026_11') === null) {
+                // Blue Tick News is Agra's own portal: a city category up front (same slot the previous
+                // brand's home town used), plus tagline / meta description / address that say so.
+                if (Database::selectOne("SELECT id FROM categories WHERE slug = 'agra'") === null) {
+                    Database::execute(
+                        "INSERT INTO categories (parent_id, name, slug, description, color, position, is_active, show_in_menu, meta_title, meta_desc)
+                         VALUES (NULL, 'आगरा', 'agra', 'आगरा शहर की खबरें — प्रशासन, नगर निगम, ट्रैफ़िक और स्थानीय मुद्दे।', :c, 3, 1, 1,
+                                 'आगरा समाचार', 'आगरा की ताज़ा खबरें — शहर, प्रशासन, ट्रैफ़िक, अपराध और स्थानीय मुद्दे।')",
+                        [':c' => Settings::brand('brand_color')]
+                    );
+                }
+                Settings::setMany([
+                    'site_tagline'       => 'आगरा की खबरों पर भरोसे की पहचान',
+                    'default_meta_desc'  => 'आगरा और उत्तर प्रदेश की ताज़ा खबरें — राजनीति, बिज़नेस, खेल, मनोरंजन, टेक्नोलॉजी और शिक्षा के साथ देश-दुनिया की बड़ी खबरें।',
+                    'footer_about'       => '{{site_name}} आगरा का अपना समाचार पोर्टल है, जो शहर, उत्तर प्रदेश और देश-दुनिया की हर बड़ी खबर आप तक पहुंचाता है — तेज़, निष्पक्ष और भरोसेमंद।',
+                    'contact_address'    => 'आगरा, उत्तर प्रदेश',
+                ]);
+                foreach (glob(APP_ROOT . '/storage/cache/*') ?: [] as $f) {
+                    if (is_file($f) && basename($f) !== '.htaccess') {
+                        @unlink($f);
+                    }
+                }
+                Settings::set('local_agra_2026_11', date('c'));
+            }
+        } catch (\Throwable $e) {
+            error_log('[Upgrade] ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Previous brand → Bharat Vistaar in an existing database: names, domain, e-mails, social links,
+     * colours and house-ad files; the old phone numbers, address and timings are dropped, and so is the
+     * old Google Ads tag. A colour or link an admin set by hand is kept. Users' login e-mails are left alone.
+     */
+    private static function applyBharatVistaarBrand(): void
+    {
+        self::replaceBrandText([
+            // contact details that were not Bharat Vistaar's — removed (longest first)
+            '<p><strong>Address:</strong> Gaur Ki Aavaj, Sultanpur (U.P) 228119.</p>' => '',
+            'Sultanpur (U.P) 228119'     => '',
+            '9005087003, 9161640328'     => '',
+            '9005087003'                 => '',
+            '9161640328'                 => '',
+            'Mon- Sat, 09:00am-06:00pm'  => '',
+            'AW-18265538787'             => '',   // old Google Ads tag
+            // identity
+            'gaurkiaavaj@gmail.com'      => 'bharatvistaarnews@gmail.com',
+            'brijeshgaur1007@gmail.com'  => 'bharatvistaarnews@gmail.com',
+            'gaurkiaavaj.in'             => 'bharatvistaar.com',
+            'GAUR KI AAVAJ'              => 'BHARAT VISTAAR',
+            'Gaur Ki Aavaj'              => 'Bharat Vistaar',
+            'GaurKiAavaj'                => 'BharatVistaar',
+            'News Speaks'                => 'Bharat Vistaar',
+            'गौर की आवाज़'                 => 'भारत विस्तार',
+            'गौर की आवाज'                  => 'भारत विस्तार',
+        ]);
+        // social links: the previous brand's profiles give way to Bharat Vistaar's (config/brand.php)
+        foreach (['social_facebook', 'social_x', 'social_instagram', 'social_youtube', 'social_whatsapp'] as $k) {
+            $cur = trim((string) Settings::raw($k));
+            if ($cur === '' || $cur === '#' || stripos($cur, 'gaurkiaavaj') !== false) {
+                Settings::set($k, Settings::brand($k));
+            }
+        }
+        // colours: only the previous defaults are replaced
+        $previous = ['', '#0a33f0', '#0b4fb3', '#e5050a', '#e4121b', '#3a9a14', '#111316', '#111111'];
+        foreach (['brand_color', 'button_color', 'icon_color', 'menu_bar_color'] as $k) {
+            if (in_array(strtolower(trim((string) Settings::raw($k))), $previous, true)) {
+                Settings::set($k, Settings::brand($k));
+            }
+        }
+        Database::execute(
+            "UPDATE categories SET color = :c WHERE LOWER(color) IN ('#0a33f0', '#0b4fb3', '#e5050a')",
+            [':c' => Settings::brand('brand_color')]
+        );
+        // house-ad banners were redrawn for Bharat Vistaar under new file names
+        Database::execute("UPDATE advertisements SET image = REPLACE(image, 'gaurkiaavaj-ad-', 'bharatvistaar-ad-')");
+        // people: names / bios / designations only (login e-mails stay as they are)
+        foreach (['name', 'designation', 'bio'] as $col) {
+            Database::execute(
+                "UPDATE users SET `$col` = REPLACE(REPLACE(`$col`, 'Gaur Ki Aavaj', 'Bharat Vistaar'), 'News Speaks', 'Bharat Vistaar')"
+            );
+        }
+        // The previous brand's home-town category is not part of Bharat Vistaar's menu
+        self::dropCategory('sultanpur');
+        // About / legal pages: Hindi-only texts without the previous brand's claims, phone, address or live TV
+        $file  = APP_ROOT . '/database/seed/pages-bharatvistaar.json';
+        $pages = is_file($file) ? (json_decode((string) file_get_contents($file), true) ?: []) : [];
+        foreach ($pages as $pg) {
+            Database::execute(
+                'UPDATE pages SET title = :t, meta_desc = :d, body = :b WHERE slug = :s',
+                [':t' => $pg['title'], ':d' => $pg['meta_desc'], ':b' => $pg['body'], ':s' => $pg['slug']]
+            );
+        }
+        foreach (glob(APP_ROOT . '/storage/cache/*') ?: [] as $f) {
+            if (is_file($f) && basename($f) !== '.htaccess') {
+                @unlink($f);
+            }
+        }
+    }
+
+    /**
+     * Bharat Vistaar → Blue Tick News in an existing database: every setting value, every text column
+     * (stories, pages, ads, web stories, team …), the site's own tagline, colours (only if still the
+     * previous defaults — a colour an admin picked by hand is kept), category colours, house-ad file
+     * names, and each seed author's own @bharatvistaar.com e-mail. Real contact e-mails and social
+     * profile links (config/brand.php) are left untouched — update those by hand if they change too.
+     */
+    private static function applyBlueTickNewsBrand(): void
+    {
+        self::replaceBrandText([
+            'bharatvistaar.com' => 'blueticknews.com',
+            'BharatVistaar'     => 'BlueTickNews',
+            'BHARAT VISTAAR'    => 'BLUE TICK NEWS',
+            'Bharat Vistaar'    => 'Blue Tick News',
+            'भारत विस्तार'        => 'ब्लू टिक न्यूज़',
+        ]);
+        // tagline: only if it's still Bharat Vistaar's own default (an admin-edited tagline is kept)
+        if (trim((string) Settings::raw('site_tagline')) === 'हर बड़ी खबर। सच, सिर्फ़ सच।') {
+            Settings::set('site_tagline', Settings::brand('site_tagline'));
+        }
+        // colours: only the previous brand's defaults are replaced
+        $previous = ['', '#e00000', '#111316', '#111111'];
+        foreach (['brand_color', 'button_color', 'icon_color', 'menu_bar_color'] as $k) {
+            if (in_array(strtolower(trim((string) Settings::raw($k))), $previous, true)) {
+                Settings::set($k, Settings::brand($k));
+            }
+        }
+        Database::execute(
+            "UPDATE categories SET color = :c WHERE LOWER(color) = '#e00000'",
+            [':c' => Settings::brand('brand_color')]
+        );
+        // house-ad banners carry the new name in their file path, ready for new artwork under that name
+        Database::execute("UPDATE advertisements SET image = REPLACE(image, 'bharatvistaar-ad-', 'blueticknews-ad-')");
+        // people: names / bios / designations, plus each seed author's own e-mail domain
+        foreach (['name', 'designation', 'bio'] as $col) {
+            Database::execute("UPDATE users SET `$col` = REPLACE(`$col`, 'Bharat Vistaar', 'Blue Tick News')");
+        }
+        Database::execute("UPDATE users SET email = REPLACE(email, '@bharatvistaar.com', '@blueticknews.com')");
+        foreach (glob(APP_ROOT . '/storage/cache/*') ?: [] as $f) {
+            if (is_file($f) && basename($f) !== '.htaccess') {
+                @unlink($f);
+            }
+        }
+    }
+
+    /**
+     * Removes a category from the site. With no stories, no sub-categories and no extra links it is deleted;
+     * otherwise it is only switched off (hidden from the menu), so no story is lost. Safe to re-run.
+     */
+    private static function dropCategory(string $slug): void
+    {
+        $row = Database::selectOne('SELECT id FROM categories WHERE slug = :s', [':s' => $slug]);
+        if ($row === null) {
+            return;
+        }
+        $id   = (int) $row['id'];
+        $used = (int) Database::scalar('SELECT COUNT(*) FROM articles WHERE category_id = :id', [':id' => $id])
+              + (int) Database::scalar('SELECT COUNT(*) FROM article_category WHERE category_id = :id', [':id' => $id])
+              + (int) Database::scalar('SELECT COUNT(*) FROM categories WHERE parent_id = :id', [':id' => $id]);
+        Database::execute(
+            $used > 0 ? 'UPDATE categories SET is_active = 0, show_in_menu = 0 WHERE id = :id' : 'DELETE FROM categories WHERE id = :id',
+            [':id' => $id]
+        );
+    }
+
+    /**
+     * Old brand → Maheka Sansar in a database that still carries it: every setting value,
+     * plus the house-ad banners (their image files were renamed to mahekasansar-ad-*).
+     */
+    private static function rebrandMahekaSansar(): void
+    {
+        $map = [
+            'newsspeaks.in' => 'mahekasansar.com',
+            'News Speaks'   => 'Maheka Sansar',
+            'NEWS SPEAKS'   => 'MAHEKA SANSAR',
+            'NewsSpeaks'    => 'MahekaSansar',
+            'newsspeaks'    => 'mahekasansar',
+            'न्यूज़ स्पीक्स'  => 'महका संसार',
+        ];
+        foreach (Settings::all() as $k => $v) {
+            $new = strtr($v, $map);
+            if ($new !== $v) {
+                Settings::set($k, $new);
+            }
+        }
+        foreach (Database::select('SELECT id, title, image, target_url FROM advertisements') as $ad) {
+            $row = array_map(static fn ($v) => $v === null ? null : strtr((string) $v, $map), $ad);
+            if ($row !== $ad) {
+                Database::execute(
+                    'UPDATE advertisements SET title = :t, image = :i, target_url = :u WHERE id = :id',
+                    [':t' => $row['title'], ':i' => $row['image'], ':u' => $row['target_url'], ':id' => $ad['id']]
+                );
+            }
+        }
+        foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+            @unlink($f);
+        }
+    }
+
+    /**
+     * Replace old brand / contact text in a database that still carries it: every setting value
+     * and every text column (stories, pages, ads, web stories, team …). File names such as
+     * mahekasansar-ad-*.jpg are not in the maps, so uploaded images keep working. The users
+     * table is left alone so no login e-mail changes.
+     *
+     * @param array<string,string> $map old text => new text
+     */
+    private static function replaceBrandText(array $map): void
+    {
+        foreach (Settings::all() as $k => $v) {
+            $new = strtr($v, $map);
+            if ($new !== $v) {
+                Settings::set($k, $new);
+            }
+        }
+        $columns = Database::select(
+            "SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM INFORMATION_SCHEMA.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE()
+                AND DATA_TYPE IN ('char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext')
+                AND TABLE_NAME NOT IN ('settings', 'users')"
+        );
+        foreach ($columns as $col) {
+            $expr   = '`' . $col['c'] . '`';
+            $params = [];
+            $i      = 0;
+            foreach ($map as $from => $to) {
+                $expr = "REPLACE($expr, :f$i, :t$i)";
+                $params[":f$i"] = $from;
+                $params[":t$i"] = $to;
+                $i++;
+            }
+            Database::execute('UPDATE `' . $col['t'] . '` SET `' . $col['c'] . '` = ' . $expr, $params);
+        }
+        foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+            @unlink($f);
+        }
+    }
+
+    /**
+     * Bharat Vistaar's menu: राजस्थान becomes सुल्तानपुर (slug sultanpur); बिहार, मध्य प्रदेश and
+     * छत्तीसगढ़ join the menu bar beside the other home states; the राज्य drop-down, its states, गुजरात and महाराष्ट्र are removed (only switched off if a category already holds stories, so none is lost).
+     * Every other category keeps its place in the order. Safe to re-run.
+     */
+    private static function applyBrandCategories(): void
+    {
+        if (Database::selectOne("SELECT id FROM categories WHERE slug = 'sultanpur'") === null) {
+            Database::execute(
+                "UPDATE categories SET name = 'सुल्तानपुर', slug = 'sultanpur', meta_title = 'सुल्तानपुर समाचार',
+                        meta_desc = 'सुल्तानपुर की ताज़ा खबरें — शहर, सरकार और स्थानीय मामले।' WHERE slug = 'rajasthan'"
+            );
+        }
+        Database::execute("UPDATE categories SET parent_id = NULL WHERE slug IN ('bihar', 'madhya-pradesh', 'chhattisgarh')");
+        foreach (['jammu-kashmir', 'punjab', 'west-bengal', 'haryana', 'himachal-pradesh', 'states', 'gujarat', 'maharashtra'] as $slug) {
+            $row = Database::selectOne('SELECT id FROM categories WHERE slug = :s', [':s' => $slug]);
+            if ($row === null) {
+                continue;
+            }
+            $used = (int) Database::scalar('SELECT COUNT(*) FROM articles WHERE category_id = :id', [':id' => $row['id']]) > 0;
+            Database::execute(
+                $used ? 'UPDATE categories SET is_active = 0, show_in_menu = 0 WHERE id = :id' : 'DELETE FROM categories WHERE id = :id',
+                [':id' => $row['id']]
+            );
+        }
+        $order = [
+            'india', 'world', 'sultanpur', 'uttar-pradesh', 'delhi', 'bihar',
+            'madhya-pradesh', 'chhattisgarh', 'uttarakhand', 'politics', 'business', 'crime', 'sports',
+            'entertainment', 'education-career', 'spiritual', 'opinion',
+        ];
+        foreach ($order as $i => $slug) {
+            Database::execute('UPDATE categories SET position = :p WHERE slug = :s AND parent_id IS NULL', [':p' => $i + 1, ':s' => $slug]);
+        }
+        foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+            @unlink($f);
+        }
+    }
+
+    /**
+     * Bharat Vistaar's own contact details (config/brand.php), the About Us text, and the logo's
+     * red for icons — over whatever the previous brand left in the database.
+     */
+    private static function applyBrandContact(): void
+    {
+        self::replaceBrandText([
+            'mahekasansar@gmail.com'                                           => 'bharatvistaarnews@gmail.com',
+            '+91 9799921111'                                                   => '',
+            'Behind Ansal Plaza, Stadium Shopping Centre, Jodhpur, Rajasthan' => '',
+        ]);
+        Settings::setMany([
+            'contact_email'         => Settings::brand('contact_email'),
+            'contact_ads_email'     => Settings::brand('contact_ads_email'),
+            'contact_general_email' => Settings::brand('contact_general_email'),
+            'contact_phone'         => Settings::brand('contact_phone'),
+            'contact_address'       => Settings::brand('contact_address'),
+            'contact_timings'       => Settings::brand('contact_timings'),
+            'editorial_email'       => Settings::brand('editorial_email'),
+            'editor_name'           => Settings::brand('editor_name'),   // the old brand's chief editor is not shown
+        ]);
+        if (in_array(strtolower(trim((string) Settings::raw('icon_color'))), ['', '#3a9a14'], true)) {
+            Settings::set('icon_color', Settings::brand('icon_color'));
+        }
+        $file  = APP_ROOT . '/database/seed/pages-bharatvistaar.json';
+        $pages = is_file($file) ? (json_decode((string) file_get_contents($file), true) ?: []) : [];
+        foreach ($pages as $p) {
+            Database::execute(
+                'UPDATE pages SET title = :t, meta_desc = :d, body = :b WHERE slug = :s',
+                [':t' => $p['title'], ':d' => $p['meta_desc'], ':b' => $p['body'], ':s' => $p['slug']]
+            );
+        }
+    }
+
+    /**
+     * Maheka Sansar's menu: these categories in this order, the states under राज्य.
+     * Existing slugs are renamed in place (their URLs keep working); any other category is
+     * deleted when it holds no stories, otherwise only switched off so no story is lost.
+     */
+    private static function applyCategoryList(): void
+    {
+        // under राज्य; the six big states sit in the menu bar on their own (below)
+        $states = [
+            'chhattisgarh' => 'छत्तीसगढ़', 'jammu-kashmir' => 'जम्मू और कश्मीर', 'punjab' => 'पंजाब',
+            'west-bengal' => 'पश्चिम बंगाल', 'bihar' => 'बिहार', 'madhya-pradesh' => 'मध्य प्रदेश',
+            'haryana' => 'हरियाणा', 'himachal-pradesh' => 'हिमाचल प्रदेश',
+        ];
+        $local = static fn (string $n): array => [$n, $n . ' की ताज़ा खबरें — शहर, सरकार और स्थानीय मामले।'];
+        $top = [
+            'india'            => ['राष्ट्रीय', 'देश की ताज़ा खबरें — सरकार, नीतियां और राष्ट्रीय मामले।'],
+            'world'            => ['अंतर्राष्ट्रीय', 'दुनिया भर की खबरें — कूटनीति, संघर्ष और वैश्विक घटनाएं।'],
+            'states'           => ['राज्य', 'बिहार, मध्य प्रदेश, पंजाब, हरियाणा समेत सभी राज्यों की खबरें।'],
+            'rajasthan'        => $local('राजस्थान'),
+            'uttar-pradesh'    => $local('उत्तर प्रदेश'),
+            'gujarat'          => $local('गुजरात'),
+            'delhi'            => $local('दिल्ली'),
+            'maharashtra'      => $local('महाराष्ट्र'),
+            'uttarakhand'      => $local('उत्तराखंड'),
+            'politics'         => ['राजनीति', 'राजनीतिक खबरें — पार्टियां, नेता, चुनाव और नीतियां।'],
+            'business'         => ['बिज़नेस', 'बाज़ार, अर्थव्यवस्था, कंपनियां और पैसे से जुड़ी खबरें।'],
+            'crime'            => ['क्राइम', 'अपराध, पुलिस और अदालत से जुड़ी खबरें।'],
+            'sports'           => ['खेल', 'क्रिकेट, फ़ुटबॉल और सभी खेलों की खबरें।'],
+            'entertainment'    => ['मनोरंजन', 'बॉलीवुड, OTT, टीवी और सितारों की खबरें।'],
+            'education-career' => ['जॉब / करियर', 'सरकारी नौकरियां, भर्ती, परीक्षाएं और करियर।'],
+            'spiritual'        => ['आध्यात्मिक', 'धर्म, आस्था, त्योहार और अध्यात्म।'],
+            'opinion'          => ['संपादकीय', 'संपादकीय, विचार और विशेषज्ञों के लेख।'],
+        ];
+
+        $upsert = static function (string $slug, string $name, ?int $parentId, int $pos, string $desc = ''): int {
+            $row = Database::selectOne('SELECT id FROM categories WHERE slug = :s', [':s' => $slug]);
+            $vals = [':n' => $name, ':p' => $parentId, ':pos' => $pos, ':mt' => $name . ' समाचार', ':md' => $desc !== '' ? $desc : $name . ' की ताज़ा खबरें।'];
+            if ($row !== null) {
+                Database::execute(
+                    'UPDATE categories SET name = :n, parent_id = :p, position = :pos, is_active = 1, show_in_menu = 1,
+                            meta_title = :mt, meta_desc = :md WHERE id = :id',
+                    $vals + [':id' => $row['id']]
+                );
+                return (int) $row['id'];
+            }
+            Database::execute(
+                "INSERT INTO categories (name, slug, parent_id, color, position, is_active, show_in_menu, meta_title, meta_desc)
+                 VALUES (:n, :s, :p, '#e00000', :pos, 1, 1, :mt, :md)",
+                $vals + [':s' => $slug]
+            );
+            return (int) Database::scalar('SELECT id FROM categories WHERE slug = :s', [':s' => $slug]);
+        };
+
+        $keep = [];
+        $pos = 0;
+        foreach ($top as $slug => [$name, $desc]) {
+            $id = $upsert($slug, $name, null, ++$pos, $desc);
+            $keep[] = $id;
+            if ($slug === 'states') {
+                $sp = 0;
+                foreach ($states as $sSlug => $sName) {
+                    $keep[] = $upsert($sSlug, $sName, $id, ++$sp, $sName . ' की ताज़ा खबरें — शहर, सरकार और स्थानीय मामले।');
+                }
+            }
+        }
+
+        foreach (Database::select('SELECT id FROM categories') as $c) {
+            $id = (int) $c['id'];
+            if (in_array($id, $keep, true)) {
+                continue;
+            }
+            $used = (int) Database::scalar(
+                'SELECT (SELECT COUNT(*) FROM articles WHERE category_id = :a) + (SELECT COUNT(*) FROM article_category WHERE category_id = :b)',
+                [':a' => $id, ':b' => $id]
+            );
+            if ($used === 0) {
+                Database::execute('DELETE FROM categories WHERE id = :id', [':id' => $id]);
+            } else {
+                Database::execute('UPDATE categories SET is_active = 0, show_in_menu = 0 WHERE id = :id', [':id' => $id]);
+            }
+        }
+    }
+
+    /** Official name + contact details (settings). */
+    private static function applyContactDetails(): void
+    {
+        Settings::setMany([
+            'site_name'             => Settings::brand('site_name'),
+            'contact_email'         => Settings::brand('contact_email'),
+            'contact_ads_email'     => Settings::brand('contact_ads_email'),
+            'contact_general_email' => Settings::brand('contact_general_email'),
+            'contact_phone'         => Settings::brand('contact_phone'),
+            'contact_address'       => Settings::brand('contact_address'),
+            'editor_name'           => Settings::brand('editor_name'),
+        ]);
+    }
+
+    /**
+     * Publish a batch of articles from a JSON file (array of objects with category slug,
+     * slug, title, subtitle, content, image, image_caption, source, meta_*, event_date).
+     * Existing slugs are skipped, so re-running is harmless.
+     */
+    private static function seedArticles(string $file): void
+    {
+        $items = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+        if (!is_array($items)) {
+            return;
+        }
+
+        $catIds = [];
+        foreach (Database::select('SELECT id, slug FROM categories') as $c) {
+            $catIds[$c['slug']] = (int) $c['id'];
+        }
+        $adminId = (int) (Database::scalar("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1") ?: 1);
+        $deskFor = ['crime' => 'city-news-desk'];
+
+        // Home-page flags: lead story per category gets featured/breaking, second gets trending.
+        $featured = ['india', 'politics', 'sports', 'entertainment', 'world'];
+        $breaking = ['india', 'world', 'sports', 'business', 'city-news', 'crime'];
+        $trending = ['india', 'politics', 'sports', 'entertainment', 'technology', 'viral'];
+
+        $now = time();
+        $position = [];
+        foreach ($items as $i => $a) {
+            $cat = (string) ($a['category'] ?? '');
+            if (!isset($catIds[$cat]) || empty($a['slug']) || empty($a['title']) || empty($a['content'])) {
+                continue;
+            }
+            if (Articles::slugExists((string) $a['slug'])) {
+                continue;
+            }
+            $n = $position[$cat] = ($position[$cat] ?? -1) + 1;
+
+            $desk = $deskFor[$cat] ?? ($cat . '-desk');
+            $authorId = (int) (Database::scalar('SELECT id FROM users WHERE username = :u', [':u' => $desk]) ?: $adminId);
+
+            // Publish on the event date, newest first within a category, never in the future.
+            $day = strtotime((string) ($a['event_date'] ?? '')) ?: $now;
+            $ts  = min($day + 19 * 3600 - $n * 1500 - ($i % 7) * 240, $now - $i * 90);
+
+            $words = count(preg_split('/\s+/u', trim(strip_tags((string) $a['content']))) ?: []);
+            $id = Articles::create([
+                'title'          => $a['title'],
+                'slug'           => $a['slug'],
+                'subtitle'       => $a['subtitle'] ?? '',
+                'content'        => $a['content'],
+                'featured_image' => $a['image'] ?? '',
+                'image_caption'  => $a['image_caption'] ?? '',
+                'category_id'    => $catIds[$cat],
+                'author_id'      => $authorId,
+                'type'           => $cat === 'photos' ? 'photo' : 'article',
+                'status'         => 'published',
+                'is_featured'    => $n === 0 && in_array($cat, $featured, true),
+                'is_breaking'    => $n === 0 && in_array($cat, $breaking, true),
+                'is_trending'    => $n === 1 && in_array($cat, $trending, true),
+                'reading_time'   => (int) ceil($words / 200),
+                'source'         => $a['source'] ?? '',
+                'meta_title'     => $a['meta_title'] ?? '',
+                'meta_desc'      => $a['meta_desc'] ?? '',
+                'meta_keywords'  => $a['meta_keywords'] ?? '',
+                'published_at'   => date('Y-m-d H:i:s', $ts),
+            ]);
+            Articles::setCategories($id, [], $catIds[$cat]);
+        }
+
+        foreach (glob(APP_ROOT . '/storage/cache/home_*.cache') ?: [] as $f) {
+            @unlink($f);
+        }
+    }
+
+    /**
+     * Take every existing web story off the site (kept as draft, nothing deleted) and
+     * publish the stories from a JSON file instead.
+     */
+    private static function replaceWebStories(string $file, bool $replace = true): void
+    {
+        $stories = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+        if (!is_array($stories) || $stories === []) {
+            return;
+        }
+
+        // $replace = false adds the stories after the ones already live, without hiding or un-featuring them.
+        $offset = 0;
+        if ($replace) {
+            Database::execute("UPDATE web_stories SET status = 'draft', is_featured = 0 WHERE status = 'published'");
+        } else {
+            $offset = (int) Database::scalar('SELECT COALESCE(MAX(position), 0) FROM web_stories');
+        }
+
+        $now = time();
+        foreach (array_values($stories) as $i => $s) {
+            if (empty($s['slug']) || empty($s['title']) || empty($s['slides']) || WebStories::slugTaken((string) $s['slug'])) {
+                continue;
+            }
+            $slides = array_map(static fn (array $sl): array => [
+                'img'     => (string) ($sl['img'] ?? ''),
+                'heading' => (string) ($sl['heading'] ?? ''),
+                'body'    => (string) ($sl['body'] ?? ''),
+                'source'  => (string) ($sl['source'] ?? ''),
+            ], $s['slides']);
+            WebStories::create([
+                'title'        => $s['title'],
+                'slug'         => $s['slug'],
+                'sub'          => $s['sub'] ?? '',
+                'cover_image'  => $s['cover_image'] ?? ($slides[0]['img'] ?? ''),
+                'slides'       => $slides,
+                'status'       => 'published',
+                'is_featured'  => $replace && $i < 3 ? 1 : 0,
+                'position'     => $offset + $i + 1,
+                'meta_title'   => $s['meta_title'] ?? '',
+                'meta_desc'    => $s['meta_desc'] ?? '',
+                'published_at' => date('Y-m-d H:i:s', $now - $i * 600),
+            ]);
+        }
+
+        foreach (glob(APP_ROOT . '/storage/cache/home_*.cache') ?: [] as $f) {
+            @unlink($f);
+        }
+    }
+
+    /** Replace every active ad creative with Maheka Sansar's own "advertise with us" banners. */
+    private static function houseAds(): void
+    {
+        $wide = "/assets/uploads/ads/mahekasansar-ad-wide-1-v3.jpg\n/assets/uploads/ads/mahekasansar-ad-wide-2-v3.jpg";
+        $box  = '/assets/uploads/ads/mahekasansar-ad-box-v3.jpg';
+        foreach (Database::select('SELECT id, placement FROM advertisements WHERE is_active = 1') as $ad) {
+            $isBox = str_starts_with($ad['placement'], 'sidebar_') || str_starts_with($ad['placement'], 'home_box_');
+            Database::execute(
+                'UPDATE advertisements SET title = :t, image = :i, target_url = :u, html_code = NULL WHERE id = :id',
+                [
+                    ':t'  => Settings::brand('site_name') . ' — यहाँ विज्ञापन दें',
+                    ':i'  => $isBox ? $box : $wide,
+                    ':u'  => '/advertise.php',
+                    ':id' => $ad['id'],
+                ]
+            );
+        }
+    }
+
+    /** Hindi text for static pages, category SEO fields, site taglines and the TV schedule. */
+    private static function applyHindiContent(string $file): void
+    {
+        $d = json_decode((string) file_get_contents($file), true);
+        if (!is_array($d)) {
+            return;
+        }
+        foreach ($d['pages'] ?? [] as $p) {
+            if (!empty($p['slug']) && !empty($p['title']) && Pages::bySlug((string) $p['slug']) !== null) {
+                Pages::save((string) $p['slug'], ['title' => $p['title'], 'meta_desc' => $p['meta_desc'] ?? '', 'body' => $p['body'] ?? '']);
+            }
+        }
+        foreach ($d['categories'] ?? [] as $c) {
+            if (!empty($c['slug'])) {
+                Database::execute(
+                    'UPDATE categories SET description = :d, meta_title = :t, meta_desc = :m WHERE slug = :s',
+                    [':d' => $c['description'] ?? null, ':t' => $c['meta_title'] ?? null, ':m' => $c['meta_desc'] ?? null, ':s' => $c['slug']]
+                );
+            }
+        }
+        foreach ($d['settings'] ?? [] as $row) {
+            if (in_array($row['setting_key'] ?? '', ['site_tagline', 'default_meta_desc', 'footer_about', 'trending_tags', 'contact_address'], true)) {
+                Settings::set($row['setting_key'], (string) $row['setting_value']);
+            }
+        }
+        foreach ($d['users'] ?? [] as $u) {
+            $row = empty($u['username']) ? null : Database::selectOne('SELECT id, name, designation, bio FROM users WHERE username = :u', [':u' => $u['username']]);
+            if ($row !== null) {
+                Database::execute(
+                    'UPDATE users SET name = :n, designation = :d, bio = :b WHERE id = :id',
+                    [':n' => $u['name'] ?? $row['name'], ':d' => $u['designation'] ?? $row['designation'], ':b' => $u['bio'] ?? $row['bio'], ':id' => $row['id']]
+                );
+            }
+        }
+        foreach ($d['team_members'] ?? [] as $t) {
+            if (!empty($t['name'])) {
+                Database::execute('UPDATE team_members SET designation = :d, bio = :b WHERE name = :n', [':d' => $t['designation'], ':b' => $t['bio'], ':n' => $t['name']]);
+            }
+        }
+        foreach ($d['tv_schedule'] ?? [] as $t) {
+            if (!empty($t['id'])) {
+                Database::execute('UPDATE tv_schedule SET title = :t, time_label = :l WHERE id = :id', [':t' => $t['title'], ':l' => $t['time_label'], ':id' => $t['id']]);
+            }
+        }
+        foreach (glob(APP_ROOT . '/storage/cache/home_*.cache') ?: [] as $f) {
+            @unlink($f);
+        }
+    }
+}

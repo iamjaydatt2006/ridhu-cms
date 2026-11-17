@@ -1,0 +1,35 @@
+name: Bug report
+description: Something in Ridhu CMS does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not paste passwords, database credentials or the contents of config/config.php. Security problems go to SECURITY.md, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open /admin/articles.php
+        2. Click …
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Public site, Admin panel, REST API, Installer, Other]
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: PHP 8.3, MySQL 8.0, Apache, Chrome 130

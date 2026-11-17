@@ -1,0 +1,12 @@
+# Uploaded media — never execute code here (defence in depth)
+<FilesMatch "\.(php|phtml|php[0-9]|pht|phar|cgi|pl)$">
+  Require all denied
+</FilesMatch>
+php_flag engine off
+
+# Any SVG that ends up here is shown as an inert image only (no script, no same-origin access).
+<IfModule mod_headers.c>
+  <FilesMatch "\.svgz?$">
+    Header set Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+  </FilesMatch>
+</IfModule>

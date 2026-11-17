@@ -1,0 +1,323 @@
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/includes/guard.php';
+
+use App\Auth;
+use App\Settings;
+
+Auth::requireRole('admin');
+
+/**
+ * Validate and store an uploaded brand image (logo / favicon / share image).
+ * Accepts PNG/JPG/WebP/GIF (via getimagesize), ICO (magic bytes) and SVG
+ * (sanitised so a served file can't run script). Saves into assets/uploads.
+ *
+ * @return array{ok:bool,url:?string,error?:string}  url is null when no file was
+ *         submitted — callers then leave the existing setting untouched.
+ */
+function store_brand_image(string $field, int $maxKb = 1024): array
+{
+    if (!isset($_FILES[$field]) || (int) ($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+        return ['ok' => true, 'url' => null];
+    }
+    $f = $_FILES[$field];
+    if ((int) $f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {
+        return ['ok' => false, 'url' => null, 'error' => 'upload failed.'];
+    }
+    if ((int) $f['size'] > $maxKb * 1024) {
+        return ['ok' => false, 'url' => null, 'error' => "image too large (max {$maxKb} KB)."];
+    }
+
+    $map   = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_GIF => 'gif', IMAGETYPE_WEBP => 'webp', IMAGETYPE_ICO => 'ico'];
+    $info  = @getimagesize($f['tmp_name']);
+    $ext   = null;
+    $isSvg = false;
+    if ($info !== false && isset($map[$info[2]])) {
+        $ext = $map[$info[2]];
+    } else {
+        $head = (string) @file_get_contents($f['tmp_name'], false, null, 0, 512);
+        if (str_starts_with($head, "\x00\x00\x01\x00")) {
+            $ext = 'ico';
+        }
+        // SVG is not accepted: it can carry script, and regex cleaning is not reliable.
+    }
+    if ($ext === null) {
+        return ['ok' => false, 'url' => null, 'error' => 'unsupported type (use PNG, JPG, WebP, GIF or ICO — SVG is not allowed for security).'];
+    }
+
+    $dir = APP_ROOT . '/assets/uploads';
+    if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+        return ['ok' => false, 'url' => null, 'error' => 'uploads folder is not writable.'];
+    }
+    $name = 'brand_' . bin2hex(random_bytes(8)) . '.' . $ext;
+    $dest = $dir . '/' . $name;
+
+    if ($isSvg) {
+        $svg = (string) file_get_contents($f['tmp_name']);
+        if (stripos($svg, '<svg') === false) {
+            return ['ok' => false, 'url' => null, 'error' => 'not a valid SVG.'];
+        }
+        $svg = preg_replace('#<script\b[^>]*>.*?</script>#is', '', $svg) ?? $svg;
+        $svg = preg_replace('#<foreignObject\b.*?</foreignObject>#is', '', $svg) ?? $svg;
+        $svg = preg_replace('#\son\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)#i', '', $svg) ?? $svg;
+        $svg = preg_replace('#(?:href|xlink:href)\s*=\s*("|\')?\s*javascript:[^\s"\'>]*#i', '', $svg) ?? $svg;
+        if (@file_put_contents($dest, $svg) === false) {
+            return ['ok' => false, 'url' => null, 'error' => 'could not save the image.'];
+        }
+    } elseif (!@move_uploaded_file($f['tmp_name'], $dest)) {
+        return ['ok' => false, 'url' => null, 'error' => 'could not save the image.'];
+    }
+
+    return ['ok' => true, 'url' => '/assets/uploads/' . $name];
+}
+
+/** group => [ key => [label, type] ] */
+$fields = [
+    'Site' => [
+        'site_name'         => ['Site name', 'text'],
+        'site_url'          => ['Site URL — canonical, no trailing slash (blank = use config)', 'text'],
+        'site_lang'         => ['Site language code — e.g. en, hi', 'text'],
+        'site_tagline'      => ['Tagline', 'text'],
+        'footer_about'      => ['Footer "about" text', 'textarea'],
+        'default_meta_desc' => ['Default meta description (SEO)', 'textarea'],
+    ],
+    'Branding' => [
+        'brand_color'      => ['Primary brand colour (accents, tags, links)', 'color'],
+        'button_color'     => ['Button colour (buttons; defaults to brand)', 'color'],
+        'icon_color'       => ['Icon colour (social, contact & small icons; defaults to brand)', 'color'],
+        'menu_bar_color'   => ['Menu strip colour (main navigation bar)', 'color'],
+        'footer_color'     => ['Footer colour (footer background)', 'color'],
+        'heading_color'    => ['Heading text colour (news titles & section headings, light theme)', 'color'],
+        'brand_logo'       => ['Logo — header, menu & login (PNG / SVG / WebP, transparent background)', 'image'],
+        'brand_logo_light' => ['Logo for dark backgrounds — footer (white version)', 'image'],
+        'brand_favicon'    => ['Favicon — browser-tab icon (PNG / ICO / SVG)', 'image'],
+        'app_playstore_url' => ['Android app — Google Play link (adds a Play Store button on /app)', 'text'],
+        'og_default_image' => ['Default share image — OpenGraph (PNG / JPG, ~1200×630)', 'image'],
+    ],
+    'Social Links' => [
+        'social_facebook'  => ['Facebook URL', 'text'],
+        'social_x'         => ['X (Twitter) URL', 'text'],
+        'social_instagram' => ['Instagram URL', 'text'],
+        'social_youtube'   => ['YouTube URL', 'text'],
+        'social_whatsapp'  => ['WhatsApp URL', 'text'],
+    ],
+    'Contact' => [
+        'contact_email'         => ['Editorial / news-tips email', 'text'],
+        'contact_ads_email'     => ['Advertising email', 'text'],
+        'contact_general_email' => ['General enquiries email', 'text'],
+        'contact_phone'         => ['Phone number(s) — separate several with a comma', 'text'],
+        'contact_address'       => ['Office address', 'text'],
+        'contact_timings'       => ['Office timings (contact page)', 'text'],
+        'editorial_email'       => ['Editorial email (content queries, contact page)', 'text'],
+        'editor_name'           => ['Editor name (shown in footer & contact page)', 'text'],
+        'prgi_reg_no'           => ['PRGI registration number', 'text'],
+    ],
+    'Content' => [
+        'posts_per_page'      => ['Posts per page (listings)', 'number'],
+        'trending_tags'       => ['Trending hashtags (comma-separated, no #)', 'textarea'],
+        'comments_moderation' => ['Hold new comments for approval', 'checkbox'],
+    ],
+    'Live TV' => [
+        'youtube_api_key'    => ['YouTube Data API v3 key — required to pull the channel\'s videos', 'text'],
+        'youtube_channel_id' => ['YouTube Channel — paste the channel URL, @handle or ID (UC…). Shows the channel\'s live stream + all videos on the Live TV page', 'text'],
+        'youtube_max_videos' => ['How many channel videos to show on the Live TV page (1–50, default 24)', 'number'],
+        'youtube_live_id'    => ['YouTube live/video ID (fallback when no Channel is set, and for the sidebar player)', 'text'],
+    ],
+    'Editions' => [
+        'edition_en_url'     => ['English edition URL (blank = this site)', 'text'],
+    ],
+    'Tracking & Analytics' => [
+        'ga_measurement_id' => ['Google Analytics 4 — Measurement ID, e.g. G-XXXXXXXXXX (Admin → Data streams → your website). Blank = Analytics off', 'text'],
+        'ga_api_secret'     => ['Google Analytics — API secret key (optional; Data streams → Measurement Protocol API secrets). Kept private, never put on the website', 'password'],
+        'google_site_verification'     => ['Google Search Console — verification code (the content value of the google-site-verification tag; blank = off)', 'text'],
+        'bing_site_verification'       => ['Bing Webmaster Tools — verification code (msvalidate.01; blank = off)', 'text'],
+        'facebook_domain_verification' => ['Facebook / Meta — domain verification code (blank = off)', 'text'],
+        'google_ads_id' => ['Google Ads / gtag ID — e.g. AW-XXXXXXXXX or G-XXXXXXX (blank = disabled)', 'text'],
+        'indexnow_enabled' => ['IndexNow — tell Bing / Yandex the moment a new article is published (on / off)', 'checkbox'],
+        'indexnow_key'     => ['IndexNow key — 8–128 letters, digits or dashes (blank = made automatically). It is served at /<key>.txt. Last ping: ' . (\App\Settings::raw('indexnow_last') ?: 'none yet'), 'text'],
+    ],
+];
+
+// Bundled image each brand-image field falls back to (shown as its preview until one is uploaded).
+$imageDefaults = [
+    'brand_logo'       => 'img/logo.webp',
+    'brand_logo_light' => 'img/logo-light.webp',
+    'brand_favicon'    => 'img/favicon-192.png',
+    'og_default_image' => 'img/og-cover.jpg',
+];
+
+// Instant upload / remove of ONE brand image (the Branding tab's file pickers post here
+// by fetch as soon as a file is chosen) — answers JSON, the rest of the form is untouched.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['_instant'])) {
+    csrf_check();
+    header('Content-Type: application/json; charset=utf-8');
+    $key = (string) $_POST['_instant'];
+    $isImage = false;
+    foreach ($fields as $keys) {
+        $isImage = $isImage || (($keys[$key][1] ?? '') === 'image');
+    }
+    if (!$isImage) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'Unknown image field.']);
+        exit;
+    }
+    if (!empty($_POST['_remove'])) {
+        Settings::set($key, '');
+    } else {
+        $res = store_brand_image($key);
+        if (!$res['ok'] || $res['url'] === null) {
+            echo json_encode(['ok' => false, 'error' => $res['error'] ?? 'No file received.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        Settings::set($key, $res['url']);
+    }
+    foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
+        @unlink($f);
+    }
+    $now = (string) Settings::raw($key);
+    echo json_encode(['ok' => true, 'url' => brand_asset($key, $imageDefaults[$key] ?? 'img/logo.webp'), 'custom' => $now !== '']);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_check();
+    $pairs = [];
+    $uploadMsgs = [];
+    foreach ($fields as $keys) {
+        foreach ($keys as $key => [$label, $type]) {
+            if ($type === 'checkbox') {
+                $pairs[$key] = isset($_POST[$key]) ? '1' : '0';
+            } elseif ($type === 'number') {
+                $pairs[$key] = (string) max(1, (int) ($_POST[$key] ?? 1));
+            } elseif ($type === 'color') {
+                $v = trim((string) ($_POST[$key] ?? ''));
+                $pairs[$key] = preg_match('/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $v) ? strtolower($v) : '';
+            } elseif ($type === 'image') {
+                if (!empty($_POST['remove_' . $key])) {
+                    $pairs[$key] = ''; // explicit remove -> revert to bundled default
+                } else {
+                    $res = store_brand_image($key);
+                    if (!$res['ok']) {
+                        $uploadMsgs[] = $label . ' — ' . ($res['error'] ?? 'upload failed.');
+                    } elseif ($res['url'] !== null) {
+                        $pairs[$key] = $res['url']; // new upload; otherwise leave existing value untouched
+                    }
+                }
+            } else {
+                $pairs[$key] = trim((string) ($_POST[$key] ?? ''));
+            }
+        }
+    }
+    // Analytics ID: tidy it up and refuse anything that is not a Google tag ID.
+    if (isset($pairs['ga_measurement_id'])) {
+        $pairs['ga_measurement_id'] = strtoupper(preg_replace('/\s+/', '', $pairs['ga_measurement_id']));
+        if ($pairs['ga_measurement_id'] !== '' && !preg_match('/^(G|GT|UA|AW)-[A-Z0-9-]{4,}$/', $pairs['ga_measurement_id'])) {
+            $uploadMsgs[] = 'Google Analytics ID must look like G-XXXXXXXXXX — not saved.';
+            unset($pairs['ga_measurement_id']);
+        }
+    }
+    if (isset($pairs['indexnow_key'])) {
+        $pairs['indexnow_key'] = preg_replace('/[^A-Za-z0-9\-]/', '', $pairs['indexnow_key']);
+        if ($pairs['indexnow_key'] !== '' && !preg_match('/^[A-Za-z0-9\-]{8,128}$/', $pairs['indexnow_key'])) {
+            $uploadMsgs[] = 'IndexNow key must be 8–128 letters, digits or dashes — not saved.';
+            unset($pairs['indexnow_key']);
+        }
+    }
+    if (isset($pairs['ga_api_secret'])) {
+        $pairs['ga_api_secret'] = preg_replace('/[^A-Za-z0-9_\-]/', '', $pairs['ga_api_secret']);
+    }
+    // Reject a malformed Site URL so it can't break asset/link URLs site-wide.
+    if (isset($pairs['site_url']) && $pairs['site_url'] !== '' && !preg_match('#^https?://#i', $pairs['site_url'])) {
+        $uploadMsgs[] = 'Site URL must start with http:// or https:// — left unchanged.';
+        unset($pairs['site_url']);
+    }
+    Settings::setMany($pairs);
+    $_SESSION['_admin_flash'] = $uploadMsgs === []
+        ? 'Settings saved.'
+        : 'Settings saved, but some images were rejected: ' . implode('  ', $uploadMsgs);
+    redirect(base_url('admin/settings.php'));
+}
+
+$flash = $_SESSION['_admin_flash'] ?? null;
+unset($_SESSION['_admin_flash']);
+
+$adminTitle  = 'Site Settings';
+$adminActive = 'settings';
+require __DIR__ . '/includes/head.php';
+
+?>
+<div class="page-head">
+  <div><h1>Site Settings</h1><p>Configuration &mdash; all values come from the database</p></div>
+</div>
+
+<?php if ($flash !== null): ?>
+<div class="alert alert-success"><?= e((string) $flash) ?></div>
+<?php endif; ?>
+
+<form method="post" enctype="multipart/form-data" autocomplete="off" style="max-width:920px">
+  <?= csrf_field() ?>
+  <?php foreach ($fields as $group => $keys): ?>
+  <div class="panel" style="margin-bottom:20px">
+    <div class="panel-head"><h2 class="panel-title"><?= e($group) ?></h2><?php if ($group === 'Tracking & Analytics'): ?> <a href="help-google-analytics.php" style="margin-left:auto;font-size:var(--fs-sm);font-weight:600;color:var(--brand)">ID / key कैसे बनाएँ? (step-by-step help)</a><?php endif; ?></div>
+    <div class="panel-body set-grid">
+      <?php foreach ($keys as $key => [$label, $type]): $val = (string) (\App\Settings::raw($key) ?? ''); $bDef = brand($key); ?>
+        <?php if ($type === 'checkbox'): ?>
+        <label class="set-full" style="display:flex;gap:8px;align-items:center;font-size:var(--fs-md);font-weight:600"><input type="checkbox" name="<?= e($key) ?>"<?= $val === '1' ? ' checked' : '' ?>> <?= e($label) ?></label>
+        <?php elseif ($type === 'image'): ?>
+        <label class="f-label set-full"><?= e($label) ?>
+          <span class="bimg" data-key="<?= e($key) ?>" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:2px">
+            <img class="bimg-prev" src="<?= e(brand_asset($key, $imageDefaults[$key] ?? 'img/logo.webp')) ?>" alt="<?= e($label) ?>" title="<?= e($label) ?>" onerror="this.src='<?= e(asset($imageDefaults[$key] ?? 'img/logo.webp')) ?>'" style="max-height:46px;max-width:150px;background:<?= $key === 'brand_logo_light' ? 'var(--ink)' : '#f6f8fb' ?>;border:1px solid var(--bd,#e6e8ec);border-radius:0;padding:4px;object-fit:contain">
+            <input type="file" name="<?= e($key) ?>" accept="image/png,image/jpeg,image/webp,image/gif,.ico" style="font:inherit;font-size:var(--fs-sm);font-weight:500">
+            <button type="button" class="bimg-remove btn btn-ghost" style="<?= $val === '' ? 'display:none' : '' ?>">Remove (use default)</button>
+            <span class="bimg-msg" style="font-size:var(--fs-xs);font-weight:600"><?= $val === '' ? '<span style="color:var(--muted);font-weight:500">default image</span>' : '' ?></span>
+          </span>
+        </label>
+        <?php elseif ($type === 'color'): $colorDefault = in_array($key, ['button_color', 'icon_color'], true) ? ((string) setting('brand_color', '') ?: '#e00000') : (brand($key) ?: '#e00000'); $colorNote = $val !== '' ? $val : $colorDefault . (in_array($key, ['button_color', 'icon_color'], true) ? ' (brand)' : ' (default)'); ?>
+        <label class="f-label"><?= e($label) ?><span style="display:flex;gap:12px;align-items:center"><input type="color" name="<?= e($key) ?>" value="<?= e($val !== '' ? $val : $colorDefault) ?>" style="width:52px;height:36px;padding:2px;border:1px solid var(--line);border-radius:0;background:none;cursor:pointer"><span style="color:var(--muted);font-weight:500"><?= e($colorNote) ?></span></span></label>
+        <?php elseif ($type === 'textarea'): ?>
+        <label class="f-label set-full"><?= e($label) ?><textarea name="<?= e($key) ?>" rows="3" placeholder="<?= e($bDef) ?>" style="resize:vertical"><?= e($val) ?></textarea></label>
+        <?php else: ?>
+        <label class="f-label"><?= e($label) ?><input type="<?= $type === 'number' ? 'number' : ($type === 'password' ? 'password' : 'text') ?>"<?= $type === 'password' ? ' autocomplete="off"' : '' ?> name="<?= e($key) ?>" value="<?= e($val) ?>" placeholder="<?= e($bDef !== '' ? $bDef . '  (default from config/brand.php)' : '') ?>"></label>
+        <?php endif; ?>
+      <?php endforeach; ?>
+    </div>
+  </div>
+  <?php endforeach; ?>
+  <button class="btn" type="submit" style="padding:12px 32px">Save Settings</button>
+</form>
+
+<script>
+/* Brand images upload the moment a file is picked (and "Remove" applies at once) — no Save needed. */
+(function () {
+  var form = document.querySelector('form[enctype="multipart/form-data"]');
+  var token = form && form.querySelector('input[name="_csrf"]');
+  if (!form || !token) return;
+  function send(box, file) {
+    var key = box.getAttribute('data-key'), msg = box.querySelector('.bimg-msg');
+    var fd = new FormData();
+    fd.append('_csrf', token.value);
+    fd.append('_instant', key);
+    if (file) fd.append(key, file); else fd.append('_remove', '1');
+    msg.innerHTML = '<span class="busy">' + (file ? 'अपलोड हो रहा है…' : 'हटाया जा रहा है…') + '</span>';
+    fetch(location.pathname, { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) { msg.innerHTML = '<span class="err">' + (d.error || 'upload failed') + '</span>'; return; }
+        box.querySelector('.bimg-prev').src = d.url + (d.url.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now();
+        box.querySelector('.bimg-remove').style.display = d.custom ? '' : 'none';
+        msg.innerHTML = '<span class="ok">' + (file ? 'सेव हो गया — साइट पर लग गया' : 'हटा दिया — डिफ़ॉल्ट इमेज लगी') + '</span>';
+      })
+      .catch(function () { msg.innerHTML = '<span class="err">नेटवर्क त्रुटि — दोबारा कोशिश करें</span>'; });
+  }
+  document.querySelectorAll('.bimg').forEach(function (box) {
+    var input = box.querySelector('input[type="file"]');
+    input.addEventListener('change', function () {
+      if (input.files && input.files[0]) { send(box, input.files[0]); input.value = ''; }   // cleared so Save does not upload it twice
+    });
+    box.querySelector('.bimg-remove').addEventListener('click', function () { send(box, null); });
+  });
+})();
+</script>
+<?php require __DIR__ . '/includes/foot.php';

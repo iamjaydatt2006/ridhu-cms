@@ -1,0 +1,94 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+/**
+ * Key/value site settings, loaded once per request and cached in memory.
+ */
+final class Settings
+{
+    /** @var array<string,string>|null */
+    private static ?array $cache = null;
+
+    /** @return array<string,string> */
+    private static function load(): array
+    {
+        if (self::$cache === null) {
+            self::$cache = [];
+            foreach (Database::select('SELECT setting_key, setting_value FROM settings') as $row) {
+                self::$cache[$row['setting_key']] = (string) $row['setting_value'];
+            }
+        }
+        return self::$cache;
+    }
+
+    /** @var array<string,string>|null config/brand.php — the single source of portal identity */
+    private static ?array $brand = null;
+
+    /** @return array<string,string> */
+    public static function brandAll(): array
+    {
+        if (self::$brand === null) {
+            $f = dirname(__DIR__) . '/config/brand.php';
+            $b = is_file($f) ? require $f : [];
+            self::$brand = is_array($b) ? array_map('strval', $b) : [];
+        }
+        return self::$brand;
+    }
+
+    /** One value from config/brand.php ('' when unknown). */
+    public static function brand(string $key, string $default = ''): string
+    {
+        return self::brandAll()[$key] ?? $default;
+    }
+
+    /** The value stored in the database only (no brand.php fallback) - used by the admin form. */
+    public static function raw(string $key): ?string
+    {
+        return self::load()[$key] ?? null;
+    }
+
+    /**
+     * Admin-saved value when it is non-empty, otherwise the config/brand.php default,
+     * otherwise the caller's fallback.
+     */
+    public static function get(string $key, ?string $default = null): ?string
+    {
+        $v = self::load()[$key] ?? null;
+        if ($v !== null && trim($v) !== '') {
+            return $v;
+        }
+        $b = self::brandAll()[$key] ?? null;
+        if ($b !== null && $b !== '') {
+            return $b;
+        }
+        return $v ?? $default;
+    }
+
+    public static function set(string $key, string $value): void
+    {
+        self::load(); // populate the full cache before mutating, else later get()s read a 1-key cache
+        Database::execute(
+            'INSERT INTO settings (setting_key, setting_value) VALUES (:k, :v)
+             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
+            [':k' => $key, ':v' => $value]
+        );
+        self::$cache[$key] = $value;
+    }
+
+    /** @return array<string,string> every setting as a key/value map */
+    public static function all(): array
+    {
+        return self::load();
+    }
+
+    /** @param array<string,string> $pairs bulk upsert */
+    public static function setMany(array $pairs): void
+    {
+        foreach ($pairs as $k => $v) {
+            self::set((string) $k, (string) $v);
+        }
+    }
+}

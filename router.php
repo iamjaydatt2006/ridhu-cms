@@ -1,0 +1,92 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Router for PHP's built-in dev server ONLY (it ignores .htaccess).
+ * Run locally with:  php -S 127.0.0.1:8099 router.php
+ *
+ * In production (Apache), the bundled .htaccess handles these clean URLs,
+ * so this file is not used there.
+ */
+
+$uri = rawurldecode((string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
+
+// Defence in depth: never serve source/data/config/dotfiles — even via ../ traversal.
+// (Production Apache denies these via .htaccess; this dev router ignores .htaccess.)
+$path  = __DIR__ . $uri;
+$real  = realpath($path);
+$root  = realpath(__DIR__);
+$canon = ($real !== false && $root !== false && str_starts_with($real, $root))
+    ? str_replace('\\', '/', substr($real, strlen($root)))   // canonical path, e.g. /database/schema.sql
+    : $uri;
+$blocked = preg_match('#^/(src|includes|database|config|vendor|node_modules|storage)(/|$)#i', $canon)
+    || preg_match('#\.(sql|md|lock|dist|log|ini|sample|sh|bak|env)$#i', $canon)
+    || preg_match('#^/(_diag\.php|ok\.txt|lcj)$#i', $canon)      // local-only helper/debug files (same list as .htaccess)
+    || preg_match('#(^|/)\.[^/]+$#', $canon)                  // any dotfile (.htaccess, .env, .git…)
+    || ($real !== false && $root !== false && !str_starts_with($real, $root)); // escaped docroot
+if ($blocked) {
+    http_response_code(404);
+    require __DIR__ . '/404.php';
+    return true;
+}
+
+// Let the built-in server serve the remaining real files (assets, admin/*.php, etc.) directly.
+if ($uri !== '/' && is_file($path)) {
+    return false;
+}
+
+// Folder URLs such as /admin/ open that folder's index.php (Apache does this in production).
+if ($uri !== '/' && is_dir($path) && is_file(rtrim($path, '/\\') . '/index.php')) {
+    if (!str_ends_with($uri, '/')) {
+        header('Location: ' . $uri . '/', true, 301);
+        return true;
+    }
+    $_SERVER['SCRIPT_NAME'] = $uri . 'index.php';
+    chdir($path);
+    require $path . 'index.php';
+    return true;
+}
+
+if (preg_match('#^/api/v1(?:/(.*))?$#', $uri, $m)) {
+    $_GET['route'] = $_REQUEST['route'] = $m[1] ?? '';
+    require __DIR__ . '/api/index.php';
+} elseif (preg_match('#^/article/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
+    $_GET['slug'] = $_REQUEST['slug'] = $m[1];
+    require __DIR__ . '/article.php';
+} elseif (preg_match('#^/web-story/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
+    $_GET['slug'] = $_REQUEST['slug'] = $m[1];
+    require __DIR__ . '/web-story.php';
+} elseif (preg_match('#^/web-stor(?:y|ies)/?$#', $uri)) {
+    require __DIR__ . '/web-stories.php';
+} elseif (preg_match('#^/tag/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
+    $_GET['slug'] = $_REQUEST['slug'] = $m[1];
+    require __DIR__ . '/tag.php';
+} elseif (preg_match('#^/category/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
+    $_GET['slug'] = $_REQUEST['slug'] = $m[1];
+    require __DIR__ . '/category.php';
+} elseif (preg_match('#^/author/([A-Za-z0-9][A-Za-z0-9_.-]*)/?$#', $uri, $m)) {
+    $_GET['author'] = $_REQUEST['author'] = $m[1];
+    require __DIR__ . '/author.php';
+} elseif (preg_match('#^/search/?$#', $uri)) {
+    require __DIR__ . '/search.php';
+} elseif (preg_match('#^/team(\.php)?/?$#', $uri)) {
+    header('Location: /about-us.php', true, 301);
+} elseif (preg_match('#^/([A-Za-z0-9\-]{8,128})\.txt$#', $uri, $m)) {   // IndexNow key file
+    $_GET['k'] = $_REQUEST['k'] = $m[1];
+    require __DIR__ . '/indexnow-key.php';
+} elseif ($uri === '/sitemap.xml') {
+    require __DIR__ . '/sitemap.php';
+} elseif ($uri === '/news-sitemap.xml') {
+    require __DIR__ . '/news-sitemap.php';
+} elseif (preg_match('#^/(?:feed|rss|rss\.xml|feed\.xml)/?$#', $uri)) {
+    require __DIR__ . '/feed.php';
+} elseif (preg_match('#^/feed/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
+    $_GET['category'] = $_REQUEST['category'] = $m[1];
+    require __DIR__ . '/feed.php';
+} elseif ($uri === '/' || $uri === '/index.php') {
+    require __DIR__ . '/index.php';
+} else {
+    http_response_code(404);
+    require __DIR__ . '/404.php';
+}

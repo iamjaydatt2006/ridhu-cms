@@ -1,0 +1,590 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Public REST API (v1) for the Android / iOS app — JSON over HTTPS.
+ *
+ *   Base URL:  https://blueticknews.com/api/v1/
+ *   Docs:      GET /api/v1/  (lists every endpoint)
+ *
+ * Read endpoints are public (same data as the website). Write endpoints (view, like,
+ * share, comment, contact) need no login but are rate-limited per IP address.
+ * Every response is  {"ok": true, "data": …, "meta": …}  or  {"ok": false, "error": {code, message}}.
+ */
+define('NO_SESSION', true);   // the app is stateless — no session cookie
+require dirname(__DIR__) . '/includes/bootstrap.php';
+
+use App\Ads;
+use App\Articles;
+use App\Categories;
+use App\Comments;
+use App\ContactMessages;
+use App\Database;
+use App\Html;
+use App\Pages;
+use App\Tags;
+use App\WebStories;
+use App\YouTube;
+
+header('Content-Type: application/json; charset=utf-8');
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type');
+header('X-Robots-Tag: noindex');
+header_remove('Content-Security-Policy');
+
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+if ($method === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
+
+$route = trim((string) ($_GET['route'] ?? ''), '/');
+$parts = $route === '' ? [] : explode('/', $route);
+
+try {
+    api_dispatch($method, $parts);
+} catch (Throwable $e) {
+    error_log('[api] ' . $e->getMessage());
+    api_error(500, 'server_error', 'Something went wrong. Please try again.');
+}
+
+/* =========================================================================
+   Routing
+   ========================================================================= */
+
+function api_dispatch(string $method, array $p): void
+{
+    $r0 = $p[0] ?? '';
+    $r1 = $p[1] ?? null;
+    $r2 = $p[2] ?? null;
+
+    if ($method === 'GET') {
+        match (true) {
+            $r0 === ''                                   => api_index(),
+            $r0 === 'config'                             => api_config(),
+            $r0 === 'categories'                         => api_categories(),
+            $r0 === 'home'                               => api_home(),
+            $r0 === 'articles' && $r1 === null           => api_articles(),
+            $r0 === 'articles' && $r2 === 'comments'     => api_comments((string) $r1),
+            $r0 === 'articles' && $r2 === null           => api_article((string) $r1),
+            $r0 === 'search'                             => api_search(),
+            $r0 === 'tags'                               => api_tags(),
+            $r0 === 'web-stories' && $r1 === null        => api_web_stories(),
+            $r0 === 'web-stories'                        => api_web_story((string) $r1),
+            $r0 === 'videos'                             => api_videos(),
+            $r0 === 'pages' && $r1 !== null              => api_page((string) $r1),
+            $r0 === 'ads'                                => api_ads(),
+            $r0 === 'push' && $r1 === 'key'              => api_push_key(),
+            default                                      => api_error(404, 'not_found', 'Unknown endpoint. See GET /api/v1/ for the list.'),
+        };
+        return;
+    }
+    if ($method === 'POST') {
+        match (true) {
+            $r0 === 'articles' && in_array($r2, ['view', 'like', 'unlike', 'share'], true) => api_article_action((string) $r1, (string) $r2),
+            $r0 === 'articles' && $r2 === 'comments' => api_comment_create((string) $r1),
+            $r0 === 'contact'                        => api_contact(),
+            $r0 === 'push' && $r1 === 'subscribe'    => api_push_subscribe(),
+            $r0 === 'push' && $r1 === 'unsubscribe'  => api_push_unsubscribe(),
+            default                                  => api_error(404, 'not_found', 'Unknown endpoint.'),
+        };
+        return;
+    }
+    api_error(405, 'method_not_allowed', 'Use GET or POST.');
+}
+
+/* =========================================================================
+   Output helpers
+   ========================================================================= */
+
+function api_send(mixed $data, array $meta = [], int $maxAge = 60): never
+{
+    $body = json_encode(
+        ['ok' => true, 'data' => $data] + ($meta !== [] ? ['meta' => $meta] : []),
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+    );
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+        $etag = '"' . md5((string) $body) . '"';
+        header('Cache-Control: public, max-age=' . $maxAge);
+        header('ETag: ' . $etag);
+        // Compare weakly: a CDN (Cloudflare) turns our strong ETag into W/"…" when it compresses
+        // the body, so the app sends that back; also accept a comma-separated list and "*".
+        foreach (explode(',', (string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) as $candidate) {
+            $candidate = trim($candidate);
+            if (strncmp($candidate, 'W/', 2) === 0) {
+                $candidate = substr($candidate, 2);
+            }
+            if ($candidate === $etag || $candidate === '*') {
+                http_response_code(304);
+                exit;
+            }
+        }
+    } else {
+        header('Cache-Control: no-store');
+    }
+    echo $body;
+    exit;
+}
+
+function api_error(int $status, string $code, string $message): never
+{
+    http_response_code($status);
+    header('Cache-Control: no-store');
+    echo json_encode(['ok' => false, 'error' => ['code' => $code, 'message' => $message]], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+/** Absolute URL for a stored path ("/assets/…", "assets/…" or already absolute); null when empty. */
+function api_url(?string $path): ?string
+{
+    $path = trim((string) $path);
+    if ($path === '' || str_starts_with($path, 'data:')) {
+        return null;
+    }
+    if (preg_match('#^https?://#i', $path)) {
+        return $path;
+    }
+    if (str_starts_with($path, '//')) {
+        return 'https:' . $path;
+    }
+    return base_url(ltrim($path, '/'));
+}
+
+function api_time(?string $dt): ?string
+{
+    $ts = $dt ? strtotime($dt) : false;
+    return $ts ? date('c', $ts) : null;
+}
+
+/** Page / per_page from the query string (per_page capped at 50). */
+function api_paging(int $default = 20): array
+{
+    $per  = max(1, min(50, (int) ($_GET['per_page'] ?? $default)));
+    $page = max(1, (int) ($_GET['page'] ?? 1));
+    return [$page, $per, ($page - 1) * $per];
+}
+
+function api_page_meta(int $page, int $per, int $total): array
+{
+    return ['page' => $page, 'per_page' => $per, 'total' => $total, 'pages' => max(1, (int) ceil($total / $per))];
+}
+
+/** Simple per-IP rate limit for write endpoints, e.g. 20 actions / 60 s. */
+function api_rate_limit(string $action, int $max, int $seconds): void
+{
+    $ip  = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $key = 'api_rl_' . md5($action . '|' . $ip);
+    $now = time();
+    $hits = array_values(array_filter((array) (App\Cache::get($key) ?? []), static fn ($t): bool => $t > $now - $seconds));
+    if (count($hits) >= $max) {
+        api_error(429, 'rate_limited', 'Too many requests — please slow down.');
+    }
+    $hits[] = $now;
+    App\Cache::put($key, $hits, $seconds);
+}
+
+/** POST body as an array (JSON body or form fields). */
+function api_input(): array
+{
+    $raw = (string) file_get_contents('php://input');
+    $j = $raw !== '' ? json_decode($raw, true) : null;
+    return is_array($j) ? $j : $_POST;
+}
+
+/* =========================================================================
+   Shapes
+   ========================================================================= */
+
+/** Compact article for lists. */
+function api_card(array $a): array
+{
+    return [
+        'id'           => (int) $a['id'],
+        'slug'         => (string) $a['slug'],
+        'title'        => (string) $a['title'],
+        'subtitle'     => (string) ($a['subtitle'] ?? ''),
+        'image'        => api_url($a['featured_image'] ?? ''),
+        'image_caption'=> (string) ($a['image_caption'] ?? ''),
+        'type'         => (string) ($a['type'] ?? 'article'),
+        'video_url'    => ($a['video_url'] ?? '') !== '' ? (string) $a['video_url'] : null,
+        'category'     => ['name' => (string) ($a['category_name'] ?? ''), 'slug' => (string) ($a['category_slug'] ?? ''), 'color' => (string) ($a['category_color'] ?? '')],
+        'author'       => ['name' => (string) ($a['author_name'] ?? ''), 'avatar' => api_url($a['author_avatar'] ?? '')],
+        'source'       => (string) ($a['source'] ?? ''),
+        'published_at' => api_time($a['published_at'] ?? null),
+        'time_ago'     => time_ago($a['published_at'] ?? null),
+        'reading_time' => (int) ($a['reading_time'] ?? 1),
+        'views'        => (int) ($a['views'] ?? 0),
+        'likes'        => (int) ($a['likes'] ?? 0),
+        'comments'     => (int) ($a['comment_count'] ?? 0),
+        'is_breaking'  => (bool) ($a['is_breaking'] ?? false),
+        'is_featured'  => (bool) ($a['is_featured'] ?? false),
+        'is_trending'  => (bool) ($a['is_trending'] ?? false),
+        'url'          => article_url((string) $a['slug']),
+    ];
+}
+
+/** Article HTML for the app's WebView: cleaned like the website, image/link URLs made absolute. */
+function api_html(string $html): string
+{
+    $html = Html::clean($html);
+    return (string) preg_replace_callback(
+        '#\b(src|href)=(["\'])(/[^/"\'][^"\']*)\2#i',
+        static fn (array $m): string => $m[1] . '=' . $m[2] . base_url(ltrim($m[3], '/')) . $m[2],
+        $html
+    );
+}
+
+function api_story_card(array $s): array
+{
+    return [
+        'id'           => (int) $s['id'],
+        'slug'         => (string) $s['slug'],
+        'title'        => (string) $s['title'],
+        'sub'          => (string) ($s['sub'] ?? ''),
+        'cover'        => api_url($s['cover_image'] ?? ''),
+        'published_at' => api_time($s['published_at'] ?? null),
+        'url'          => base_url('web-story/' . rawurlencode((string) $s['slug'])),
+    ];
+}
+
+function api_find_article(string $key): ?array
+{
+    if (ctype_digit($key)) {
+        $slug = Database::scalar("SELECT slug FROM articles WHERE id = :id AND status = 'published' AND published_at <= NOW()", [':id' => (int) $key]);
+        $key = is_string($slug) ? $slug : '';
+    }
+    return $key === '' ? null : Articles::findBySlug($key);
+}
+
+/* =========================================================================
+   Endpoints — read
+   ========================================================================= */
+
+function api_index(): never
+{
+    api_send([
+        'name'      => setting('site_name', 'Blue Tick News') . ' API',
+        'version'   => 'v1',
+        'base_url'  => base_url('api/v1/'),
+        'endpoints' => [
+            'GET  /config'                    => 'Site name, logo, colours, contact, social links & live-TV info',
+            'GET  /categories'                => 'Menu categories',
+            'GET  /home'                      => 'Home screen: breaking, top stories, latest, most read, category blocks, web stories',
+            'GET  /articles'                  => 'List. Filters: category, tag, type (article|video|photo), list (latest|featured|trending|breaking|most_read), page, per_page',
+            'GET  /articles/{slug|id}'        => 'Full story (HTML content, tags, related)',
+            'GET  /articles/{id}/comments'    => 'Approved comments',
+            'POST /articles/{id}/view'        => 'Count a view',
+            'POST /articles/{id}/like'        => 'Like (POST /unlike to undo)',
+            'POST /articles/{id}/share'       => 'Count a share',
+            'POST /articles/{id}/comments'    => 'Add a comment {name, email, body} (may need moderation)',
+            'GET  /search?q='                 => 'Search stories',
+            'GET  /tags'                      => 'Popular tags (?q= to search)',
+            'GET  /web-stories'               => 'Web stories list',
+            'GET  /web-stories/{slug}'        => 'One web story with slides',
+            'GET  /videos'                    => 'Live TV: live video id + latest YouTube videos',
+            'GET  /pages/{slug}'              => 'about-us, contact-us, advertise, privacy-policy, terms-of-use, cookie-policy, disclaimer',
+            'GET  /ads?placement='            => 'Active ads for a placement',
+            'POST /contact'                   => 'Contact form {name, email, subject, body}',
+        ],
+    ], [], 300);
+}
+
+function api_config(): never
+{
+    $s = static fn (string $k, string $d = ''): string => (string) setting($k, $d);
+    $liveId = trim($s('youtube_live_id'));
+    api_send([
+        'site_name'   => $s('site_name', 'Blue Tick News'),
+        'tagline'     => page_text($s('site_tagline')),
+        'language'    => 'hi',
+        'site_url'    => base_url(),
+        'logo'        => api_url(brand_asset('brand_logo', 'img/logo.webp')),
+        'logo_light'  => api_url(brand_asset('brand_logo_light', 'img/logo-light.webp')),
+        'logo_png'    => api_url(asset('img/logo.png')),
+        'icon'        => api_url(asset('img/favicon-512.png')),
+        'colors'      => ['primary' => '#111316', 'accent' => '#e5050a', 'brand' => $s('brand_color', '#e00000')],
+        'contact'     => ['email' => $s('contact_email'), 'ads_email' => $s('contact_ads_email', $s('contact_email')),
+                          'phone' => $s('contact_phone'), 'address' => $s('contact_address')],
+        'social'      => array_filter(['facebook' => $s('social_facebook'), 'x' => $s('social_x'), 'instagram' => $s('social_instagram'),
+                                       'youtube' => $s('social_youtube'), 'whatsapp' => $s('social_whatsapp')], static fn ($v) => $v !== '' && $v !== '#'),
+        'analytics_id' => preg_replace('/[^A-Za-z0-9\-]/', '', (string) ($s('ga_measurement_id') ?? '')),
+        'live_tv'     => ['live_video_id' => preg_match('#^[A-Za-z0-9_-]{11}$#', $liveId) ? $liveId : null, 'channel' => $s('youtube_channel_id') ?: null],
+        'trending_tags' => array_values(array_filter(array_map('trim', explode(',', $s('trending_tags'))))),
+        'comments_moderated' => $s('comments_moderation', '1') === '1',
+    ], [], 300);
+}
+
+function api_categories(): never
+{
+    $out = [];
+    foreach (Categories::menu() as $c) {
+        $out[] = ['id' => (int) $c['id'], 'name' => (string) $c['name'], 'slug' => (string) $c['slug'],
+                  'color' => (string) ($c['color'] ?? ''), 'url' => category_url((string) $c['slug'])];
+    }
+    api_send($out, [], 300);
+}
+
+function api_home(): never
+{
+    $cards = static fn (array $rows): array => array_map('api_card', $rows);
+    $blocks = [];
+    foreach (array_slice(Categories::menu(), 0, 8) as $c) {
+        $items = Articles::byCategory((int) $c['id'], 5);
+        if ($items !== []) {
+            $blocks[] = ['category' => ['name' => (string) $c['name'], 'slug' => (string) $c['slug']], 'articles' => $cards($items)];
+        }
+    }
+    api_send([
+        'breaking'    => $cards(Articles::breaking(6)),
+        'top'         => $cards(Articles::featured(5) ?: Articles::latest(5)),
+        'latest'      => $cards(Articles::latest(15)),
+        'trending'    => $cards(Articles::trending(6)),
+        'most_read'   => $cards(Articles::mostRead(10)),
+        'videos'      => $cards(Articles::byType('video', 6)),
+        'categories'  => $blocks,
+        'web_stories' => array_map('api_story_card', WebStories::published(10)),
+    ]);
+}
+
+function api_articles(): never
+{
+    [$page, $per, $off] = api_paging();
+    $list = (string) ($_GET['list'] ?? 'latest');
+
+    if (($slug = (string) ($_GET['category'] ?? '')) !== '') {
+        $cat = Categories::findBySlug($slug) ?? api_error(404, 'not_found', 'Category not found.');
+        api_send(array_map('api_card', Articles::byCategory((int) $cat['id'], $per, $off)),
+                 api_page_meta($page, $per, Articles::countByCategory((int) $cat['id'])) + ['category' => ['name' => $cat['name'], 'slug' => $cat['slug']]]);
+    }
+    if (($slug = (string) ($_GET['tag'] ?? '')) !== '') {
+        $tag = Tags::bySlug($slug) ?? api_error(404, 'not_found', 'Tag not found.');
+        api_send(array_map('api_card', Articles::byTag((int) $tag['id'], $per, $off)),
+                 api_page_meta($page, $per, Articles::countByTag((int) $tag['id'])) + ['tag' => ['name' => $tag['name'], 'slug' => $tag['slug']]]);
+    }
+    if (($type = (string) ($_GET['type'] ?? '')) !== '') {
+        if (!in_array($type, ['article', 'video', 'photo'], true)) {
+            api_error(400, 'bad_request', 'type must be article, video or photo.');
+        }
+        api_send(array_map('api_card', Articles::byType($type, $per)), ['page' => 1, 'per_page' => $per]);
+    }
+    $rows = match ($list) {
+        'featured'  => Articles::featured($per),
+        'trending'  => Articles::trending($per),
+        'breaking'  => Articles::breaking($per),
+        'most_read' => Articles::mostRead($per),
+        'latest'    => Articles::latest($per, $off),
+        default     => api_error(400, 'bad_request', 'list must be latest, featured, trending, breaking or most_read.'),
+    };
+    $meta = $list === 'latest'
+        ? api_page_meta($page, $per, (int) Database::scalar("SELECT COUNT(*) FROM articles WHERE status = 'published' AND published_at <= NOW()"))
+        : ['page' => 1, 'per_page' => $per];
+    api_send(array_map('api_card', $rows), $meta);
+}
+
+function api_article(string $key): never
+{
+    $a = api_find_article($key) ?? api_error(404, 'not_found', 'Story not found.');
+    $tags = array_map(static fn (string $t): array => ['name' => $t, 'slug' => slugify($t)], Tags::parse((string) ($a['meta_keywords'] ?? '')));
+    api_send(api_card($a) + [
+        'content_html' => api_html((string) $a['content']),
+        'tags'         => $tags,
+        'author'       => ['name' => (string) $a['author_name'], 'avatar' => api_url($a['author_avatar'] ?? ''),
+                           'designation' => (string) ($a['author_designation'] ?? ''), 'bio' => (string) ($a['author_bio'] ?? '')],
+        'meta_title'   => (string) ($a['meta_title'] ?: $a['title']),
+        'meta_desc'    => (string) ($a['meta_desc'] ?? ''),
+        'updated_at'   => api_time($a['updated_at'] ?? null),
+        'related'      => array_map('api_card', Articles::related((int) $a['category_id'], (int) $a['id'], 6)),
+    ]);
+}
+
+function api_comments(string $key): never
+{
+    $a = api_find_article($key) ?? api_error(404, 'not_found', 'Story not found.');
+    $out = array_map(static fn (array $c): array => [
+        'id'         => (int) $c['id'],
+        'name'       => (string) ($c['guest_name'] ?? $c['name'] ?? ''),
+        'body'       => (string) $c['body'],
+        'created_at' => api_time($c['created_at'] ?? null),
+        'time_ago'   => time_ago($c['created_at'] ?? null),
+    ], Comments::approvedFor((int) $a['id'], 100));
+    api_send($out, ['total' => count($out)], 30);
+}
+
+function api_search(): never
+{
+    $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 150);
+    if (mb_strlen($q) < 2) {
+        api_error(400, 'bad_request', 'q must be at least 2 characters.');
+    }
+    [$page, $per, $off] = api_paging();
+    api_send(array_map('api_card', Articles::search($q, $per, $off)), api_page_meta($page, $per, Articles::countSearch($q)) + ['q' => $q]);
+}
+
+function api_tags(): never
+{
+    [$page, $per, $off] = api_paging(30);
+    $q = trim((string) ($_GET['q'] ?? ''));
+    $rows = array_values(array_filter(Tags::adminList($q, $per, $off), static fn (array $t): bool => (int) $t['posts'] > 0));
+    api_send(array_map(static fn (array $t): array => ['name' => $t['name'], 'slug' => $t['slug'], 'stories' => (int) $t['posts'],
+                                                     'url' => base_url('tag/' . rawurlencode((string) $t['slug']))], $rows), ['page' => $page, 'per_page' => $per], 300);
+}
+
+function api_web_stories(): never
+{
+    [, $per] = api_paging(20);
+    api_send(array_map('api_story_card', WebStories::published($per)), [], 120);
+}
+
+function api_web_story(string $slug): never
+{
+    $s = WebStories::findBySlugPublished($slug) ?? api_error(404, 'not_found', 'Web story not found.');
+    $slides = array_map(static fn (array $sl): array => [
+        'image'   => api_url($sl['img'] ?? ''),
+        'heading' => trim(strip_tags((string) ($sl['heading'] ?? ''))),
+        'body'    => trim(strip_tags((string) ($sl['body'] ?? ''))),
+        'source'  => (string) ($sl['source'] ?? ''),
+    ], WebStories::slides($s));
+    api_send(api_story_card($s) + ['slides' => $slides], [], 120);
+}
+
+function api_videos(): never
+{
+    $liveId = trim((string) setting('youtube_live_id', ''));
+    $ch = YouTube::channel();
+    api_send([
+        'live_video_id' => preg_match('#^[A-Za-z0-9_-]{11}$#', $liveId) ? $liveId : null,
+        'channel'       => $ch === null ? null : ['title' => $ch['title'] ?? '', 'thumb' => $ch['thumb'] ?? null, 'subscribers' => (int) ($ch['subs'] ?? 0)],
+        // is_short = up to 60 s (the app shows these in its vertical Shorts feed); playable=false = embedding is disabled.
+        'videos'        => array_map(static fn (array $v): array => [
+            'id' => $v['id'], 'title' => $v['title'], 'thumb' => $v['thumb'] ?? null,
+            'published_at' => api_time($v['published'] ?? null), 'url' => YouTube::watchUrl((string) $v['id']),
+            'seconds' => isset($v['seconds']) ? (int) $v['seconds'] : null,
+            'is_short' => isset($v['seconds']) && (int) $v['seconds'] > 0 && (int) $v['seconds'] <= 60,
+            'playable' => ($v['playable'] ?? true) !== false,
+        ], YouTube::videos(40)),
+    ], [], 300);
+}
+
+function api_page(string $slug): never
+{
+    $allowed = ['about-us', 'contact-us', 'advertise', 'privacy-policy', 'terms-of-use', 'cookie-policy', 'disclaimer'];
+    if (!in_array($slug, $allowed, true) || ($p = Pages::bySlug($slug)) === null) {
+        api_error(404, 'not_found', 'Page not found.');
+    }
+    api_send(['slug' => $slug, 'title' => page_text((string) $p['title']), 'content_html' => api_html(page_body((string) $p['body']))], [], 600);
+}
+
+function api_ads(): never
+{
+    $placement = (string) ($_GET['placement'] ?? '');
+    if (!in_array($placement, Ads::placements(), true) && !array_key_exists($placement, Ads::placements())) {
+        api_error(400, 'bad_request', 'Unknown placement.');
+    }
+    $out = [];
+    foreach (Ads::allForPlacement($placement) as $ad) {
+        $out[] = ['id' => (int) $ad['id'], 'title' => (string) ($ad['title'] ?? ''),
+                  'images' => array_values(array_filter(array_map('api_url', ad_images($ad)))),
+                  'target_url' => ($ad['target_url'] ?? '') !== '' ? (string) $ad['target_url'] : null];
+    }
+    api_send($out, ['placement' => $placement], 300);
+}
+
+/* =========================================================================
+   Endpoints — write (rate-limited, no login)
+   ========================================================================= */
+
+function api_article_action(string $key, string $action): never
+{
+    api_rate_limit('act', 60, 60);
+    $a = api_find_article($key) ?? api_error(404, 'not_found', 'Story not found.');
+    $id = (int) $a['id'];
+    match ($action) {
+        'view'   => Articles::incrementViews($id),
+        'like'   => Articles::addLike($id),
+        'unlike' => Articles::removeLike($id),
+        'share'  => Articles::addShare($id),
+    };
+    $row = Database::selectOne('SELECT views, likes FROM articles WHERE id = :id', [':id' => $id]) ?? [];
+    api_send(['id' => $id, 'views' => (int) ($row['views'] ?? 0), 'likes' => (int) ($row['likes'] ?? 0)]);
+}
+
+function api_comment_create(string $key): never
+{
+    api_rate_limit('comment', 5, 600);
+    $a = api_find_article($key) ?? api_error(404, 'not_found', 'Story not found.');
+    $in = api_input();
+    $name  = trim((string) ($in['name'] ?? ''));
+    $email = trim((string) ($in['email'] ?? ''));
+    $body  = trim((string) ($in['body'] ?? ''));
+    if ($name === '' || mb_strlen($name) > 120) {
+        api_error(422, 'invalid', 'Please enter your name.');
+    }
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        api_error(422, 'invalid', 'Please enter a valid email.');
+    }
+    if (mb_strlen($body) < 2 || mb_strlen($body) > 2000) {
+        api_error(422, 'invalid', 'Comment must be 2–2000 characters.');
+    }
+    $status = Comments::create((int) $a['id'], $name, $email, $body, (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+    api_send(['status' => $status, 'message' => $status === 'approved' ? 'Comment posted.' : 'Thanks! Your comment will appear after review.']);
+}
+
+/** Browser push (Web Push): the public key the browser needs to subscribe. */
+function api_push_key(): never
+{
+    api_send(['key' => App\WebPush::keys()['public']], [], 3600);
+}
+
+function api_push_subscribe(): never
+{
+    api_rate_limit('push', 20, 600);
+    $in  = api_input();
+    $sub = is_array($in['subscription'] ?? null) ? $in['subscription'] : $in;
+    $keys = is_array($sub['keys'] ?? null) ? $sub['keys'] : [];
+    $ok = App\WebPush::subscribe(
+        trim((string) ($sub['endpoint'] ?? '')),
+        trim((string) ($keys['p256dh'] ?? '')),
+        trim((string) ($keys['auth'] ?? '')),
+        (string) ($_SERVER['HTTP_USER_AGENT'] ?? '')
+    );
+    if (!$ok) {
+        api_error(422, 'invalid', 'This browser subscription is not valid.');
+    }
+    api_send(['subscribed' => true]);
+}
+
+function api_push_unsubscribe(): never
+{
+    api_rate_limit('push', 20, 600);
+    $endpoint = trim((string) (api_input()['endpoint'] ?? ''));
+    if ($endpoint !== '') {
+        App\WebPush::unsubscribe($endpoint);
+    }
+    api_send(['subscribed' => false]);
+}
+
+function api_contact(): never
+{
+    api_rate_limit('contact', 3, 600);
+    $in = api_input();
+    $d = [
+        'name'    => trim((string) ($in['name'] ?? '')),
+        'email'   => trim((string) ($in['email'] ?? '')),
+        'subject' => mb_substr(trim((string) ($in['subject'] ?? '')), 0, 200),
+        'body'    => trim((string) ($in['body'] ?? $in['message'] ?? '')),
+        'ip'      => (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
+    ];
+    if ($d['name'] === '') {
+        api_error(422, 'invalid', 'Please enter your name.');
+    }
+    if (!filter_var($d['email'], FILTER_VALIDATE_EMAIL)) {
+        api_error(422, 'invalid', 'Please enter a valid email.');
+    }
+    if (mb_strlen($d['body']) < 10 || mb_strlen($d['body']) > 5000) {
+        api_error(422, 'invalid', 'Message must be 10–5000 characters.');
+    }
+    ContactMessages::create($d);
+    api_send(['message' => 'Thank you! We will get back to you soon.']);
+}

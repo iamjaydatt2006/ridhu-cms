@@ -1,0 +1,109 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+/**
+ * Read access to users (authors / reporters) for admin selects and stats.
+ */
+final class Users
+{
+    /** Users who can be set as an article author. */
+    public static function authors(): array
+    {
+        return Database::select(
+            "SELECT id, name, role FROM users
+              WHERE status = 'active' AND role IN ('admin','editor','reporter','author')
+              ORDER BY name ASC"
+        );
+    }
+
+    public static function countByRole(string ...$roles): int
+    {
+        if ($roles === []) {
+            return (int) Database::scalar('SELECT COUNT(*) FROM users');
+        }
+        $in = implode(',', array_fill(0, count($roles), '?'));
+        return (int) Database::scalar("SELECT COUNT(*) FROM users WHERE role IN ($in)", $roles);
+    }
+
+    /** All users for the admin people-management list. */
+    public static function all(): array
+    {
+        return Database::select(
+            "SELECT id, name, email, username, role, designation, status, last_login, created_at, avatar,
+                    (SELECT COUNT(*) FROM articles WHERE author_id = users.id) AS article_count
+               FROM users
+              ORDER BY FIELD(role,'admin','editor','reporter','author'), name ASC"
+        );
+    }
+
+    public static function find(int $id): ?array
+    {
+        return Database::selectOne('SELECT * FROM users WHERE id = :id', [':id' => $id]);
+    }
+
+    /** Public author profile by username (active users only). */
+    public static function byUsername(string $username): ?array
+    {
+        return Database::selectOne(
+            "SELECT id, name, username, avatar, bio, designation, social_twitter, social_fb, role
+               FROM users WHERE username = :u AND status = 'active'",
+            [':u' => $username]
+        );
+    }
+
+    /** True if the email or username is already taken (excluding $exceptId). */
+    public static function loginTaken(string $email, string $username, int $exceptId = 0): bool
+    {
+        return (int) Database::scalar(
+            'SELECT COUNT(*) FROM users WHERE (email = :e OR username = :u) AND id <> :ex',
+            [':e' => $email, ':u' => $username, ':ex' => $exceptId]
+        ) > 0;
+    }
+
+    /** @return int new user id */
+    public static function create(array $d): int
+    {
+        Database::execute(
+            "INSERT INTO users (name, email, username, password_hash, role, designation, bio, avatar, social_twitter, social_fb, status, created_at)
+             VALUES (:name, :email, :username, :hash, :role, :desig, :bio, :avatar, :tw, :fb, :status, NOW())",
+            [
+                ':name'     => $d['name'],
+                ':email'    => $d['email'],
+                ':username' => $d['username'],
+                ':hash'     => password_hash((string) $d['password'], PASSWORD_BCRYPT),
+                ':role'     => $d['role'],
+                ':desig'    => $d['designation'] ?? '',
+                ':bio'      => $d['bio'] ?? '',
+                ':avatar'   => $d['avatar'] ?? '',
+                ':tw'       => $d['social_twitter'] ?? '',
+                ':fb'       => $d['social_fb'] ?? '',
+                ':status'   => $d['status'] ?? 'active',
+            ]
+        );
+        return (int) Database::pdo()->lastInsertId();
+    }
+
+    public static function update(int $id, array $d): void
+    {
+        $sql    = "UPDATE users SET name = :name, email = :email, username = :username, role = :role, designation = :desig, status = :status";
+        $params = [
+            ':name' => $d['name'], ':email' => $d['email'], ':username' => $d['username'],
+            ':role' => $d['role'], ':desig' => $d['designation'] ?? '', ':status' => $d['status'] ?? 'active', ':id' => $id,
+        ];
+        foreach (['bio' => 'bio', 'avatar' => 'avatar', 'social_twitter' => 'social_twitter', 'social_fb' => 'social_fb'] as $key => $col) {
+            if (array_key_exists($key, $d)) {
+                $sql .= ", $col = :$col";
+                $params[":$col"] = (string) $d[$key];
+            }
+        }
+        if (!empty($d['password'])) {
+            $sql .= ", password_hash = :hash";
+            $params[':hash'] = password_hash((string) $d['password'], PASSWORD_BCRYPT);
+        }
+        $sql .= " WHERE id = :id";
+        Database::execute($sql, $params);
+    }
+}
