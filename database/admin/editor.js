@@ -94,6 +94,13 @@
   (CFG.attributes || []).forEach(function(a){ ALLOWED_ATTR[a] = 1; });
   (CFG.css || []).forEach(function(p){ ALLOWED_CSS[p] = 1; });
   ALLOWED_TAGS.oembed = 1; ALLOWED_TAGS.iframe = 1;   // media embeds: kept when the provider is trusted (checked on the server)
+  var FRAME_HOSTS = CFG.frames || [];
+  function trustedFrame(src){
+    var m = String(src || '').match(/^(?:https?:)?\/\/([^\/?#:]+)/i); if (!m) return false;
+    var h = m[1].toLowerCase();
+    return FRAME_HOSTS.some(function(a){ return h === a || h.slice(-(a.length + 1)) === '.' + a; });
+  }
+  var FRAME_RE = new RegExp('^https://([a-z0-9-]+\\.)*(' + FRAME_HOSTS.map(function(h){ return h.replace(/[.]/g, '\\.'); }).join('|') + ')/', 'i');
 
   var P = CK;
   var plugins = [P.Essentials, P.Paragraph, P.Heading, P.Bold, P.Italic, P.Underline, P.Strikethrough, P.Subscript, P.Superscript,
@@ -131,7 +138,7 @@
         allow: [
           { name: /^(p|h[2-6]|blockquote|ul|ol|li|figure|figcaption|table|thead|tbody|tfoot|tr|th|td|caption|pre|code|div|span|a|img|hr|sub|sup|strong|em|u|s)$/,
             classes: true, attributes: { id: true, title: true, scope: true, colspan: true, rowspan: true, loading: true, decoding: true } },
-          { name: 'iframe', attributes: { src: true, width: true, height: true, title: true, allow: true, allowfullscreen: true, frameborder: true } }
+          { name: 'iframe', attributes: { src: FRAME_RE, width: true, height: true, title: true, allow: true, allowfullscreen: true, frameborder: true } }
         ],
         disallow: [ { name: /.*/, attributes: /^on/i }, { name: /.*/, attributes: { href: /^\s*(javascript|vbscript|data):/i, src: /^\s*(javascript|vbscript):/i } } ]
       },
@@ -174,7 +181,8 @@
         var an = a.name.toLowerCase();
         if (/^on/.test(an)) { out[an + ' (event handler)'] = 1; return; }
         if ((an === 'href' || an === 'src') && /^\s*(javascript|vbscript|data):/i.test(a.value)) { out[an + '="' + a.value.slice(0, 16) + '…"'] = 1; return; }
-        if (t === 'iframe' || t === 'oembed') return;
+        if (t === 'iframe') { if (an === 'src' && !trustedFrame(a.value)) out['<iframe> from ' + (String(a.value).replace(/^https?:\/\//, '').split('/')[0] || 'unknown host')] = 1; return; }
+        if (t === 'oembed') return;
         if (!ALLOWED_ATTR['*.' + an] && !ALLOWED_ATTR[t + '.' + an] && !/^data-/.test(an)) out[t + ' ' + an + '=""'] = 1;
       });
     });
@@ -285,11 +293,16 @@
       if (mode === 'visual' || !editor) return;
       var src = cm.getValue(), prev = editor.getData();
       editor.setData(src);
-      var miss = lost(src, editor.getData());
+      // Markup the security filter removes anyway is not "lost" by switching; only warn about the rest.
+      var doomed = serverIssues(src).join(' ');
+      var miss = lost(src, editor.getData()).filter(function(k){
+        var tag = k.split('[')[0], at = (k.match(/\[(.+)\]/) || [])[1];
+        return doomed.indexOf('<' + tag + '>') < 0 && !(at && (/^on/.test(at) || doomed.indexOf(tag + ' ' + at + '=') >= 0)) && !(tag === 'iframe' && doomed.indexOf('<iframe> from') >= 0);
+      });
       if (miss.length && !force) {
         editor.setData(prev);
         show('<b>The visual editor cannot keep some of this HTML:</b> ' + miss.slice(0, 10).map(function(k){ return '<code>' + esc(k) + '</code>'; }).join(' ')
-          + '. Switching converts it and those parts are removed. Stay in HTML source to keep them (the page is saved exactly as written, after the security filter).', 'warn',
+          + '. Switching converts it and those parts are removed. Stay in HTML source to keep them: the story is saved as written, apart from what the security filter removes.', 'warn',
           [ { label: '<i class="fa-solid fa-code" aria-hidden="true"></i>Keep editing HTML', ghost: true, run: function(){ show(''); cm.focus(); } },
             { label: '<i class="fa-solid fa-eye" aria-hidden="true"></i>Convert and switch', run: function(){ show(''); toVisual(true); } } ]);
         return;

@@ -12,6 +12,7 @@ window.RIDHU_EDITOR = <?= json_encode([
     'elements'   => App\Html::ALLOWED_ELEMENTS,
     'attributes' => App\Html::ALLOWED_ATTRIBUTES,
     'css'        => App\Html::ALLOWED_CSS,
+    'frames'     => App\Html::IFRAME_HOSTS,
     'wpm'        => 200,
 ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES) ?>;
 </script>

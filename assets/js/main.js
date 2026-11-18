@@ -257,7 +257,11 @@
     window.addEventListener('resize', queue);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(queue);
     if (nav && window.MutationObserver) new MutationObserver(queue).observe(nav, { attributes: true, attributeFilter: ['class'] });
-    more.querySelector('a').addEventListener('click', function(e){ e.preventDefault(); });
+    var mb = more.querySelector('.tp-more-btn');
+    function setOpen(v){ more.classList.toggle('open', v); mb.setAttribute('aria-expanded', v ? 'true' : 'false'); }
+    mb.addEventListener('click', function(e){ e.stopPropagation(); setOpen(!more.classList.contains('open')); });
+    document.addEventListener('click', function(e){ if (!more.contains(e.target)) setOpen(false); });
+    more.addEventListener('keydown', function(e){ if (e.key === 'Escape') { setOpen(false); mb.focus(); } });
   })();
 
 

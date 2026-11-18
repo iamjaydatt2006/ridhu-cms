@@ -20,7 +20,7 @@ $url    = static fn (array $a): string => e(article_url($a['slug']));
     <h2 class="sec-title" id="sec-<?= e($cat['slug']) ?>"><a href="<?= e(category_url($cat['slug'])) ?>"><?= e($cat['name']) ?><?= icon('chevron-right') ?></a></h2>
   </header>
 
-<?php if ($layout === 'lead'): $lead = $items[0]; $list = array_slice($items, 1, 5); ?>
+<?php if ($layout === 'lead'): $lead = $items[0]; $list = array_slice($items, 1); ?>
   <div class="sec-lead">
     <article class="sec-lead-main">
       <a class="media-frame" href="<?= $url($lead) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($lead, '640/360')) ?>"<?= img_srcset($lead, '(max-width:760px) 100vw, 420px') ?> alt="<?= e($lead['title']) ?>" width="640" height="360"></a>
@@ -54,7 +54,14 @@ $url    = static fn (array $a): string => e(article_url($a['slug']));
   </div>
 <?php endif; ?>
 
-<?php else: $big = array_slice($items, 0, 3); $more = array_slice($items, 3, 3); ?>
+<?php elseif ($layout === 'list'): ?>
+  <ul class="sec-list">
+<?php foreach ($items as $a): ?>
+    <li><a href="<?= $url($a) ?>"><?= e($a['title']) ?></a><time datetime="<?= e(date('c', strtotime((string) $a['published_at']))) ?>"><?= e(time_ago($a['published_at'])) ?></time></li>
+<?php endforeach; ?>
+  </ul>
+
+<?php else: $big = array_slice($items, 0, 3); $more = array_slice($items, 3); ?>
   <div class="grid3">
 <?php foreach ($big as $a): ?>
     <article class="tile">

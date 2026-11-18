@@ -43,7 +43,36 @@ final class Ads
     /** Allowed placements (matches the table's enum). */
     public static function placements(): array
     {
-        return ['header_leaderboard', 'below_hero', 'home_mid_1', 'home_mid_2', 'home_mid_3', 'home_box_1', 'home_box_2', 'home_box_3', 'showbiz_side', 'sidebar_300x250', 'sidebar_300x600', 'in_article', 'footer', 'sticky_mobile'];
+        return array_keys(self::PLACEMENTS);
+    }
+
+    /** placement => [area, label, preferred size] */
+    public const PLACEMENTS = [
+        'header_leaderboard' => ['Header', 'Header leaderboard (every page)', '970 × 90'],
+        'below_hero'         => ['Homepage', 'Homepage: below the top stories', '970 × 90'],
+        'home_mid_1'         => ['Homepage', 'Homepage: after the 2nd section', '970 × 90'],
+        'home_mid_2'         => ['Homepage', 'Homepage: after the 5th section', '970 × 90'],
+        'home_mid_3'         => ['Homepage', 'Homepage: above web stories', '970 × 90'],
+        'home_box_1'         => ['Homepage', 'Homepage box 1', '300 × 250'],
+        'home_box_2'         => ['Homepage', 'Homepage box 2', '300 × 250'],
+        'home_box_3'         => ['Homepage', 'Homepage box 3', '300 × 250'],
+        'showbiz_side'       => ['Homepage', 'Homepage: entertainment side box', '300 × 250'],
+        'article_top'        => ['Article', 'Article top (above the story)', '970 × 90'],
+        'in_article'         => ['Article', 'Article middle (after the 3rd paragraph)', '728 × 90'],
+        'sidebar_300x250'    => ['Sidebar', 'Sidebar rectangle', '300 × 250'],
+        'sidebar_300x600'    => ['Sidebar', 'Sidebar half page', '300 × 600'],
+        'footer'             => ['Footer', 'Above the footer', '970 × 90'],
+        'sticky_mobile'      => ['Footer', 'Sticky bar on phones', '320 × 50'],
+    ];
+
+    /** Live / Scheduled / Expired / Off for the admin list. */
+    public static function state(array $a): string
+    {
+        $today = date('Y-m-d');
+        if (empty($a['is_active'])) { return 'off'; }
+        if (!empty($a['start_date']) && $a['start_date'] > $today) { return 'scheduled'; }
+        if (!empty($a['end_date']) && $a['end_date'] < $today) { return 'expired'; }
+        return 'live';
     }
 
     /* ===================== Admin CRUD ===================== */
@@ -51,7 +80,7 @@ final class Ads
     public static function all(): array
     {
         return Database::select(
-            "SELECT id, title, placement, image, target_url, is_active, impressions, clicks
+            "SELECT id, title, placement, image, target_url, is_active, impressions, clicks, start_date, end_date, (html_code IS NOT NULL AND html_code <> '') AS has_code
                FROM advertisements ORDER BY placement ASC, id DESC"
         );
     }
@@ -64,9 +93,10 @@ final class Ads
     public static function create(array $d): int
     {
         Database::execute(
-            "INSERT INTO advertisements (title, placement, image, target_url, is_active, created_at)
-             VALUES (:t, :p, :img, :url, :a, NOW())",
-            [':t' => $d['title'], ':p' => $d['placement'], ':img' => $d['image'] ?? '', ':url' => $d['target_url'] ?? '', ':a' => (int) ($d['is_active'] ?? 1)]
+            "INSERT INTO advertisements (title, placement, image, html_code, target_url, start_date, end_date, is_active, created_at)
+             VALUES (:t, :p, :img, :code, :url, :sd, :ed, :a, NOW())",
+            [':t' => $d['title'], ':p' => $d['placement'], ':img' => $d['image'] ?? '', ':code' => ($d['html_code'] ?? '') !== '' ? $d['html_code'] : null,
+             ':url' => $d['target_url'] ?? '', ':sd' => ($d['start_date'] ?? '') ?: null, ':ed' => ($d['end_date'] ?? '') ?: null, ':a' => (int) ($d['is_active'] ?? 1)]
         );
         return Database::lastInsertId();
     }
@@ -74,8 +104,10 @@ final class Ads
     public static function update(int $id, array $d): void
     {
         Database::execute(
-            "UPDATE advertisements SET title = :t, placement = :p, image = :img, target_url = :url, is_active = :a WHERE id = :id",
-            [':t' => $d['title'], ':p' => $d['placement'], ':img' => $d['image'] ?? '', ':url' => $d['target_url'] ?? '', ':a' => (int) ($d['is_active'] ?? 1), ':id' => $id]
+            "UPDATE advertisements SET title = :t, placement = :p, image = :img, html_code = :code, target_url = :url,
+                    start_date = :sd, end_date = :ed, is_active = :a WHERE id = :id",
+            [':t' => $d['title'], ':p' => $d['placement'], ':img' => $d['image'] ?? '', ':code' => ($d['html_code'] ?? '') !== '' ? $d['html_code'] : null,
+             ':url' => $d['target_url'] ?? '', ':sd' => ($d['start_date'] ?? '') ?: null, ':ed' => ($d['end_date'] ?? '') ?: null, ':a' => (int) ($d['is_active'] ?? 1), ':id' => $id]
         );
     }
 

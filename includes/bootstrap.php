@@ -106,7 +106,7 @@ if (!headers_sent()) {
         . "font-src 'self' https://fonts.gstatic.com data:; "
         . "img-src 'self' data: blob: https:; "
         // article embeds (must mirror App\Html's provider allow-list)
-        . "frame-src https://www.youtube-nocookie.com https://www.youtube.com https://td.doubleclick.net https://player.vimeo.com https://www.dailymotion.com https://geo.dailymotion.com https://platform.twitter.com https://www.instagram.com https://www.facebook.com https://open.spotify.com https://www.tiktok.com https://embed.redditmedia.com; "
+        . "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://td.doubleclick.net https://player.vimeo.com https://www.dailymotion.com https://geo.dailymotion.com https://platform.twitter.com https://www.instagram.com https://www.facebook.com https://open.spotify.com https://www.tiktok.com https://embed.redditmedia.com; "
         . "connect-src 'self' https://cloudflareinsights.com https://ad.doubleclick.net https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://www.google.com https://cdn.syndication.twimg.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
     );
     // HSTS only over HTTPS (ignored on plain-HTTP dev, enforced in production).
@@ -114,3 +114,6 @@ if (!headers_sent()) {
         header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
     }
 }
+
+/* ---- Admin → Appearance live preview (?ap_preview=1, needs the session) ---- */
+$GLOBALS['apPreview'] = App\Appearance::bootPreview();

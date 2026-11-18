@@ -122,6 +122,11 @@ final class Auth
         return $user !== null && Permissions::allows((string) $user['role'], $perm);
     }
 
+    public static function isAdmin(): bool
+    {
+        return (string) (self::user()['role'] ?? '') === 'admin';
+    }
+
     /** Reporters and authors write their own news only; it is sent for review. */
     public static function isContributor(): bool
     {

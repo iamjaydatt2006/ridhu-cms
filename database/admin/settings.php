@@ -83,11 +83,10 @@ $fields = [
         'footer_about'      => ['Footer "about" text', 'textarea'],
         'default_meta_desc' => ['Default meta description (SEO)', 'textarea'],
     ],
-    'Branding' => [
+    'Branding' => [   // header, menu, footer, fonts and layout: Admin → Appearance
         'brand_color'      => ['Primary brand colour (accents, tags, links)', 'color'],
         'button_color'     => ['Button colour (buttons; defaults to brand)', 'color'],
         'icon_color'       => ['Icon colour (social, contact & small icons; defaults to brand)', 'color'],
-        'menu_bar_color'   => ['Menu strip colour (main navigation bar)', 'color'],
         'footer_color'     => ['Footer colour (footer background)', 'color'],
         'heading_color'    => ['Heading text colour (news titles & section headings, light theme)', 'color'],
         'brand_logo'       => ['Logo — header, menu & login (PNG / SVG / WebP, transparent background)', 'image'],

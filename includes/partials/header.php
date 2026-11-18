@@ -42,6 +42,11 @@ $ver = (string) (@max(
 // Secondary navigation: trending topics (Admin → Settings → trending_tags).
 $hdTags = array_values(array_filter(array_map('trim', explode(',', (string) setting('trending_tags', '')))));
 $hdSite = (string) setting('site_name', 'Blue Tick News');
+// Admin → Appearance: header layout, visibility toggles, menu (nav_items), mobile logo.
+$hdLayout = App\Appearance::get('ap_header_layout');
+$hdMenu   = App\Nav::tree('header');
+$hdLogo   = brand_asset('brand_logo', 'img/logo.webp');
+$hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 ?>
 <!DOCTYPE html>
 <html lang="<?= e(App\Seo::lang()) ?>" dir="ltr">
@@ -84,6 +89,8 @@ $hdSite = (string) setting('site_name', 'Blue Tick News');
 <link rel="stylesheet" href="<?= asset('css/site.css') ?>?v=<?= $ver ?>">
 <!-- Admin Branding colour theme (Settings → Branding) — shared by site + admin -->
 <?= brand_theme_css() ?>
+<?= App\Appearance::fontLink() ?>
+<?= App\Appearance::css() ?>
 
 
 <?php /* Google tag (gtag.js) — id managed in Admin → Site Settings → Tracking. Sanitised to [A-Za-z0-9-]. */ ?>
@@ -114,7 +121,9 @@ foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
 <a class="skip-link" href="#main-content">Skip to main content</a>
 
 <!-- ====================  HEADER: utility bar + masthead  ==================== -->
-<header class="site-header">
+<?php if (!empty($GLOBALS['apPreview'])): ?><div class="ap-preview-bar" role="status">Appearance preview: unpublished changes are shown. <a href="<?= e(base_url('admin/appearance.php')) ?>" target="_top">Back to Appearance</a></div><?php endif; ?>
+<header class="site-header hd-<?= e($hdLayout) ?>">
+  <?php if (App\Appearance::on('ap_show_util')): ?>
   <div class="util-bar">
     <div class="wrap util-inner">
       <ul class="util-list">
@@ -126,6 +135,7 @@ foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
       <a class="util-signin" href="<?= e(base_url('admin/login.php')) ?>">Sign In</a>
     </div>
   </div>
+  <?php endif; ?>
 
   <div class="masthead">
     <div class="wrap masthead-inner">
@@ -133,8 +143,8 @@ foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
         <?= icon('menu') ?>
       </button>
       <a class="tp-brand" href="<?= e(base_url()) ?>" aria-label="<?= e($hdSite) ?> home">
-        <img class="brand-word" src="<?= e(brand_asset('brand_logo', 'img/logo.webp')) ?>" width="1200" height="177" alt="<?= e($hdSite) ?>"
-             onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
+        <picture><?php if ($hdLogoSm !== ''): ?><source media="(max-width: 575px)" srcset="<?= e($hdLogoSm) ?>"><?php endif; ?><img class="brand-word" src="<?= e($hdLogo) ?>" width="1200" height="177" alt="<?= e($hdSite) ?>"
+             onerror="this.style.display='none';this.parentNode.nextElementSibling.style.display='block'"></picture>
         <span class="brand-fallback" hidden><?= e($hdSite) ?></span>
       </a>
       <a class="icon-btn mh-search" href="<?= e(base_url('search')) ?>" aria-label="Search" title="Search">
@@ -151,12 +161,18 @@ foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
     <?php /* Every category sits in the bar; whatever doesn't fit moves into "More" (assets/js/main.js → fitMenu). */ ?>
     <ul class="tp-menu" id="tpMenu">
       <li><a href="<?= e(base_url()) ?>"<?= ($seo['active'] === 'home') ? ' class="active" aria-current="page"' : '' ?>>Home</a></li>
-      <?php foreach ($navCats as $cat): $subs = ($seo['active'] === 'home') ? [] : ($navSubs[(int) $cat['id']] ?? []); $isAct = $seo['active'] === $cat['slug'] || in_array($seo['active'], array_column($subs, 'slug'), true); ?>
+      <?php if ($hdMenu !== []): /* Admin → Appearance → Navigation */ ?>
+      <?php foreach ($hdMenu as $it): $isAct = $it['slug'] !== '' && ($seo['active'] === $it['slug'] || in_array($seo['active'], array_column($it['children'], 'slug'), true)); $tgt = $it['new_tab'] ? ' target="_blank" rel="noopener' . ($it['external'] ? ' nofollow' : '') . '"' : ''; ?>
+      <li class="mi<?= $it['children'] !== [] ? ' has-sub' : '' ?>"><a href="<?= e($it['url']) ?>"<?= $tgt ?><?= $isAct ? ' class="active" aria-current="page"' : '' ?>><?= e($it['label']) ?></a>
+        <?php if ($it['children'] !== []): ?><div class="drop sub"><?php foreach ($it['children'] as $ch): ?><a href="<?= e($ch['url']) ?>"<?= $ch['new_tab'] ? ' target="_blank" rel="noopener"' : '' ?>><?= e($ch['label']) ?></a><?php endforeach; ?></div><?php endif; ?>
+      </li>
+      <?php endforeach; ?>
+      <?php else: foreach ($navCats as $cat): $subs = ($seo['active'] === 'home') ? [] : ($navSubs[(int) $cat['id']] ?? []); $isAct = $seo['active'] === $cat['slug'] || in_array($seo['active'], array_column($subs, 'slug'), true); ?>
       <li class="mi<?= $subs !== [] ? ' has-sub' : '' ?>"><a href="<?= e(category_url($cat['slug'])) ?>"<?= $isAct ? ' class="active" aria-current="page"' : '' ?>><?= e($cat['name']) ?></a>
         <?php if ($subs !== []): ?><div class="drop sub"><?php foreach ($subs as $s): ?><a href="<?= e(category_url($s['slug'])) ?>"><?= e($s['name']) ?></a><?php endforeach; ?></div><?php endif; ?>
       </li>
-      <?php endforeach; ?>
-      <li class="tp-more" hidden><a href="#" aria-haspopup="true">More <?= icon('chevron-down', 'cr') ?></a><div class="drop"></div></li>
+      <?php endforeach; endif; ?>
+      <li class="tp-more" hidden><button type="button" class="tp-more-btn" aria-haspopup="true" aria-expanded="false">More <?= icon('chevron-down', 'cr') ?></button><div class="drop"></div></li>
     </ul>
     <div class="tp-nav-right">
       <a class="icon-btn tp-srch" id="searchToggle" href="<?= e(base_url('search')) ?>" aria-label="Search" title="Search">
@@ -169,7 +185,7 @@ foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
   </div>
 </nav>
 
-<?php if ($hdTags !== []): ?>
+<?php if ($hdTags !== [] && App\Appearance::on('ap_show_trending')): ?>
 <!-- ====================  SECONDARY NAV: trending topics  ==================== -->
 <nav class="sub-nav" aria-label="Trending topics">
   <div class="wrap sub-nav-inner">
@@ -182,7 +198,7 @@ foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
 <?php endif; ?>
 
 <!-- ====================  BREAKING / LATEST TICKER  ==================== -->
-<?php if ($bvTicker['items'] !== []): ?>
+<?php if ($bvTicker['items'] !== [] && App\Appearance::on('ap_show_breaking')): ?>
 <div class="wrap">
   <div class="bv-breaking<?= $bvTicker['live'] ? ' is-live' : '' ?>" role="region" aria-label="<?= $bvTicker['live'] ? 'Breaking News' : 'Latest News' ?>">
     <span class="bv-br-label"><?= $bvTicker['live'] ? 'Breaking' : 'Latest' ?></span>
@@ -198,7 +214,7 @@ foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
 <?php endif; ?>
 
 <!-- ====================  LEADERBOARD AD  ==================== -->
-<?php if ($adHtml = ad_slot('header_leaderboard', '970x90')): ?>
+<?php if (App\Appearance::on('ap_show_header_ad') && ($adHtml = ad_slot('header_leaderboard', '970x90'))): ?>
 <div class="wrap tp-ad">
   <div class="lbl">Advertisement</div>
   <?= $adHtml ?>

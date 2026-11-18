@@ -79,7 +79,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     });
   })();
   </script>
-  <div class="alt">Forgot password? <a href="#">Contact the administrator</a></div>
+  <?php $loginHelp = trim((string) setting('contact_general_email', (string) setting('contact_email', ''))); ?>
+  <div class="alt">Forgot password? <?php if ($loginHelp !== ''): ?><a href="mailto:<?= e($loginHelp) ?>?subject=<?= rawurlencode('Admin password reset') ?>">Ask the administrator</a><?php else: ?>Ask the site administrator to reset it.<?php endif; ?></div>
 </div></div>
 </body>
 </html>

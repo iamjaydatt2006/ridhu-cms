@@ -84,6 +84,19 @@ final class Settings
         return self::load();
     }
 
+    /**
+     * Override values for the current request only (nothing is written). Used to
+     * preview an unpublished appearance draft.
+     * @param array<string,string> $pairs
+     */
+    public static function overlay(array $pairs): void
+    {
+        self::load();
+        foreach ($pairs as $k => $v) {
+            self::$cache[(string) $k] = (string) $v;
+        }
+    }
+
     /** @param array<string,string> $pairs bulk upsert */
     public static function setMany(array $pairs): void
     {

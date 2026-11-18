@@ -6,6 +6,16 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Editorial workflow** (`src/Workflow.php`, `docs/EDITORIAL.md`): statuses Draft, Pending review, Approved, Scheduled, Published, Archived and Rejected; actions save draft, preview, submit, approve, reject (reason required), schedule, publish, unpublish, archive and restore, each checked against the role's rights; an `article_events` history; scheduled stories go live on time from page requests or `tools/cron.php`. New stories start as drafts.
+- **Preview of unsaved changes**: the editor's Preview shows the current form without saving it, to signed-in editors only.
+- **HTML source mode** in the article editor (CodeMirror 5): syntax highlighting, line numbers, formatting, find and replace, full screen. Switching back warns when the visual editor would drop markup; stories with such markup open in source mode.
+- **Editor**: CKEditor 5 v49 with underline, strikethrough, sub/superscript, inline code, code blocks, horizontal line, alignment, remove formatting, find and replace, word/character counts and reading time; sections with jump links; title and summary counters; slug validation and URL preview; image alt/caption suggestions.
+- **Appearance** (`admin/appearance.php`, `src/Appearance.php`, `src/Nav.php`, `docs/APPEARANCE.md`): branding (incl. mobile logo), header layout and toggles, menu manager, homepage sections, footer columns and newsletter sign-up, typography, layout and theme colours, saved as a draft with live preview, publish, reset to defaults and undo. New right: *Website appearance*.
+- **Ads**: article-top placement, start/end dates, ad code (admins only), Live/Scheduled/Expired status.
+- **Article page**: new header with avatar and reading time, reading progress bar, previous/next story, sidebar thumbnails with category labels, latest news, middle-of-article ad.
+- **Pagination**: one accessible pager (first/last, previous/next, ellipsis, disabled states) that keeps search, filters and sort; `paginate()` validates page and page size; *Load more* on category, tag, author and search pages; page-size selector and server-side search/role filter on People; stacked card rows for admin tables on phones.
+- **Forms**: confirmations and double-submit protection for every admin form.
+
 - **SEO engine** (`src/Seo.php`, documented in `docs/SEO.md`):
   - every page's title, description, robots, canonical, Open Graph and X metadata, plus one de-duplicated JSON-LD `@graph` (NewsArticle, Person/Organization author, NewsMediaOrganization, WebSite, WebPage/CollectionPage/ProfilePage/AboutPage/ContactPage/SearchResultsPage, BreadcrumbList, ImageObject, YouTube VideoObject, ItemList);
   - visible breadcrumbs generated from the same data as the BreadcrumbList;
@@ -24,6 +34,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`tools/seo-validate.php`**, and a CI job that runs it against a fresh install.
 
 ### Changed
+
+- **Sanitising** uses HTML Purifier (`lib/vendor/`) with an explicit allow-list, before storing and on render; untrusted iframes and scripts are dropped, and links opening a new tab get `rel="noopener"`.
+- **Ordering** of every list is deterministic (`published_at`, then `id`).
+- **Breadcrumbs** render as "Home / Section / Story" (the list showed numbers).
+- The "More" menu entry and the login help link are real controls (no `href="#"`).
 
 - **New article URLs** are `{headline-words}-{unix timestamp}`, fixed at creation. A changed slug on a published story becomes a 301 redirect (no chains or loops), and existing URLs are unchanged.
 - **Uploads** go through one `Media::storeUpload()`:

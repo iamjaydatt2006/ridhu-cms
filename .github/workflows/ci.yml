@@ -49,6 +49,19 @@ jobs:
             echo "ok  $f"
           done
 
+  sanitizer:
+    name: HTML sanitiser (XSS payloads)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, dom, libxml
+          coverage: none
+      - name: Malicious payloads are removed, supported HTML survives
+        run: php tools/sanitizer-test.php
+
   hygiene:
     name: Repository hygiene
     runs-on: ubuntu-latest
@@ -103,6 +116,8 @@ jobs:
           curl -sf -o /dev/null http://127.0.0.1:8099/ || (cat /tmp/php.log; exit 1)
       - name: Validate SEO output
         run: php tools/seo-validate.php http://127.0.0.1:8099 --host=blueticknews.com --max=80
+      - name: Scheduler runs (publishes due stories)
+        run: php tools/cron.php
       - name: PHP log
         if: always()
         run: grep -iE "fatal|warning|error" /tmp/php.log || echo "clean"

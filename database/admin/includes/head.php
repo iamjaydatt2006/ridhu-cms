@@ -55,6 +55,7 @@ $nav = [
     ]],
     'settings' => ['Settings', [
         ['settings.php',     'settings',    'Site Settings', 'fa-gear',       $isAdmin, 0],
+        ['appearance.php',   'appearance',  'Appearance',    'fa-palette',    $can('appearance'), 0],
         ['live-tv.php',      'livetv',      'Live TV',       'fa-tower-broadcast', $can('live_tv'), 0],
         ['pages.php',        'pages',       'Pages',         'fa-file-lines', $can('pages'), 0],
     ]],

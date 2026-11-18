@@ -24,7 +24,7 @@ namespace App;
 final class Html
 {
     /** iframe src hosts allowed to embed (exact host or any subdomain). */
-    private const IFRAME_HOSTS = [
+    public const IFRAME_HOSTS = [
         'youtube.com', 'youtube-nocookie.com', 'youtu.be',
         'player.vimeo.com', 'dailymotion.com',
         'twitter.com', 'x.com', 'platform.twitter.com',

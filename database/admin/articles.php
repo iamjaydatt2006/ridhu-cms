@@ -140,7 +140,7 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
         <tr>
           <td style="color:var(--muted);font-size:var(--fs-sm)"><?= $sn ?></td>
           <td class="cell-main"><div class="t-title" style="display:flex;align-items:center;gap:12px">
-            <a href="article-edit.php?id=<?= (int) $a['id'] ?>" tabindex="-1" aria-hidden="true" style="flex:0 0 auto;line-height:0"><img src="<?= e(article_image($a)) ?>" alt="" loading="lazy" style="width:54px;height:38px;object-fit:cover;border-radius:0;background:#e9ecef"></a>
+            <img src="<?= e(article_image($a)) ?>" alt="" loading="lazy" style="flex:0 0 auto;width:54px;height:38px;object-fit:cover;border-radius:0;background:#e9ecef">
             <a href="article-edit.php?id=<?= (int) $a['id'] ?>" style="color:inherit"><?= e($a['title']) ?></a>
           </div></td>
           <td><?php

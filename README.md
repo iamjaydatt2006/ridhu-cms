@@ -25,12 +25,12 @@ The repository ships configured for **Blue Tick News** ([blueticknews.com](https
 **Public website**
 
 - Editorial home page: lead story, headline rows, "Just In" timeline, category blocks, numbered "Most Read" and a web stories rail
-- Category pages with sub-categories, tag pages, author pages and full-text search, all paginated
-- Article pages with byline, related stories, tags, share buttons, likes and moderated reader comments
+- Category pages with sub-categories, tag pages, author pages and full-text search, with numbered pagination and a *Load more* button (the pager stays in the HTML for crawlers and no-JS readers)
+- Article pages with a header (categories, headline, summary, author avatar, published/updated time, reading time, share), reading progress bar, table of contents, related and latest stories, previous/next story, likes and moderated reader comments
 - Web Stories: a full-screen, swipeable photo story player and an index page
 - About, Contact (with a spam honeypot and rate limit), Advertise and legal pages, all editable in the admin
 - Breaking-news ticker and trending-topics bar
-- Ad placements (leaderboard, in-content, sidebar boxes, footer) with rotating multi-image ads
+- Ad placements (header, homepage, article top and middle, sidebar, footer) with rotating multi-image ads, start/end dates and admin-only ad code
 - SEO engine ([docs/SEO.md](docs/SEO.md)): one service generates titles, descriptions, robots, canonicals, Open Graph, X cards and a connected JSON-LD graph (NewsArticle, Person, Organization, WebSite, WebPage, BreadcrumbList, ImageObject, VideoObject); editorial `dateModified`; permanent timestamped URLs with 301s; sitemap index, Google News sitemap, dynamic `robots.txt`; RSS (`/feed`, `/feed/{category}`) and IndexNow pings
 - Web push notifications (VAPID, implemented in PHP with no third-party service), PWA manifest and service worker
 - Responsive editorial layout, one stylesheet ([`assets/css/site.css`](assets/css/site.css)) built on design tokens; no shadows or gradients
@@ -38,8 +38,9 @@ The repository ships configured for **Blue Tick News** ([blueticknews.com](https
 **Admin panel** (`/admin/`)
 
 - Dashboard: story, view, comment and message stats, a 14-day publishing chart, top categories, most read and a "needs attention" list
-- Articles: create, edit, schedule, trash; CKEditor 5 with image upload and resizing; several categories per story; tags; featured, trending and breaking flags; a *Search & social* panel with Google/Facebook/WhatsApp/X previews and SEO checks
-- Review workflow: reporters submit, editors verify and publish
+- Articles: an editor in sections (basic info, content, featured image, SEO and social, advanced, publication, category and tags, author); title and summary counters; slug validation with a URL preview; CKEditor 5 with headings, lists, links, images, tables, code blocks, alignment, find and replace and word/character/reading-time counts; an **HTML source mode** (CodeMirror: syntax highlighting, line numbers, formatting, find and replace, full screen) that warns before the visual editor would drop markup
+- Editorial workflow ([docs/EDITORIAL.md](docs/EDITORIAL.md)): draft, pending review, approved, scheduled, published, archived and rejected (with a reason); permission-checked actions, history, unsaved-change preview and scheduled publishing
+- Appearance ([docs/APPEARANCE.md](docs/APPEARANCE.md)): branding, header layout, menus (drop-downs, internal, external and category links), homepage sections (order, visibility, story count, automatic or hand-picked), footer columns and newsletter, typography, layout and theme colours, edited as a draft with a live preview, publish, reset and undo
 - Categories (nested), tags (rename and merge), web story editor, static pages
 - Comments moderation, a contact-message inbox, and push notifications (automatic or manual sending)
 - Media library with drag-and-drop upload; ad management
@@ -183,7 +184,12 @@ Checks that CI runs and you can run locally:
 git ls-files -z '*.php' | xargs -0 -n1 php -l > /dev/null && echo "PHP OK"
 git ls-files '*.js' ':!assets/vendor/**' | xargs -n1 node --check && echo "JS OK"
 php tools/seo-validate.php http://127.0.0.1:8099 --host=blueticknews.com   # SEO output (see docs/SEO.md)
+php tools/sanitizer-test.php                                                 # XSS payloads + allowed HTML
 ```
+
+Other tools: `php tools/cron.php` publishes scheduled stories (run it every minute from cron for exact times; page requests also do it, at most once a minute), and `php tools/resanitize.php [--apply]` re-cleans stored HTML after the allow-list changes (dry run by default, JSON backup before writing).
+
+PHP dependencies (HTML Purifier) are committed in `lib/vendor/` so shared hosts need no Composer. To update them: `composer update --no-dev`.
 
 ## Deployment
 
@@ -191,7 +197,7 @@ php tools/seo-validate.php http://127.0.0.1:8099 --host=blueticknews.com   # SEO
 2. Make the admin available at `/admin/`: upload `database/admin/` to `admin/` in the web root, or create a symlink there.
 3. Create `config/config.php` on the server with production credentials, and `app.debug => false`.
 4. Make `storage/cache/` and `assets/uploads/` writable by the web server.
-5. Apache: the bundled `.htaccess` provides clean URLs, the canonical-host redirect, security headers and blocks for `src/`, `includes/`, `database/`, `config/` and `storage/`. For Nginx, use the rules in [INSTALL.md](INSTALL.md).
+5. Apache: the bundled `.htaccess` provides clean URLs, the canonical-host redirect, security headers and blocks for `src/`, `includes/`, `database/`, `config/`, `storage/`, `lib/` and `tools/`. For Nginx, use the rules in [INSTALL.md](INSTALL.md).
 6. Serve the site over HTTPS. Web push and secure session cookies require it, and HSTS is sent automatically on HTTPS.
 7. Remove `install.php` and `database/install.sql` once the site is installed.
 
@@ -202,7 +208,7 @@ php tools/seo-validate.php http://127.0.0.1:8099 --host=blueticknews.com   # SEO
 - **Logins:** brute-force throttling via the `login_attempts` table.
 - **Sessions:** HTTP-only, `SameSite=Lax`, `Secure` on HTTPS, regenerated on login.
 - **CSRF:** a token on every state-changing form and AJAX request.
-- **Editor HTML:** cleaned by `App\Html` (allow-listed tags, attributes and embed providers) before display.
+- **Editor HTML:** sanitised with [HTML Purifier](http://htmlpurifier.org/) by `App\Html` before it is stored and again when it is displayed (allow-listed elements, attributes, URL schemes and CSS properties; trusted embed providers are rebuilt separately). `tools/sanitizer-test.php` runs a set of XSS payloads in CI.
 - **Security headers:** Content-Security-Policy, X-Frame-Options, Referrer-Policy, Permissions-Policy and X-Content-Type-Options from `includes/bootstrap.php`.
 - **Errors:** debug output is never shown on non-local hosts, and errors are logged instead.
 - **Spam:** honeypot fields and rate limits on contact, comment and API write endpoints.

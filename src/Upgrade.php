@@ -13,6 +13,20 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('newsletter_v1') === null) {
+                Database::execute(
+                    "CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+                        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                        email VARCHAR(190) NOT NULL,
+                        status VARCHAR(20) NOT NULL DEFAULT 'active',
+                        ip_hash CHAR(64) NULL,
+                        created_at DATETIME NOT NULL,
+                        PRIMARY KEY (id),
+                        UNIQUE KEY uq_email (email)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+                );
+                Settings::set('newsletter_v1', date('c'));
+            }
             if (Settings::get('workflow_v1') === null) {
                 self::workflowV1();
                 Settings::set('workflow_v1', date('c'));

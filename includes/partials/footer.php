@@ -25,32 +25,52 @@ $fEd    = trim((string) setting('editor_name', ''));
 $fPrgi  = trim((string) setting('prgi_reg_no', ''));
 $fAbout = trim((string) setting('footer_about', ''));
 ?>
+<?php
+// Admin → Appearance → Footer: column toggles and titles; links come from the footer menus (App\Nav).
+$ftMenu    = static fn (string $m): array => App\Nav::tree($m);
+$ftSecs    = $ftMenu('footer');
+$ftCompany = $ftMenu('company');
+$ftLegal   = $ftMenu('legal');
+$ftLink    = static fn (array $l): string => '<a href="' . e($l['url']) . '"' . ($l['new_tab'] ? ' target="_blank" rel="noopener"' : '') . '>' . e($l['label']) . '</a>';
+$ftDefault = static fn (string $m): array => array_map(static fn (array $d): array => ['label' => $d[0], 'url' => base_url(ltrim($d[1], '/')), 'new_tab' => false], App\Nav::defaultLinks($m));
+$ftLogo    = trim((string) (App\Settings::raw('brand_logo_light') ?? '')) !== '' && trim((string) (App\Settings::raw('ap_footer_bg') ?? '')) !== ''
+    ? brand_asset('brand_logo_light', 'img/logo-light.webp') : brand_asset('brand_logo', 'img/logo.webp');
+$ftCopy    = strtr(App\Appearance::get('ap_ft_copyright'), ['{{year}}' => date('Y'), '{{site_name}}' => $ftSite]);
+$ftNews    = App\Appearance::on('ap_ft_newsletter');
+$ftNlFlash = $_SESSION['_nl_flash'] ?? null;
+unset($_SESSION['_nl_flash']);
+?>
 <footer class="site-footer">
   <div class="wrap">
     <div class="ft-grid">
+      <?php if (App\Appearance::on('ap_ft_brand')): ?>
       <div class="ft-col ft-brand">
-        <a class="ft-logo" href="<?= e(base_url()) ?>" aria-label="<?= e($ftSite) ?> home"><img src="<?= e(brand_asset('brand_logo', 'img/logo.webp')) ?>" width="1200" height="177" loading="lazy" alt="<?= e($ftSite) ?>"></a>
+        <a class="ft-logo" href="<?= e(base_url()) ?>" aria-label="<?= e($ftSite) ?> home"><img src="<?= e($ftLogo) ?>" width="1200" height="177" loading="lazy" alt="<?= e($ftSite) ?>"></a>
         <?php if ($fAbout !== ''): ?><p class="ft-about"><?= e(page_text($fAbout)) ?></p><?php endif; ?>
         <div class="ft-follow"><span>Follow us</span><?= follow_icons('sm') ?></div>
       </div>
-      <nav class="ft-col" aria-label="Sections">
-        <h2 class="ft-h">Sections</h2>
+      <?php endif; ?>
+      <?php if (App\Appearance::on('ap_ft_sections')): ?>
+      <nav class="ft-col" aria-label="<?= e(App\Appearance::get('ap_ft_t_sections')) ?>">
+        <h2 class="ft-h"><?= e(App\Appearance::get('ap_ft_t_sections')) ?></h2>
         <ul class="ft-links ft-links--2">
-          <?php foreach ($navCats as $cat): ?><li><a href="<?= e(category_url($cat['slug'])) ?>"><?= e($cat['name']) ?></a></li><?php endforeach; ?>
+          <?php if ($ftSecs !== []): foreach ($ftSecs as $l): ?><li><?= $ftLink($l) ?></li><?php endforeach;
+          else: foreach ($navCats as $cat): ?><li><a href="<?= e(category_url($cat['slug'])) ?>"><?= e($cat['name']) ?></a></li><?php endforeach; endif; ?>
         </ul>
       </nav>
-      <nav class="ft-col" aria-label="Company">
-        <h2 class="ft-h">Company</h2>
+      <?php endif; ?>
+      <?php if (App\Appearance::on('ap_ft_company')): ?>
+      <nav class="ft-col" aria-label="<?= e(App\Appearance::get('ap_ft_t_company')) ?>">
+        <h2 class="ft-h"><?= e(App\Appearance::get('ap_ft_t_company')) ?></h2>
         <ul class="ft-links">
-          <li><a href="<?= e(base_url('about-us.php')) ?>">About Us</a></li>
-          <li><a href="<?= e(base_url('contact-us.php')) ?>">Contact Us</a></li>
-          <li><a href="<?= e(base_url('advertise.php')) ?>">Advertise</a></li>
-          <li><a href="<?= e(base_url('web-stories.php')) ?>">Web Stories</a></li>
-          <li><a href="<?= e(base_url('feed')) ?>">RSS Feed</a></li>
+          <?php foreach ($ftCompany !== [] ? $ftCompany : $ftDefault('company') as $l): ?><li><?= $ftLink($l) ?></li><?php endforeach; ?>
         </ul>
       </nav>
+      <?php endif; ?>
+      <?php if (App\Appearance::on('ap_ft_contact') || $ftNews): ?>
       <div class="ft-col">
-        <h2 class="ft-h">Contact</h2>
+        <?php if (App\Appearance::on('ap_ft_contact')): ?>
+        <h2 class="ft-h"><?= e(App\Appearance::get('ap_ft_t_contact')) ?></h2>
         <ul class="ft-links ft-contact">
           <?php if ($fEmail !== ''): ?><li><a href="mailto:<?= e($fEmail) ?>"><?= e($fEmail) ?></a></li><?php endif; ?>
           <?php if ($fPhone !== ''): ?><li><?= phone_links($fPhone) ?></li><?php endif; ?>
@@ -58,17 +78,30 @@ $fAbout = trim((string) setting('footer_about', ''));
           <?php if ($fEd !== ''): ?><li>Editor-in-Chief: <?= e($fEd) ?></li><?php endif; ?>
           <?php if ($fPrgi !== ''): ?><li>PRGI Registration No: <?= e($fPrgi) ?></li><?php endif; ?>
         </ul>
+        <?php endif; ?>
+        <?php if ($ftNews): ?>
+        <form class="ft-news" method="post" action="<?= e(base_url('newsletter.php')) ?>" id="newsletter">
+          <?= csrf_field() ?>
+          <h2 class="ft-h" id="ftNewsH">Newsletter</h2>
+          <p id="ftNewsTx"><?= e(App\Appearance::get('ap_ft_news_text')) ?></p>
+          <div class="ft-news-row">
+            <label class="sr-only" for="ftNewsEmail">Email address</label>
+            <input id="ftNewsEmail" type="email" name="email" required maxlength="190" autocomplete="email" placeholder="you@example.com" aria-describedby="ftNewsTx">
+            <input type="text" name="website" tabindex="-1" autocomplete="off" class="hp-field" aria-hidden="true">
+            <button type="submit">Subscribe</button>
+          </div>
+          <?php if ($ftNlFlash !== null): ?><p class="ft-news-msg" role="status"><?= e((string) $ftNlFlash) ?></p><?php endif; ?>
+        </form>
+        <?php endif; ?>
       </div>
+      <?php endif; ?>
     </div>
     <div class="ft-bottom">
-      <p>&copy; <?= e(date('Y')) ?> <?= e($ftSite) ?>. All rights reserved.</p>
+      <p><?= e($ftCopy) ?></p>
       <nav class="ft-legal" aria-label="Legal">
-        <a href="<?= e(base_url('privacy-policy.php')) ?>">Privacy Policy</a>
-        <a href="<?= e(base_url('terms-of-use.php')) ?>">Terms of Use</a>
-        <a href="<?= e(base_url('cookie-policy.php')) ?>">Cookie Policy</a>
-        <a href="<?= e(base_url('disclaimer.php')) ?>">Disclaimer</a>
+        <?php foreach ($ftLegal !== [] ? $ftLegal : $ftDefault('legal') as $l): ?><?= $ftLink($l) ?><?php endforeach; ?>
       </nav>
-      <p class="ft-credit">Developed by <a href="https://gmaxmart.com" target="_blank" rel="noopener">GMaxMart.com</a></p>
+      <?php if (App\Appearance::on('ap_ft_credit')): ?><p class="ft-credit">Developed by <a href="https://gmaxmart.com" target="_blank" rel="noopener">GMaxMart.com</a></p><?php endif; ?>
     </div>
   </div>
 </footer>
