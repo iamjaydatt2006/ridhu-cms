@@ -1,4 +1,6 @@
 // Keyboard and behaviour checks that axe cannot make. Run: node keyboard.mjs http://127.0.0.1:8099 --user=… --pass=…
+import { get as httpGet } from 'node:http';
+const status = url => new Promise(res => { const r = httpGet(url, { agent: false, headers: { Connection: 'close' } }, x => { x.resume(); res(x.statusCode); }); r.on('error', () => res(0)); r.setTimeout(15000, () => { r.destroy(); res(0); }); });
 import puppeteer from 'puppeteer-core';
 import { existsSync } from 'node:fs';
 const BASE = (process.argv[2] || 'http://127.0.0.1:8099').replace(/\/$/, '');
@@ -9,7 +11,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const active = p => p.evaluate(() => { const a = document.activeElement; return a ? (a.id || a.className || a.tagName) + '|' + (a.getAttribute('aria-label') || a.textContent || '').trim().slice(0, 30) : ''; });
 
-const live = async urls => { const o = []; for (const u of urls) { try { if ((await fetch(BASE + u)).status === 200) o.push(u); } catch {} } return o; };
+const live = async urls => { const o = []; for (const u of urls) { try { if ((await status(BASE + u)) === 200) o.push(u); } catch {} } return o; };
 (async () => {
   const br = await puppeteer.launch({ executablePath: chrome, args: ['--no-sandbox'], headless: 'new' });
   const p = await br.newPage();

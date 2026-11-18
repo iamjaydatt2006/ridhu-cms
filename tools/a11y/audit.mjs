@@ -6,6 +6,8 @@
 //
 // Exit 1 when axe reports serious/critical violations or a custom check fails.
 // Automated results are only part of an accessibility review; see docs/ACCESSIBILITY.md.
+import { get as httpGet } from 'node:http';
+const status = url => new Promise(res => { const r = httpGet(url, { agent: false, headers: { Connection: 'close' } }, x => { x.resume(); res(x.statusCode); }); r.on('error', () => res(0)); r.setTimeout(15000, () => { r.destroy(); res(0); }); });
 import puppeteer from 'puppeteer-core';
 import { readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -113,7 +115,7 @@ async function axe(page) {
     }
   };
   if (args.only !== 'admin') for (const p of PUBLIC) {
-    if ('skip-missing' in args && p !== '/page-does-not-exist' && (await fetch(BASE + p)).status === 404) { console.log('skip (404 on this site): ' + p); continue; }
+    if ('skip-missing' in args && p !== '/page-does-not-exist' && (await status(BASE + p)) === 404) { console.log('skip (404 on this site): ' + p); continue; }
     await run(p, BASE + p);
   }
   if (args.only !== 'public' && args.user) {
