@@ -12,7 +12,7 @@ $commentCount = App\Comments::countApproved($articleId);
 $formAction   = article_url((string) $article['slug']) . '#comments';
 ?>
 <section class="comments" id="comments">
-  <h2 class="comments-title">Comments<?= $commentCount > 0 ? ' (' . number_format($commentCount) . ')' : '' ?></h3>
+  <h2 class="comments-title">Comments<?= $commentCount > 0 ? ' (' . number_format($commentCount) . ')' : '' ?></h2>
 
   <?php if (!empty($commentFlash)): ?>
     <div class="notice notice--ok comment-note comment-note--ok" role="status"><?= e((string) $commentFlash) ?></div>
@@ -25,19 +25,27 @@ $formAction   = article_url((string) $article['slug']) . '#comments';
 
   <form class="comment-form form" method="post" action="<?= e($formAction) ?>" novalidate>
     <?= csrf_field() ?>
-    <?php $cmtInvalid = !empty($commentErrors) ? ' aria-invalid="true" aria-describedby="cmt-errors"' : ''; ?>
+    <?php
+      $bad = static fn(bool $isBad): string => ($isBad && !empty($commentErrors)) ? ' aria-invalid="true" aria-describedby="cmt-errors"' : '';
+      $oBody = trim((string) ($commentOld['body'] ?? ''));
+      $oName = trim((string) ($commentOld['name'] ?? ''));
+      $oMail = trim((string) ($commentOld['email'] ?? ''));
+      $badBody = $bad($oBody === '');
+      $badName = $bad($oName === '');
+      $badMail = ($oMail === '' || !filter_var($oMail, FILTER_VALIDATE_EMAIL)) && !empty($commentErrors);
+    ?>
     <div class="field">
       <label class="field-label" for="cmt-body">Comment <span class="req" aria-hidden="true">*</span></label>
-      <textarea class="input" id="cmt-body" name="body" rows="4" required<?= $cmtInvalid ?>><?= e($commentOld['body'] ?? '') ?></textarea>
+      <textarea class="input" id="cmt-body" name="body" rows="4" required aria-required="true"<?= $badBody ?>><?= e($commentOld['body'] ?? '') ?></textarea>
     </div>
     <div class="cf-row">
       <div class="field">
         <label class="field-label" for="cmt-name">Name <span class="req" aria-hidden="true">*</span></label>
-        <input class="input" id="cmt-name" type="text" name="name" value="<?= e($commentOld['name'] ?? '') ?>" maxlength="120" autocomplete="name" required>
+        <input class="input" id="cmt-name" type="text" name="name" value="<?= e($commentOld['name'] ?? '') ?>" maxlength="120" autocomplete="name" required aria-required="true"<?= $badName ?>>
       </div>
       <div class="field">
         <label class="field-label" for="cmt-email">Email <span class="req" aria-hidden="true">*</span></label>
-        <input class="input" id="cmt-email" type="email" name="email" value="<?= e($commentOld['email'] ?? '') ?>" maxlength="160" autocomplete="email" required aria-describedby="cmt-email-help">
+        <input class="input" id="cmt-email" type="email" name="email" value="<?= e($commentOld['email'] ?? '') ?>" maxlength="160" autocomplete="email" required aria-required="true"<?= $badMail ? ' aria-invalid="true" aria-describedby="cmt-errors cmt-email-help"' : ' aria-describedby="cmt-email-help"' ?>>
         <p class="field-help" id="cmt-email-help">Never published.</p>
       </div>
     </div>

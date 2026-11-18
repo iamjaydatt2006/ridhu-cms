@@ -81,18 +81,29 @@ require __DIR__ . '/includes/partials/header.php';
       <?php if ($errors !== []): ?>
         <div class="notice notice--err" id="ct-errors" role="alert"><?= e(implode(' ', $errors)) ?></div>
       <?php endif; ?>
-      <?php $ctInvalid = $errors !== [] ? ' aria-invalid="true" aria-describedby="ct-errors"' : ''; ?>
-      <form class="comment-form form" method="post" novalidate>
+      <?php
+      $ctErrs = [];
+      foreach ($errors as $er) {
+          if (stripos($er, 'name') !== false) $ctErrs['name'] = $er;
+          elseif (stripos($er, 'email') !== false) $ctErrs['email'] = $er;
+          else $ctErrs['body'] = $er;
+      }
+      $ctIf = static fn (string $f): string => isset($ctErrs[$f]) ? ' aria-invalid="true" aria-describedby="ct-err-' . $f . '"' : '';
+      ?>
+      <form class="comment-form form" method="post" novalidate aria-labelledby="ctFormH">
         <?= csrf_field() ?>
+        <h3 class="sr-only" id="ctFormH">Send a message</h3>
         <div class="hp-field" aria-hidden="true"><label>Leave this blank<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
         <div class="cf-row">
           <div class="field">
             <label class="field-label" for="ct-name">Name <span class="req" aria-hidden="true">*</span></label>
-            <input class="input" id="ct-name" type="text" name="name" value="<?= e($old['name']) ?>" autocomplete="name" required<?= $ctInvalid ?>>
+            <input class="input" id="ct-name" type="text" name="name" value="<?= e($old['name']) ?>" autocomplete="name" required aria-required="true"<?= $ctIf('name') ?>>
+            <?php if (isset($ctErrs['name'])): ?><p class="field-err" id="ct-err-name" role="alert"><?= e($ctErrs['name']) ?></p><?php endif; ?>
           </div>
           <div class="field">
             <label class="field-label" for="ct-email">Email <span class="req" aria-hidden="true">*</span></label>
-            <input class="input" id="ct-email" type="email" name="email" value="<?= e($old['email']) ?>" autocomplete="email" required<?= $ctInvalid ?>>
+            <input class="input" id="ct-email" type="email" name="email" value="<?= e($old['email']) ?>" autocomplete="email" required aria-required="true"<?= $ctIf('email') ?>>
+            <?php if (isset($ctErrs['email'])): ?><p class="field-err" id="ct-err-email" role="alert"><?= e($ctErrs['email']) ?></p><?php endif; ?>
           </div>
         </div>
         <div class="field">
@@ -101,8 +112,9 @@ require __DIR__ . '/includes/partials/header.php';
         </div>
         <div class="field">
           <label class="field-label" for="ct-body">Message <span class="req" aria-hidden="true">*</span></label>
-          <textarea class="input" id="ct-body" name="body" rows="6" minlength="10" required aria-describedby="ct-body-help"><?= e($old['body']) ?></textarea>
+          <textarea class="input" id="ct-body" name="body" rows="6" minlength="10" required aria-required="true" aria-describedby="ct-body-help<?= isset($ctErrs['body']) ? ' ct-err-body' : '' ?>"><?= e($old['body']) ?></textarea>
           <p class="field-help" id="ct-body-help">At least 10 characters.</p>
+          <?php if (isset($ctErrs['body'])): ?><p class="field-err" id="ct-err-body" role="alert"><?= e($ctErrs['body']) ?></p><?php endif; ?>
         </div>
         <div class="form-actions">
           <button class="btn btn-primary" type="submit">Send message</button>

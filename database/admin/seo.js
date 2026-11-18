@@ -41,6 +41,8 @@
     });
     cm = CodeMirror.fromTextArea(ta, { mode: 'robots', lineNumbers: true, lineWrapping: true, readOnly: ta.readOnly ? 'nocursor' : false, viewportMargin: Infinity });
     cm.getWrapperElement().classList.add('robots-cm');
+    cm.getInputField().setAttribute('aria-label', 'robots.txt');
+    cm.getInputField().setAttribute('aria-describedby', 'robotsIssues');
   }
   var issues = $('#robotsIssues'), prev = $('#robotsPreview'), confirmRow = $('#robotsConfirmRow'), timer = 0;
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }

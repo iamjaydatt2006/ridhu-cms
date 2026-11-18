@@ -80,8 +80,10 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
           *{box-sizing:border-box}
           html{-webkit-text-size-adjust:100%}
           body{margin:0;background:#fff;color:#1f1f1f;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif;overflow-wrap:anywhere}
-          a{color:#1a3e8c;text-decoration:none}
-          a:hover,a:focus-visible{text-decoration:underline;text-underline-offset:.2em}
+          a{color:#1a3e8c;text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:1px}
+          a:hover,a:focus-visible{text-decoration-thickness:2px}
+          td a,dd a,.brand{text-decoration:none}
+          .skip{position:absolute;left:8px;top:-60px;padding:8px 12px;background:#1f1f1f;color:#fff}.skip:focus{top:8px}
           a:focus-visible{outline:2px solid #1a3e8c;outline-offset:2px}
           .wrap{max-width:1200px;margin:0 auto;padding:0 16px}
           .hd{border-bottom:1px solid #e5e5e5}
@@ -94,7 +96,7 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
           .intro p{margin:6px 0 0;color:#555;max-width:72ch}
           dl.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0;margin:20px 0 0;border:1px solid #e5e5e5}
           dl.meta div{padding:10px 14px;border-right:1px solid #e5e5e5;border-bottom:1px solid #e5e5e5;margin:0 -1px -1px 0}
-          dl.meta dt{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#6b6b6b}
+          dl.meta dt{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#595959}
           dl.meta dd{margin:2px 0 0;font-weight:600}
           .back{display:inline-flex;margin-top:16px;font-size:14px}
           table{width:100%;margin:20px 0 32px;border-collapse:collapse;font-size:14px}
@@ -102,16 +104,16 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
           th{padding:10px 12px;border-bottom:2px solid #1f1f1f;text-align:left;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#444;white-space:nowrap}
           td{padding:10px 12px;border-bottom:1px solid #e5e5e5;vertical-align:top}
           tbody tr:hover td{background:#fafafa}
-          td.n{width:1%;color:#8a8a8a;font-variant-numeric:tabular-nums}
+          td.n{width:1%;color:#636363;font-variant-numeric:tabular-nums}
           td.d{white-space:nowrap;font-variant-numeric:tabular-nums}
-          .tz{color:#8a8a8a}
-          .na{color:#a0a0a0}
+          .tz{color:#636363}
+          .na{color:#636363}
           .sub{display:block;margin-top:4px;font-size:13px;color:#555}
           .imgs{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
           .imgs a{display:block;width:72px;height:48px;border:1px solid #e5e5e5;background:#f5f5f5}
           .imgs img{display:block;width:100%;height:100%;object-fit:cover}
           .pill{display:inline-block;padding:0 6px;border:1px solid #cfcfcf;font-size:12px;color:#444}
-          .ft{border-top:1px solid #e5e5e5;padding:16px 0 32px;font-size:13px;color:#6b6b6b}
+          .ft{border-top:1px solid #e5e5e5;padding:16px 0 32px;font-size:13px;color:#595959}
           .ft p{margin:4px 0}
           @media (max-width:767px){
             .ttl{font-size:20px}
@@ -120,19 +122,20 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
             tr{padding:10px 0;border-bottom:1px solid #e5e5e5}
             td{padding:2px 0;border:0}
             td.n{display:none}
-            td[data-label]::before{content:attr(data-label) ": ";font-size:12px;font-weight:600;color:#6b6b6b}
+            td[data-label]::before{content:attr(data-label) ": ";font-size:12px;font-weight:600;color:#595959}
             td.u::before{display:none}
             tbody tr:hover td{background:none}
           }
         </style>
       </head>
       <body>
+        <a class="skip" href="#main">Skip to main content</a>
         <header class="hd">
           <div class="wrap">
             <a class="brand" href="{$origin}/"><img src="<?= $logo ?>" alt="" width="200" height="30"/><b><?= $site ?></b></a>
           </div>
         </header>
-        <main class="wrap">
+        <main class="wrap" id="main" tabindex="-1">
           <section class="intro">
             <h1 class="ttl"><xsl:value-of select="$label"/><xsl:if test="$type != 'index'"> sitemap</xsl:if></h1>
             <p>This is an XML sitemap for search engines. It lists the public pages of <a href="{$origin}/"><xsl:value-of select="$origin"/></a> so they can be found and indexed. <a href="<?= $view ?>">HTML view</a></p>

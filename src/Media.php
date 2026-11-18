@@ -22,6 +22,18 @@ final class Media
         return Database::selectOne('SELECT * FROM media WHERE id = :id', [':id' => $id]);
     }
 
+    /** Edit the descriptive fields of one library image. Empty values are stored as NULL (alt text as ''). */
+    public static function updateMeta(int $id, array $d): bool
+    {
+        $t = static fn (string $k, int $max): ?string => ($v = trim(mb_substr((string) ($d[$k] ?? ''), 0, $max))) !== '' ? $v : null;
+        $n = Database::execute(
+            'UPDATE media SET alt_text = :alt, title = :title, caption = :cap, description = :descr WHERE id = :id',
+            [':alt' => (string) $t('alt_text', 255), ':title' => $t('title', 255), ':cap' => $t('caption', 500), ':descr' => $t('description', 2000), ':id' => $id]
+        );
+        SitemapStore::dirty(['image']);
+        return $n >= 0 && self::find($id) !== null;
+    }
+
     public static function create(array $d): int
     {
         Database::execute(

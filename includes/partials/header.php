@@ -201,6 +201,7 @@ foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
 <?php if ($bvTicker['items'] !== [] && App\Appearance::on('ap_show_breaking')): ?>
 <div class="wrap">
   <div class="bv-breaking<?= $bvTicker['live'] ? ' is-live' : '' ?>" role="region" aria-label="<?= $bvTicker['live'] ? 'Breaking News' : 'Latest News' ?>">
+    <button type="button" class="bv-br-pause" aria-pressed="false" aria-label="Pause the headline ticker" title="Pause"><span class="i-pause" aria-hidden="true">&#10074;&#10074;</span><span class="i-play" aria-hidden="true">&#9654;</span></button>
     <span class="bv-br-label"><?= $bvTicker['live'] ? 'Breaking' : 'Latest' ?></span>
     <div class="bv-br-view">
       <div class="bv-br-track" style="--bv-dur:<?= max(30, count($bvTicker['items']) * 9) ?>s">
@@ -215,10 +216,10 @@ foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
 
 <!-- ====================  LEADERBOARD AD  ==================== -->
 <?php if (App\Appearance::on('ap_show_header_ad') && ($adHtml = ad_slot('header_leaderboard', '970x90'))): ?>
-<div class="wrap tp-ad">
-  <div class="lbl">Advertisement</div>
+<aside class="wrap tp-ad" aria-label="Header advertisement">
+  <div class="lbl" aria-hidden="true">Advertisement</div>
   <?= $adHtml ?>
-</div>
+</aside>
 <?php endif; ?>
 
 <main id="main-content">

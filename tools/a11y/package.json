@@ -1,0 +1,8 @@
+{
+  "name": "ridhu-a11y-audit",
+  "private": true,
+  "type": "module",
+  "description": "Accessibility audit for Ridhu CMS (axe-core + custom checks). See docs/ACCESSIBILITY.md.",
+  "scripts": { "audit": "node audit.mjs" },
+  "dependencies": { "axe-core": "4.14.1", "puppeteer-core": "^24.0.0" }
+}

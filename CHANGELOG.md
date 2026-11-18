@@ -6,6 +6,26 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **WCAG 2.2 Level AA accessibility implementation** (`docs/ACCESSIBILITY.md`):
+  - Semantic landmarks on every page (`<main>`, `<header>`, `<nav aria-label>`, `<aside aria-label>`, `<footer>`, `<address>`); unique labels for advertisement asides.
+  - Skip link on every public and admin page; one `<main id="main-content">` per page.
+  - Per-field server-side form errors on the contact and comment forms (`aria-invalid`, `aria-describedby`, `role="alert"` per field).
+  - `aria-required` on all required inputs.
+  - Breaking news ticker pause/play button (`aria-pressed`), stopped automatically for `prefers-reduced-motion` users.
+  - Web story player: `<main>`, slide `<section aria-roledescription="slide">`, pause/play button, keyboard arrow navigation, end screen made `inert` until reached.
+  - Admin modal system (`database/admin/a11y.js`): focus trap, `inert` background, Escape to close, focus restore; used by all dialogs.
+  - Scrolling regions without focusable children promoted to `role="region" tabindex="0"` with an auto-generated accessible name.
+  - Sitemap HTML view: image links have `aria-label` with the filename.
+  - CodeMirror textareas labelled with `aria-label`.
+  - `RidhuA11y.announce()` for plain-text live-region announcements.
+  - `@media (prefers-reduced-motion: reduce)` in both public and admin CSS; reading progress bar hidden; ticker static.
+  - Mobile drawer is a `role="dialog" aria-modal="true"` region with an `inert` page background.
+  - `tools/a11y/audit.mjs` (axe-core 4.14 and custom checks) and `tools/a11y/keyboard.mjs` (scripted keyboard and behaviour checks). Both run in CI against public pages.
+  - Media library: editable alt text, title, caption and description for each image.
+  - Form field borders raised from 1.56:1 to 3.45:1 contrast; solid admin focus ring.
+  - Not done: screen reader testing, Lighthouse/WAVE, optional preferences panel. This is not a WCAG conformance claim; see `docs/ACCESSIBILITY.md`.
+
+
 - **Footer redesign**: brand column (logo, about text, editorial identity line, bordered social buttons), category grid that adapts to width, company links, contact details with icons (mailto/tel, optional Google Maps link), editor and PRGI details, and a three-part bottom bar (copyright with the current year, legal links, developer credit). Four columns on desktop, two on tablets, one on phones with 40 px tap targets. Semantic `<footer>`, `<nav>`, `<section>`, `<address>`.
 - Footer options in Appearance → Footer: show/hide the columns, identity line, text and link colours, credit visibility. Site Settings: Telegram and LinkedIn URLs, office Google Maps link; social and map URLs must be https.
 

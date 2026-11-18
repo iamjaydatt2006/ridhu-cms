@@ -40,10 +40,10 @@ require __DIR__ . '/includes/head.php';
   <div class="panel">
     <div class="panel-body pad" style="text-align:center">
       <div style="width:96px;height:96px;border-radius:50%;margin:4px auto 12px;overflow:hidden;background:var(--brand);display:grid;place-items:center;color:#fff;font-size:var(--fs-h1);font-weight:800">
-        <?php if ($avatar !== ''): ?><img src="<?= e($avatar) ?>" alt="<?= e($u['name']) ?>" title="<?= e($u['name']) ?>" style="width:100%;height:100%;object-fit:cover">
+        <?php if ($avatar !== ''): ?><img src="<?= e($avatar) ?>" alt="" style="width:100%;height:100%;object-fit:cover">
         <?php else: ?><?= e(mb_strtoupper(mb_substr((string) $u['name'], 0, 1))) ?><?php endif; ?>
       </div>
-      <h3 style="margin:0 0 2px;font-size:var(--fs-h4)"><?= e($u['name']) ?></h3>
+      <h2 style="margin:0 0 2px;font-size:var(--fs-h4)"><?= e($u['name']) ?></h2>
       <div style="color:var(--muted);font-size:var(--fs-sm);margin-bottom:8px"><?= e($desig) ?></div>
       <span class="pill"><?= e(ucfirst((string) $u['role'])) ?></span>
       <?= ($u['status'] ?? 'active') === 'active' ? '<span class="pill p-pub">Active</span>' : '<span class="pill p-draft">Suspended</span>' ?>

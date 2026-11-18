@@ -107,6 +107,7 @@ foreach ($nav as $k => [, $items]) {
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/ckeditor5/ckeditor5.css')) ?>?v=<?= $edV ?>">
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/codemirror/codemirror.css')) ?>?v=<?= $edV ?>">
 <?php endif; ?>
+<script src="a11y.js?v=<?= filemtime(dirname(__DIR__) . '/a11y.js') ?>"></script>
 <link rel="stylesheet" href="admin.css?v=<?= filemtime(dirname(__DIR__) . '/admin.css') ?>">
 <?= brand_theme_css() /* admin panel follows the same Branding colour theme */ ?>
 </head>

@@ -26,16 +26,22 @@
   const drawerBtns = $$('#hamburger, .js-open-drawer');
   let lastFocus = null;
   const setExpanded = (open) => drawerBtns.forEach((b) => b.setAttribute('aria-expanded', open ? 'true' : 'false'));
+  // Modal while open: the rest of the page is inert, so Tab stays inside and screen readers
+  // read only the drawer; Escape or Close returns focus to the button that opened it.
+  const outside = () => Array.from(document.body.children).filter((c) => c !== drawer && c !== overlay && c.tagName !== 'SCRIPT');
   const openDrawer = () => {
     if (!drawer) return;
     lastFocus = document.activeElement;
     drawer.classList.add('open'); overlay && overlay.classList.add('open');
+    drawer.setAttribute('role', 'dialog'); drawer.setAttribute('aria-modal', 'true');
+    outside().forEach((c) => { c.inert = true; });
     document.body.style.overflow = 'hidden'; setExpanded(true);
     const first = $('#drawerClose'); first && first.focus();
   };
   const closeDrawer = () => {
     if (!drawer || !drawer.classList.contains('open')) return;
     drawer.classList.remove('open'); overlay && overlay.classList.remove('open');
+    outside().forEach((c) => { c.inert = false; });
     document.body.style.overflow = ''; setExpanded(false);
     if (lastFocus && lastFocus.focus) lastFocus.focus();
   };
@@ -318,6 +324,25 @@
     window.addEventListener('scroll', function () { if (!raf) raf = requestAnimationFrame(draw); }, { passive: true });
     window.addEventListener('resize', draw);
     draw();
+  })();
+
+
+  /* Breaking ticker: moving content needs a pause control (WCAG 2.2.2). The choice is remembered. */
+  (function () {
+    const box = document.querySelector('.bv-breaking'), btn = box && box.querySelector('.bv-br-pause');
+    if (!btn) return;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let paused = reduced;
+    try { if (localStorage.getItem('btn-ticker-paused') === '1') paused = true; } catch (e) {}
+    const apply = () => {
+      box.classList.toggle('is-paused', paused);
+      btn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+      btn.setAttribute('aria-label', paused ? 'Play the headline ticker' : 'Pause the headline ticker');
+      btn.title = paused ? 'Play' : 'Pause';
+    };
+    btn.hidden = reduced;              // nothing moves for reduced-motion users (the list scrolls instead)
+    btn.addEventListener('click', () => { paused = !paused; try { localStorage.setItem('btn-ticker-paused', paused ? '1' : '0'); } catch (e) {} apply(); });
+    apply();
   })();
 
 })();

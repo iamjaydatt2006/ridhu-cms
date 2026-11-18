@@ -260,7 +260,8 @@
         extraKeys: { 'Ctrl-F': 'find', 'Cmd-F': 'find', 'Shift-Ctrl-F': 'replace', 'Shift-Cmd-Alt-F': 'replace', 'Alt-G': 'jumpToLine',
           'Esc': function(){ if (wrap.classList.contains('is-full')) toggleFull(false); }, 'Tab': function(c){ c.execCommand('indentMore'); }, 'Shift-Tab': function(c){ c.execCommand('indentLess'); } }
       });
-      cm.getWrapperElement().setAttribute('aria-label', 'HTML source');
+      cm.getInputField().setAttribute('aria-label', 'Story HTML source');
+      cm.getInputField().setAttribute('aria-multiline', 'true');
       var tmr;
       cm.on('change', function(){
         ta.value = cm.getValue();
@@ -371,24 +372,27 @@
   }
   function embedDialog(onInsert){
     var ov = document.createElement('div');
-    ov.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,.4);z-index:9999;display:grid;place-items:center;padding:16px';
+    ov.className = 'ed-dialog';
     ov.innerHTML =
-      '<div style="background:var(--card,#fff);color:inherit;border-radius:0;max-width:560px;width:100%;padding:20px;border:1px solid #d0d0d0">' +
-      '<h3 style="margin:0 0 8px;font-size:var(--fs-lg)">Embed code</h3>' +
-      '<p style="margin:0 0 12px;font-size:var(--fs-sm);color:#555555">YouTube / X (Twitter) / Instagram / TikTok / Facebook ka embed code ya seedha URL paste karein.</p>' +
-      '<textarea style="width:100%;min-height:130px;padding:12px 12px;border:1px solid #d0d0d0;border-radius:0;font:12.5px/1.5 monospace;background:inherit;color:inherit" placeholder=\'<iframe src="https://www.youtube.com/embed/…"></iframe>\'></textarea>' +
-      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">' +
-      '<button type="button" data-x style="padding:8px 16px;border:1px solid #d0d0d0;border-radius:0;background:none;color:inherit;cursor:pointer"><i class="fa-solid fa-xmark" aria-hidden="true"></i>Cancel</button>' +
-      '<button type="button" data-ok style="padding:8px 16px;border:0;border-radius:0;background:var(--brand);color:#fff;cursor:pointer;font-weight:600"><i class="fa-solid fa-check" aria-hidden="true"></i>Insert</button>' +
+      '<div class="ed-dialog-box">' +
+      '<h2 class="ed-dialog-h" id="embedTitle">Embed code</h2>' +
+      '<p class="hint" id="embedHelp">Paste an embed code or a link from YouTube, X (Twitter), Instagram, TikTok or Facebook.</p>' +
+      '<label class="sr-only" for="embedCode">Embed code or link</label>' +
+      '<textarea id="embedCode" rows="6" aria-describedby="embedHelp embedErr" placeholder=\'<iframe src="https://www.youtube.com/embed/…"></iframe>\'></textarea>' +
+      '<p class="ed-dialog-err" id="embedErr" role="alert"></p>' +
+      '<div class="ed-dialog-act">' +
+      '<button type="button" class="btn ghost" data-x><i class="fa-solid fa-xmark" aria-hidden="true"></i>Cancel</button>' +
+      '<button type="button" class="btn" data-ok><i class="fa-solid fa-check" aria-hidden="true"></i>Insert</button>' +
       '</div></div>';
-    document.body.appendChild(ov);
-    var ta = ov.querySelector('textarea'); ta.focus();
-    function close(){ ov.remove(); }
+    var ta = ov.querySelector('textarea'), err = ov.querySelector('#embedErr');
+    function close(){ RidhuDialog.close(ov); }
+    RidhuDialog.open(ov, { labelledby: 'embedTitle', focus: '#embedCode', onClose: function(){ setTimeout(function(){ ov.remove(); }, 0); } });
     ov.addEventListener('click', function(e){ if (e.target === ov) close(); });
     ov.querySelector('[data-x]').addEventListener('click', close);
     ov.querySelector('[data-ok]').addEventListener('click', function(){
       var url = urlFromEmbed(ta.value);
-      if (!url) { ta.style.borderColor = '#b42318'; ta.placeholder = 'Is code me koi URL nahi mila — dobara check karein.'; return; }
+      if (!url) { ta.setAttribute('aria-invalid', 'true'); err.textContent = 'No link was found in this code. Paste the full embed code or the post’s address.'; ta.focus(); return; }
+      ta.removeAttribute('aria-invalid');
       close(); onInsert(url);
     });
   }

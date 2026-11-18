@@ -30,7 +30,7 @@ if ($cards === []) {
   <div class="vs-rail">
 <?php foreach ($cards as $c): ?>
     <a class="vs-card" href="<?= e($c['url']) ?>">
-      <span class="vs-img media-frame"><?php if ($c['img'] !== ''): ?><img loading="lazy" src="<?= e($c['img']) ?>" alt="<?= e($c['title']) ?>" width="360" height="640"><?php endif; ?></span>
+      <span class="vs-img media-frame"><?php if ($c['img'] !== ''): ?><img loading="lazy" src="<?= e($c['img']) ?>" alt="" width="360" height="640"><?php endif; ?></span>
       <span class="vs-title"><?= e($c['title']) ?></span>
     </a>
 <?php endforeach; ?>

@@ -41,7 +41,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 <?= brand_theme_css() /* login page follows the same Branding colour theme */ ?>
 </head>
 <body>
-<div class="login-wrap"><div class="login-card">
+<a class="skip-link" href="#main-content">Skip to sign-in form</a>
+<main class="login-wrap" id="main-content"><div class="login-card">
   <img class="logo" src="<?= e(brand_asset('brand_logo', 'img/logo.webp')) ?>" width="1200" height="177" alt="<?= e(setting('site_name', 'Blue Tick News')) ?>" title="<?= e(setting('site_name', 'Blue Tick News')) ?>"><br>
   <span class="badge">ADMIN PANEL</span>
   <h1>Welcome back</h1>
@@ -81,6 +82,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
   </script>
   <?php $loginHelp = trim((string) setting('contact_general_email', (string) setting('contact_email', ''))); ?>
   <div class="alt">Forgot password? <?php if ($loginHelp !== ''): ?><a href="mailto:<?= e($loginHelp) ?>?subject=<?= rawurlencode('Admin password reset') ?>">Ask the administrator</a><?php else: ?>Ask the site administrator to reset it.<?php endif; ?></div>
-</div></div>
+</div></main>
 </body>
 </html>

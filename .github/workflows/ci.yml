@@ -142,6 +142,12 @@ jobs:
           ! curl -s -H 'Host: blueticknews.com' http://127.0.0.1:8099/post-sitemap-1.xml | grep -q '127.0.0.1'
       - name: Scheduler runs (publishes due stories)
         run: php tools/cron.php --quiet
+      - name: Accessibility audit (axe-core, public pages) and keyboard checks
+        run: |
+          export PUPPETEER_EXECUTABLE_PATH=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          cd tools/a11y && npm ci --no-audit --no-fund
+          node audit.mjs http://127.0.0.1:8099 --only=public --skip-missing --chrome="$PUPPETEER_EXECUTABLE_PATH"
+          node keyboard.mjs http://127.0.0.1:8099
       - name: PHP log
         if: always()
         run: grep -iE "fatal|warning|error" /tmp/php.log || echo "clean"

@@ -277,24 +277,26 @@ require __DIR__ . '/includes/head.php';
   var modal;
   function buildModal(){
     modal = document.createElement('div'); modal.className='wsm';
-    modal.innerHTML = '<div class="wsm-box"><strong>Media Library</strong><div class="wsm-grid">Loading…</div></div>';
+    modal.innerHTML = '<div class="wsm-box"><div class="media-modal-head"><h2 class="media-modal-h" id="wsmTitle">Media Library</h2><button type="button" class="media-modal-x" aria-label="Close the media library" title="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><div class="wsm-grid" role="list"></div></div>';
     document.body.appendChild(modal);
-    modal.addEventListener('click', function(e){ if(e.target===modal) modal.classList.remove('open'); });
+    modal.addEventListener('click', function(e){ if(e.target===modal || (e.target.closest && e.target.closest('.media-modal-x'))) RidhuDialog.close(modal); });
   }
   function pickMedia(cb){
     if(!modal) buildModal();
-    modal.classList.add('open');
-    var grid = modal.querySelector('.wsm-grid'); grid.textContent='Loading…';
+    RidhuDialog.open(modal, { labelledby: 'wsmTitle' });
+    var grid = modal.querySelector('.wsm-grid'); grid.setAttribute('aria-busy','true'); grid.innerHTML='<p role="status">Loading images…</p>';
     fetch('media-list.php',{credentials:'same-origin'}).then(function(r){return r.json();}).then(function(d){
-      grid.innerHTML='';
-      if(!d.items || !d.items.length){ grid.textContent='No images. Upload in Media.'; return; }
+      grid.innerHTML=''; grid.removeAttribute('aria-busy');
+      if(!d.items || !d.items.length){ grid.innerHTML='<p role="status">No images. Upload in Media.</p>'; return; }
+      RidhuA11y.announce(d.items.length + ' images. Choose one.');
       d.items.forEach(function(it){
-        var b=document.createElement('button'); b.type='button';
-        var im=document.createElement('img'); im.src=it.url; im.loading='lazy'; b.appendChild(im);
-        b.addEventListener('click', function(){ modal.classList.remove('open'); cb(it.url); });
+        var b=document.createElement('button'); b.type='button'; b.setAttribute('role','listitem');
+        b.setAttribute('aria-label', 'Choose ' + (it.alt || (it.url.split('/').pop() || 'image')));
+        var im=document.createElement('img'); im.src=it.url; im.alt=''; im.loading='lazy'; b.appendChild(im);
+        b.addEventListener('click', function(){ RidhuDialog.close(modal); cb(it.url); });
         grid.appendChild(b);
       });
-    }).catch(function(){ grid.textContent='Could not load media.'; });
+    }).catch(function(){ grid.removeAttribute('aria-busy'); grid.innerHTML='<p role="alert">Could not load the media library.</p>'; });
   }
   function uploadFor(inp, done){
     var fi=document.createElement('input'); fi.type='file'; fi.accept='image/jpeg,image/png,image/gif,image/webp';

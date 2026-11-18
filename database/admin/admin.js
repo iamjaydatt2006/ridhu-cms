@@ -119,30 +119,35 @@
     function build(){
       modal = document.createElement('div');
       modal.className = 'media-modal';
-      modal.innerHTML = '<div class="media-modal-box"><div class="media-modal-head"><strong>Media Library</strong><button type="button" class="media-modal-x" aria-label="Close" title="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><div class="media-modal-grid"></div></div>';
+      modal.innerHTML = '<div class="media-modal-box"><div class="media-modal-head"><h2 class="media-modal-h" id="mediaPickTitle">Media Library</h2><button type="button" class="media-modal-x" aria-label="Close the media library" title="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><div class="media-modal-grid" role="list" aria-busy="true"></div></div>';
       document.body.appendChild(modal);
-      modal.addEventListener('click', function(e){ if(e.target===modal || e.target.classList.contains('media-modal-x')) shut(); });
+      modal.addEventListener('click', function(e){ if(e.target===modal || (e.target.closest && e.target.closest('.media-modal-x'))) shut(); });
       return modal;
     }
-    function shut(){ if(modal) modal.classList.remove('open'); onPick=null; }
+    function shut(){ if(modal) RidhuDialog.close(modal); onPick=null; }
     function openPicker(cb){
       onPick = cb;
       var m = modal || build();
-      m.classList.add('open');
+      RidhuDialog.open(m, { labelledby: 'mediaPickTitle' });
       var grid = m.querySelector('.media-modal-grid');
-      grid.innerHTML = '<p class="media-modal-msg">Loading…</p>';
+      grid.setAttribute('aria-busy', 'true');
+      grid.innerHTML = '<p class="media-modal-msg" role="status">Loading images…</p>';
       fetch('media-list.php', { credentials:'same-origin' }).then(function(r){ return r.json(); }).then(function(d){
-        if(!d.items || !d.items.length){ grid.innerHTML = '<p class="media-modal-msg">No images yet — upload some in <a href="media.php">Media</a>.</p>'; return; }
+        grid.removeAttribute('aria-busy');
+        if(!d.items || !d.items.length){ grid.innerHTML = '<p class="media-modal-msg" role="status">No images yet — upload some in <a href="media.php">Media</a>.</p>'; return; }
         grid.innerHTML = '';
+        RidhuA11y.announce(d.items.length + ' images. Choose one.');
         d.items.forEach(function(it){
           var b = document.createElement('button');
           b.type='button'; b.className='media-pick-item'; b.title = it.alt || it.url;
-          var img = document.createElement('img'); img.src = it.url; img.alt = it.alt || ''; img.loading='lazy';
+          b.setAttribute('role', 'listitem');
+          b.setAttribute('aria-label', 'Choose ' + (it.alt || (it.url.split('/').pop() || 'image')));
+          var img = document.createElement('img'); img.src = it.url; img.alt = ''; img.loading='lazy';
           b.appendChild(img);
           b.addEventListener('click', function(){ var cb=onPick; shut(); if(cb) cb(it.url, it.alt); });
           grid.appendChild(b);
         });
-      }).catch(function(){ grid.innerHTML = '<p class="media-modal-msg">Could not load media.</p>'; });
+      }).catch(function(){ grid.removeAttribute('aria-busy'); grid.innerHTML = '<p class="media-modal-msg" role="alert">Could not load the media library. Close this window and try again.</p>'; });
     }
     /* fill the target input — append (one URL per line) when the button has data-append */
     function fillTarget(inp, url, btn){
@@ -313,6 +318,47 @@
   /* Auto-submit: page-size selects and filter dropdowns */
   $$('form[data-autosubmit] select, [data-autosubmit-field]').forEach(function(el){
     el.addEventListener('change', function(){ if(el.form){ el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit(); } });
+  });
+
+  /* Every data table gets a caption (the panel heading, else the page title) so a screen reader
+     announces what the table is. Existing captions are left alone. */
+  (function(){
+    var h1 = document.querySelector('main h1, .page-head h1');
+    $$('main table').forEach(function(t){
+      if (t.querySelector('caption') || t.closest('[hidden]')) return;
+      var panel = t.closest('.panel, section'), h = panel && panel.querySelector('.panel-title, h2, h3');
+      var text = (h && !h.contains(t) ? h.textContent : (h1 ? h1.textContent : '')).replace(/\s+/g, ' ').trim();
+      if (!text) return;
+      var c = document.createElement('caption'); c.className = 'sr-only'; c.textContent = text;
+      t.insertBefore(c, t.firstChild);
+    });
+  })();
+
+  /* Scrolling regions (wide tables, previews) must be reachable by keyboard: when one scrolls
+     and contains nothing focusable, make it a focusable, named region. Re-checked on resize. */
+  function scrollRegions(){
+    $$('.tbl-wrap, pre.robots-preview, .inbox-items').forEach(function(el){
+      var scrolls = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
+      var hasFocusable = Array.prototype.some.call(el.querySelectorAll('a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea'),
+        function(f){ return f.getClientRects().length > 0; });
+      if (scrolls && !hasFocusable) {
+        el.setAttribute('tabindex', '0');
+        if (!el.hasAttribute('aria-label') && !el.hasAttribute('aria-labelledby')) {
+          var h = el.closest('.panel, section'); h = h && h.querySelector('h2, .panel-title');
+          el.setAttribute('role', 'region');
+          el.setAttribute('aria-label', (h ? h.textContent.trim() : 'Scrollable content') + ' (scrollable)');
+        }
+      } else if (el.getAttribute('tabindex') === '0' && el.getAttribute('role') === 'region') {
+        el.removeAttribute('tabindex'); el.removeAttribute('role'); el.removeAttribute('aria-label');
+      }
+    });
+  }
+  scrollRegions();
+  var srT; window.addEventListener('resize', function(){ clearTimeout(srT); srT = setTimeout(scrollRegions, 200); });
+
+  /* Flash messages: the server-rendered alert is announced once (it is already in the page). */
+  $$('.content > .alert').forEach(function(a){
+    if (!a.hasAttribute('role')) a.setAttribute('role', a.classList.contains('alert-danger') ? 'alert' : 'status');
   });
 
   /* Card rows: copy each column header onto its cells so CSS can label them on phones */

@@ -136,7 +136,7 @@ require __DIR__ . '/includes/partials/header.php';
 <?php endif; ?>
 <div class="read-progress" aria-hidden="true"><span></span></div>
 <div class="wrap dyn">
-  <?php if ($adTop = ad_slot('article_top', '970x90')): ?><div class="tp-ad"><div class="lbl">Advertisement</div><?= $adTop ?></div><?php endif; ?>
+  <?php if ($adTop = ad_slot('article_top', '970x90')): ?><aside class="tp-ad" aria-label="Advertisement above the story"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adTop ?></aside><?php endif; ?>
   <div class="dyn-layout">
     <article class="dyn-article">
       <?= breadcrumb_html($meta['breadcrumbs']) ?>
@@ -173,7 +173,7 @@ require __DIR__ . '/includes/partials/header.php';
               </p>
             </div>
           </div>
-          <div class="art-share-top"><?= share_buttons($article) ?></div>
+          <div class="art-share-top" aria-label="Share this story"><?= share_buttons($article) ?></div>
         </div>
       </header>
 
@@ -198,7 +198,7 @@ require __DIR__ . '/includes/partials/header.php';
       <?php $adMid = ad_slot('in_article', '728x90'); $bodyHtml = $body['html'];
         if ($adMid !== '') {   // middle ad after the third paragraph, only in longer stories
             $parts = preg_split('#(?<=</p>)#i', $bodyHtml, 4);
-            if (is_array($parts) && count($parts) === 4) { $bodyHtml = $parts[0] . $parts[1] . $parts[2] . '<aside class="ad-slot ad-inline" aria-label="Advertisement"><span class="ad-tag">Advertisement</span>' . $adMid . '</aside>' . $parts[3]; }
+            if (is_array($parts) && count($parts) === 4) { $bodyHtml = $parts[0] . $parts[1] . $parts[2] . '<aside class="ad-slot ad-inline" aria-label="Advertisement in the story"><span class="ad-tag" aria-hidden="true">Advertisement</span>' . $adMid . '</aside>' . $parts[3]; }
         } ?>
       <div class="dyn-article-body" data-article-body>
         <?= $bodyHtml ?>
@@ -248,7 +248,7 @@ require __DIR__ . '/includes/partials/header.php';
       <?php endif; ?>
 
       <?php if ($adjacent['prev'] || $adjacent['next']): ?>
-      <nav class="art-adjacent" aria-label="More stories">
+      <nav class="art-adjacent" aria-label="Previous and next stories">
         <?php foreach (['prev' => ['Previous story', 'arrow-left'], 'next' => ['Next story', 'arrow-right']] as $k => [$lbl, $ic]): $adj = $adjacent[$k]; ?>
           <?php if ($adj): ?>
           <a class="adj adj-<?= $k ?>" href="<?= e(article_url((string) $adj['slug'])) ?>" rel="<?= $k ?>">
@@ -265,7 +265,7 @@ require __DIR__ . '/includes/partials/header.php';
     </article>
 
     <!-- Sidebar -->
-    <aside class="dyn-side-col">
+    <aside class="dyn-side-col" aria-label="Story sidebar">
       <?php $relatedSide = array_slice($related, 3, 4); ?>
       <?php if ($relatedSide !== []): ?>
       <div class="dyn-widget">

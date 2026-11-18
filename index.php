@@ -88,7 +88,7 @@ require __DIR__ . '/includes/partials/header.php';
 </div>
 <?php endif; ?>
 
-<?php if ($adHtml = ad_slot('below_hero', '970x90')): ?><div class="wrap tp-ad"><div class="lbl">Advertisement</div><?= $adHtml ?></div><?php endif; ?>
+<?php if ($adHtml = ad_slot('below_hero', '970x90')): ?><aside class="wrap tp-ad" aria-label="Advertisement below the top stories"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adHtml ?></aside><?php endif; ?>
 
 <!-- CATEGORY BLOCKS (main categories) + right column -->
 <div class="wrap">
@@ -102,14 +102,14 @@ require __DIR__ . '/includes/partials/header.php';
         <?php else: ?>
           <?php home_part('section', ['cat' => $grp['secs'][0]['cat'], 'items' => $grp['secs'][0]['items'], 'layout' => $grp['type']]); ?>
         <?php endif; ?>
-        <?php if ($i === 1 && ($a = ad_slot('home_mid_1'))): ?><div class="tp-ad"><div class="lbl">Advertisement</div><?= $a ?></div><?php endif; ?>
-        <?php if ($i === 4 && ($a = ad_slot('home_mid_2'))): ?><div class="tp-ad"><div class="lbl">Advertisement</div><?= $a ?></div><?php endif; ?>
+        <?php if ($i === 1 && ($a = ad_slot('home_mid_1'))): ?><aside class="tp-ad" aria-label="Advertisement between sections"><div class="lbl" aria-hidden="true">Advertisement</div><?= $a ?></aside><?php endif; ?>
+        <?php if ($i === 4 && ($a = ad_slot('home_mid_2'))): ?><aside class="tp-ad" aria-label="Second advertisement between sections"><div class="lbl" aria-hidden="true">Advertisement</div><?= $a ?></aside><?php endif; ?>
       <?php endforeach; ?>
     </div>
     <?php if (App\Appearance::on('ap_home_sidebar')) { home_part('sidebar', ['items' => $mostRead]); } ?>
   </div>
 </div>
-<?php if ($a = ad_slot('home_mid_3')): ?><div class="wrap tp-ad"><div class="lbl">Advertisement</div><?= $a ?></div><?php endif; ?>
+<?php if ($a = ad_slot('home_mid_3')): ?><aside class="wrap tp-ad" aria-label="Advertisement above web stories"><div class="lbl" aria-hidden="true">Advertisement</div><?= $a ?></aside><?php endif; ?>
 
 <!-- WEB STORIES -->
 <?php if (App\Appearance::on('ap_home_stories')): ?>
@@ -117,5 +117,5 @@ require __DIR__ . '/includes/partials/header.php';
   <?php home_part('visual_stories', ['items' => array_slice($latestAll, 0, 10)]); ?>
 </div>
 <?php endif; ?>
-<?php if ($a = ad_slot('footer')): ?><div class="wrap tp-ad"><div class="lbl">Advertisement</div><?= $a ?></div><?php endif; ?>
+<?php if ($a = ad_slot('footer')): ?><aside class="wrap tp-ad" aria-label="Advertisement above the footer"><div class="lbl" aria-hidden="true">Advertisement</div><?= $a ?></aside><?php endif; ?>
 <?php require __DIR__ . '/includes/partials/footer.php';
