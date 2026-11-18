@@ -75,7 +75,9 @@ final class Appearance
             'ap_home_stories'   => ['home', 'bool', '1', 'Web stories strip', []],
             'ap_home_blocks'    => ['home', 'blocks', '', 'Category sections', []],
             // Footer
+            'ap_ft_show'        => ['footer', 'bool', '1', 'Show the footer columns (the bottom bar always shows)', []],
             'ap_ft_brand'       => ['footer', 'bool', '1', 'Column 1: logo, about text and follow icons', []],
+            'ap_ft_identity'    => ['footer', 'text', '', 'Editorial identity line under the about text (blank = site tagline)', ['max' => 160]],
             'ap_ft_sections'    => ['footer', 'bool', '1', 'Column 2: sections (footer menu, or categories when the menu is empty)', []],
             'ap_ft_company'     => ['footer', 'bool', '1', 'Column 3: company links (company menu)', []],
             'ap_ft_contact'     => ['footer', 'bool', '1', 'Column 4: contact details', []],
@@ -85,8 +87,10 @@ final class Appearance
             'ap_ft_t_contact'   => ['footer', 'text', 'Contact', 'Column 4 title', ['max' => 40]],
             'ap_ft_news_text'   => ['footer', 'text', 'Get the day\'s top stories in your inbox.', 'Newsletter text', ['max' => 160]],
             'ap_ft_copyright'   => ['footer', 'text', '© {{year}} {{site_name}}. All rights reserved.', 'Copyright line ({{year}} and {{site_name}} are filled in)', ['max' => 200]],
-            'ap_ft_credit'      => ['footer', 'bool', '1', 'Show the developer credit', []],
+            'ap_ft_credit'      => ['footer', 'bool', '1', 'Show “Developed by Jaydatt Khodave” in the bottom bar', []],
             'ap_footer_bg'      => ['footer', 'color', '', 'Footer background', []],
+            'ap_footer_text'    => ['footer', 'color', '', 'Footer text colour', []],
+            'ap_footer_link'    => ['footer', 'color', '', 'Footer link hover / accent colour', []],
             // Typography
             'ap_font_body'      => ['typography', 'select', 'inter', 'Body font', ['options' => $fonts]],
             'ap_font_heading'   => ['typography', 'select', 'inter', 'Headline font', ['options' => $fonts]],
@@ -374,7 +378,7 @@ final class Appearance
         if ($wrap !== 1200) { $d[] = '--wrap:' . $wrap . 'px'; }
         if (self::get('ap_side_w') === '336') { $d[] = '--side-w:336px'; }
         if (self::get('ap_prose_size') === 'large') { $d[] = '--fs-prose:clamp(1.1875rem, 1.1rem + 0.3vw, 1.25rem)'; }
-        foreach (['ap_text_color' => '--ink-2', 'ap_bg_color' => '--bg', 'ap_line_color' => '--line', 'ap_header_bg' => '--header-bg', 'ap_nav_text' => '--menu-fg', 'ap_menu_bg' => '--ap-menu-bg', 'ap_footer_bg' => '--ap-footer-bg'] as $k => $var) {
+        foreach (['ap_text_color' => '--ink-2', 'ap_bg_color' => '--bg', 'ap_line_color' => '--line', 'ap_header_bg' => '--header-bg', 'ap_nav_text' => '--menu-fg', 'ap_menu_bg' => '--ap-menu-bg', 'ap_footer_bg' => '--ap-footer-bg', 'ap_footer_text' => '--ap-footer-text', 'ap_footer_link' => '--ap-footer-link'] as $k => $var) {
             if (($c = $hex($k)) !== '') { $d[] = $var . ':' . $c; }
         }
         $h = ['compact' => '8px', 'normal' => '', 'tall' => '28px'][self::get('ap_header_height')] ?? '';

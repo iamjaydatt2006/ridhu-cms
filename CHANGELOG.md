@@ -6,6 +6,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Footer redesign**: brand column (logo, about text, editorial identity line, bordered social buttons), category grid that adapts to width, company links, contact details with icons (mailto/tel, optional Google Maps link), editor and PRGI details, and a three-part bottom bar (copyright with the current year, legal links, developer credit). Four columns on desktop, two on tablets, one on phones with 40 px tap targets. Semantic `<footer>`, `<nav>`, `<section>`, `<address>`.
+- Footer options in Appearance → Footer: show/hide the columns, identity line, text and link colours, credit visibility. Site Settings: Telegram and LinkedIn URLs, office Google Maps link; social and map URLs must be https.
+
+### Changed
+
+- The footer credit reads “Developed by Jaydatt Khodave” and links to https://jaydatt.pages.dev/.
+- The default Company menu includes Privacy Policy, Terms of Use and Disclaimer.
+
 - **Central SEO configuration** (`src/SeoConfig.php`): production URL, preferred hostname, HTTPS, optional canonical-host redirect, publisher name and logo, language, tag/author/web-story indexing policy, rebuild interval, feed limit; used by pages, sitemaps, feeds and robots.txt.
 - **Incremental sitemaps**: article, image and video files are fixed id ranges (`post-sitemap-{k}.xml`); a story change rebuilds only its file. Retry with reconnect, stale-file fallback and error reporting; 50 MB guard.
 - **Image sitemap metadata** from the database (caption, title, licence) and an Image Sitemap admin page.

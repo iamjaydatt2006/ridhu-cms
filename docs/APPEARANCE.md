@@ -18,7 +18,7 @@ Every change is saved to a draft (`appearance_draft` setting) a moment after you
 | Header | layout (centred, left, compact), height, top bar, trending topics, breaking ticker, header ad, header and menu colours |
 | Navigation | the header menu (with one level of drop-downs), the footer *Sections* and *Company* columns, and the bottom-bar links; internal paths, external `https://` links or categories; reorder, hide, open in a new tab. Menus change immediately. An empty menu shows the built-in default; *Start from the current menu* copies it. |
 | Homepage | top band, right column, web stories, and the category sections: layout, category, number of stories (3–12), automatic (newest) or hand-picked stories, title, visibility and order |
-| Footer | which of the four columns show, column titles, newsletter sign-up, copyright line, developer credit, background colour. Sign-ups are stored in `newsletter_subscribers` and can be downloaded as CSV. |
+| Footer | footer on/off, which of the four columns show, column titles, editorial identity line, newsletter sign-up, copyright line (`{{year}}`, `{{site_name}}`), developer credit, background, text and link colours. Logo, about text, contact details, map link and social URLs come from Site Settings; categories and company links from Navigation. Sign-ups are stored in `newsletter_subscribers` and can be downloaded as CSV. |
 | Typography | body and headline fonts, text size, headline weight, article text size |
 | Layout | page width, right-column width |
 | Theme colours | brand, button, icon, headline, body text, page background, lines |

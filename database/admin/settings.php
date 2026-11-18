@@ -101,6 +101,8 @@ $fields = [
         'social_instagram' => ['Instagram URL', 'text'],
         'social_youtube'   => ['YouTube URL', 'text'],
         'social_whatsapp'  => ['WhatsApp URL', 'text'],
+        'social_telegram'  => ['Telegram URL', 'text'],
+        'social_linkedin'  => ['LinkedIn URL', 'text'],
     ],
     'Contact' => [
         'contact_email'         => ['Editorial / news-tips email', 'text'],
@@ -108,6 +110,7 @@ $fields = [
         'contact_general_email' => ['General enquiries email', 'text'],
         'contact_phone'         => ['Phone number(s) — separate several with a comma', 'text'],
         'contact_address'       => ['Office address', 'text'],
+        'contact_map_url'       => ['Google Maps link for the office (https://maps.app.goo.gl/… or https://www.google.com/maps/…; blank = no map link)', 'text'],
         'contact_timings'       => ['Office timings (contact page)', 'text'],
         'editorial_email'       => ['Editorial email (content queries, contact page)', 'text'],
         'editor_name'           => ['Editor name (shown in footer & contact page)', 'text'],
@@ -227,6 +230,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($pairs['ga_api_secret'])) {
         $pairs['ga_api_secret'] = preg_replace('/[^A-Za-z0-9_\-]/', '', $pairs['ga_api_secret']);
     }
+    // Social and map links are published as-is: only real https:// addresses are accepted.
+    foreach (['social_facebook', 'social_x', 'social_instagram', 'social_youtube', 'social_whatsapp', 'social_telegram', 'social_linkedin', 'contact_map_url'] as $uk) {
+        if (!isset($pairs[$uk]) || $pairs[$uk] === '') {
+            continue;
+        }
+        $ok = preg_match('#^https://[^\s"\'<>]+$#i', $pairs[$uk]) && filter_var($pairs[$uk], FILTER_VALIDATE_URL) !== false;
+        if ($ok && $uk === 'contact_map_url') {
+            $ok = (bool) preg_match('#^https://(www\.)?(google\.[a-z.]+/maps|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl/maps)#i', $pairs[$uk]);
+        }
+        if (!$ok) {
+            $uploadMsgs[] = ($uk === 'contact_map_url' ? 'Google Maps link' : ucfirst(substr($uk, 7)) . ' URL') . ' must be a full https:// address' . ($uk === 'contact_map_url' ? ' on Google Maps' : '') . ' — not saved.';
+            unset($pairs[$uk]);
+        }
+    }
     // Reject a malformed Site URL so it can't break asset/link URLs site-wide.
     if (isset($pairs['site_url']) && $pairs['site_url'] !== '' && !preg_match('#^https?://#i', $pairs['site_url'])) {
         $uploadMsgs[] = 'Site URL must start with http:// or https:// — left unchanged.';
@@ -235,7 +252,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     Settings::setMany($pairs);
     $_SESSION['_admin_flash'] = $uploadMsgs === []
         ? 'Settings saved.'
-        : 'Settings saved, but some images were rejected: ' . implode('  ', $uploadMsgs);
+        : 'Settings saved, except: ' . implode('  ', $uploadMsgs);
     redirect(base_url('admin/settings.php'));
 }
 
