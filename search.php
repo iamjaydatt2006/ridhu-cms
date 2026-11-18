@@ -17,12 +17,7 @@ $page    = min($page, $pages);
 $offset  = ($page - 1) * $perPage;
 $results = $q !== '' ? Articles::search($q, $perPage, $offset) : [];
 
-$meta = [
-    'title'       => ($q !== '' ? 'Search: ' . $q : 'Search') . ' — ' . setting('site_name', 'Blue Tick News'),
-    'description' => 'Search the latest news on {{site_name}}.',
-    'robots'      => 'noindex, follow',
-    'canonical'   => base_url('search'),
-];
+$meta = App\Seo::forSearch($q);
 
 require __DIR__ . '/includes/partials/header.php';
 ?>

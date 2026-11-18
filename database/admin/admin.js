@@ -169,6 +169,9 @@
         var lbl = btn.textContent; btn.textContent = '…'; btn.disabled = true;
         var data = new FormData(); data.append('file', f);
         var cropv = btn.getAttribute('data-crop'); if(cropv){ data.append('crop', cropv); }
+        /* descriptive file name: "data-hint-from" names an input (e.g. the headline) whose text names the file */
+        var hf = btn.getAttribute('data-hint-from'), he = hf ? document.querySelector(hf) : null;
+        if (he && he.value.trim()) { data.append('hint', he.value.trim()); }
         fetch('media-upload.php', { method:'POST', credentials:'same-origin', headers:{ 'X-CSRF': ADMIN_CSRF }, body:data })
           .then(function(r){ return r.json(); })
           .then(function(d){ if(d && d.url){ fillTarget(inp, d.url, btn); } else { alert((d && d.error && d.error.message) || 'Upload failed'); } })

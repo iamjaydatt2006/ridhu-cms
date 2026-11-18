@@ -8,5 +8,6 @@ declare(strict_types=1);
  * allowed roles: admin, editor, reporter or author.
  */
 require dirname(__DIR__, 2) . '/includes/bootstrap.php';
+header('X-Robots-Tag: noindex, nofollow');   // private: never indexed, even if linked
 
 App\Auth::requireRole('admin', 'editor', 'reporter', 'author');

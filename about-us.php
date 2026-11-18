@@ -6,19 +6,14 @@ require __DIR__ . '/includes/bootstrap.php';
 
 $page = App\Pages::bySlug('about-us');
 
-$meta = [
-    'title'       => $page['title'] ?? 'About Us',
-    'description' => $page['meta_desc'] ?? '',
-    'robots'      => 'index, follow',
-    'canonical'   => base_url('about-us.php'),
-];
+$meta = App\Seo::forStatic('about-us', (string) ($page['title'] ?? 'About Us'), (string) (($page['meta_desc'] ?? '') ?: excerpt((string) ($page['body'] ?? ''), 30)), 'about-us.php');
 
 /* ---- Editorial team (managed in Admin → Team) ---- */
 $team = array_slice(App\TeamMembers::active(), 0, 4);
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
-<div class="page-body"><h1 class="page-h1"><?= e($page['title'] ?? 'About Us') ?></h1><?= page_body($page['body'] ?? '<p>This page is not available.</p>') ?></div>
+<div class="page-body"><?= breadcrumb_html($meta['breadcrumbs']) ?><h1 class="page-h1"><?= e($page['title'] ?? 'About Us') ?></h1><?= page_body($page['body'] ?? '<p>This page is not available.</p>') ?></div>
 
 <?php if ($team !== []): ?>
 <section class="team-section wrap">

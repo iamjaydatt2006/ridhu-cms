@@ -1,0 +1,828 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+use DateTimeImmutable;
+use DateTimeZone;
+
+/**
+ * Ridhu CMS SEO engine — the single source of every page's <head> metadata and JSON-LD.
+ *
+ * Page controllers describe WHAT the page is (Seo::forArticle(), forCategory(), …); this class decides
+ * HOW it is expressed: title, description, robots, canonical, Open Graph, X cards and one connected
+ * schema.org @graph (Organization → WebSite → WebPage → NewsArticle/Person/BreadcrumbList/ImageObject).
+ * The shared header renders it with Seo::head(). Nothing here invents data: every value comes from the
+ * database, config/brand.php or Admin → Settings, and optional properties are omitted when unknown.
+ *
+ * See docs/SEO.md for the rules (dates, canonicals, robots, sitemaps, duplicate checks).
+ */
+final class Seo
+{
+    /** Tag archives with fewer published stories than this are noindex and left out of the sitemap. */
+    public const TAG_MIN_ARTICLES = 2;
+    /** Google truncates around these lengths; used for trimming and editor warnings. */
+    public const TITLE_MAX = 65;
+    public const DESC_MAX  = 160;
+    public const HEADLINE_MAX = 110;
+
+    public const ROBOTS_INDEX   = 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1';
+    public const ROBOTS_NOINDEX = 'noindex, follow';
+    public const ROBOTS_PRIVATE = 'noindex, nofollow';
+
+    private const TRACKING_PARAMS = '/^(utm_[a-z_]+|fbclid|gclid|gbraid|wbraid|dclid|msclkid|mc_cid|mc_eid|igshid|ref|ref_src|_ga|_gl|amp|share|s)$/i';
+
+    /* ======================================================================
+       Identity, URLs, language, dates
+       ====================================================================== */
+
+    /** True when the request is served from a development host (localhost, 127.x, LAN, *.local/*.test). */
+    public static function isLocalHost(?string $host = null): bool
+    {
+        $h = strtolower(explode(':', (string) ($host ?? ($_SERVER['HTTP_HOST'] ?? ($_SERVER['SERVER_NAME'] ?? ''))))[0]);
+        return $h === '' || $h === 'localhost' || $h === '::1' || $h === '[::1]' || str_starts_with($h, '127.')
+            || str_starts_with($h, '192.168.') || str_starts_with($h, '10.') || str_ends_with($h, '.local') || str_ends_with($h, '.test');
+    }
+
+    /**
+     * Absolute origin for SEO output, e.g. https://blueticknews.com — never a development host in production:
+     * if the configured base URL points at localhost while a real domain is being served, the brand domain wins.
+     */
+    public static function origin(): string
+    {
+        static $origin = null;
+        if ($origin !== null) {
+            return $origin;
+        }
+        $base = rtrim(base_url(), '/');
+        $host = (string) parse_url($base, PHP_URL_HOST);
+        if (self::isLocalHost($host) && !self::isLocalHost()) {
+            $base = 'https://' . brand('domain', 'blueticknews.com');
+        }
+        return $origin = $base;
+    }
+
+    /** Absolute URL for a path, root-relative URL or absolute URL (protocol-relative → https). */
+    public static function abs(string $url): string
+    {
+        $url = trim($url);
+        if ($url === '' || str_starts_with($url, 'data:')) {
+            return '';
+        }
+        if (str_starts_with($url, '//')) {
+            return 'https:' . $url;
+        }
+        if (preg_match('#^https?://#i', $url)) {
+            // our own pages built from a dev base URL are re-pointed at the production origin
+            $p = parse_url($url);
+            if (self::isLocalHost((string) ($p['host'] ?? '')) && !self::isLocalHost()) {
+                return self::origin() . ($p['path'] ?? '/') . (isset($p['query']) ? '?' . $p['query'] : '');
+            }
+            return $url;
+        }
+        return self::origin() . '/' . ltrim($url, '/');
+    }
+
+    /** Canonical form of a URL: absolute, no fragment, tracking parameters removed, remaining params sorted. */
+    public static function canonical(string $url): string
+    {
+        $abs = self::abs($url);
+        if ($abs === '') {
+            return '';
+        }
+        $p = parse_url($abs);
+        if ($p === false || !isset($p['host'])) {
+            return $abs;
+        }
+        $query = '';
+        if (!empty($p['query'])) {
+            parse_str($p['query'], $q);
+            $q = array_filter($q, static fn ($k): bool => !preg_match(self::TRACKING_PARAMS, (string) $k), ARRAY_FILTER_USE_KEY);
+            ksort($q);
+            $query = $q === [] ? '' : '?' . http_build_query($q);
+        }
+        $path = $p['path'] ?? '/';
+        return ($p['scheme'] ?? 'https') . '://' . strtolower($p['host']) . (isset($p['port']) ? ':' . $p['port'] : '') . $path . $query;
+    }
+
+    public static function siteName(): string
+    {
+        return (string) (setting('site_name', '') ?: config('app.name', 'Blue Tick News'));
+    }
+
+    /** BCP 47 language of the site content, e.g. "en". */
+    public static function lang(): string
+    {
+        $l = strtolower(trim((string) (setting('site_lang', '') ?: brand('site_lang', 'en'))));
+        return preg_match('/^[a-z]{2,3}$/', $l) ? $l : 'en';
+    }
+
+    /** Open Graph locale, e.g. "en_IN" (config app.locale, kept consistent with the site language). */
+    public static function locale(): string
+    {
+        $loc = (string) config('app.locale', '');
+        return preg_match('/^' . self::lang() . '_[A-Z]{2}$/', $loc) ? $loc : self::lang() . '_IN';
+    }
+
+    /** schema.org inLanguage, e.g. "en-IN". */
+    public static function inLanguage(): string
+    {
+        return str_replace('_', '-', self::locale());
+    }
+
+    /**
+     * ISO 8601 with offset in the site time zone (e.g. 2026-11-18T03:30:00+05:30), or null.
+     * Stored DATETIMEs are in the site time zone: Database::connect() aligns the MySQL session zone with PHP's.
+     */
+    public static function iso(?string $datetime): ?string
+    {
+        if ($datetime === null || trim($datetime) === '' || str_starts_with($datetime, '0000')) {
+            return null;
+        }
+        try {
+            $tz = new DateTimeZone(date_default_timezone_get());
+            return (new DateTimeImmutable($datetime, $tz))->setTimezone($tz)->format(DATE_ATOM);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** Plain text from HTML: tags stripped, entities decoded, whitespace collapsed. */
+    public static function plain(string $html): string
+    {
+        $t = strip_tags(str_replace('<', ' <', $html));
+        $t = html_entity_decode($t, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        return trim((string) preg_replace('/\s+/u', ' ', $t));
+    }
+
+    /** Trim text to $max characters on a word boundary (adds "…" only when something was cut). */
+    public static function trim(string $text, int $max): string
+    {
+        $text = self::plain($text);
+        if (mb_strlen($text) <= $max) {
+            return $text;
+        }
+        $cut = mb_substr($text, 0, $max - 1);
+        $sp  = mb_strrpos($cut, ' ');
+        if ($sp !== false && $sp > $max * 0.6) {
+            $cut = mb_substr($cut, 0, $sp);
+        }
+        return rtrim($cut, " ,;:.-–—") . '…';
+    }
+
+    /** First non-empty candidate, cleaned and trimmed for a meta description. */
+    public static function description(?string ...$candidates): string
+    {
+        foreach ($candidates as $c) {
+            $c = self::plain((string) $c);
+            if ($c !== '') {
+                return self::trim($c, self::DESC_MAX);
+            }
+        }
+        return self::trim((string) setting('default_meta_desc', ''), self::DESC_MAX);
+    }
+
+    /** "<page title> — <site>", without repeating the site name. */
+    public static function title(string $title, bool $withSite = true): string
+    {
+        $title = self::plain(page_text($title));
+        $site  = self::siteName();
+        if (!$withSite || $site === '' || mb_stripos($title, $site) !== false) {
+            return $title !== '' ? $title : $site;
+        }
+        return $title . ' — ' . $site;
+    }
+
+    /** Fingerprint of an article's text (case/punctuation-insensitive) for duplicate-content checks. */
+    public static function contentHash(string $html): string
+    {
+        $t = mb_strtolower(self::plain($html));
+        $t = (string) preg_replace('/[^\p{L}\p{N}]+/u', ' ', $t);
+        return sha1(trim($t));
+    }
+
+    /* ======================================================================
+       Images
+       ====================================================================== */
+
+    /**
+     * Image description for OG/schema: absolute URL, pixel size (local files), MIME type.
+     * @return array{url:string,width:?int,height:?int,type:?string,alt:string,caption:string,credit:string}|null
+     */
+    public static function image(?string $src, string $alt = '', string $caption = '', string $credit = ''): ?array
+    {
+        $src = trim((string) $src);
+        if ($src === '' || str_starts_with($src, 'data:')) {
+            return null;
+        }
+        $dims = seo_img_dims(str_starts_with($src, 'http') || str_starts_with($src, '/') ? $src : '/' . $src);
+        $ext  = strtolower((string) pathinfo((string) parse_url($src, PHP_URL_PATH), PATHINFO_EXTENSION));
+        $mime = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'gif' => 'image/gif', 'avif' => 'image/avif'][$ext] ?? null;
+        return [
+            'url' => self::abs($src), 'width' => $dims[0] ?? null, 'height' => $dims[1] ?? null, 'type' => $mime,
+            'alt' => self::plain($alt), 'caption' => self::plain($caption), 'credit' => self::plain($credit),
+        ];
+    }
+
+    /** Site-wide share image (Admin → Settings → default OG image, else assets/img/og-cover.jpg). */
+    public static function defaultImage(): array
+    {
+        $img = (string) setting('og_default_image', '') ?: asset('img/og-cover.jpg');
+        return self::image($img, self::siteName()) ?? ['url' => self::abs($img), 'width' => null, 'height' => null, 'type' => null, 'alt' => self::siteName(), 'caption' => '', 'credit' => ''];
+    }
+
+    /** Alt text for an article's lead image: editor's alt → caption (when it says more than the headline) → headline. */
+    public static function articleImageAlt(array $a): string
+    {
+        $title = self::plain((string) ($a['title'] ?? ''));
+        foreach ([(string) ($a['image_alt'] ?? ''), (string) ($a['image_caption'] ?? '')] as $c) {
+            $c = self::plain($c);
+            if ($c !== '' && mb_strtolower($c) !== mb_strtolower($title)) {
+                return self::trim($c, 160);
+            }
+        }
+        return $title;
+    }
+
+    /** Caption shown under the lead image (never just a copy of the headline). */
+    public static function articleImageCaption(array $a): string
+    {
+        $c = self::plain((string) ($a['image_caption'] ?? ''));
+        return mb_strtolower($c) === mb_strtolower(self::plain((string) ($a['title'] ?? ''))) ? '' : $c;
+    }
+
+    /* ======================================================================
+       schema.org entities (stable @id values; referenced, never duplicated)
+       ====================================================================== */
+
+    public static function orgId(): string
+    {
+        return self::origin() . '/#organization';
+    }
+
+    public static function websiteId(): string
+    {
+        return self::origin() . '/#website';
+    }
+
+    /** Verified profile links of the publication (Admin → Settings → social links). */
+    public static function sameAs(): array
+    {
+        $out = [];
+        foreach (['social_facebook', 'social_x', 'social_youtube', 'social_instagram'] as $k) {
+            $u = safe_http_url((string) setting($k, ''));
+            if ($u !== '' && !str_contains($u, '/share/')) {   // a "share/p/…" post link is not a profile
+                $out[] = $u;
+            }
+        }
+        return array_values(array_unique($out));
+    }
+
+    public static function organization(): array
+    {
+        $logo = self::image(brand_asset_abs('brand_logo', 'img/logo.png'));
+        $org  = [
+            '@type' => 'NewsMediaOrganization',
+            '@id'   => self::orgId(),
+            'name'  => self::siteName(),
+            'url'   => self::origin() . '/',
+        ];
+        if ($logo !== null) {
+            $org['logo'] = array_filter(['@type' => 'ImageObject', '@id' => self::origin() . '/#logo', 'url' => $logo['url'],
+                'contentUrl' => $logo['url'], 'width' => $logo['width'], 'height' => $logo['height'], 'caption' => self::siteName()]);
+            $org['image'] = ['@id' => self::origin() . '/#logo'];
+        }
+        if (($d = self::plain(page_text((string) setting('footer_about', '')))) !== '') {
+            $org['description'] = self::trim($d, 300);
+        }
+        if (($s = self::sameAs()) !== []) {
+            $org['sameAs'] = $s;
+        }
+        $email = trim((string) setting('contact_email', ''));
+        $phone = phone_list((string) setting('contact_phone', ''))[0][1] ?? '';
+        if ($email !== '' || $phone !== '') {
+            $org['contactPoint'] = [array_filter(['@type' => 'ContactPoint', 'contactType' => 'editorial',
+                'email' => $email ?: null, 'telephone' => $phone ?: null, 'url' => self::abs('contact-us.php')])];
+        }
+        if (($addr = trim((string) setting('contact_address', ''))) !== '') {
+            $org['address'] = ['@type' => 'PostalAddress', 'streetAddress' => $addr, 'addressCountry' => 'IN'];
+        }
+        return $org;
+    }
+
+    public static function website(): array
+    {
+        return array_filter([
+            '@type'       => 'WebSite',
+            '@id'         => self::websiteId(),
+            'url'         => self::origin() . '/',
+            'name'        => self::siteName(),
+            'description' => self::trim((string) setting('default_meta_desc', ''), 300) ?: null,
+            'publisher'   => ['@id' => self::orgId()],
+            'inLanguage'  => self::inLanguage(),
+            'potentialAction' => [
+                '@type'       => 'SearchAction',
+                'target'      => ['@type' => 'EntryPoint', 'urlTemplate' => self::abs('search') . '?q={search_term_string}'],
+                'query-input' => 'required name=search_term_string',
+            ],
+        ]);
+    }
+
+    /** Desk / bureau / team accounts are organisations, not people. */
+    public static function isDeskAccount(array $u): bool
+    {
+        return (bool) preg_match('/\b(desk|team|bureau|staff|newsroom)\b/i', (string) ($u['name'] ?? ''))
+            || (bool) preg_match('/-desk$/i', (string) ($u['username'] ?? ''));
+    }
+
+    /**
+     * Author entity from a users row (keys: name, username, avatar, designation, bio, social_twitter, social_fb).
+     * Only facts the newsroom entered are used; missing properties are omitted.
+     */
+    public static function person(array $u): array
+    {
+        $url  = !empty($u['username']) ? self::abs(author_url((string) $u['username'])) : '';
+        $desk = self::isDeskAccount($u);
+        $p = [
+            '@type' => $desk ? 'Organization' : 'Person',
+            '@id'   => ($url !== '' ? $url : self::origin() . '/#author-' . md5((string) ($u['name'] ?? ''))) . '#' . ($desk ? 'organization' : 'person'),
+            'name'  => self::plain((string) ($u['name'] ?? '')),
+        ];
+        if ($url !== '') {
+            $p['url'] = $url;
+        }
+        if (!empty($u['avatar']) && ($img = self::image((string) $u['avatar'])) !== null) {
+            $p[$desk ? 'logo' : 'image'] = array_filter(['@type' => 'ImageObject', 'url' => $img['url'], 'width' => $img['width'], 'height' => $img['height']]);
+        }
+        $job = self::plain((string) ($u['designation'] ?? ''));
+        if (!$desk && $job !== '' && mb_strtolower($job) !== mb_strtolower($p['name'])) {
+            $p['jobTitle'] = $job;
+        }
+        if (($bio = self::plain((string) ($u['bio'] ?? ''))) !== '') {
+            $p['description'] = self::trim($bio, 300);
+        }
+        $same = array_values(array_filter([safe_http_url((string) ($u['social_twitter'] ?? '')), safe_http_url((string) ($u['social_fb'] ?? ''))]));
+        if ($same !== []) {
+            $p['sameAs'] = $same;
+        }
+        if ($desk) {
+            $p['parentOrganization'] = ['@id' => self::orgId()];
+        } else {
+            $p['worksFor'] = ['@id' => self::orgId()];
+        }
+        return $p;
+    }
+
+    /**
+     * BreadcrumbList for a page. $crumbs = [[name, url], …] from Home to the current page.
+     * The same array renders the visible breadcrumb (breadcrumb_html()), so both always match.
+     */
+    public static function breadcrumbs(array $crumbs, string $pageUrl): array
+    {
+        $items = [];
+        foreach (array_values($crumbs) as $i => [$name, $url]) {
+            $items[] = ['@type' => 'ListItem', 'position' => $i + 1, 'name' => self::plain((string) $name), 'item' => self::canonical((string) ($url ?: $pageUrl))];
+        }
+        return ['@type' => 'BreadcrumbList', '@id' => $pageUrl . '#breadcrumb', 'itemListElement' => $items];
+    }
+
+    /** ItemList of URLs (category / tag / author / story listings). */
+    public static function itemList(array $urls, string $pageUrl): array
+    {
+        $els = [];
+        foreach (array_values($urls) as $i => $u) {
+            $els[] = ['@type' => 'ListItem', 'position' => $i + 1, 'url' => self::canonical((string) $u)];
+        }
+        return ['@type' => 'ItemList', '@id' => $pageUrl . '#itemlist', 'numberOfItems' => count($els), 'itemListElement' => $els];
+    }
+
+    /** YouTube video ID from a URL, or ''. */
+    public static function youtubeId(string $url): string
+    {
+        return preg_match('#(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/))([A-Za-z0-9_-]{11})#', $url, $m) ? $m[1] : '';
+    }
+
+    /* ======================================================================
+       Page contexts (what each controller passes to the header as $meta)
+       ====================================================================== */
+
+    /** Common defaults for every page context. */
+    private static function base(array $ctx): array
+    {
+        return $ctx + [
+            'type' => 'page', 'title' => self::siteName(), 'description' => '', 'canonical' => '', 'robots' => self::ROBOTS_INDEX,
+            'image' => null, 'og_type' => 'website', 'og' => [], 'twitter' => [], 'article' => null, 'breadcrumbs' => [],
+            'webpage_type' => 'WebPage', 'graph' => [], 'prev' => null, 'next' => null, 'author' => null, 'active' => '',
+        ];
+    }
+
+    public static function forHome(): array
+    {
+        $url = self::origin() . '/';
+        $tag = trim((string) setting('site_tagline', ''));
+        return self::base([
+            'type' => 'home', 'title' => self::siteName() . ($tag !== '' ? ' — ' . self::trim($tag, 60) : ''), 'title_raw' => true,
+            'description' => self::description((string) setting('default_meta_desc', '')),
+            'canonical' => $url, 'active' => 'home',
+        ]);
+    }
+
+    /**
+     * Article page.
+     * @param array $a        article row (Articles::findBySlug: all article columns plus category and author aliases)
+     * @param array $tags     tag names
+     * @param array $sections category names (primary first)
+     * @param array $parents  [[name, url], …] parent categories of the primary category (outermost first)
+     */
+    public static function forArticle(array $a, array $tags, array $sections, array $parents = [], bool $preview = false): array
+    {
+        $own   = self::canonical(article_url((string) $a['slug']));
+        $canon = $own;
+        $cu    = trim((string) ($a['canonical_url'] ?? ''));
+        if ($cu !== '' && preg_match('#^https?://#i', $cu) && !self::isLocalHost((string) parse_url($cu, PHP_URL_HOST))) {
+            $canon = self::canonical($cu);           // syndicated / republished story: the original is canonical
+        }
+        $published = self::iso((string) ($a['published_at'] ?? ''));
+        $modified  = self::iso((string) ($a['modified_at'] ?? '')) ?? $published;
+        if ($published !== null && $modified !== null && strtotime($modified) < strtotime($published)) {
+            $modified = $published;                  // never "modified" before it was published
+        }
+
+        $headline = self::plain((string) $a['title']);
+        $desc     = self::description((string) ($a['meta_desc'] ?? ''), (string) ($a['subtitle'] ?? ''), (string) ($a['content'] ?? ''));
+        $alt      = self::articleImageAlt($a);
+        $lead     = self::image((string) ($a['featured_image'] ?? ''), $alt, self::articleImageCaption($a), (string) ($a['image_credit'] ?? ''));
+        $social   = self::image((string) ($a['og_image'] ?? ''), $alt) ?? $lead;
+        $twImg    = self::image((string) ($a['twitter_image'] ?? ''), $alt) ?? $social;
+
+        $author = [
+            'name' => $a['author_name'] ?? '', 'username' => $a['author_username'] ?? '', 'avatar' => $a['author_avatar'] ?? '',
+            'designation' => $a['author_designation'] ?? '', 'bio' => $a['author_bio'] ?? '',
+            'social_twitter' => $a['author_twitter'] ?? '', 'social_fb' => $a['author_fb'] ?? '',
+        ];
+        $person = self::person($author);
+
+        $graph = [$person];
+        $article = [
+            '@type'            => 'NewsArticle',
+            '@id'              => $own . '#article',
+            'isPartOf'         => ['@id' => $own . '#webpage'],
+            'mainEntityOfPage' => ['@id' => $own . '#webpage'],
+            'url'              => $canon,
+            'headline'         => self::trim($headline, self::HEADLINE_MAX),
+            'description'      => $desc,
+            'datePublished'    => $published,
+            'dateModified'     => $modified,
+            'author'           => [['@id' => $person['@id']]],
+            'publisher'        => ['@id' => self::orgId()],
+            'articleSection'   => count($sections) === 1 ? $sections[0] : array_values($sections),
+            'inLanguage'       => self::inLanguage(),
+            'isAccessibleForFree' => true,
+            'wordCount'        => text_word_count((string) ($a['content'] ?? '')),
+        ];
+        $alts = self::plain((string) ($a['meta_title'] ?? ''));
+        if ($alts !== '' && mb_strtolower($alts) !== mb_strtolower($headline)) {
+            $article['alternativeHeadline'] = $alts;
+        }
+        if ($tags !== []) {
+            $article['keywords'] = array_values($tags);
+        }
+        if ($lead !== null) {
+            $graph[] = array_filter([
+                '@type' => 'ImageObject', '@id' => $own . '#primaryimage', 'url' => $lead['url'], 'contentUrl' => $lead['url'],
+                'width' => $lead['width'], 'height' => $lead['height'], 'caption' => $lead['caption'] ?: null,
+                'description' => $lead['alt'] ?: null, 'creditText' => $lead['credit'] ?: null,
+                'creator' => $lead['credit'] !== '' ? ['@type' => 'Organization', 'name' => $lead['credit']] : null,
+                'inLanguage' => self::inLanguage(), 'representativeOfPage' => true,
+            ], static fn ($v): bool => $v !== null);
+            $article['image'] = ['@id' => $own . '#primaryimage'];
+            $article['thumbnailUrl'] = $lead['url'];
+        }
+        if (($yt = self::youtubeId((string) ($a['video_url'] ?? ''))) !== '') {
+            $graph[] = [
+                '@type' => 'VideoObject', '@id' => $own . '#video', 'name' => $headline, 'description' => $desc,
+                'thumbnailUrl' => ['https://i.ytimg.com/vi/' . $yt . '/hqdefault.jpg'], 'uploadDate' => $published,
+                'embedUrl' => 'https://www.youtube.com/embed/' . $yt, 'url' => 'https://www.youtube.com/watch?v=' . $yt,
+                'publisher' => ['@id' => self::orgId()], 'inLanguage' => self::inLanguage(),
+            ];
+            $article['video'] = ['@id' => $own . '#video'];
+        }
+        $graph[] = array_filter($article, static fn ($v): bool => $v !== null);
+
+        $crumbs = array_merge([['Home', self::origin() . '/']], $parents,
+            [[(string) $a['category_name'], category_url((string) $a['category_slug'])], [$headline, $own]]);
+
+        $robots = $preview ? self::ROBOTS_PRIVATE : (($a['robots'] ?? '') === 'noindex' ? self::ROBOTS_NOINDEX : self::ROBOTS_INDEX);
+        return self::base([
+            'type' => 'article', 'title' => (string) (($a['meta_title'] ?? '') ?: $headline), 'description' => $desc,
+            'canonical' => $canon, 'self' => $own, 'robots' => $robots, 'image' => $social, 'og_type' => 'article',
+            'og' => ['title' => (string) ($a['og_title'] ?? ''), 'description' => (string) ($a['og_desc'] ?? '')],
+            'twitter' => ['title' => (string) ($a['twitter_title'] ?? ''), 'description' => (string) ($a['twitter_desc'] ?? ''), 'image' => $twImg,
+                          'creator' => $author['social_twitter']],
+            'article' => ['published' => $published, 'modified' => $modified, 'section' => (string) $a['category_name'], 'tags' => $tags,
+                          'author' => $person['url'] ?? ''],
+            'author' => $author['name'], 'breadcrumbs' => $crumbs, 'webpage_type' => 'WebPage', 'graph' => $graph,
+            'primary_image' => $lead !== null ? $own . '#primaryimage' : null,
+            'webpage_extra' => array_filter(['datePublished' => $published, 'dateModified' => $modified]),
+            'active' => (string) $a['category_slug'],
+        ]);
+    }
+
+    /** Category archive (paginated). $parents = [[name, url], …]; $urls = article URLs listed on this page. */
+    public static function forCategory(array $cat, array $parents, array $urls, int $page, int $pages, int $total): array
+    {
+        $base  = category_url((string) $cat['slug']);
+        $url   = self::canonical($base . ($page > 1 ? '?page=' . $page : ''));
+        $name  = self::plain((string) $cat['name']);
+        $title = (string) (($cat['meta_title'] ?? '') ?: $name . ' News');
+        $desc  = self::description((string) ($cat['meta_desc'] ?? ''), (string) ($cat['description'] ?? ''),
+            'Latest ' . $name . ' news, updates and analysis from ' . self::siteName() . '.');
+        return self::paginated(self::base([
+            'type' => 'category', 'title' => $title, 'description' => $desc, 'canonical' => $url,
+            'robots' => $total > 0 ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'webpage_type' => 'CollectionPage',
+            'breadcrumbs' => array_merge([['Home', self::origin() . '/']], $parents, [[$name, $base]]),
+            'graph' => $urls !== [] ? [self::itemList($urls, $url)] : [], 'webpage_extra' => ['mainEntity' => $urls !== [] ? ['@id' => $url . '#itemlist'] : null],
+            'active' => (string) $cat['slug'],
+        ]), $base, $page, $pages);
+    }
+
+    public static function forTag(string $name, string $baseUrl, array $urls, int $page, int $pages, int $total): array
+    {
+        $url  = self::canonical($baseUrl . ($page > 1 ? '?page=' . $page : ''));
+        $name = self::plain($name);
+        return self::paginated(self::base([
+            'type' => 'tag', 'title' => $name . ' — Latest News & Updates',
+            'description' => self::description('Latest news, updates and reports on ' . $name . ' from ' . self::siteName() . '.'),
+            'canonical' => $url, 'robots' => $total >= self::TAG_MIN_ARTICLES ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX,
+            'webpage_type' => 'CollectionPage', 'breadcrumbs' => [['Home', self::origin() . '/'], ['#' . $name, $baseUrl]],
+            'graph' => $urls !== [] ? [self::itemList($urls, $url)] : [], 'webpage_extra' => ['mainEntity' => $urls !== [] ? ['@id' => $url . '#itemlist'] : null],
+        ]), $baseUrl, $page, $pages);
+    }
+
+    /** Author profile. $u = users row. */
+    public static function forAuthor(array $u, array $urls, int $page, int $pages, int $total): array
+    {
+        $base   = author_url((string) $u['username']);
+        $url    = self::canonical($base . ($page > 1 ? '?page=' . $page : ''));
+        $person = self::person($u);
+        $desig  = self::plain((string) ($u['designation'] ?? ''));
+        $graph  = [$person];
+        if ($urls !== []) {
+            $graph[] = self::itemList($urls, $url);
+        }
+        return self::paginated(self::base([
+            'type' => 'author', 'title' => self::plain((string) $u['name']) . ($desig !== '' && $desig !== $u['name'] ? ', ' . $desig : ''),
+            'description' => self::description((string) ($u['bio'] ?? ''), self::plain((string) $u['name']) . ' — news and reports on ' . self::siteName() . '.'),
+            'canonical' => $url, 'robots' => $total > 0 ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'og_type' => 'profile',
+            'image' => !empty($u['avatar']) ? self::image((string) $u['avatar'], (string) $u['name']) : null,
+            'webpage_type' => 'ProfilePage', 'webpage_extra' => ['mainEntity' => ['@id' => $person['@id']]],
+            'breadcrumbs' => [['Home', self::origin() . '/'], [self::plain((string) $u['name']), $base]], 'graph' => $graph,
+        ]), $base, $page, $pages);
+    }
+
+    /** Static CMS page (about, contact, policies). */
+    public static function forStatic(string $slug, string $title, string $desc, string $path): array
+    {
+        $type = ['about-us' => 'AboutPage', 'contact-us' => 'ContactPage'][$slug] ?? 'WebPage';
+        $url  = self::canonical($path);
+        return self::base([
+            'type' => 'page', 'title' => $title, 'description' => self::description(page_text($desc)), 'canonical' => $url,
+            'webpage_type' => $type, 'breadcrumbs' => [['Home', self::origin() . '/'], [$title, $url]],
+            'webpage_extra' => $type !== 'WebPage' ? ['about' => ['@id' => self::orgId()]] : [],
+        ]);
+    }
+
+    public static function forSearch(string $q): array
+    {
+        return self::base([
+            'type' => 'search', 'title' => $q !== '' ? 'Search results for “' . self::trim($q, 60) . '”' : 'Search',
+            'description' => self::description('Search the latest news on ' . self::siteName() . '.'),
+            'canonical' => self::canonical('search'), 'robots' => self::ROBOTS_NOINDEX, 'webpage_type' => 'SearchResultsPage',
+        ]);
+    }
+
+    public static function forStories(array $urls): array
+    {
+        $url = self::canonical('web-story');
+        return self::base([
+            'type' => 'stories', 'title' => 'Web Stories', 'description' => self::description(self::siteName() . ' Web Stories — the news in pictures and quick highlights.'),
+            'canonical' => $url, 'webpage_type' => 'CollectionPage', 'active' => 'web-stories',
+            'breadcrumbs' => [['Home', self::origin() . '/'], ['Web Stories', $url]],
+            'graph' => $urls !== [] ? [self::itemList($urls, $url)] : [], 'webpage_extra' => ['mainEntity' => $urls !== [] ? ['@id' => $url . '#itemlist'] : null],
+        ]);
+    }
+
+    /** One web story (photo story). $s = web_stories row; $images = slide image URLs. */
+    public static function forStory(array $s, array $images): array
+    {
+        $url  = self::canonical('web-story/' . rawurlencode((string) $s['slug']));
+        $desc = self::description((string) ($s['meta_desc'] ?? ''), (string) ($s['sub'] ?? ''));
+        $img  = self::image((string) ($s['cover_image'] ?? '') ?: ($images[0] ?? ''), (string) $s['title']);
+        $pub  = self::iso((string) ($s['published_at'] ?? ''));
+        $mod  = self::iso((string) ($s['updated_at'] ?? '')) ?? $pub;
+        $gallery = array_filter([
+            '@type' => 'Article', '@id' => $url . '#article', 'headline' => self::trim((string) $s['title'], self::HEADLINE_MAX),
+            'description' => $desc, 'url' => $url, 'mainEntityOfPage' => ['@id' => $url . '#webpage'], 'isPartOf' => ['@id' => $url . '#webpage'],
+            'image' => array_values(array_map([self::class, 'abs'], array_slice($images, 0, 10))) ?: null,
+            'datePublished' => $pub, 'dateModified' => $mod, 'author' => ['@id' => self::orgId()], 'publisher' => ['@id' => self::orgId()],
+            'inLanguage' => self::inLanguage(),
+        ]);
+        return self::base([
+            'type' => 'story', 'title' => (string) (($s['meta_title'] ?? '') ?: $s['title']), 'description' => $desc, 'canonical' => $url,
+            'image' => $img, 'og_type' => 'article', 'article' => ['published' => $pub, 'modified' => $mod, 'section' => 'Web Stories', 'tags' => [], 'author' => ''],
+            'graph' => [$gallery],   // no BreadcrumbList: the full-screen player shows no visible breadcrumb
+        ]);
+    }
+
+    public static function forError(string $title = 'Page not found'): array
+    {
+        return self::base(['type' => 'error', 'title' => $title, 'robots' => self::ROBOTS_NOINDEX, 'canonical' => '']);
+    }
+
+    /** Page N of an archive: title/description note the page, rel prev/next set, canonical stays self-referencing. */
+    private static function paginated(array $ctx, string $base, int $page, int $pages): array
+    {
+        if ($page > 1) {
+            $ctx['title'] .= ' — Page ' . $page;
+            $ctx['description'] = self::trim('Page ' . $page . ': ' . $ctx['description'], self::DESC_MAX);
+        }
+        $ctx['prev'] = $page > 1 ? self::canonical($base . ($page > 2 ? '?page=' . ($page - 1) : '')) : null;
+        $ctx['next'] = $page < $pages ? self::canonical($base . '?page=' . ($page + 1)) : null;
+        return $ctx;
+    }
+
+    /* ======================================================================
+       Rendering
+       ====================================================================== */
+
+    /**
+     * Accepts a context from a for*() builder. Older controllers that still pass the legacy $meta keys
+     * (title/description/canonical/robots/og_image/jsonld) are mapped onto the same pipeline.
+     */
+    public static function normalize(array $meta): array
+    {
+        if (!isset($meta['type'])) {
+            $legacy = $meta['jsonld'] ?? [];
+            $meta = self::base([
+                'type' => 'page', 'title' => (string) ($meta['title'] ?? self::siteName()), 'description' => self::description((string) ($meta['description'] ?? '')),
+                'canonical' => isset($meta['canonical']) ? self::canonical((string) $meta['canonical']) : '',
+                'robots' => (string) ($meta['robots'] ?? self::ROBOTS_INDEX),
+                'image' => !empty($meta['og_image']) ? self::image((string) $meta['og_image']) : null, 'active' => (string) ($meta['active'] ?? ''),
+            ]);
+            foreach ((array) $legacy as $block) {          // keep a legacy block, but inside the one graph
+                if (is_array($block)) {
+                    unset($block['@context']);
+                    $meta['graph'][] = $block;
+                }
+            }
+        }
+        return self::base($meta);
+    }
+
+    /** Whole SEO block of <head>: title, meta, canonical, Open Graph, X card and one JSON-LD @graph. */
+    public static function head(array $meta): string
+    {
+        $m      = self::normalize($meta);
+        $site   = self::siteName();
+        $title  = !empty($m['title_raw']) ? self::plain((string) $m['title']) : self::title((string) $m['title']);
+        $desc   = self::description((string) $m['description']);
+        $canon  = (string) $m['canonical'];
+        $self   = (string) ($m['self'] ?? $canon);
+        $img    = $m['image'] ?: self::defaultImage();
+        $robots = (string) $m['robots'];
+        if (self::isLocalHost() === false && self::isLocalHost((string) parse_url($canon, PHP_URL_HOST))) {
+            $canon = '';                                   // never publish a development canonical
+        }
+
+        $h = [];
+        $h[] = '<title>' . e($title) . '</title>';
+        $h[] = '<meta name="description" content="' . e($desc) . '">';
+        $h[] = '<meta name="robots" content="' . e($robots) . '">';
+        if (!empty($m['author'])) {
+            $h[] = '<meta name="author" content="' . e((string) $m['author']) . '">';
+        }
+        if ($canon !== '') {
+            $h[] = '<link rel="canonical" href="' . e($canon) . '">';
+        }
+        if (!empty($m['prev'])) { $h[] = '<link rel="prev" href="' . e((string) $m['prev']) . '">'; }
+        if (!empty($m['next'])) { $h[] = '<link rel="next" href="' . e((string) $m['next']) . '">'; }
+
+        // Open Graph
+        $ogTitle = self::plain((string) (($m['og']['title'] ?? '') ?: ($m['type'] === 'home' ? $title : (string) $m['title'])));
+        $ogDesc  = self::description((string) ($m['og']['description'] ?? ''), $desc);
+        $h[] = '<meta property="og:type" content="' . e((string) $m['og_type']) . '">';
+        $h[] = '<meta property="og:site_name" content="' . e($site) . '">';
+        $h[] = '<meta property="og:locale" content="' . e(self::locale()) . '">';
+        $h[] = '<meta property="og:title" content="' . e($ogTitle) . '">';
+        $h[] = '<meta property="og:description" content="' . e($ogDesc) . '">';
+        if ($canon !== '') {
+            $h[] = '<meta property="og:url" content="' . e($canon) . '">';
+        }
+        $h = array_merge($h, self::ogImage($img, 'og:image'));
+        if (is_array($m['article'])) {
+            $art = $m['article'];
+            if (!empty($art['published'])) { $h[] = '<meta property="article:published_time" content="' . e($art['published']) . '">'; }
+            if (!empty($art['modified']))  {
+                $h[] = '<meta property="article:modified_time" content="' . e($art['modified']) . '">';
+                $h[] = '<meta property="og:updated_time" content="' . e($art['modified']) . '">';
+            }
+            if (!empty($art['author']))    { $h[] = '<meta property="article:author" content="' . e($art['author']) . '">'; }
+            if (!empty($art['section']))   { $h[] = '<meta property="article:section" content="' . e($art['section']) . '">'; }
+            foreach (array_slice((array) ($art['tags'] ?? []), 0, 10) as $t) {
+                $h[] = '<meta property="article:tag" content="' . e((string) $t) . '">';
+            }
+        }
+
+        // X / Twitter (falls back to the Open Graph values, so both always agree)
+        $tw    = (array) $m['twitter'];
+        $twImg = $tw['image'] ?? $img;
+        $h[] = '<meta name="twitter:card" content="' . (!empty($twImg['url']) && (int) ($twImg['width'] ?? 1200) >= 300 ? 'summary_large_image' : 'summary') . '">';
+        $h[] = '<meta name="twitter:title" content="' . e(self::plain((string) (($tw['title'] ?? '') ?: $ogTitle))) . '">';
+        $h[] = '<meta name="twitter:description" content="' . e(self::description((string) ($tw['description'] ?? ''), $ogDesc)) . '">';
+        if (!empty($twImg['url'])) {
+            $h[] = '<meta name="twitter:image" content="' . e((string) $twImg['url']) . '">';
+            $h[] = '<meta name="twitter:image:alt" content="' . e((string) (($twImg['alt'] ?? '') ?: $ogTitle)) . '">';
+        }
+        if (($site_h = self::xHandle((string) setting('social_x', ''))) !== '') {
+            $h[] = '<meta name="twitter:site" content="' . e($site_h) . '">';
+        }
+        if (($cr = self::xHandle((string) ($tw['creator'] ?? ''))) !== '') {
+            $h[] = '<meta name="twitter:creator" content="' . e($cr) . '">';
+        }
+
+        // JSON-LD: one connected graph, page entities first referenced by @id
+        $h[] = '<script type="application/ld+json">' . json_encode(self::graph($m, $title, $desc, $canon !== '' ? $self : ''),
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
+        return implode("\n", $h) . "\n";
+    }
+
+    /** The page's schema.org graph (Organization, WebSite, WebPage, BreadcrumbList + page entities), de-duplicated by @id. */
+    public static function graph(array $m, string $title, string $desc, string $url): array
+    {
+        $nodes = [self::organization(), self::website()];
+        if ($url !== '' && $m['type'] !== 'error') {
+            $page = [
+                '@type' => $m['webpage_type'], '@id' => $url . '#webpage', 'url' => $url, 'name' => $title, 'description' => $desc,
+                'isPartOf' => ['@id' => self::websiteId()], 'publisher' => ['@id' => self::orgId()], 'inLanguage' => self::inLanguage(),
+            ];
+            if (!empty($m['breadcrumbs'])) {
+                $page['breadcrumb'] = ['@id' => $url . '#breadcrumb'];
+            }
+            if (!empty($m['primary_image'])) {
+                $page['primaryImageOfPage'] = ['@id' => $m['primary_image']];
+            }
+            foreach ((array) ($m['webpage_extra'] ?? []) as $k => $v) {
+                if ($v !== null) { $page[$k] = $v; }
+            }
+            $nodes[] = $page;
+            if (!empty($m['breadcrumbs'])) {
+                $nodes[] = self::breadcrumbs($m['breadcrumbs'], $url);
+            }
+        }
+        foreach ((array) $m['graph'] as $n) {
+            $nodes[] = $n;
+        }
+        $seen = [];
+        $out  = [];
+        foreach ($nodes as $n) {
+            $id = $n['@id'] ?? null;
+            if ($id !== null && isset($seen[$id])) {
+                continue;                                  // same entity twice → keep the first
+            }
+            if ($id !== null) { $seen[$id] = true; }
+            $out[] = $n;
+        }
+        return ['@context' => 'https://schema.org', '@graph' => $out];
+    }
+
+    /** og:image + secure_url/type/width/height/alt lines. */
+    private static function ogImage(?array $img, string $prop): array
+    {
+        if (empty($img['url'])) {
+            return [];
+        }
+        $l = ['<meta property="' . $prop . '" content="' . e((string) $img['url']) . '">'];
+        if (str_starts_with((string) $img['url'], 'https://')) {
+            $l[] = '<meta property="' . $prop . ':secure_url" content="' . e((string) $img['url']) . '">';
+        }
+        if (!empty($img['type']))   { $l[] = '<meta property="' . $prop . ':type" content="' . e((string) $img['type']) . '">'; }
+        if (!empty($img['width']))  { $l[] = '<meta property="' . $prop . ':width" content="' . (int) $img['width'] . '">'; }
+        if (!empty($img['height'])) { $l[] = '<meta property="' . $prop . ':height" content="' . (int) $img['height'] . '">'; }
+        if (!empty($img['alt']))    { $l[] = '<meta property="' . $prop . ':alt" content="' . e((string) $img['alt']) . '">'; }
+        return $l;
+    }
+
+    /** "@handle" from an X/Twitter profile URL or handle, or ''. */
+    public static function xHandle(string $v): string
+    {
+        $v = trim($v);
+        if ($v === '' || $v === '#') {
+            return '';
+        }
+        if (preg_match('#(?:twitter\.com|x\.com)/@?([A-Za-z0-9_]{1,15})(?:[/?]|$)#i', $v, $m) || preg_match('/^@?([A-Za-z0-9_]{1,15})$/', $v, $m)) {
+            return in_array(strtolower($m[1]), ['intent', 'share', 'home', 'i'], true) ? '' : '@' . $m[1];
+        }
+        return '';
+    }
+}

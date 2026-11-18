@@ -30,31 +30,13 @@ $desig  = (string) ($author['designation'] ?: $roleLb);
 $avatar = (string) ($author['avatar'] ?? '');
 $site   = setting('site_name', 'Blue Tick News');
 
-$canonical = author_url($author['username']) . ($page > 1 ? '?page=' . $page : '');
-$meta = [
-    'title'       => $author['name'] . ' — ' . $desig . ' | ' . $site,
-    'description' => !empty($author['bio'])
-        ? excerpt((string) $author['bio'], 30)
-        : ($author['name'] . ', ' . $desig . ' at ' . $site . '. Read their latest news and reports.'),
-    'canonical'   => $canonical,
-    'active'      => '',
-    'jsonld'      => [[
-        '@context'   => 'https://schema.org',
-        '@type'      => 'ProfilePage',
-        'mainEntity' => [
-            '@type'    => 'Person',
-            'name'     => $author['name'],
-            'jobTitle' => $desig,
-            'url'      => author_url($author['username']),
-            'image'    => $avatar !== '' ? $avatar : null,
-        ],
-    ]],
-];
+$meta = App\Seo::forAuthor($author, array_map(static fn (array $a): string => article_url((string) $a['slug']), $items), $page, $pages, $total);
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
 <div class="wrap author-page">
-  <h2 class="author-label">Author</h2>
+  <?= breadcrumb_html($meta['breadcrumbs']) ?>
+  <p class="author-label">Author</p>
 
   <div class="author-card">
     <div class="author-card-top">

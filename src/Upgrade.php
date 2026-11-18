@@ -13,6 +13,10 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('seo_engine_v1') === null) {
+                self::seoEngineV1();
+                Settings::set('seo_engine_v1', date('c'));
+            }
             if (Settings::get('upgrade_brand_contact_v1') === null) {
                 self::applyContactDetails();
                 Settings::set('upgrade_brand_contact_v1', date('c'));
@@ -411,6 +415,94 @@ final class Upgrade
      * colours and house-ad files; the old phone numbers, address and timings are dropped, and so is the
      * old Google Ads tag. A colour or link an admin set by hand is kept. Users' login e-mails are left alone.
      */
+    /** True when $table.$column exists (schema migrations must be safe to re-run). */
+    private static function hasColumn(string $table, string $column): bool
+    {
+        return (bool) Database::scalar(
+            'SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c',
+            [':t' => $table, ':c' => $column]
+        );
+    }
+
+    /**
+     * SEO engine schema (see src/Seo.php, docs/SEO.md):
+     *  - articles.modified_at: the EDITORIAL modification time. `updated_at` is ON UPDATE CURRENT_TIMESTAMP,
+     *    so every view/like/share counter write moved it — it can no longer serve as dateModified.
+     *    Back-filled with the publication time (the real last-edit time is unknowable for old rows).
+     *  - per-article SEO/social overrides, image alt/credit, a content fingerprint for duplicate checks;
+     *  - article_redirects: old slug → article, for 301s when a published URL genuinely changes;
+     *  - media: content hash (duplicate uploads) and descriptive metadata.
+     */
+    private static function seoEngineV1(): void
+    {
+        $add = [
+            'modified_at'   => 'DATETIME NULL AFTER published_at',
+            'image_alt'     => 'VARCHAR(255) NULL AFTER image_caption',
+            'image_credit'  => 'VARCHAR(160) NULL AFTER image_alt',
+            'focus_keyword' => 'VARCHAR(100) NULL',
+            'robots'        => 'VARCHAR(40) NULL',
+            'og_title'      => 'VARCHAR(200) NULL',
+            'og_desc'       => 'VARCHAR(300) NULL',
+            'twitter_title' => 'VARCHAR(200) NULL',
+            'twitter_desc'  => 'VARCHAR(300) NULL',
+            'twitter_image' => 'VARCHAR(255) NULL',
+            'content_hash'  => 'CHAR(40) NULL',
+        ];
+        foreach ($add as $col => $def) {
+            if (!self::hasColumn('articles', $col)) {
+                Database::execute("ALTER TABLE articles ADD COLUMN `$col` $def");
+            }
+        }
+        foreach (['idx_modified' => 'modified_at', 'idx_content_hash' => 'content_hash'] as $ix => $col) {
+            if (!Database::scalar('SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \'articles\' AND INDEX_NAME = :i', [':i' => $ix])) {
+                Database::execute("ALTER TABLE articles ADD KEY `$ix` (`$col`)");
+            }
+        }
+        Database::execute('UPDATE articles SET modified_at = COALESCE(published_at, created_at) WHERE modified_at IS NULL');
+        foreach (Database::select('SELECT id, title, content FROM articles WHERE content_hash IS NULL') as $r) {
+            Database::execute('UPDATE articles SET content_hash = :h WHERE id = :id',
+                [':h' => Seo::contentHash((string) $r['content']), ':id' => (int) $r['id']]);
+        }
+
+        Database::execute(
+            'CREATE TABLE IF NOT EXISTS article_redirects (
+                old_slug   VARCHAR(280) NOT NULL PRIMARY KEY,
+                article_id BIGINT UNSIGNED NOT NULL,
+                created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+                KEY idx_article (article_id),
+                CONSTRAINT fk_redirect_article FOREIGN KEY (article_id) REFERENCES articles (id) ON DELETE CASCADE
+             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+
+        $media = [
+            'sha1'          => 'CHAR(40) NULL',
+            'original_name' => 'VARCHAR(255) NULL',
+            'title'         => 'VARCHAR(255) NULL',
+            'description'   => 'TEXT NULL',
+            'credit'        => 'VARCHAR(160) NULL',
+            'source'        => 'VARCHAR(255) NULL',
+            'mime'          => 'VARCHAR(40) NULL',
+            'article_id'    => 'BIGINT UNSIGNED NULL',
+        ];
+        foreach ($media as $col => $def) {
+            if (!self::hasColumn('media', $col)) {
+                Database::execute("ALTER TABLE media ADD COLUMN `$col` $def");
+            }
+        }
+        if (!Database::scalar("SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'media' AND INDEX_NAME = 'idx_sha1'")) {
+            Database::execute('ALTER TABLE media ADD KEY idx_sha1 (sha1)');
+        }
+        foreach (Database::select('SELECT id, url FROM media WHERE sha1 IS NULL') as $m) {
+            $path = APP_ROOT . '/' . ltrim((string) $m['url'], '/');
+            if (is_file($path)) {
+                $info = @getimagesize($path);
+                Database::execute('UPDATE media SET sha1 = :h, mime = :m WHERE id = :id',
+                    [':h' => sha1_file($path), ':m' => $info['mime'] ?? null, ':id' => (int) $m['id']]);
+            }
+        }
+        Cache::forget('home_data_v4');
+    }
+
     private static function applyBharatVistaarBrand(): void
     {
         self::replaceBrandText([

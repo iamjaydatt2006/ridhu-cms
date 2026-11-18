@@ -10,45 +10,12 @@ use App\WebStories;
    full-screen viewer at /web-story/{slug}. */
 $stories = WebStories::published(60);
 
-$meta = [
-    'title'       => 'Web Stories — ' . setting('site_name', 'Blue Tick News'),
-    'description' => setting('site_name', 'Blue Tick News') . ' Web Stories — in pictures and quick highlights.',
-    'canonical'   => base_url('web-story'),
-    'active'      => 'web-stories',
-    'jsonld'      => [[
-        '@context'   => 'https://schema.org',
-        '@type'      => 'CollectionPage',
-        'name'       => 'Web Stories',
-        'url'        => base_url('web-story'),
-        'inLanguage' => 'en',
-        'isPartOf'   => ['@type' => 'WebSite', 'url' => base_url() . '/'],
-        'publisher'  => ['@type' => 'NewsMediaOrganization', 'name' => setting('site_name', 'Blue Tick News')],
-        'mainEntity' => [
-            '@type'           => 'ItemList',
-            'itemListElement' => array_map(
-                static fn (array $s, int $i): array => [
-                    '@type'    => 'ListItem',
-                    'position' => $i + 1,
-                    'url'      => base_url('web-story/' . rawurlencode((string) $s['slug'])),
-                    'name'     => (string) $s['title'],
-                ],
-                array_slice($stories, 0, 30),
-                array_keys(array_slice($stories, 0, 30))
-            ),
-        ],
-    ], [
-        '@context'        => 'https://schema.org',
-        '@type'           => 'BreadcrumbList',
-        'itemListElement' => [
-            ['@type' => 'ListItem', 'position' => 1, 'name' => 'Home', 'item' => base_url() . '/'],
-            ['@type' => 'ListItem', 'position' => 2, 'name' => 'Web Stories', 'item' => base_url('web-story')],
-        ],
-    ]],
-];
+$meta = App\Seo::forStories(array_map(static fn (array $s): string => base_url('web-story/' . rawurlencode((string) $s['slug'])), array_slice($stories, 0, 30)));
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
 <div class="wrap dyn">
+  <?= breadcrumb_html($meta['breadcrumbs']) ?>
   <div class="dyn-head">
     <h1>Web Stories</h1>
     <span class="more"><?= count($stories) ?> Stories</span>

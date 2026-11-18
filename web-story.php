@@ -41,19 +41,11 @@ $ogImage  = preg_match('#^https?://#', (string) $ogImage) ? $ogImage : base_url(
 $metaDesc = $story['meta_desc'] ?: ($story['sub'] ?: trim(strip_tags((string) ($slides[0]['body'] ?? ''))));
 ?>
 <!DOCTYPE html>
-<html lang="<?= e((string) setting('site_lang', 'en')) ?>" dir="ltr">
+<html lang="<?= e(App\Seo::lang()) ?>" dir="ltr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title><?= e(($story['meta_title'] ?: $story['title']) . ' — ' . $siteName) ?></title>
-<meta name="description" content="<?= e($metaDesc) ?>">
-<link rel="canonical" href="<?= e($pageUrl) ?>">
-<meta property="og:type" content="article">
-<meta property="og:title" content="<?= e($story['title']) ?>">
-<meta property="og:description" content="<?= e($metaDesc) ?>">
-<meta property="og:image" content="<?= e((string) $ogImage) ?>">
-<meta property="og:url" content="<?= e($pageUrl) ?>">
-<meta name="twitter:card" content="summary_large_image">
+<?= App\Seo::head(App\Seo::forStory(['sub' => $metaDesc] + $story, array_values(array_filter(array_map(static fn (array $sl): string => (string) ($sl['img'] ?? ''), $slides))))) ?>
 <link rel="icon" href="<?= e(brand_asset('brand_favicon', 'img/favicon-192.png')) ?>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

@@ -562,6 +562,11 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 .dyn { padding-block: var(--sp-6) var(--sp-9); }
 .dyn-breadcrumb { margin-bottom: var(--sp-3); font-size: var(--fs-sm); color: var(--faint); }
 .dyn-breadcrumb a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 0.2em; }
+.dyn-breadcrumb ol { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.dyn-breadcrumb li { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.dyn-breadcrumb li + li::before { content: "/"; color: var(--line-2); }
+.dyn-breadcrumb [aria-current] { color: var(--muted); overflow-wrap: anywhere; }
+.page-body > .dyn-breadcrumb { font-size: var(--fs-sm); line-height: var(--lh-normal); }
 .dyn-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-4); margin-bottom: var(--sp-6); padding-bottom: var(--sp-3); border-bottom: var(--bw-2) solid var(--ink); }
 .dyn-head h1 { font-size: var(--fs-h1); }
 .dyn-head .more { font-size: var(--fs-sm); color: var(--faint); white-space: nowrap; }
@@ -603,6 +608,16 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 .dyn-figure { margin-top: var(--sp-6); }
 .dyn-figure img { width: 100%; }
 .dyn-video-link { margin-top: var(--sp-4); }
+.dyn-figure .credit { color: var(--faint); white-space: nowrap; }
+.dyn-toc { margin-top: var(--sp-6); padding: var(--sp-4) var(--sp-5); border: var(--bw) solid var(--line); border-left: var(--bw-3) solid var(--ink); max-width: var(--prose-w); }
+.dyn-toc-title { margin-bottom: var(--sp-2); font-size: var(--fs-h6); letter-spacing: var(--ls-caps); text-transform: uppercase; }
+.dyn-toc ol { padding-left: 1.25em; list-style: decimal; font-size: var(--fs-md); }
+.dyn-toc li + li { margin-top: var(--sp-1); }
+.dyn-toc a { color: var(--ink-2); }
+.dyn-toc a:hover { color: var(--brand); text-decoration: underline; text-underline-offset: 0.2em; }
+.sec-more { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--brand); white-space: nowrap; }
+.sec-more .icon { width: 10px; height: 10px; }
+.sec-more:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 .dyn-article-body { max-width: var(--prose-w); margin-top: var(--sp-6); }
 
 .dyn-article-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-7); }

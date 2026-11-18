@@ -28,28 +28,18 @@ $items    = Articles::byCategory($catId, $perPage, $offset);
 $mostRead = Articles::mostRead(6);
 $vids     = Articles::byType('video', 4);
 
-$canonical = category_url($category['slug']) . ($page > 1 ? '?page=' . $page : '');
-$meta = [
-    'title'       => ($category['meta_title'] ?: $category['name']) . ' — ' . setting('site_name', 'Blue Tick News'),
-    'description' => $category['meta_desc'] ?: ($category['name'] . ' — latest news, updates and analysis.'),
-    'canonical'   => $canonical,
-    'prev'        => $page > 1 ? category_url($category['slug']) . ($page > 2 ? '?page=' . ($page - 1) : '') : null,
-    'next'        => $page < $pages ? category_url($category['slug']) . '?page=' . ($page + 1) : null,
-    'active'      => $category['slug'],
-    'jsonld'      => [[
-        '@context'    => 'https://schema.org',
-        '@type'       => 'CollectionPage',
-        'name'        => $category['name'],
-        'url'         => category_url($category['slug']),
-        'inLanguage'  => 'en',
-        'isPartOf'    => ['@type' => 'WebSite', 'url' => base_url() . '/'],
-        'publisher'   => ['@type' => 'NewsMediaOrganization', 'name' => setting('site_name', 'Blue Tick News')],
-    ]],
-];
+$catParents = [];
+for ($pc = $category, $guard = 0; !empty($pc['parent_id']) && $guard < 4; $guard++) {
+    $pc = Categories::find((int) $pc['parent_id']);
+    if (!$pc) { break; }
+    array_unshift($catParents, [(string) $pc['name'], category_url((string) $pc['slug'])]);
+}
+$meta = App\Seo::forCategory($category, $catParents, array_map(static fn (array $a): string => article_url((string) $a['slug']), $items), $page, $pages, $total);
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
 <div class="wrap dyn">
+  <?= breadcrumb_html($meta['breadcrumbs']) ?>
   <div class="dyn-head">
     <h1><?= e($category['name']) ?></h1>
     <span class="more"><?= (int) $total ?> Articles</span>

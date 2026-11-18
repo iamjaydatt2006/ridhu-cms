@@ -23,6 +23,14 @@ if ($article === null && $slug !== '' && isset($_GET['preview']) && App\Auth::ch
 }
 
 
+// A published story whose URL changed: 301 to its permanent address (one hop, no chains).
+if ($article === null && $slug !== '' && ($newSlug = Articles::redirectTarget($slug)) !== null) {
+    redirect(article_url($newSlug), 301);
+}
+if ($isPreview) {
+    header('X-Robots-Tag: noindex, nofollow');
+}
+
 if ($article === null) {
     http_response_code(404);
     require __DIR__ . '/404.php';
@@ -103,60 +111,14 @@ $related      = Articles::relatedSmart($articleId, (int) $article['category_id']
 $sideMostRead = Articles::mostRead(6);
 $sideVids     = Articles::byType('video', 4);
 
-/* ---- SEO ---- */
-$desc      = $article['meta_desc'] ?: ($article['subtitle'] ?: excerpt((string) $article['content'], 30));
-$ogImage   = $article['og_image'] ?: ($article['featured_image'] ?: ((string) setting('og_default_image', '') ?: asset('img/og-cover.jpg')));
-$published = $article['published_at'] ? date('c', strtotime((string) $article['published_at'])) : null;
-$updated   = $article['updated_at'] ? date('c', strtotime((string) $article['updated_at'])) : $published;
-
-$tags = array_values(array_filter(array_map('trim', explode(',', (string) ($article['meta_keywords'] ?? '')))));
-
-$meta = [
-    'title'       => ($article['meta_title'] ?: $article['title']) . ' — ' . setting('site_name', 'Blue Tick News'),
-    'description' => $desc,
-    'keywords'    => (string) ($article['meta_keywords'] ?? ''),
-    'canonical'   => $article['canonical_url'] ?: article_url($article['slug']),
-    'og_type'     => 'article',
-    'og_image'    => $ogImage,
-    'article'     => ['published' => $published, 'modified' => $updated, 'section' => $article['category_name'], 'tags' => $tags],
-    'active'      => $article['category_slug'],
-    'jsonld'      => [
-        [
-            '@context'      => 'https://schema.org',
-            '@type'         => 'NewsArticle',
-            'headline'      => $article['title'],
-            'description'   => $desc,
-            'image'         => [$ogImage],
-            'datePublished' => $published,
-            'dateModified'  => $updated,
-            'author'        => array_filter(['@type' => 'Person', 'name' => $article['author_name'],
-                                   'url' => !empty($article['author_username']) ? author_url((string) $article['author_username']) : null]),
-            'inLanguage'    => 'en-IN',
-            'articleSection' => $article['category_name'],
-            'keywords'      => $tags,
-            'wordCount'     => text_word_count((string) $article['content']),
-            'isAccessibleForFree' => true,
-            'publisher'     => [
-                '@type' => 'NewsMediaOrganization',
-                'name'  => setting('site_name', 'Blue Tick News'),
-                'logo'  => ['@type' => 'ImageObject', 'url' => brand_asset_abs('brand_logo', 'img/logo.png')],
-            ],
-            'mainEntityOfPage' => article_url($article['slug']),
-        ],
-        [
-            '@context'        => 'https://schema.org',
-            '@type'           => 'BreadcrumbList',
-            'itemListElement' => [
-                ['@type' => 'ListItem', 'position' => 1, 'name' => 'Home', 'item' => base_url() . '/'],
-                ['@type' => 'ListItem', 'position' => 2, 'name' => $article['category_name'], 'item' => category_url($article['category_slug'])],
-                ['@type' => 'ListItem', 'position' => 3, 'name' => $article['title']],
-            ],
-        ],
-    ],
-];
-
-$shareUrl = rawurlencode(article_url($article['slug']));
-$shareTxt = rawurlencode((string) $article['title']);
+/* ---- SEO: everything (title, description, canonical, robots, OG, X, NewsArticle graph) from App\Seo ---- */
+$tags    = array_values(array_filter(array_map('trim', explode(',', (string) ($article['meta_keywords'] ?? '')))));
+$parents = [];
+for ($pc = App\Categories::find((int) $article['category_id']), $guard = 0; $pc && !empty($pc['parent_id']) && $guard < 4; $guard++) {
+    $pc = App\Categories::find((int) $pc['parent_id']);
+    if ($pc) { array_unshift($parents, [(string) $pc['name'], category_url((string) $pc['slug'])]); }
+}
+$meta = App\Seo::forArticle($article, $tags, array_column($articleCategories, 'name'), $parents, $isPreview);
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
@@ -168,10 +130,7 @@ require __DIR__ . '/includes/partials/header.php';
 <div class="wrap dyn">
   <div class="dyn-layout">
     <article class="dyn-article">
-      <nav class="dyn-breadcrumb" aria-label="Breadcrumb">
-        <a href="<?= e(base_url()) ?>">Home</a> &rsaquo;
-        <a href="<?= e(category_url($article['category_slug'])) ?>"><?= e($article['category_name']) ?></a>
-      </nav>
+      <?= breadcrumb_html($meta['breadcrumbs']) ?>
 
       <div class="dyn-tags">
         <?php foreach ($articleCategories as $ac): ?>
@@ -185,22 +144,25 @@ require __DIR__ . '/includes/partials/header.php';
         $bylineAuthorUrl = !empty($article['author_username']) ? author_url((string) $article['author_username']) : '';
         // Byline always credits this site, never an external wire/outlet name stored in the article's source field.
         $bylineSource    = (string) setting('site_name', 'Blue Tick News');
-        $bylineDate      = fmt_date($article['published_at'] ?: $article['updated_at'], 'F j, Y, H:i');
+        $pubIso          = (string) ($meta['article']['published'] ?? '');
+        $modIso          = (string) ($meta['article']['modified'] ?? '');
+        $showUpdated     = $pubIso !== '' && $modIso !== '' && strtotime($modIso) - strtotime($pubIso) > 600;   // edited after publishing
       ?>
       <div class="dyn-byline">
         <p class="dyn-byline-pub">
           <span class="lbl">Author:</span>
           <?php if ($bylineAuthorUrl !== ''): ?><a class="auth" href="<?= e($bylineAuthorUrl) ?>"><?= e($article['author_name']) ?></a><?php else: ?><span class="auth"><?= e($article['author_name']) ?></span><?php endif; ?><span class="src">, <?= e($bylineSource) ?></span>
         </p>
-        <?php if ($bylineDate !== ''): ?>
-        <p class="dyn-byline-upd"><span class="lbl">Updated:</span> <span class="date"><?= e($bylineDate) ?> IST</span></p>
+        <?php if ($pubIso !== ''): ?>
+        <p class="dyn-byline-upd"><span class="lbl">Published:</span> <time datetime="<?= e($pubIso) ?>"><?= e(date('F j, Y, H:i', strtotime($pubIso))) ?> IST</time>
+          <?php if ($showUpdated): ?><span class="lbl"> · Updated:</span> <time datetime="<?= e($modIso) ?>"><?= e(date('F j, Y, H:i', strtotime($modIso))) ?> IST</time><?php endif; ?></p>
         <?php endif; ?>
       </div>
 
-      <?php if (!empty($article['featured_image'])): ?>
+      <?php if (!empty($article['featured_image'])): $figCap = App\Seo::articleImageCaption($article); $figCredit = trim((string) ($article['image_credit'] ?? '')); $figImg = App\Seo::image((string) $article['featured_image']); ?>
       <figure class="dyn-figure">
-        <img src="<?= e($article['featured_image']) ?>"<?= img_srcset((string) $article['featured_image'], '(max-width:900px) 100vw, 780px') ?> alt="<?= e($article['title']) ?>" title="<?= e($article['title']) ?>">
-        <?php if (!empty($article['image_caption'])): ?><figcaption><?= e($article['image_caption']) ?></figcaption><?php endif; ?>
+        <img src="<?= e($article['featured_image']) ?>"<?= img_srcset((string) $article['featured_image'], '(max-width:900px) 100vw, 760px') ?> alt="<?= e(App\Seo::articleImageAlt($article)) ?>"<?= !empty($figImg['width']) ? ' width="' . (int) $figImg['width'] . '" height="' . (int) $figImg['height'] . '"' : '' ?> fetchpriority="high" decoding="async">
+        <?php if ($figCap !== '' || $figCredit !== ''): ?><figcaption><?= e($figCap) ?><?php if ($figCredit !== ''): ?> <span class="credit">Photo: <?= e($figCredit) ?></span><?php endif; ?></figcaption><?php endif; ?>
       </figure>
       <?php endif; ?>
 
@@ -208,8 +170,15 @@ require __DIR__ . '/includes/partials/header.php';
       <p class="dyn-video-link"><a class="btn btn-secondary" target="_blank" rel="noopener" href="<?= e($article['video_url']) ?>"><?= icon('play') ?>Watch video<span class="sr-only"> (opens in a new tab)</span></a></p>
       <?php endif; ?>
 
+      <?php $body = article_toc(App\Html::clean((string) $article['content'], (string) $article['title'])); ?>
+      <?php if ($body['toc'] !== []): ?>
+      <nav class="dyn-toc" aria-labelledby="tocTitle">
+        <h2 class="dyn-toc-title" id="tocTitle">In this article</h2>
+        <ol><?php foreach ($body['toc'] as $t): ?><li><a href="#<?= e($t['id']) ?>"><?= e($t['text']) ?></a></li><?php endforeach; ?></ol>
+      </nav>
+      <?php endif; ?>
       <div class="dyn-article-body">
-        <?= App\Html::clean((string) $article['content'], (string) $article['title']) ?>
+        <?= $body['html'] ?>
       </div>
 
       <?php $tags = array_values(array_filter(array_map('trim', explode(',', (string) ($article['meta_keywords'] ?? ''))))); ?>
@@ -242,7 +211,7 @@ require __DIR__ . '/includes/partials/header.php';
       <?php $moreCards = array_slice($related, 0, 3); ?>
       <?php if ($moreCards !== []): ?>
       <section class="bv-related" aria-labelledby="read-also">
-        <header class="sec-head"><h2 class="sec-title" id="read-also">Read Also</h2></header>
+        <header class="sec-head"><h2 class="sec-title" id="read-also">Read Also</h2><a class="sec-more" href="<?= e(category_url((string) $article['category_slug'])) ?>">More <?= e($article['category_name']) ?> news<?= icon('chevron-right') ?></a></header>
         <div class="grid3">
           <?php foreach ($moreCards as $a): ?>
           <article class="tile">

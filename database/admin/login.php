@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require dirname(__DIR__) . '/includes/bootstrap.php';
+header('X-Robots-Tag: noindex, nofollow');
 
 use App\Auth;
 

@@ -24,27 +24,12 @@ $results = Articles::byTag((int) $tag['id'], $perPage, ($page - 1) * $perPage);
 $name    = (string) $tag['name'];
 $url     = base_url('tag/' . rawurlencode((string) $tag['slug']));
 
-$meta = [
-    'title'       => $name . ' — Latest News & Updates' . ($page > 1 ? ' (Page ' . $page . ')' : '') . ' — ' . setting('site_name', 'Blue Tick News'),
-    'description' => 'Read all the latest news, updates and reports on ' . $name . ' at {{site_name}}.',
-    'keywords'    => $name,
-    'canonical'   => $url . ($page > 1 ? '?page=' . $page : ''),
-    // An empty tag page has nothing to rank; keep it out of the index.
-    'robots'      => $total > 0 ? 'index, follow, max-image-preview:large' : 'noindex, follow',
-    'jsonld'      => [[
-        '@context'        => 'https://schema.org',
-        '@type'           => 'BreadcrumbList',
-        'itemListElement' => [
-            ['@type' => 'ListItem', 'position' => 1, 'name' => 'Home', 'item' => base_url() . '/'],
-            ['@type' => 'ListItem', 'position' => 2, 'name' => '#' . $name, 'item' => $url],
-        ],
-    ]],
-];
+$meta = App\Seo::forTag($name, $url, array_map(static fn (array $a): string => article_url((string) $a['slug']), $results), $page, $pages, $total);
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
 <div class="wrap dyn">
-  <nav class="dyn-breadcrumb" aria-label="Breadcrumb"><a href="<?= e(base_url()) ?>">Home</a> &rsaquo; <span>Tag</span></nav>
+  <?= breadcrumb_html($meta['breadcrumbs']) ?>
   <div class="dyn-head"><h1>#<?= e($name) ?></h1></div>
 
   <?php if ($results === []): ?>

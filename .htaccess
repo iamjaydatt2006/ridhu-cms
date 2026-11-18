@@ -57,6 +57,9 @@ ErrorDocument 404 /404.php
 
   # Dynamic XML sitemap
   RewriteRule ^sitemap\.xml$ sitemap.php [L]
+  RewriteRule ^sitemap-(pages|categories|authors|tags|stories)\.xml$ sitemap.php?part=$1 [L]
+  RewriteRule ^sitemap-articles-([0-9]+)\.xml$ sitemap.php?part=articles&n=$1 [L]
+  RewriteRule ^robots\.txt$ robots.php [L]
   RewriteRule ^news-sitemap\.xml$ news-sitemap.php [L]
   RewriteRule ^(feed|rss|rss\.xml|feed\.xml)/?$ feed.php [L]
   RewriteRule ^feed/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ feed.php?category=$1 [L,QSA]

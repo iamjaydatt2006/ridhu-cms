@@ -77,6 +77,15 @@ if (preg_match('#^/api/v1(?:/(.*))?$#', $uri, $m)) {
     require __DIR__ . '/indexnow-key.php';
 } elseif ($uri === '/sitemap.xml') {
     require __DIR__ . '/sitemap.php';
+} elseif (preg_match('#^/sitemap-(pages|categories|authors|tags|stories)\.xml$#', $uri, $m)) {
+    $_GET['part'] = $m[1];
+    require __DIR__ . '/sitemap.php';
+} elseif (preg_match('#^/sitemap-articles-([0-9]+)\.xml$#', $uri, $m)) {
+    $_GET['part'] = 'articles';
+    $_GET['n'] = $m[1];
+    require __DIR__ . '/sitemap.php';
+} elseif ($uri === '/robots.txt') {
+    require __DIR__ . '/robots.php';
 } elseif ($uri === '/news-sitemap.xml') {
     require __DIR__ . '/news-sitemap.php';
 } elseif (preg_match('#^/(?:feed|rss|rss\.xml|feed\.xml)/?$#', $uri)) {

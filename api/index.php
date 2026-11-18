@@ -394,7 +394,7 @@ function api_article(string $key): never
                            'designation' => (string) ($a['author_designation'] ?? ''), 'bio' => (string) ($a['author_bio'] ?? '')],
         'meta_title'   => (string) ($a['meta_title'] ?: $a['title']),
         'meta_desc'    => (string) ($a['meta_desc'] ?? ''),
-        'updated_at'   => api_time($a['updated_at'] ?? null),
+        'updated_at'   => api_time($a['modified_at'] ?? ($a['updated_at'] ?? null)),   // editorial update time (not counter writes)
         'related'      => array_map('api_card', Articles::related((int) $a['category_id'], (int) $a['id'], 6)),
     ]);
 }

@@ -51,11 +51,23 @@ $form = [
     'meta_title'    => $article['meta_title']     ?? '',
     'meta_desc'     => $article['meta_desc']      ?? '',
     'meta_keywords' => $article['meta_keywords']  ?? '',
+    'image_alt'     => $article['image_alt']      ?? '',
+    'image_credit'  => $article['image_credit']   ?? '',
+    'focus_keyword' => $article['focus_keyword']  ?? '',
+    'robots'        => $article['robots']         ?? '',
+    'canonical_url' => $article['canonical_url']  ?? '',
+    'og_title'      => $article['og_title']       ?? '',
+    'og_desc'       => $article['og_desc']        ?? '',
+    'og_image'      => $article['og_image']       ?? '',
+    'twitter_title' => $article['twitter_title']  ?? '',
+    'twitter_desc'  => $article['twitter_desc']   ?? '',
+    'twitter_image' => $article['twitter_image']  ?? '',
     'published_at'  => isset($article['published_at']) && $article['published_at']
-                        ? date('Y-m-d\TH:i', strtotime((string) $article['published_at'])) : '',
+                        ? date('Y-m-d\TH:i:s', strtotime((string) $article['published_at'])) : '',
 ];
 
 $extraCats = ($article['id'] ?? 0) ? Articles::additionalCategoryIds((int) $article['id']) : [];
+$askDuplicate = false;
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     csrf_check();
@@ -103,25 +115,49 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (!in_array($form['status'], ['draft', 'pending', 'published', 'scheduled', 'trash'], true)) {
         $form['status'] = 'draft';
     }
+    // Canonical override: full https URL on a public host (blocks localhost / scheme injection).
+    if ($form['canonical_url'] !== '' && (!preg_match('#^https://[^\s"<>]+$#i', (string) $form['canonical_url'])
+            || App\Seo::isLocalHost((string) parse_url((string) $form['canonical_url'], PHP_URL_HOST)))) {
+        $errors[] = 'Canonical URL must be a full https:// address on a public domain (or leave it blank).';
+    }
+    foreach (['og_image' => 'Social image', 'twitter_image' => 'X image'] as $k => $lbl) {
+        if ($form[$k] !== '' && !preg_match('#^(https://[^\s"<>]+|/?assets/uploads/[A-Za-z0-9._/-]+)$#', (string) $form[$k])) {
+            $errors[] = $lbl . ' must be an https:// URL or an uploaded image.';
+        }
+    }
+    $form['robots'] = $form['robots'] === 'noindex' ? 'noindex' : '';
+    // A second story with the same headline or text is usually a double submission — ask first.
+    if (!$editing && $errors === [] && empty($_POST['confirm_duplicate'])) {
+        foreach (Articles::duplicates((string) $form['title'], (string) $form['content']) as $dup) {
+            if ($dup['reason'] !== 'same meta description') {
+                $errors[] = 'This looks like a duplicate of “' . $dup['title'] . '” (#' . $dup['id'] . ', ' . $dup['status'] . ': ' . $dup['reason'] . '). Tick “This is a separate story” to save it anyway.';
+                $askDuplicate = true;
+                break;
+            }
+        }
+    }
     // Only allow http(s) video URLs — blocks javascript:/data: scheme injection.
     if ($form['video_url'] !== '' && !preg_match('#^https?://#i', (string) $form['video_url'])) {
         $errors[] = 'Video URL must start with http:// or https://.';
     }
 
     if ($errors === []) {
-        // Unique slug (auto from title when blank).
-        $base = $form['slug'] !== '' ? slugify($form['slug']) : slugify($form['title']);
-        $slug = $base;
-        $n = 2;
-        while (Articles::slugExists($slug, $editing ? $id : 0)) {
-            $slug = $base . '-' . $n++;
-        }
-        $form['slug'] = $slug;
+        // Permanent slug "{headline-words}-{timestamp}" (see Articles::buildSlug): created once, kept on edit;
+        // a published story whose slug an editor changes keeps its old URL as a 301 redirect.
+        $form['slug'] = Articles::buildSlug((string) $form['slug'], (string) $form['title'], $editing ? $id : 0, $editing ? (string) $article['slug'] : null);
 
         // published_at: normalise; default to now when publishing without a date.
         if ($form['published_at'] !== '') {
             $ts = strtotime((string) $form['published_at']);
             $form['published_at'] = $ts ? date('Y-m-d H:i:s', $ts) : '';
+            // The original publication time is never shifted by an edit: a value that matches the stored one
+            // to the minute (browsers may drop the seconds) keeps the stored value exactly.
+            $orig = (string) ($article['published_at'] ?? '');
+            if ($editing && $orig !== '' && $ts && date('Y-m-d H:i', $ts) === date('Y-m-d H:i', (int) strtotime($orig))) {
+                $form['published_at'] = $orig;
+            }
+        } elseif ($editing && !empty($article['published_at'])) {
+            $form['published_at'] = (string) $article['published_at'];   // field cleared: keep the first publication time
         }
         if ($form['status'] === 'published' && $form['published_at'] === '') {
             $form['published_at'] = date('Y-m-d H:i:s');
@@ -134,8 +170,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         // Auto-generate excerpt + SEO meta when left blank (preserves any manual values).
         $plain = trim((string) preg_replace('/\s+/', ' ', strip_tags((string) $form['content'])));
         if ($form['subtitle'] === '')      { $form['subtitle']   = text_trim_words($plain, 200); }
-        if ($form['meta_title'] === '')    { $form['meta_title'] = text_trim_words((string) $form['title'], 60); }
-        if ($form['meta_desc'] === '')     { $form['meta_desc']  = text_trim_words($form['subtitle'] !== '' ? (string) $form['subtitle'] : $plain, 155); }
+        // SEO title / description / social fields stay empty unless an editor sets them: App\Seo generates
+        // them from the headline and summary at render time, so they never drift out of sync.
         if ($form['meta_keywords'] === '') {
             $catName = '';
             foreach ($categories as $c) {
@@ -143,7 +179,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             }
             $form['meta_keywords'] = seo_keywords((string) $form['title'], $catName);
         }
-        if ($form['image_caption'] === '') { $form['image_caption'] = text_trim_words((string) $form['title'], 150); }
         if ($form['source'] === '')        { $form['source']        = auto_dateline((string) $form['title'], (string) $form['content']); }
         $wasPublished = $editing && (string) ($article['status'] ?? '') === 'published';
         if ($editing) {
@@ -167,6 +202,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 $adminTitle  = $editing ? 'Edit Article' : 'Add New Article';
 $adminActive = $editing ? 'articles' : 'new';
 $adminRichText = true;
+$seoAudit = ($editing || ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') ? App\SeoAudit::article($form, $editing ? $id : 0) : [];
+$seoHost  = (string) parse_url(App\Seo::origin(), PHP_URL_HOST);
+$seoUrl   = $form['slug'] !== '' ? App\Seo::canonical(article_url((string) $form['slug'])) : App\Seo::origin() . '/article/…';
 require __DIR__ . '/includes/head.php';
 
 ?>
@@ -192,12 +230,93 @@ require __DIR__ . '/includes/head.php';
       <div style="margin-bottom:16px"><label class="f-label-above" for="f-slug">Slug (URL) <span style="color:var(--muted);font-weight:400">— leave blank to auto-generate</span></label><input id="f-slug" type="text" name="slug" maxlength="280" value="<?= e($form['slug']) ?>" placeholder="my-news-headline"></div>
       <div style="margin-bottom:16px"><label class="f-label-above" for="f-content">Content *</label><textarea id="f-content" data-richtext style="min-height:340px;line-height:1.6" name="content"><?= e($form['content']) ?></textarea></div>
 
-      <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line)">
-        <div style="font-family:var(--fu);font-weight:600;font-size:var(--fs-sm);color:var(--ink);margin-bottom:4px">SEO <span style="font-weight:400;color:var(--muted)">&mdash; blank chhodein to title &amp; content se auto-generate hoga; ya yahीं edit karein</span></div>
-        <div style="margin:12px 0 12px"><label class="f-label-above" for="f-meta-title">Meta title</label><input id="f-meta-title" type="text" name="meta_title" maxlength="200" value="<?= e($form['meta_title']) ?>" placeholder="Auto from title (~60 chars ideal)"></div>
-        <div><label class="f-label-above" for="f-meta-desc">Meta description</label><textarea id="f-meta-desc" style="min-height:62px;line-height:1.5" name="meta_desc" maxlength="300" placeholder="Auto from content (~155 chars ideal)"><?= e($form['meta_desc']) ?></textarea></div>
-        <small style="display:block;margin-top:8px;color:var(--muted);font-size:var(--fs-xs)">Keywords/tags ke liye sidebar ka <b>Tags</b> field use karein.</small>
-      </div>
+      <section class="seo-box" aria-labelledby="seoHead">
+        <div class="seo-box-head">
+          <h2 class="panel-title" id="seoHead"><i class="fa-solid fa-magnifying-glass-chart" aria-hidden="true"></i>Search &amp; social</h2>
+          <p class="hint">Leave fields blank to generate them from the headline, summary and featured image.</p>
+        </div>
+
+        <?php if ($seoAudit !== []): $lvIcon = ['error' => 'fa-circle-xmark', 'warn' => 'fa-triangle-exclamation', 'info' => 'fa-circle-info']; ?>
+        <ul class="seo-checks" aria-label="SEO checks">
+          <?php foreach ($seoAudit as $c): ?><li class="sc-<?= e($c['level']) ?>"><i class="fa-solid <?= $lvIcon[$c['level']] ?>" aria-hidden="true"></i><span><?= e($c['msg']) ?></span></li><?php endforeach; ?>
+        </ul>
+        <?php elseif ($editing): ?>
+        <p class="seo-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>No SEO problems found in the saved version.</p>
+        <?php endif; ?>
+
+        <div class="tabs" role="tablist" aria-label="SEO sections">
+          <button type="button" role="tab" aria-selected="true" aria-controls="seoBasic" id="tBasic">Search</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="seoSocial" id="tSocial">Social</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="seoAdv" id="tAdv">Indexing</button>
+        </div>
+
+        <div class="seo-pane form-stack" id="seoBasic" role="tabpanel" aria-labelledby="tBasic">
+          <div class="field"><div class="f-head"><label for="f-meta-title">SEO title</label><span class="char-count" data-count="f-meta-title" data-max="<?= App\Seo::TITLE_MAX ?>"></span></div>
+            <input id="f-meta-title" type="text" name="meta_title" maxlength="200" value="<?= e($form['meta_title']) ?>" placeholder="Headline is used when blank"></div>
+          <div class="field"><div class="f-head"><label for="f-meta-desc">Meta description</label><span class="char-count" data-count="f-meta-desc" data-max="<?= App\Seo::DESC_MAX ?>"></span></div>
+            <textarea id="f-meta-desc" name="meta_desc" maxlength="300" rows="3" placeholder="Summary or opening text is used when blank"><?= e($form['meta_desc']) ?></textarea></div>
+          <div class="field"><label for="f-focus-keyword">Focus phrase <small>(editorial aid only — not published)</small></label>
+            <input id="f-focus-keyword" type="text" name="focus_keyword" maxlength="100" value="<?= e($form['focus_keyword']) ?>" placeholder="e.g. India vs New Zealand ODI"></div>
+          <div class="seo-previews">
+            <div class="sp sp-google">
+              <div class="sp-label">Google · desktop</div>
+              <div class="sp-g"><div class="sp-site"><span class="sp-fav"><?= e(mb_strtoupper(mb_substr(App\Seo::siteName(), 0, 1))) ?></span><span><b><?= e(App\Seo::siteName()) ?></b><small><?= e($seoUrl) ?></small></span></div>
+                <div class="sp-gt" data-pv="title"></div><div class="sp-gd" data-pv="desc"></div></div>
+            </div>
+            <div class="sp sp-google sp-mobile">
+              <div class="sp-label">Google · mobile</div>
+              <div class="sp-g"><div class="sp-site"><span class="sp-fav"><?= e(mb_strtoupper(mb_substr(App\Seo::siteName(), 0, 1))) ?></span><span><b><?= e(App\Seo::siteName()) ?></b><small><?= e($seoHost) ?></small></span></div>
+                <div class="sp-gt" data-pv="title"></div><div class="sp-gd" data-pv="desc"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="seo-pane form-stack" id="seoSocial" role="tabpanel" aria-labelledby="tSocial" hidden>
+          <div class="row">
+            <div class="field"><label for="f-og-title">Facebook / WhatsApp title</label><input id="f-og-title" type="text" name="og_title" maxlength="200" value="<?= e($form['og_title']) ?>" placeholder="SEO title is used when blank"></div>
+            <div class="field"><label for="f-tw-title">X title</label><input id="f-tw-title" type="text" name="twitter_title" maxlength="200" value="<?= e($form['twitter_title']) ?>" placeholder="Facebook title is used when blank"></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="f-og-desc">Facebook / WhatsApp description</label><textarea id="f-og-desc" name="og_desc" maxlength="300" rows="2" placeholder="Meta description is used when blank"><?= e($form['og_desc']) ?></textarea></div>
+            <div class="field"><label for="f-tw-desc">X description</label><textarea id="f-tw-desc" name="twitter_desc" maxlength="300" rows="2" placeholder="Facebook description is used when blank"><?= e($form['twitter_desc']) ?></textarea></div>
+          </div>
+          <div class="row">
+            <div class="field"><label for="og_image">Social image <small>(1200×630 recommended)</small></label>
+              <div class="btn-group" style="flex-wrap:nowrap"><input id="og_image" type="text" name="og_image" maxlength="255" value="<?= e($form['og_image']) ?>" placeholder="Featured image is used when blank" style="flex:1;min-width:0">
+                <button type="button" class="btn ghost media-pick-btn" data-target="#og_image" title="Choose from media" aria-label="Choose from media"><i class="fa-solid fa-images" aria-hidden="true"></i></button></div></div>
+            <div class="field"><label for="tw_image">X image</label>
+              <div class="btn-group" style="flex-wrap:nowrap"><input id="tw_image" type="text" name="twitter_image" maxlength="255" value="<?= e($form['twitter_image']) ?>" placeholder="Social image is used when blank" style="flex:1;min-width:0">
+                <button type="button" class="btn ghost media-pick-btn" data-target="#tw_image" title="Choose from media" aria-label="Choose from media"><i class="fa-solid fa-images" aria-hidden="true"></i></button></div></div>
+          </div>
+          <div class="seo-previews">
+            <div class="sp"><div class="sp-label">Facebook</div>
+              <div class="sp-fb"><div class="sp-img" data-pv="img"></div><div class="sp-fb-tx"><small><?= e(strtoupper($seoHost)) ?></small><b data-pv="ogtitle"></b><span data-pv="ogdesc"></span></div></div></div>
+            <div class="sp"><div class="sp-label">WhatsApp</div>
+              <div class="sp-wa"><div class="sp-img" data-pv="img"></div><div class="sp-wa-tx"><b data-pv="ogtitle"></b><span data-pv="ogdesc"></span><small><?= e($seoHost) ?></small></div></div></div>
+            <div class="sp"><div class="sp-label">X</div>
+              <div class="sp-x"><div class="sp-img" data-pv="twimg"></div><div class="sp-x-tx"><b data-pv="twtitle"></b><small>From <?= e($seoHost) ?></small></div></div></div>
+          </div>
+        </div>
+
+        <div class="seo-pane form-stack" id="seoAdv" role="tabpanel" aria-labelledby="tAdv" hidden>
+          <div class="field"><label for="f-robots">Search engines</label>
+            <select id="f-robots" name="robots">
+              <option value=""<?= $form['robots'] !== 'noindex' ? ' selected' : '' ?>>Index this story (default)</option>
+              <option value="noindex"<?= $form['robots'] === 'noindex' ? ' selected' : '' ?>>Do not index (noindex) — also removed from sitemaps</option>
+            </select></div>
+          <div class="field"><label for="f-canonical">Canonical URL <small>(only for republished / syndicated stories)</small></label>
+            <input id="f-canonical" type="url" name="canonical_url" maxlength="255" value="<?= e($form['canonical_url']) ?>" placeholder="<?= e($seoUrl) ?>" aria-describedby="canonHelp">
+            <p class="hint" id="canonHelp">Blank = this page is canonical: <code><?= e($seoUrl) ?></code></p></div>
+          <?php if ($editing): ?>
+          <dl class="seo-facts">
+            <dt>Permanent URL</dt><dd><a href="<?= e(article_url((string) $article['slug'])) ?>" target="_blank" rel="noopener"><?= e(article_url((string) $article['slug'])) ?></a></dd>
+            <dt>First published</dt><dd><?= !empty($article['published_at']) ? e(App\Seo::iso((string) $article['published_at']) ?? '') : '—' ?></dd>
+            <dt>Last editorial update</dt><dd><?= !empty($article['modified_at']) ? e(App\Seo::iso((string) $article['modified_at']) ?? '') : '—' ?> <small class="muted">(changes to text, headline, image, category or author only)</small></dd>
+          </dl>
+          <?php endif; ?>
+        </div>
+      </section>
+</div>
     </div>
 
     <!-- Sidebar -->
@@ -214,10 +333,11 @@ require __DIR__ . '/includes/head.php';
             <?php endforeach; ?>
           </select>
         </div>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="f-published-at">Publish date/time</label><input id="f-published-at" type="datetime-local" name="published_at" value="<?= e($form['published_at']) ?>"></div>
+        <div style="margin-bottom:12px"><label class="f-label-above" for="f-published-at">Publish date/time</label><input id="f-published-at" type="datetime-local" step="1" name="published_at" value="<?= e($form['published_at']) ?>"></div>
         <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><input type="checkbox" name="is_featured" value="1"<?= $form['is_featured'] ? ' checked' : '' ?>> Featured (hero)</label>
         <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><input type="checkbox" name="is_trending" value="1"<?= $form['is_trending'] ? ' checked' : '' ?>> Trending</label>
         <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="is_breaking" value="1"<?= $form['is_breaking'] ? ' checked' : '' ?>> Breaking news</label>
+        <?php if ($askDuplicate): ?><label style="display:flex;align-items:center;gap:8px;margin-top:12px;color:var(--warning)"><input type="checkbox" name="confirm_duplicate" value="1"> This is a separate story</label><?php endif; ?>
         <button class="btn" type="submit" style="width:100%;justify-content:center;margin-top:16px"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i><?= $mustReview ? ($editing ? 'Update &amp; send for review' : 'Submit for review') : ($editing ? 'Update Article' : 'Create Article') ?></button>
       </div>
 
@@ -261,15 +381,53 @@ require __DIR__ . '/includes/head.php';
 
       <div class="panel" style="padding:20px">
         <h2 class="panel-title side-title">Media</h2>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="fe_image">Featured image</label><div style="display:flex;gap:8px;margin-top:4px"><input id="fe_image" type="text" name="featured_image" maxlength="255" value="<?= e($form['featured_image']) ?>" placeholder="https://… / pick / upload" data-preview="#fe_image_prev"><button type="button" class="btn media-pick-btn" data-target="#fe_image"><i class="fa-solid fa-images" aria-hidden="true"></i>Media</button><button type="button" class="btn ghost media-upload-btn" data-target="#fe_image" data-crop="16:9"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload</button></div></div>
+        <div style="margin-bottom:12px"><label class="f-label-above" for="fe_image">Featured image</label><div style="display:flex;gap:8px;margin-top:4px"><input id="fe_image" type="text" name="featured_image" maxlength="255" value="<?= e($form['featured_image']) ?>" placeholder="https://… / pick / upload" data-preview="#fe_image_prev"><button type="button" class="btn media-pick-btn" data-target="#fe_image"><i class="fa-solid fa-images" aria-hidden="true"></i>Media</button><button type="button" class="btn ghost media-upload-btn" data-target="#fe_image" data-hint-from="#f-title" data-crop="16:9"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload</button></div></div>
         <div id="fe_image_prev" class="media-prev" style="width:100%;height:auto;aspect-ratio:16/9;margin-bottom:12px"></div>
+        <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-alt">Alt text <span style="font-weight:400;color:var(--muted)">&mdash; what the photo shows</span></label><input id="f-image-alt" type="text" name="image_alt" maxlength="255" value="<?= e($form['image_alt']) ?>" placeholder="e.g. Virat Kohli celebrates a century at Wankhede Stadium"></div>
         <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-caption">Image caption</label><input id="f-image-caption" type="text" name="image_caption" maxlength="255" value="<?= e($form['image_caption']) ?>"></div>
+        <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-credit">Image credit</label><input id="f-image-credit" type="text" name="image_credit" maxlength="160" value="<?= e($form['image_credit']) ?>" placeholder="e.g. PTI / Photographer name"></div>
         <div style="margin-bottom:12px" data-type="video"><label class="f-label-above" for="f-video-url">Video URL</label><input id="f-video-url" type="url" name="video_url" maxlength="255" value="<?= e($form['video_url']) ?>" placeholder="https://youtube.com/watch?v=…"></div>
         <div><label class="f-label-above" for="f-source">Dateline / Source</label><input id="f-source" type="text" name="source" maxlength="120" value="<?= e($form['source']) ?>" placeholder="New Delhi"></div>
       </div>
     </div>
   </div>
 </form>
+<script>
+/* Search & social previews + tabs + character counters (display only; values are generated server-side too). */
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var site = <?= json_encode(App\Seo::siteName()) ?>, fallbackImg = <?= json_encode((App\Seo::defaultImage())['url']) ?>;
+  function plain(s){ var d = document.createElement('div'); d.innerHTML = s || ''; return (d.textContent || '').replace(/\s+/g, ' ').trim(); }
+  function cut(s, n){ if (s.length <= n) return s; s = s.slice(0, n - 1); var i = s.lastIndexOf(' '); return (i > n * 0.6 ? s.slice(0, i) : s).replace(/[ ,;:.\-–—]+$/, '') + '…'; }
+  function bodyText(){ var ed = (document.querySelector('.ck-editor__editable') || {}).ckeditorInstance; return plain(ed && ed.getData ? ed.getData() : ($('f-content') || {}).value); }
+  function val(id){ var el = $(id); return el ? el.value.trim() : ''; }
+  function imgUrl(v){ return v ? (/^https?:/.test(v) ? v : '/' + v.replace(/^\//, '')) : ''; }
+  function render(){
+    var head = val('f-title'), t = val('f-meta-title') || head, d = val('f-meta-desc') || bodyText();
+    var title = (t.toLowerCase().indexOf(site.toLowerCase()) >= 0 ? t : t + ' — ' + site) || site, desc = cut(d, 160);
+    var ogt = val('f-og-title') || t, ogd = cut(val('f-og-desc') || d, 160), twt = val('f-tw-title') || ogt;
+    var img = imgUrl(val('og_image') || val('fe_image')) || fallbackImg, twi = imgUrl(val('tw_image')) || img;
+    document.querySelectorAll('[data-pv=title]').forEach(function(e){ e.textContent = cut(title, 70); });
+    document.querySelectorAll('[data-pv=desc]').forEach(function(e){ e.textContent = desc || 'No description yet.'; });
+    document.querySelectorAll('[data-pv=ogtitle]').forEach(function(e){ e.textContent = cut(ogt, 90); });
+    document.querySelectorAll('[data-pv=ogdesc]').forEach(function(e){ e.textContent = cut(ogd, 110); });
+    document.querySelectorAll('[data-pv=twtitle]').forEach(function(e){ e.textContent = cut(twt, 70); });
+    document.querySelectorAll('[data-pv=img]').forEach(function(e){ e.style.backgroundImage = 'url("' + img.replace(/"/g, '%22') + '")'; });
+    document.querySelectorAll('[data-pv=twimg]').forEach(function(e){ e.style.backgroundImage = 'url("' + twi.replace(/"/g, '%22') + '")'; });
+    document.querySelectorAll('[data-count]').forEach(function(c){
+      var el = $(c.dataset.count), n = el ? el.value.length : 0, max = +c.dataset.max;
+      c.textContent = n + ' / ' + max; c.classList.toggle('over', n > max);
+    });
+  }
+  ['f-title','f-meta-title','f-meta-desc','f-og-title','f-og-desc','f-tw-title','f-tw-desc','og_image','tw_image','fe_image'].forEach(function(id){ var el = $(id); if (el) el.addEventListener('input', render); });
+  setInterval(render, 2500);   // picks up CKEditor text changes without hooking the editor
+  render();
+  var tabs = [].slice.call(document.querySelectorAll('.seo-box [role=tab]'));
+  tabs.forEach(function(t){ t.addEventListener('click', function(){
+    tabs.forEach(function(x){ var on = x === t; x.setAttribute('aria-selected', on ? 'true' : 'false'); $(x.getAttribute('aria-controls')).hidden = !on; });
+  }); });
+})();
+</script>
 <script>
 /* One category list: tick categories; the first ticked is the main one (★). */
 (function(){

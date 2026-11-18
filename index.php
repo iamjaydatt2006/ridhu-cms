@@ -78,23 +78,7 @@ function home_part(string $name, array $vars = []): void
 }
 
 /* ---------- SEO ---------- */
-$site = setting('site_name', 'Blue Tick News');
-$meta = [
-    'title'       => $site . ' — Latest News, India, World & Sports',
-    'description' => setting('default_meta_desc', 'Latest news from India and around the world — politics, business, sports, entertainment, tech and education.'),
-    'active'      => 'home',
-    'canonical'   => base_url(),
-    'jsonld'      => [
-        ['@context' => 'https://schema.org', '@type' => 'NewsMediaOrganization', 'name' => $site, 'url' => base_url() . '/', 'logo' => brand_asset_abs('brand_logo', 'img/logo.png'),
-         'email' => setting('contact_email', 'blueticknewsnews@gmail.com')]
-         + (($tel = (phone_list((string) setting('contact_phone', ''))[0][1] ?? '')) !== '' ? ['telephone' => $tel] : [])
-         + (($addr = trim((string) setting('contact_address', ''))) !== '' ? ['address' => ['@type' => 'PostalAddress', 'streetAddress' => $addr, 'addressCountry' => 'IN']] : [])
-         + [
-         'sameAs' => array_values(array_filter([setting('social_facebook'), setting('social_x'), setting('social_youtube'), setting('social_instagram')]))],
-        ['@context' => 'https://schema.org', '@type' => 'WebSite', 'name' => $site, 'url' => base_url() . '/', 'inLanguage' => 'en',
-         'potentialAction' => ['@type' => 'SearchAction', 'target' => base_url('search') . '?q={search_term_string}', 'query-input' => 'required name=search_term_string']],
-    ],
-];
+$meta = App\Seo::forHome();
 
 require __DIR__ . '/includes/partials/header.php';
 ?>

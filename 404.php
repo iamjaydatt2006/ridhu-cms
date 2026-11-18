@@ -9,10 +9,7 @@ if (http_response_code() === 200) {
     http_response_code(404);
 }
 
-$meta = [
-    'title'  => 'Page Not Found — ' . setting('site_name', 'Blue Tick News'),
-    'robots' => 'noindex, follow',
-];
+$meta = App\Seo::forError('Page not found');
 require __DIR__ . '/includes/partials/header.php';
 ?>
 <div class="wrap dyn">

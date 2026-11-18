@@ -14,6 +14,7 @@
           return loader.file.then(function(file){
             return new Promise(function(resolve, reject){
               var data = new FormData(); data.append('file', file);
+              var ht = document.getElementById('f-title'); if (ht && ht.value.trim()) { data.append('hint', ht.value.trim()); }   // descriptive file name
               var xhr = new XMLHttpRequest();
               xhr.open('POST', 'media-upload.php', true);
               xhr.setRequestHeader('X-CSRF', CSRF);

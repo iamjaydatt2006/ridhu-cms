@@ -188,7 +188,7 @@ final class Articles
                     c.name AS category_name, c.slug AS category_slug, c.color AS category_color,
                     u.name AS author_name, u.avatar AS author_avatar, u.username AS author_username,
                     u.designation AS author_designation, u.bio AS author_bio,
-                    u.social_twitter AS author_twitter
+                    u.social_twitter AS author_twitter, u.social_fb AS author_fb
                FROM articles a
                JOIN categories c ON c.id = a.category_id
                JOIN users u      ON u.id = a.author_id
@@ -204,9 +204,9 @@ final class Articles
         return Database::selectOne(
             "SELECT a.*,
                     c.name AS category_name, c.slug AS category_slug, c.color AS category_color,
-                    u.name AS author_name, u.avatar AS author_avatar,
+                    u.name AS author_name, u.avatar AS author_avatar, u.username AS author_username,
                     u.designation AS author_designation, u.bio AS author_bio,
-                    u.social_twitter AS author_twitter
+                    u.social_twitter AS author_twitter, u.social_fb AS author_fb
                FROM articles a
                JOIN categories c ON c.id = a.category_id
                JOIN users u      ON u.id = a.author_id
@@ -414,7 +414,9 @@ final class Articles
         }
         if ($status === 'published') {
             Database::execute(
-                'UPDATE articles SET status = :s, published_at = COALESCE(published_at, NOW()) WHERE id = :id',
+                'UPDATE articles SET status = :s, published_at = COALESCE(published_at, NOW()),
+                        modified_at = GREATEST(COALESCE(modified_at, COALESCE(published_at, NOW())), COALESCE(published_at, NOW()))
+                  WHERE id = :id',
                 [':s' => $status, ':id' => $id]
             );
         } else {
@@ -423,6 +425,72 @@ final class Articles
         if ($status === 'published') {
             WebPush::maybeNotifyArticle($id);   // a Breaking story approved from "Verify News" reaches subscribed readers too
         }
+    }
+
+    /**
+     * Permanent URL slug for an article: "{words-from-title}-{unix timestamp}".
+     *  - New article: slugify($input ?: $title), plus the creation timestamp, made unique.
+     *  - Existing article: the current slug is kept unless an editor typed a different one;
+     *    the timestamp is never regenerated on edit (an existing "-{10 digits}" suffix is preserved).
+     * Uniqueness is also enforced by the UNIQUE index on articles.slug.
+     */
+    public static function buildSlug(string $input, string $title, int $id = 0, ?string $current = null, ?int $ts = null): string
+    {
+        $input = trim($input);
+        if ($id > 0 && $current !== null && $current !== '' && ($input === '' || $input === $current)) {
+            return $current;                                   // editing without touching the slug: URL unchanged
+        }
+        $base = slugify($input !== '' ? $input : $title);
+        if ($base === '') {
+            $base = 'story';
+        }
+        $base = mb_substr($base, 0, 200);
+        if (!preg_match('/-\d{9,11}$/', $base)) {
+            $suffix = $ts ?? ($current !== null && preg_match('/-(\d{9,11})$/', $current, $m) ? (int) $m[1] : time());
+            $base  .= '-' . $suffix;
+        }
+        $slug = $base;
+        $n    = 2;
+        while (self::slugExists($slug, $id) || self::redirectTarget($slug, $id) !== null) {
+            $slug = $base . '-' . $n++;
+        }
+        return $slug;
+    }
+
+    /** Current slug of the published article an old URL (slug) redirects to, or null. */
+    public static function redirectTarget(string $oldSlug, int $exceptId = 0): ?string
+    {
+        $row = Database::selectOne(
+            "SELECT a.slug FROM article_redirects r JOIN articles a ON a.id = r.article_id
+              WHERE r.old_slug = :s AND a.id <> :ex AND a.status = 'published' AND a.published_at <= NOW() LIMIT 1",
+            [':s' => $oldSlug, ':ex' => $exceptId]
+        );
+        return $row !== null && $row['slug'] !== $oldSlug ? (string) $row['slug'] : null;
+    }
+
+    /**
+     * Possible duplicates of a story (same headline, or the same text), newest first — used to warn editors.
+     * @return list<array{id:int,title:string,slug:string,status:string,reason:string}>
+     */
+    public static function duplicates(string $title, string $contentHtml, int $exceptId = 0, string $metaDesc = ''): array
+    {
+        $out  = [];
+        $hash = trim(Seo::plain($contentHtml)) !== '' ? Seo::contentHash($contentHtml) : '';
+        $rows = Database::select(
+            "SELECT id, title, slug, status, meta_desc, content_hash FROM articles
+              WHERE id <> :ex AND status <> 'trash'
+                AND (LOWER(TRIM(title)) = LOWER(TRIM(:t)) OR (:h <> '' AND content_hash = :h2) OR (:d <> '' AND meta_desc = :d2))
+              ORDER BY id DESC LIMIT 10",
+            [':ex' => $exceptId, ':t' => $title, ':h' => $hash, ':h2' => $hash, ':d' => $metaDesc, ':d2' => $metaDesc]
+        );
+        foreach ($rows as $r) {
+            $why = [];
+            if (mb_strtolower(trim((string) $r['title'])) === mb_strtolower(trim($title))) { $why[] = 'same headline'; }
+            if ($hash !== '' && $r['content_hash'] === $hash) { $why[] = 'same article text'; }
+            if ($metaDesc !== '' && $r['meta_desc'] === $metaDesc) { $why[] = 'same meta description'; }
+            $out[] = ['id' => (int) $r['id'], 'title' => (string) $r['title'], 'slug' => (string) $r['slug'], 'status' => (string) $r['status'], 'reason' => implode(', ', $why)];
+        }
+        return $out;
     }
 
     public static function slugExists(string $slug, int $exceptId = 0): bool
@@ -441,23 +509,41 @@ final class Articles
             "INSERT INTO articles
                 (title, slug, subtitle, content, featured_image, image_caption,
                  category_id, author_id, type, status, is_breaking, is_featured, is_trending,
-                 reading_time, video_url, source, meta_title, meta_desc, meta_keywords, published_at)
+                 reading_time, video_url, source, meta_title, meta_desc, meta_keywords, published_at,
+                 image_alt, image_credit, focus_keyword, robots, canonical_url, og_title, og_desc, og_image,
+                 twitter_title, twitter_desc, twitter_image, content_hash, modified_at)
              VALUES
                 (:title, :slug, :subtitle, :content, :featured_image, :image_caption,
                  :category_id, :author_id, :type, :status, :is_breaking, :is_featured, :is_trending,
-                 :reading_time, :video_url, :source, :meta_title, :meta_desc, :meta_keywords, :published_at)",
-            self::bindParams($d)
+                 :reading_time, :video_url, :source, :meta_title, :meta_desc, :meta_keywords, :published_at,
+                 :image_alt, :image_credit, :focus_keyword, :robots, :canonical_url, :og_title, :og_desc, :og_image,
+                 :twitter_title, :twitter_desc, :twitter_image, :content_hash, COALESCE(:published_at2, NOW()))",
+            self::bindParams($d) + [':published_at2' => ($d['published_at'] ?? '') !== '' ? (string) $d['published_at'] : null]
         );
         $id = Database::lastInsertId();
         Tags::sync($id, (string) ($d['meta_keywords'] ?? ''));
         return $id;
     }
 
+    /**
+     * Fields whose change is an editorial update (bumps modified_at → dateModified / sitemap lastmod).
+     * SEO-only fields, flags, status, tags and counters are deliberately not in this list.
+     */
+    private const EDITORIAL_FIELDS = ['title', 'subtitle', 'featured_image', 'image_caption', 'image_alt', 'category_id', 'author_id', 'video_url', 'type'];
+
     public static function update(int $id, array $d): void
     {
         Cache::forget('home_data_v1');
+        $old    = Database::selectOne('SELECT * FROM articles WHERE id = :id', [':id' => $id]) ?? [];
         $params = self::bindParams($d);
         $params[':id'] = $id;
+
+        $changed = ($old['content_hash'] ?? '') !== $params[':content_hash'];   // text, not markup/formatting
+        foreach (self::EDITORIAL_FIELDS as $f) {
+            $changed = $changed || (string) ($old[$f] ?? '') !== (string) ($params[':' . $f] ?? '');
+        }
+        $params[':bump'] = $changed ? 1 : 0;
+
         Database::execute(
             "UPDATE articles SET
                 title = :title, slug = :slug, subtitle = :subtitle, content = :content,
@@ -466,10 +552,26 @@ final class Articles
                 is_breaking = :is_breaking, is_featured = :is_featured, is_trending = :is_trending,
                 reading_time = :reading_time, video_url = :video_url, source = :source,
                 meta_title = :meta_title, meta_desc = :meta_desc, meta_keywords = :meta_keywords,
-                published_at = :published_at
+                published_at = :published_at,
+                image_alt = :image_alt, image_credit = :image_credit, focus_keyword = :focus_keyword, robots = :robots,
+                canonical_url = :canonical_url, og_title = :og_title, og_desc = :og_desc, og_image = :og_image,
+                twitter_title = :twitter_title, twitter_desc = :twitter_desc, twitter_image = :twitter_image,
+                content_hash = :content_hash,
+                modified_at = IF(:bump = 1, NOW(), COALESCE(modified_at, published_at))
              WHERE id = :id",
             $params
         );
+
+        // A published story whose URL genuinely changed keeps its old address as a 301 (no chains: every
+        // redirect row points at the article id, which always resolves to its current slug).
+        $oldSlug = (string) ($old['slug'] ?? '');
+        if ($oldSlug !== '' && $oldSlug !== (string) $d['slug'] && !empty($old['published_at'])) {
+            Database::execute(
+                'INSERT INTO article_redirects (old_slug, article_id) VALUES (:s, :id) ON DUPLICATE KEY UPDATE article_id = VALUES(article_id)',
+                [':s' => $oldSlug, ':id' => $id]
+            );
+        }
+        Database::execute('DELETE FROM article_redirects WHERE old_slug = :s', [':s' => (string) $d['slug']]);   // never redirect a live URL
         Tags::sync($id, (string) ($d['meta_keywords'] ?? ''));
     }
 
@@ -504,6 +606,24 @@ final class Articles
             ':meta_desc'      => ($d['meta_desc'] ?? '') !== '' ? (string) $d['meta_desc'] : null,
             ':meta_keywords'  => ($d['meta_keywords'] ?? '') !== '' ? (string) $d['meta_keywords'] : null,
             ':published_at'   => ($d['published_at'] ?? '') !== '' ? (string) $d['published_at'] : null,
+            ':image_alt'      => self::nul($d, 'image_alt'),
+            ':image_credit'   => self::nul($d, 'image_credit'),
+            ':focus_keyword'  => self::nul($d, 'focus_keyword'),
+            ':robots'         => ($d['robots'] ?? '') === 'noindex' ? 'noindex' : null,
+            ':canonical_url'  => self::nul($d, 'canonical_url'),
+            ':og_title'       => self::nul($d, 'og_title'),
+            ':og_desc'        => self::nul($d, 'og_desc'),
+            ':og_image'       => self::nul($d, 'og_image'),
+            ':twitter_title'  => self::nul($d, 'twitter_title'),
+            ':twitter_desc'   => self::nul($d, 'twitter_desc'),
+            ':twitter_image'  => self::nul($d, 'twitter_image'),
+            ':content_hash'   => Seo::contentHash((string) $d['content']),
         ];
+    }
+
+    private static function nul(array $d, string $k): ?string
+    {
+        $v = trim((string) ($d[$k] ?? ''));
+        return $v !== '' ? $v : null;
     }
 }

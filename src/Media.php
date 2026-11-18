@@ -25,15 +25,114 @@ final class Media
     public static function create(array $d): int
     {
         Database::execute(
-            "INSERT INTO media (url, type, alt_text, width, height, size_kb, uploaded_by, created_at)
-             VALUES (:url, :type, :alt, :w, :h, :kb, :by, NOW())",
+            "INSERT INTO media (url, type, alt_text, caption, width, height, size_kb, uploaded_by, created_at,
+                                sha1, original_name, title, description, credit, source, mime, article_id)
+             VALUES (:url, :type, :alt, :cap, :w, :h, :kb, :by, NOW(), :sha1, :orig, :title, :descr, :credit, :src, :mime, :aid)",
             [
-                ':url' => $d['url'], ':type' => $d['type'] ?? 'image', ':alt' => $d['alt_text'] ?? '',
+                ':url' => $d['url'], ':type' => $d['type'] ?? 'image', ':alt' => $d['alt_text'] ?? '', ':cap' => $d['caption'] ?? null,
                 ':w' => (int) ($d['width'] ?? 0), ':h' => (int) ($d['height'] ?? 0),
                 ':kb' => (int) ($d['size_kb'] ?? 0), ':by' => $d['uploaded_by'] ?? null,
+                ':sha1' => $d['sha1'] ?? null, ':orig' => $d['original_name'] ?? null, ':title' => $d['title'] ?? null,
+                ':descr' => $d['description'] ?? null, ':credit' => $d['credit'] ?? null, ':src' => $d['source'] ?? null,
+                ':mime' => $d['mime'] ?? null, ':aid' => !empty($d['article_id']) ? (int) $d['article_id'] : null,
             ]
         );
         return Database::lastInsertId();
+    }
+
+    public const MAX_BYTES = 2 * 1024 * 1024;
+    private const TYPES = [IMAGETYPE_JPEG => ['jpg', 'image/jpeg'], IMAGETYPE_PNG => ['png', 'image/png'],
+                           IMAGETYPE_GIF => ['gif', 'image/gif'], IMAGETYPE_WEBP => ['webp', 'image/webp']];
+
+    /**
+     * Store one uploaded image ($_FILES entry) — the single upload path for the media library, the editor
+     * image button and CKEditor. Validates size, that it really is an upload and that the BYTES are a
+     * JPEG/PNG/GIF/WebP (getimagesize + finfo must agree); re-encodes to WebP (resize/crop, metadata
+     * stripped); writes 480/800px variants; and records metadata.
+     *
+     * File name: "{descriptive-words}-{unix timestamp}.webp" (from $opt['hint'] or the original file name),
+     * made unique. The same image uploaded twice (identical bytes, SHA-1) is not stored again: the existing
+     * file is returned with 'duplicate' => true.
+     *
+     * @param array{ratio?:?float,max_w?:int,by?:?int,hint?:string,alt?:string,caption?:string,credit?:string,title?:string,article_id?:?int} $opt
+     * @return array{id:int,url:string,width:int,height:int,duplicate:bool}
+     * @throws \RuntimeException with a message for the editor
+     */
+    public static function storeUpload(array $file, array $opt = []): array
+    {
+        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            throw new \RuntimeException('Upload failed — the file may be larger than the server limit (' . ini_get('upload_max_filesize') . ').');
+        }
+        if (($file['size'] ?? 0) > self::MAX_BYTES) {
+            throw new \RuntimeException('Maximum file size is 2 MB.');
+        }
+        $tmp = (string) ($file['tmp_name'] ?? '');
+        if ($tmp === '' || !is_uploaded_file($tmp)) {
+            throw new \RuntimeException('Invalid upload.');
+        }
+        $info = @getimagesize($tmp);
+        $mime = function_exists('finfo_open') ? (string) finfo_file(finfo_open(FILEINFO_MIME_TYPE), $tmp) : '';
+        if ($info === false || !isset(self::TYPES[$info[2]]) || ($mime !== '' && $mime !== self::TYPES[$info[2]][1])) {
+            throw new \RuntimeException('Only real JPG, PNG, GIF or WebP images are allowed.');
+        }
+        if ((int) $info[0] < 1 || (int) $info[1] < 1 || (int) $info[0] * (int) $info[1] > 40_000_000) {
+            throw new \RuntimeException('Image dimensions are not supported.');
+        }
+
+        $sha1 = sha1_file($tmp) ?: null;
+        if ($sha1 !== null && ($dup = Database::selectOne('SELECT id, url, width, height FROM media WHERE sha1 = :h ORDER BY id LIMIT 1', [':h' => $sha1]))
+                && is_file(APP_ROOT . '/' . ltrim((string) $dup['url'], '/'))) {
+            return ['id' => (int) $dup['id'], 'url' => '/' . ltrim((string) $dup['url'], '/'), 'width' => (int) $dup['width'], 'height' => (int) $dup['height'], 'duplicate' => true];
+        }
+
+        $dir = APP_ROOT . '/assets/uploads';
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
+            throw new \RuntimeException('Could not create the uploads folder.');
+        }
+        $orig = (string) ($file['name'] ?? '');
+        $base = self::fileBase((string) (($opt['hint'] ?? '') ?: pathinfo($orig, PATHINFO_FILENAME)));
+        $ext  = self::TYPES[$info[2]][0];
+        $name = self::uniqueName($dir, $base . '-' . time(), $ext);
+        if (!move_uploaded_file($tmp, $dir . '/' . $name)) {
+            throw new \RuntimeException('Could not save the uploaded file (is /assets/uploads writable?).');
+        }
+        [$w, $h] = [(int) $info[0], (int) $info[1]];
+        $outMime = self::TYPES[$info[2]][1];
+        $opt2 = self::optimize($dir . '/' . $name, (int) $info[2], $opt['ratio'] ?? null, (int) ($opt['max_w'] ?? 1600));
+        if ($opt2 !== null) {
+            [$name, $w, $h] = $opt2;
+            $outMime = 'image/webp';
+            self::makeVariants($dir . '/' . $name);   // 480 / 800 px copies for phones (srcset)
+        }
+        $id = self::create([
+            'url' => 'assets/uploads/' . $name, 'type' => 'image', 'alt_text' => trim((string) ($opt['alt'] ?? '')),
+            'caption' => trim((string) ($opt['caption'] ?? '')) ?: null, 'credit' => trim((string) ($opt['credit'] ?? '')) ?: null,
+            'title' => trim((string) ($opt['title'] ?? '')) ?: ucfirst(str_replace('-', ' ', $base)),
+            'width' => $w, 'height' => $h, 'size_kb' => (int) round(filesize($dir . '/' . $name) / 1024),
+            'uploaded_by' => $opt['by'] ?? null, 'sha1' => $sha1, 'original_name' => mb_substr($orig, 0, 255), 'mime' => $outMime,
+            'article_id' => $opt['article_id'] ?? null,
+        ]);
+        return ['id' => $id, 'url' => '/assets/uploads/' . $name, 'width' => $w, 'height' => $h, 'duplicate' => false];
+    }
+
+    /** Descriptive, URL-safe file stem: lowercase ASCII words joined by hyphens, max 60 chars. */
+    public static function fileBase(string $text): string
+    {
+        $b = slugify($text);
+        $b = (string) preg_replace('/^(img|image|dsc|pxl|photo|screenshot|whatsapp-image|up)[-_]?\d*[-_]?/i', '', $b);   // camera junk
+        $b = trim(mb_substr($b, 0, 60), '-');
+        return $b !== '' && !preg_match('/^\d+$/', $b) ? $b : 'image';
+    }
+
+    /** "<stem>.<ext>" that collides with no existing file (incl. the .webp it may become). */
+    private static function uniqueName(string $dir, string $stem, string $ext): string
+    {
+        $n = 1;
+        $try = $stem;
+        while (is_file("$dir/$try.$ext") || is_file("$dir/$try.webp")) {
+            $try = $stem . '-' . (++$n);
+        }
+        return "$try.$ext";
     }
 
     /** Smaller copies written next to every WebP upload (name-480.webp, name-800.webp) for responsive <img srcset>. */

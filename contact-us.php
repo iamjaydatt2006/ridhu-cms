@@ -41,12 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $page = App\Pages::bySlug('contact-us');
-$meta = [
-    'title'       => $page['title'] ?? 'Contact Us',
-    'description' => $page['meta_desc'] ?? 'Get in touch with the {{site_name}} team.',
-    'robots'      => 'index, follow',
-    'canonical'   => base_url('contact-us.php'),
-];
+$meta = App\Seo::forStatic('contact-us', (string) ($page['title'] ?? 'Contact Us'), (string) (($page['meta_desc'] ?? '') ?: excerpt((string) ($page['body'] ?? ''), 30)), 'contact-us.php');
 
 $cEmail = setting('contact_email', 'blueticknewsnews@gmail.com');
 $cAds   = setting('contact_ads_email', 'blueticknewsnews@gmail.com');
@@ -56,6 +51,7 @@ $cAddr  = trim((string) setting('contact_address', ''));
 require __DIR__ . '/includes/partials/header.php';
 ?>
 <article class="page-body">
+      <?= breadcrumb_html($meta['breadcrumbs']) ?>
       <h1 class="page-h1"><?= e($page['title'] ?? 'Contact Us') ?></h1>
       <?= page_body($page['body'] ?? '<h2>Get in Touch</h2><p>We welcome your news tips, questions, suggestions, and partnership inquiries.</p>') ?>
       <?php if ($cAds === $cEmail): ?>

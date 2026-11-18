@@ -31,42 +31,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // upload
     if (isset($_FILES['file']) && ($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
-        $f = $_FILES['file'];
-        if (($f['error'] ?? 1) !== UPLOAD_ERR_OK) {
-            $errors[] = 'Upload failed — the file may be larger than the server limit (' . ini_get('upload_max_filesize') . ').';
-        } elseif (($f['size'] ?? 0) > 2 * 1024 * 1024) {
-            $errors[] = 'Maximum file size is 2 MB.';
-        } elseif (!is_uploaded_file($f['tmp_name'])) {
-            $errors[] = 'Invalid upload.';
-        } else {
-            $info    = @getimagesize($f['tmp_name']);
-            $allowed = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_GIF => 'gif', IMAGETYPE_WEBP => 'webp'];
-            if ($info === false || !isset($allowed[$info[2]])) {
-                $errors[] = 'Only real JPG, PNG, GIF or WebP images are allowed.';
-            } else {
-                $ext  = $allowed[$info[2]];
-                $name = 'up_' . bin2hex(random_bytes(8)) . '.' . $ext;
-                if (!is_dir($uploadDir)) {
-                    @mkdir($uploadDir, 0775, true);
-                }
-                if (move_uploaded_file($f['tmp_name'], $uploadDir . '/' . $name)) {
-                    // Resize + WebP (GIFs kept as-is) — see Media::optimize().
-                    [$w, $h] = [(int) $info[0], (int) $info[1]];
-                    if ($opt = Media::optimize($uploadDir . '/' . $name, (int) $info[2])) {
-                        [$name, $w, $h] = $opt;
-                        Media::makeVariants($uploadDir . '/' . $name);   // 480 / 800 px copies for phones (srcset)
-                    }
-                    Media::create([
-                        'url' => 'assets/uploads/' . $name, 'type' => 'image',
-                        'alt_text' => trim((string) ($_POST['alt_text'] ?? '')),
-                        'width' => $w, 'height' => $h,
-                        'size_kb' => (int) round(filesize($uploadDir . '/' . $name) / 1024), 'uploaded_by' => Auth::id(),
-                    ]);
-                    $_SESSION['_admin_flash'] = 'Image uploaded.';
-                    redirect(base_url('admin/media.php'));
-                }
-                $errors[] = 'Could not save the uploaded file (is /assets/uploads writable?).';
-            }
+        try {
+            $up = Media::storeUpload($_FILES['file'], [
+                'by' => Auth::id(), 'alt' => trim((string) ($_POST['alt_text'] ?? '')),
+                'hint' => trim((string) ($_POST['alt_text'] ?? '')),
+            ]);
+            $_SESSION['_admin_flash'] = $up['duplicate'] ? 'This image is already in the library — the existing copy is used.' : 'Image uploaded.';
+            redirect(base_url('admin/media.php'));
+        } catch (\RuntimeException $e) {
+            $errors[] = $e->getMessage();
         }
     }
 }
