@@ -8,7 +8,7 @@ use App\Articles;
 
 $status = (string) ($_GET['status'] ?? '');
 $q      = trim((string) ($_GET['q'] ?? ''));
-$valid  = ['', 'published', 'draft', 'pending', 'scheduled', 'trash'];
+$valid  = array_merge([''], array_keys(App\Workflow::STATUSES));
 if (!in_array($status, $valid, true)) {
     $status = '';
 }
@@ -17,23 +17,18 @@ if (!in_array($status, $valid, true)) {
 $canApprove = App\Auth::can('verify');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['review'])) {
     csrf_check();
-    if ($canApprove && ($aid = (int) ($_POST['id'] ?? 0)) > 0) {
-        if ($_POST['review'] === 'approve')    { Articles::setStatus($aid, 'published'); App\IndexNow::notifyArticle($aid); $_SESSION['_admin_flash'] = 'Article approved & published.'; }
-        elseif ($_POST['review'] === 'reject') { Articles::setStatus($aid, 'draft');     $_SESSION['_admin_flash'] = 'Article rejected — sent back to draft.'; }
-    }
-    $qs = array_filter(['status' => $status, 'q' => $q]);
-    redirect(base_url('admin/articles.php') . ($qs ? '?' . http_build_query($qs) : ''));
+    $_SESSION['_admin_flash'] = admin_review_action((int) ($_POST['id'] ?? 0), (string) $_POST['review'], (string) ($_POST['note'] ?? ''));
+    redirect(query_url(base_url('admin/articles.php')));
 }
 
-$perPage = 20;
-$page    = max(1, (int) ($_GET['page'] ?? 1));
 $authorId = App\Auth::isContributor() ? (int) App\Auth::id() : 0;
 $sort = in_array($_GET['sort'] ?? '', ['title', 'status', 'views', 'likes', 'shares', 'comments', 'published_at', 'created_at'], true) ? (string) $_GET['sort'] : 'created_at';
 $dir  = ($_GET['dir'] ?? '') === 'asc' ? 'asc' : 'desc';
 $total   = Articles::adminCount($status, $q, $authorId);
-$pages   = max(1, (int) ceil($total / $perPage));
-$page    = min($page, $pages);
-$rows    = Articles::adminList($perPage, ($page - 1) * $perPage, $status, $q, $authorId, $sort, $dir);
+$pg      = paginate($total, 20, [10, 20, 50, 100]);
+$page    = $pg['page'];
+$perPage = $pg['per_page'];
+$rows    = Articles::adminList($perPage, $pg['offset'], $status, $q, $authorId, $sort, $dir);
 
 // All categories per article (primary + extras from the pivot) for the Category column.
 $catsByArticle = [];
@@ -58,17 +53,14 @@ $adminTitle  = 'All News';
 $adminActive = 'articles';
 require __DIR__ . '/includes/head.php';
 
-$statusPill = static fn (string $s): string => match ($s) {
-    'published' => '<span class="pill p-pub">Published</span>',
-    'pending'   => '<span class="pill p-pend">Review</span>',
-    'draft'     => '<span class="pill p-draft">Draft</span>',
-    default     => '<span class="pill">' . e(ucfirst($s)) . '</span>',
-};
+$statusPill = static fn (string $s): string => App\Workflow::pill($s);
+$counts = [];
+foreach (App\Database::select('SELECT status, COUNT(*) n FROM articles' . ($authorId > 0 ? ' WHERE author_id = ' . (int) $authorId : '') . ' GROUP BY status') as $cr) { $counts[(string) $cr['status']] = (int) $cr['n']; }
 $qs = static fn (array $extra): string => '?' . http_build_query(array_merge(['status' => $status, 'q' => $q, 'sort' => $sort, 'dir' => $dir], $extra));
 $sortTh = static function (string $col, string $label) use ($status, $q, $sort, $dir): string {
     $nextDir = ($sort === $col && $dir === 'asc') ? 'desc' : 'asc';
     $arrow   = $sort === $col ? ' <i class="fa-solid ' . ($dir === 'asc' ? 'fa-sort-up' : 'fa-sort-down') . '" aria-hidden="true"></i><span class="sr-only">' . ($dir === 'asc' ? '(ascending)' : '(descending)') . '</span>' : ' <i class="fa-solid fa-sort" aria-hidden="true" style="opacity:.35"></i>';
-    $url     = '?' . http_build_query(['status' => $status, 'q' => $q, 'sort' => $col, 'dir' => $nextDir]);
+    $url     = query_url('articles.php', ['sort' => $col, 'dir' => $nextDir, 'page' => null]);
     return '<a href="' . e($url) . '" style="color:inherit;text-decoration:none;white-space:nowrap">' . e($label) . $arrow . '</a>';
 };
 ?>
@@ -84,12 +76,13 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
 <div class="panel">
   <div class="panel-head" style="gap:12px;flex-wrap:wrap;align-items:center">
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <?php foreach (['' => 'All', 'published' => 'Published', 'draft' => 'Draft', 'pending' => 'Pending', 'scheduled' => 'Scheduled', 'trash' => 'Trash'] as $val => $lbl): ?>
-      <a href="?status=<?= e($val) ?><?= $q !== '' ? '&q=' . urlencode($q) : '' ?>" class="btn sm<?= $status === $val ? '' : ' ghost' ?>"><?= e($lbl) ?></a>
+      <?php foreach (['' => 'All'] + App\Workflow::STATUSES as $val => $lbl): $cnt = $val === '' ? array_sum($counts) : ($counts[$val] ?? 0); if ($val !== '' && $cnt === 0 && $status !== $val) { continue; } ?>
+      <a href="<?= e(query_url('articles.php', ['status' => $val, 'page' => null])) ?>" class="btn sm<?= $status === $val ? '' : ' ghost' ?>"<?= $status === $val ? ' aria-current="page"' : '' ?>><?= e($lbl) ?> <span class="cnt"><?= number_format($cnt) ?></span></a>
       <?php endforeach; ?>
     </div>
     <form method="get" action="articles.php" id="newsSearchForm" role="search" style="margin-left:auto;flex:0 1 280px;min-width:0">
       <input type="hidden" name="status" value="<?= e($status) ?>">
+      <?php foreach (['sort' => $sort, 'dir' => $dir, 'per_page' => $perPage !== 20 ? $perPage : ''] as $hk => $hv): if ((string) $hv === '') { continue; } ?><input type="hidden" name="<?= $hk ?>" value="<?= e((string) $hv) ?>"><?php endforeach; ?>
       <label class="search-field"><span class="sr-only">Search articles</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
         <input id="newsSearch" type="search" name="q" value="<?= e($q) ?>" placeholder="Search title…" autocomplete="off"></label>
     </form>
@@ -138,15 +131,15 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
     </script>
   </div>
   <div class="panel-body tbl-wrap">
-    <table>
+    <table class="tbl-cards">
       <thead><tr><th scope="col" style="width:44px">#</th><th scope="col"><?= $sortTh('title', 'Title') ?></th><th scope="col">Category</th><th scope="col">Author</th><th scope="col"><?= $sortTh('status', 'Status') ?></th><th scope="col"><?= $sortTh('views', 'Views') ?></th><th scope="col"><?= $sortTh('likes', 'Likes') ?></th><th scope="col"><?= $sortTh('shares', 'Shares') ?></th><th scope="col"><?= $sortTh('comments', 'Comments') ?></th><th scope="col"><?= $sortTh('created_at', 'Date') ?></th><th scope="col">Action</th></tr></thead>
       <tbody>
       <?php if ($rows === []): ?>
-        <tr><td colspan="11" style="text-align:center;padding:32px;color:var(--muted)">No articles found.</td></tr>
+        <tr><td colspan="11" class="tbl-empty">No articles found.</td></tr>
       <?php else: $sn = ($page - 1) * $perPage; foreach ($rows as $a): $sn++; ?>
         <tr>
           <td style="color:var(--muted);font-size:var(--fs-sm)"><?= $sn ?></td>
-          <td><div class="t-title" style="display:flex;align-items:center;gap:12px">
+          <td class="cell-main"><div class="t-title" style="display:flex;align-items:center;gap:12px">
             <a href="article-edit.php?id=<?= (int) $a['id'] ?>" tabindex="-1" aria-hidden="true" style="flex:0 0 auto;line-height:0"><img src="<?= e(article_image($a)) ?>" alt="" loading="lazy" style="width:54px;height:38px;object-fit:cover;border-radius:0;background:#e9ecef"></a>
             <a href="article-edit.php?id=<?= (int) $a['id'] ?>" style="color:inherit"><?= e($a['title']) ?></a>
           </div></td>
@@ -166,11 +159,8 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
           <td><div class="row-act">
             <a title="<?= $a['status'] === 'published' ? 'View' : 'Preview (unpublished)' ?>" aria-label="<?= $a['status'] === 'published' ? 'View' : 'Preview (unpublished)' ?>" target="_blank" rel="noopener" href="<?= e(article_url($a['slug']) . ($a['status'] === 'published' ? '' : '?preview=1')) ?>"><i class="fa-solid fa-eye" aria-hidden="true"></i></a>
             <a title="Edit" aria-label="Edit" href="article-edit.php?id=<?= (int) $a['id'] ?>"><i class="fa-solid fa-pen" aria-hidden="true"></i></a>
-            <?php if ($canApprove && $a['status'] === 'pending'): ?>
-            <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int) $a['id'] ?>"><button type="submit" name="review" value="approve" class="ok" title="Approve &amp; publish" aria-label="Approve &amp; publish"><i class="fa-solid fa-check" aria-hidden="true"></i></button></form>
-            <form method="post" style="display:inline" onsubmit="return confirm('Reject this article? It will be sent back to draft.');"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int) $a['id'] ?>"><button type="submit" name="review" value="reject" class="del" title="Reject (back to draft)" aria-label="Reject (back to draft)"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></form>
-            <?php endif; ?>
-            <form method="post" action="article-delete.php" style="display:inline" onsubmit="return confirm('Delete &quot;<?= e(addslashes($a['title'])) ?>&quot;? This cannot be undone.');">
+            <?php if ($canApprove && $a['status'] === 'pending'): ?><?= review_buttons((int) $a['id'], 'review') ?><?php endif; ?>
+            <form method="post" action="article-delete.php" style="display:inline" data-confirm="<?= e('Delete “' . $a['title'] . '”? This cannot be undone.') ?>">
               <?= csrf_field() ?>
               <input type="hidden" name="id" value="<?= (int) $a['id'] ?>">
               <button type="submit" title="Delete" aria-label="Delete" style="color:var(--muted)"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
@@ -183,12 +173,5 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
   </div>
 </div>
 
-<?php if ($pages > 1): ?>
-<div class="dyn-pager" style="margin-top:20px">
-  <?php for ($p = 1; $p <= $pages; $p++): ?>
-    <?php if ($p === $page): ?><span class="cur"><?= $p ?></span>
-    <?php else: ?><a href="<?= e($qs(['page' => $p])) ?>"><?= $p ?></a><?php endif; ?>
-  <?php endfor; ?>
-</div>
-<?php endif; ?>
+<?= admin_pager_bar($pg, 'articles.php', 'articles') ?>
 <?php require __DIR__ . '/includes/foot.php';

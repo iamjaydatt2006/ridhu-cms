@@ -68,7 +68,7 @@ final class Tags
                FROM tags t LEFT JOIN article_tag at ON at.tag_id = t.id
               $where
               GROUP BY t.id, t.name, t.slug
-              ORDER BY posts DESC, t.name ASC
+              ORDER BY posts DESC, t.name ASC, t.id ASC
               LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset),
             $params
         );

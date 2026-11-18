@@ -25,6 +25,8 @@ $page    = min($page, $pages);
 $offset  = ($page - 1) * $perPage;
 
 $items    = Articles::byCategory($catId, $perPage, $offset);
+$pageUrl  = static fn (int $p): string => category_url($category['slug']) . ($p > 1 ? '?page=' . $p : '');
+feed_partial($page, $pages, static function () use ($items): void { foreach ($items as $a) { card($a); } });
 $mostRead = Articles::mostRead(6);
 $vids     = Articles::byType('video', 4);
 
@@ -56,11 +58,12 @@ require __DIR__ . '/includes/partials/header.php';
       <?php if ($items === []): ?>
       <div class="dyn-empty"><h2>No articles yet</h2><p>Check back soon for the latest <?= e($category['name']) ?> news.</p></div>
       <?php else: ?>
-      <div class="dyn-grid">
+      <div class="dyn-grid" data-feed>
         <?php foreach ($items as $a) { card($a); } ?>
       </div>
 
-      <?= pager($page, $pages, static fn (int $p): string => category_url($category['slug']) . ($p > 1 ? '?page=' . $p : '')) ?>
+      <?= load_more($page, $pages, $pageUrl) ?>
+      <?= pager($page, $pages, $pageUrl) ?>
       <?php endif; ?>
     </div>
 

@@ -39,6 +39,46 @@ final class Users
         );
     }
 
+    /**
+     * One page of users for the admin list, with optional search and role filter.
+     * Order is deterministic: role rank, name, then id.
+     */
+    public static function page(int $limit, int $offset, string $q = '', string $role = ''): array
+    {
+        [$where, $params] = self::filter($q, $role);
+        return Database::select(
+            "SELECT id, name, email, username, role, designation, status, last_login, created_at, avatar,
+                    (SELECT COUNT(*) FROM articles WHERE author_id = users.id) AS article_count
+               FROM users {$where}
+              ORDER BY FIELD(role,'admin','editor','reporter','author'), name ASC, id ASC
+              LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset),
+            $params
+        );
+    }
+
+    public static function count(string $q = '', string $role = ''): int
+    {
+        [$where, $params] = self::filter($q, $role);
+        return (int) Database::scalar("SELECT COUNT(*) FROM users {$where}", $params);
+    }
+
+    /** @return array{0:string,1:array<string,string>} */
+    private static function filter(string $q, string $role): array
+    {
+        $where  = 'WHERE 1 = 1';
+        $params = [];
+        if ($q !== '') {
+            $where .= ' AND (name LIKE :q1 OR email LIKE :q2 OR username LIKE :q3)';
+            $like = '%' . addcslashes($q, '%_\\') . '%';
+            $params += [':q1' => $like, ':q2' => $like, ':q3' => $like];
+        }
+        if (in_array($role, ['admin', 'editor', 'reporter', 'author'], true)) {
+            $where .= ' AND role = :role';
+            $params[':role'] = $role;
+        }
+        return [$where, $params];
+    }
+
     public static function find(int $id): ?array
     {
         return Database::selectOne('SELECT * FROM users WHERE id = :id', [':id' => $id]);

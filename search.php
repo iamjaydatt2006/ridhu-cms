@@ -16,6 +16,8 @@ $pages   = max(1, (int) ceil($total / $perPage));
 $page    = min($page, $pages);
 $offset  = ($page - 1) * $perPage;
 $results = $q !== '' ? Articles::search($q, $perPage, $offset) : [];
+$pageUrl = static fn (int $p): string => base_url('search') . '?q=' . urlencode($q) . ($p > 1 ? '&page=' . $p : '');
+feed_partial($page, $pages, static function () use ($results): void { foreach ($results as $a) { card($a); } });
 
 $meta = App\Seo::forSearch($q);
 
@@ -36,10 +38,11 @@ require __DIR__ . '/includes/partials/header.php';
     <div class="dyn-empty"><h2>No results found for &ldquo;<?= e($q) ?>&rdquo;</h2><p>Try another word or check your spelling.</p></div>
   <?php else: ?>
     <p class="result-count"><?= number_format($total) ?> results for &ldquo;<strong><?= e($q) ?></strong>&rdquo;</p>
-    <div class="dyn-grid">
+    <div class="dyn-grid" data-feed>
       <?php foreach ($results as $a) { card($a); } ?>
     </div>
-    <?= pager($page, $pages, static fn (int $p): string => base_url('search') . '?q=' . urlencode($q) . ($p > 1 ? '&page=' . $p : '')) ?>
+    <?= load_more($page, $pages, $pageUrl) ?>
+    <?= pager($page, $pages, $pageUrl) ?>
   <?php endif; ?>
 </div>
 <?php require __DIR__ . '/includes/partials/footer.php';

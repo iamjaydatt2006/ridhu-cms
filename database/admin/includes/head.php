@@ -90,6 +90,10 @@ foreach ($nav as $k => [, $items]) {
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/fontawesome.min.css')) ?>?v=<?= $faV ?>">
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/solid.min.css')) ?>?v=<?= $faV ?>">
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/regular.min.css')) ?>?v=<?= $faV ?>">
+<?php if (!empty($adminRichText)): $edV = (string) filemtime(APP_ROOT . '/assets/vendor/ckeditor5/ckeditor5.css'); ?>
+<link rel="stylesheet" href="<?= e(base_url('assets/vendor/ckeditor5/ckeditor5.css')) ?>?v=<?= $edV ?>">
+<link rel="stylesheet" href="<?= e(base_url('assets/vendor/codemirror/codemirror.css')) ?>?v=<?= $edV ?>">
+<?php endif; ?>
 <link rel="stylesheet" href="admin.css?v=<?= filemtime(dirname(__DIR__) . '/admin.css') ?>">
 <?= brand_theme_css() /* admin panel follows the same Branding colour theme */ ?>
 </head>

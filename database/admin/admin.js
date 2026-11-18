@@ -73,6 +73,7 @@
   function cellText(td){ return td ? td.textContent.trim() : ''; }
   $$('.panel table').forEach(function(table){
     if(table.hasAttribute('data-nosort')) return; /* e.g. the permissions grid: rows must stay in order */
+    if(document.querySelector('.dyn-pager')) return; /* paginated list: sorting one page in the browser would mislead */
     var ths = $$('thead th', table);
     ths.forEach(function(th, ci){
       if(/action/i.test(th.textContent)) return;
@@ -268,4 +269,57 @@
   }
   function scan(){ var l = document.querySelectorAll('input[type=password]'); for (var k = 0; k < l.length; k++) addEye(l[k]); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan); else scan();
+})();
+
+/* Shared form behaviour: confirmations, double-submit guard, auto-submit filters,
+   and stacked "card" rows for wide tables on small screens. */
+(function(){
+  'use strict';
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  /* Confirm destructive actions: <form data-confirm="..."> or <button data-confirm="..."> */
+  document.addEventListener('submit', function(e){
+    var f = e.target; if(!(f instanceof HTMLFormElement)) return;
+    var btn = e.submitter || null;
+    var msg = (btn && btn.getAttribute('data-confirm')) || f.getAttribute('data-confirm');
+    if(msg && !window.confirm(msg)){ e.preventDefault(); e.stopImmediatePropagation(); return; }
+    /* <button data-prompt="question" data-prompt-field="note">: ask for text (e.g. a reject reason) and send it */
+    var ask = btn && btn.getAttribute('data-prompt');
+    if(ask){
+      var ans = window.prompt(ask, '');
+      if(ans === null || !ans.trim()){ e.preventDefault(); e.stopImmediatePropagation(); return; }
+      var fld = f.querySelector('[name="' + (btn.getAttribute('data-prompt-field') || 'note') + '"]');
+      if(fld) fld.value = ans.trim();
+    }
+  }, true);
+  /* Double-submit guard (bubble phase, so forms handled by their own JS have already called preventDefault). */
+  document.addEventListener('submit', function(e){
+    var f = e.target; if(!(f instanceof HTMLFormElement)) return;
+    if(e.defaultPrevented || f.method.toLowerCase() !== 'post' || f.hasAttribute('data-no-guard') || (f.target && f.target !== '_self')) return;
+    if(f.dataset.submitting === '1'){ e.preventDefault(); return; }
+    var btn = e.submitter || null;
+    f.dataset.submitting = '1';
+    f.setAttribute('aria-busy', 'true');
+    setTimeout(function(){ $$('button[type=submit],button:not([type]),input[type=submit]', f).forEach(function(b){ if(b.formTarget === '_blank') return; b.disabled = true; if(b === btn) b.classList.add('is-loading'); }); }, 0);
+  });
+  window.addEventListener('pageshow', function(){
+    $$('form[data-submitting]').forEach(function(f){ delete f.dataset.submitting; f.removeAttribute('aria-busy'); $$('[disabled].is-loading,button[disabled]', f).forEach(function(b){ if(!b.hasAttribute('data-keep-disabled')){ b.disabled = false; b.classList.remove('is-loading'); } }); });
+  });
+  document.addEventListener('click', function(e){
+    var a = e.target.closest && e.target.closest('a[data-confirm]');
+    if(a && !window.confirm(a.getAttribute('data-confirm'))) e.preventDefault();
+  });
+
+  /* Auto-submit: page-size selects and filter dropdowns */
+  $$('form[data-autosubmit] select, [data-autosubmit-field]').forEach(function(el){
+    el.addEventListener('change', function(){ if(el.form){ el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit(); } });
+  });
+
+  /* Card rows: copy each column header onto its cells so CSS can label them on phones */
+  $$('table.tbl-cards').forEach(function(t){
+    var heads = $$('thead th', t).map(function(th){ return th.textContent.replace(/\s+/g, ' ').trim(); });
+    $$('tbody tr', t).forEach(function(tr){
+      Array.prototype.forEach.call(tr.children, function(td, i){ if(heads[i] && !td.hasAttribute('data-label') && !td.hasAttribute('colspan')) td.setAttribute('data-label', heads[i]); });
+    });
+  });
 })();

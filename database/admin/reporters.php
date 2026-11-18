@@ -24,15 +24,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $_SESSION['_admin_flash'] = 'User status updated.';
     }
-    redirect(base_url('admin/reporters.php'));
+    redirect(base_url('admin/reporters.php') . ($_GET !== [] ? '?' . http_build_query($_GET) : ''));
 }
 
-$all     = Users::all();
-$totalU  = count($all);
-$perPage = 15;
-$pages   = max(1, (int) ceil($totalU / $perPage));
-$page    = min(max(1, (int) ($_GET['page'] ?? 1)), $pages);
-$users   = array_slice($all, ($page - 1) * $perPage, $perPage);
+$q      = trim(mb_substr((string) ($_GET['q'] ?? ''), 0, 100));
+$fRole   = (string) ($_GET['role'] ?? '');
+$fRole   = in_array($fRole, ['admin', 'editor', 'reporter', 'author'], true) ? $fRole : '';
+$totalU = Users::count($q, $fRole);
+$pg     = paginate($totalU, 20, [10, 20, 50, 100]);
+$users  = Users::page($pg['per_page'], $pg['offset'], $q, $fRole);
 
 $flash = $_SESSION['_admin_flash'] ?? null;
 unset($_SESSION['_admin_flash']);
@@ -42,7 +42,7 @@ $adminActive = 'reporters';
 require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
-  <div><h1>People &amp; Reporters</h1><p><?= $totalU ?> user<?= $totalU === 1 ? '' : 's' ?></p></div>
+  <div><h1>People &amp; Reporters</h1><p><?= number_format($totalU) ?> user<?= $totalU === 1 ? '' : 's' ?><?= $q !== '' || $fRole !== '' ? ' matching filters' : '' ?></p></div>
   <a class="btn" href="reporter-edit.php"><i class="fa-solid fa-user-plus" aria-hidden="true"></i>Add User</a>
 </div>
 
@@ -51,19 +51,36 @@ require __DIR__ . '/includes/head.php';
 <?php endif; ?>
 
 <div class="panel">
+  <div class="panel-head list-filters">
+    <form method="get" action="reporters.php" class="filter-row" role="search">
+      <label class="search-field"><span class="sr-only">Search people</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" name="q" value="<?= e($q) ?>" placeholder="Name, email or username" autocomplete="off"></label>
+      <label class="sr-only" for="fRole">Role</label>
+      <select id="fRole" name="role" data-autosubmit-field>
+        <option value="">All roles</option>
+        <?php foreach (['admin' => 'Admin', 'editor' => 'Editor', 'reporter' => 'Reporter', 'author' => 'Author'] as $rv => $rl): ?>
+        <option value="<?= $rv ?>"<?= $fRole === $rv ? ' selected' : '' ?>><?= $rl ?></option>
+        <?php endforeach; ?>
+      </select>
+      <?php if ($pg['per_page'] !== 20): ?><input type="hidden" name="per_page" value="<?= $pg['per_page'] ?>"><?php endif; ?>
+      <button type="submit" class="btn ghost sm"><i class="fa-solid fa-filter" aria-hidden="true"></i>Filter</button>
+      <?php if ($q !== '' || $fRole !== ''): ?><a class="btn ghost sm" href="reporters.php"><i class="fa-solid fa-xmark" aria-hidden="true"></i>Clear</a><?php endif; ?>
+    </form>
+  </div>
   <div class="panel-body tbl-wrap">
-    <table>
+    <table class="tbl-cards">
       <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Articles</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
       <tbody>
+      <?php if ($users === []): ?>
+        <tr><td colspan="5" class="tbl-empty">No people match these filters.</td></tr>
+      <?php endif; ?>
       <?php foreach ($users as $u): ?>
         <tr>
           <?php $av = trim((string) ($u['avatar'] ?? '')); $ini = mb_strtoupper(mb_substr((string) $u['name'], 0, 1)); ?>
-          <td>
-            <div style="display:flex;align-items:center;gap:12px">
-              <span style="width:40px;height:40px;border-radius:50%;overflow:hidden;flex:0 0 auto;display:grid;place-items:center;background:var(--brand);color:#fff;font-weight:700;font-size:var(--fs-base)">
-                <?php if ($av !== ''): ?><img src="<?= e($av) ?>" alt="<?= e($u['name']) ?>" title="<?= e($u['name']) ?>" loading="lazy" style="width:100%;height:100%;object-fit:cover"><?php else: ?><?= e($ini) ?><?php endif; ?>
-              </span>
-              <div><div class="t-title"><?= e($u['name']) ?></div><div style="font-size:var(--fs-xs);color:var(--muted)"><?= e($u['email']) ?> &middot; @<?= e($u['username']) ?></div></div>
+          <td class="cell-main">
+            <div class="u-cell">
+              <span class="u-av"><?php if ($av !== ''): ?><img src="<?= e($av) ?>" alt="" loading="lazy"><?php else: ?><?= e($ini) ?><?php endif; ?></span>
+              <div class="u-meta"><div class="t-title"><?= e($u['name']) ?></div><div class="u-sub"><span><?= e($u['email']) ?></span> <span>@<?= e($u['username']) ?></span></div></div>
             </div>
           </td>
           <td><span class="pill"><?= e(ucfirst((string) $u['role'])) ?></span></td>
@@ -73,7 +90,7 @@ require __DIR__ . '/includes/head.php';
             <a title="View details" aria-label="View details" href="author-view.php?id=<?= (int) $u['id'] ?>"><i class="fa-solid fa-eye" aria-hidden="true"></i></a>
             <a title="Edit" aria-label="Edit" href="reporter-edit.php?id=<?= (int) $u['id'] ?>"><i class="fa-solid fa-pen" aria-hidden="true"></i></a>
             <?php if ((int) $u['id'] !== Auth::id()): ?>
-            <form method="post" style="display:inline">
+            <form method="post" style="display:inline" data-confirm="<?= $u['status'] === 'active' ? 'Suspend ' . e($u['name']) . '? They will not be able to sign in.' : 'Activate ' . e($u['name']) . '?' ?>">
               <?= csrf_field() ?>
               <input type="hidden" name="action" value="toggle">
               <input type="hidden" name="id" value="<?= (int) $u['id'] ?>">
@@ -88,5 +105,5 @@ require __DIR__ . '/includes/head.php';
     </table>
   </div>
 </div>
-<?= admin_pager($page, $pages, 'reporters.php') ?>
+<?= admin_pager_bar($pg, 'reporters.php', 'people') ?>
 <?php require __DIR__ . '/includes/foot.php';

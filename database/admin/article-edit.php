@@ -42,7 +42,7 @@ $form = [
     'category_id'   => (int) ($article['category_id'] ?? ($categories[0]['id'] ?? 0)),
     'author_id'     => (int) ($article['author_id'] ?? (App\Auth::id() ?? 0)),
     'type'          => $article['type']           ?? 'article',
-    'status'        => $article['status']         ?? ($mustReview ? 'pending' : 'published'), // new posts: publish by default (roles without the "Publish directly" right send for review)
+    'status'        => $article['status']         ?? 'draft',   // new stories start as drafts; publishing is always an explicit action
     'is_breaking'   => (int) ($article['is_breaking'] ?? 0),
     'is_featured'   => (int) ($article['is_featured'] ?? 0),
     'is_trending'   => (int) ($article['is_trending'] ?? 0),
@@ -69,8 +69,20 @@ $form = [
 $extraCats = ($article['id'] ?? 0) ? Articles::additionalCategoryIds((int) $article['id']) : [];
 $askDuplicate = false;
 
+$status   = (string) ($article['status'] ?? 'draft');
+$isOwner  = !$editing || (int) ($article['author_id'] ?? 0) === (int) (App\Auth::id() ?? 0);
+$wfAllowed = App\Workflow::allowed($status, $isOwner);
+$flash    = $_SESSION['_admin_flash'] ?? null;
+$flashErr = $_SESSION['_admin_flash_err'] ?? null;
+unset($_SESSION['_admin_flash'], $_SESSION['_admin_flash_err']);
+
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     csrf_check();
+    // Which button was pressed: "save" keeps the current status; anything else is a workflow action.
+    $wfAction = (string) ($_POST['wf_action'] ?? 'save');
+    if ($wfAction !== 'save' && $wfAction !== 'preview' && !isset(App\Workflow::ACTIONS[$wfAction])) {
+        $wfAction = 'save';
+    }
 
     foreach (array_keys($form) as $k) {
         $form[$k] = is_string($_POST[$k] ?? null) ? trim((string) $_POST[$k]) : ($_POST[$k] ?? $form[$k]);
@@ -92,16 +104,27 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if ($isReporter) {
         $form['author_id'] = (int) (App\Auth::id() ?? 0);
     }
-    if ($mustReview && !in_array($form['status'], ['draft', 'pending'], true)) {
-        $form['status'] = 'pending';
-    }
+    $form['status'] = $status;   // status only changes through a workflow action (below)
 
     // ---- Validation ----
     if ($form['title'] === '') {
         $errors[] = 'Title is required.';
     }
-    if ($form['content'] === '') {
+    // A draft can be saved with just a headline; anything heading for review or the site needs the story itself.
+    if ($form['content'] === '' && !in_array($wfAction, ['save', 'save_draft', 'preview', 'unpublish', 'archive', 'restore', 'reject'], true)) {
         $errors[] = 'Content is required.';
+    }
+    if ($form['title'] !== '' && mb_strlen((string) $form['title']) > 255) {
+        $errors[] = 'Title is too long (255 characters at most).';
+    }
+    if ($form['slug'] !== '' && !preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', (string) $form['slug'])) {
+        $errors[] = 'Slug may contain only lowercase letters, numbers and single hyphens (for example: city-news-update).';
+    }
+    if ($wfAction === 'reject' && trim((string) ($_POST['review_note'] ?? '')) === '') {
+        $errors[] = 'Please write a reason for rejecting the story.';
+    }
+    if ($wfAction !== 'save' && $wfAction !== 'preview' && $editing && !in_array($wfAction, $wfAllowed, true)) {
+        $errors[] = 'That action is not available for this story.';
     }
     if ($form['category_id'] <= 0) {
         $errors[] = 'Please choose a category.';
@@ -111,9 +134,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
     if (!in_array($form['type'], ['article', 'video', 'photo', 'web_story', 'live_blog'], true)) {
         $form['type'] = 'article';
-    }
-    if (!in_array($form['status'], ['draft', 'pending', 'published', 'scheduled', 'trash'], true)) {
-        $form['status'] = 'draft';
     }
     // Canonical override: full https URL on a public host (blocks localhost / scheme injection).
     if ($form['canonical_url'] !== '' && (!preg_match('#^https://[^\s"<>]+$#i', (string) $form['canonical_url'])
@@ -141,6 +161,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $errors[] = 'Video URL must start with http:// or https://.';
     }
 
+    // Sanitise exactly as on save, so the preview shows what will be stored (and render sanitises again).
+    $rawContent      = (string) $form['content'];
+    $form['content'] = App\Html::forStorage($rawContent);
+    $stripped        = App\Html::removed($rawContent, (string) $form['content']);
+
+    if ($wfAction === 'preview') {
+        $tok = bin2hex(random_bytes(12));
+        $_SESSION['_preview'] = array_slice((array) ($_SESSION['_preview'] ?? []), -4, null, true) + [$tok => $form + ['_id' => $editing ? $id : 0]];
+        redirect(article_url($editing ? (string) $article['slug'] : 'preview') . '?preview=' . $tok);
+    }
+
     if ($errors === []) {
         // Permanent slug "{headline-words}-{timestamp}" (see Articles::buildSlug): created once, kept on edit;
         // a published story whose slug an editor changes keeps its old URL as a 301 redirect.
@@ -159,8 +190,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         } elseif ($editing && !empty($article['published_at'])) {
             $form['published_at'] = (string) $article['published_at'];   // field cleared: keep the first publication time
         }
-        if ($form['status'] === 'published' && $form['published_at'] === '') {
-            $form['published_at'] = date('Y-m-d H:i:s');
+        if ($form['status'] !== 'published' && $form['status'] !== 'scheduled' && !$editing) {
+            $form['published_at'] = '';   // set when the story is actually published or scheduled
         }
 
         // Reading time from word count if not editing-provided.
@@ -180,23 +211,41 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $form['meta_keywords'] = seo_keywords((string) $form['title'], $catName);
         }
         if ($form['source'] === '')        { $form['source']        = auto_dateline((string) $form['title'], (string) $form['content']); }
-        $wasPublished = $editing && (string) ($article['status'] ?? '') === 'published';
         if ($editing) {
             Articles::update($id, $form);
-            $_SESSION['_admin_flash'] = 'Article updated successfully.';
         } else {
             $id = Articles::create($form);
-            $_SESSION['_admin_flash'] = 'Article created successfully.';
+            App\Workflow::log((int) $id, 'create', 'draft', 'draft');
         }
         Articles::setCategories((int) $id, $extraCats, (int) $form['category_id']);
-        if ($form['status'] === 'published' && !$wasPublished) {
-            App\IndexNow::notifyArticle((int) $id);   // newly published: tell Bing / Yandex (IndexNow)
+
+        $msg = $editing ? 'Changes saved.' : 'Draft created.';
+        if ($wfAction !== 'save') {
+            try {
+                $to  = App\Workflow::apply((int) $id, $wfAction, ['note' => (string) ($_POST['review_note'] ?? ''), 'published_at' => (string) ($_POST['published_at'] ?? '')]);
+                $msg = match ($wfAction) {
+                    'save_draft' => 'Saved as draft.',
+                    'submit'     => 'Sent for review. An editor will approve or return it.',
+                    'approve'    => 'Approved. It can now be scheduled or published.',
+                    'reject'     => 'Returned to the writer with your note.',
+                    'schedule'   => 'Scheduled for ' . date('M j, Y, H:i', (int) App\Workflow::parseLocal((string) $_POST['published_at'])) . ' (' . date_default_timezone_get() . ').',
+                    'publish'    => $status === 'published' ? 'Published story updated.' : 'Published. The story is live.',
+                    'unpublish'  => 'Unpublished. The story is now a draft and hidden from readers.',
+                    'archive'    => 'Archived. The story is hidden from readers.',
+                    'restore'    => 'Restored to draft.',
+                    default      => 'Saved (' . $to . ').',
+                };
+            } catch (\RuntimeException $ex) {
+                $_SESSION['_admin_flash_err'] = 'Changes were saved, but: ' . $ex->getMessage();
+            }
         }
-        if ($form['status'] === 'published' && (int) $form['is_breaking'] === 1) {
-            App\WebPush::maybeNotifyArticle((int) $id);   // Breaking + published: push it to subscribed readers (once)
+        if ($stripped['tags'] !== [] || $stripped['attributes'] !== []) {
+            $msg .= ' The security filter removed: ' . implode(', ', array_merge(array_map(static fn (string $t): string => '<' . $t . '>', $stripped['tags']), $stripped['attributes'])) . '.';
         }
-        redirect(base_url('admin/articles.php'));
+        $_SESSION['_admin_flash'] = $msg;
+        redirect(base_url('admin/article-edit.php?id=' . (int) $id));
     }
+    $form['content'] = $rawContent;   // validation failed: give the writer back exactly what they typed
 }
 
 $adminTitle  = $editing ? 'Edit Article' : 'Add New Article';
@@ -213,24 +262,73 @@ require __DIR__ . '/includes/head.php';
   <a class="btn ghost" href="articles.php"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Back to list</a>
 </div>
 
+<?php if ($flash !== null): ?><div class="alert alert-success" role="status"><?= e((string) $flash) ?></div><?php endif; ?>
+<?php if ($flashErr !== null): ?><div class="alert alert-danger" role="alert"><?= e((string) $flashErr) ?></div><?php endif; ?>
 <?php if ($errors !== []): ?>
-<div class="alert alert-danger">
+<div class="alert alert-danger" role="alert">
   <strong>Please fix:</strong>
   <ul style="margin:8px 0 0 20px"><?php foreach ($errors as $err): ?><li><?= e($err) ?></li><?php endforeach; ?></ul>
 </div>
 <?php endif; ?>
 
-<form method="post" autocomplete="off" action="article-edit.php<?= $editing ? '?id=' . $id : '' ?>">
+<?php
+$tz       = date_default_timezone_get();
+$pubVal   = (string) $form['published_at'];
+$wfBtn    = static function (string $action, string $icon, string $cls = '', string $confirm = '') use ($wfAllowed, $editing): string {
+    if ($editing ? !in_array($action, $wfAllowed, true) : !in_array($action, ['save_draft', 'submit', 'publish', 'schedule'], true) || !in_array($action, $wfAllowed, true)) {
+        return '';
+    }
+    return '<button class="btn' . ($cls !== '' ? ' ' . $cls : '') . '" type="submit" name="wf_action" value="' . $action . '"'
+        . ($confirm !== '' ? ' data-confirm="' . e($confirm) . '"' : '') . ' data-wf="' . $action . '"><i class="fa-solid ' . $icon . '" aria-hidden="true"></i>'
+        . e(App\Workflow::ACTIONS[$action][3]) . '</button>';
+};
+$history  = $editing ? App\Workflow::history($id, 6) : [];
+$siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
+?>
+<nav class="ae-jump" aria-label="Editor sections">
+  <a href="#sec-basic">Basic info</a><a href="#sec-content">Content</a><a href="#sec-image">Featured image</a><a href="#seoHead">SEO &amp; social</a><a href="#sec-adv">Advanced</a>
+  <a href="#sec-pub">Publication</a><a href="#sec-cat">Category &amp; tags</a><a href="#sec-author">Author</a>
+</nav>
+
+<form method="post" autocomplete="off" action="article-edit.php<?= $editing ? '?id=' . $id : '' ?>" id="articleForm" novalidate>
   <?= csrf_field() ?>
   <div class="ae-grid">
 
     <!-- Main column -->
-    <div class="panel" style="padding:20px">
-      <div style="margin-bottom:16px"><label class="f-label-above" for="f-title">Title *</label><input id="f-title" type="text" name="title" maxlength="255" value="<?= e($form['title']) ?>" required></div>
-      <div style="margin-bottom:16px"><label class="f-label-above" for="f-slug">Slug (URL) <span style="color:var(--muted);font-weight:400">— leave blank to auto-generate</span></label><input id="f-slug" type="text" name="slug" maxlength="280" value="<?= e($form['slug']) ?>" placeholder="my-news-headline"></div>
-      <div style="margin-bottom:16px"><label class="f-label-above" for="f-content">Content *</label><textarea id="f-content" data-richtext style="min-height:340px;line-height:1.6" name="content"><?= e($form['content']) ?></textarea></div>
+    <div class="ae-main">
+      <section class="panel ae-sec" id="sec-basic" aria-labelledby="h-basic">
+        <h2 class="panel-title" id="h-basic"><i class="fa-solid fa-heading" aria-hidden="true"></i>Basic info</h2>
+        <div class="field"><div class="f-head"><label for="f-title">Title <span class="req" aria-hidden="true">*</span></label><span class="char-count" data-count="f-title" data-max="110" data-hard="255" title="Headlines up to about 110 characters display fully in most places"></span></div>
+          <input id="f-title" type="text" name="title" maxlength="255" value="<?= e($form['title']) ?>" required aria-describedby="titleHelp">
+          <p class="hint" id="titleHelp">Write the headline readers see. Search results show about the first 60 characters.</p></div>
+        <div class="field"><div class="f-head"><label for="f-slug">Slug (URL)</label><span class="slug-state" id="slugState" aria-live="polite"></span></div>
+          <div class="btn-group" style="flex-wrap:nowrap">
+            <input id="f-slug" type="text" name="slug" maxlength="280" value="<?= e($form['slug']) ?>" placeholder="generated from the title" pattern="[a-z0-9]+(-[a-z0-9]+)*" aria-describedby="slugHelp" style="flex:1;min-width:0">
+            <button type="button" class="btn ghost" id="slugRegen" title="Generate from the title"><i class="fa-solid fa-rotate" aria-hidden="true"></i><span class="hide-sm">Generate</span></button>
+          </div>
+          <p class="hint" id="slugHelp">Lowercase letters, numbers and hyphens. <?= $editing && $status === 'published' ? 'Changing it keeps the old address working (301 redirect).' : 'Leave blank to generate it.' ?><br>
+            <span class="url-preview"><i class="fa-solid fa-link" aria-hidden="true"></i><span id="slugUrl"><?= e($siteUrl) ?><b><?= e($form['slug'] !== '' ? $form['slug'] : '…') ?></b></span></span></p></div>
+        <div class="field"><div class="f-head"><label for="f-subtitle">Summary <small>(shown under the headline)</small></label><span class="char-count" data-count="f-subtitle" data-max="200" data-hard="500"></span></div>
+          <textarea id="f-subtitle" name="subtitle" rows="2" maxlength="500" placeholder="Blank = generated from the opening text"><?= e($form['subtitle']) ?></textarea></div>
+      </section>
 
-      <section class="seo-box" aria-labelledby="seoHead">
+      <section class="panel ae-sec" id="sec-content" aria-labelledby="h-content">
+        <h2 class="panel-title" id="h-content"><i class="fa-solid fa-file-lines" aria-hidden="true"></i>Content <span class="req" aria-hidden="true">*</span></h2>
+        <label class="sr-only" for="f-content">Story text</label>
+        <textarea id="f-content" data-richtext name="content" style="min-height:340px;line-height:1.6"><?= e($form['content']) ?></textarea>
+      </section>
+
+      <section class="panel ae-sec" id="sec-image" aria-labelledby="h-image">
+        <h2 class="panel-title" id="h-image"><i class="fa-solid fa-image" aria-hidden="true"></i>Featured image</h2>
+        <div style="margin-bottom:12px"><label class="f-label-above" for="fe_image">Featured image</label><div style="display:flex;gap:8px;margin-top:4px"><input id="fe_image" type="text" name="featured_image" maxlength="255" value="<?= e($form['featured_image']) ?>" placeholder="https://… / pick / upload" data-preview="#fe_image_prev"><button type="button" class="btn media-pick-btn" data-target="#fe_image"><i class="fa-solid fa-images" aria-hidden="true"></i>Media</button><button type="button" class="btn ghost media-upload-btn" data-target="#fe_image" data-hint-from="#f-title" data-crop="16:9"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload</button></div></div>
+        <div id="fe_image_prev" class="media-prev" style="width:100%;height:auto;aspect-ratio:16/9;margin-bottom:12px"></div>
+        <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-alt">Alt text <span style="font-weight:400;color:var(--muted)">&mdash; what the photo shows</span></label><input id="f-image-alt" type="text" name="image_alt" maxlength="255" value="<?= e($form['image_alt']) ?>" placeholder="e.g. Virat Kohli celebrates a century at Wankhede Stadium"></div>
+        <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-caption">Image caption</label><input id="f-image-caption" type="text" name="image_caption" maxlength="255" value="<?= e($form['image_caption']) ?>"></div>
+        <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-credit">Image credit</label><input id="f-image-credit" type="text" name="image_credit" maxlength="160" value="<?= e($form['image_credit']) ?>" placeholder="e.g. PTI / Photographer name"></div>
+        <button type="button" class="btn ghost sm" id="altSuggest"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>Suggest alt text and caption</button>
+      </section>
+
+      <section class="panel ae-sec seo-box" aria-labelledby="seoHead">
         <div class="seo-box-head">
           <h2 class="panel-title" id="seoHead"><i class="fa-solid fa-magnifying-glass-chart" aria-hidden="true"></i>Search &amp; social</h2>
           <p class="hint">Leave fields blank to generate them from the headline, summary and featured image.</p>
@@ -316,33 +414,70 @@ require __DIR__ . '/includes/head.php';
           <?php endif; ?>
         </div>
       </section>
-</div>
-    </div>
 
-    <!-- Sidebar -->
-    <div>
-      <div class="panel" style="padding:20px;margin-bottom:20px">
-        <h2 class="panel-title side-title">Publish</h2>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="f-status">Status</label>
-          <select id="f-status" name="status">
-            <?php $statusChoices = $mustReview
-                ? ['draft' => 'Draft (only you can see it)', 'pending' => 'Send for review']   // reporters add news; an editor/admin publishes it
-                : ['draft' => 'Draft', 'pending' => 'Pending review', 'published' => 'Published', 'scheduled' => 'Scheduled', 'trash' => 'Trash'];
-            foreach ($statusChoices as $v => $l): ?>
-            <option value="<?= e($v) ?>"<?= $form['status'] === $v ? ' selected' : '' ?>><?= e($l) ?></option>
+      <section class="panel ae-sec" id="sec-adv" aria-labelledby="h-adv">
+        <h2 class="panel-title" id="h-adv"><i class="fa-solid fa-sliders" aria-hidden="true"></i>Advanced</h2>
+        <div class="row">
+        <div class="field"><label class="f-label-above" for="articleType">Type</label>
+          <select name="type" id="articleType">
+            <?php foreach (['article' => 'Article', 'video' => 'Video', 'photo' => 'Photo', 'web_story' => 'Web Story', 'live_blog' => 'Live Blog'] as $v => $l): ?>
+            <option value="<?= e($v) ?>"<?= $form['type'] === $v ? ' selected' : '' ?>><?= e($l) ?></option>
             <?php endforeach; ?>
           </select>
         </div>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="f-published-at">Publish date/time</label><input id="f-published-at" type="datetime-local" step="1" name="published_at" value="<?= e($form['published_at']) ?>"></div>
-        <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><input type="checkbox" name="is_featured" value="1"<?= $form['is_featured'] ? ' checked' : '' ?>> Featured (hero)</label>
-        <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><input type="checkbox" name="is_trending" value="1"<?= $form['is_trending'] ? ' checked' : '' ?>> Trending</label>
-        <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="is_breaking" value="1"<?= $form['is_breaking'] ? ' checked' : '' ?>> Breaking news</label>
-        <?php if ($askDuplicate): ?><label style="display:flex;align-items:center;gap:8px;margin-top:12px;color:var(--warning)"><input type="checkbox" name="confirm_duplicate" value="1"> This is a separate story</label><?php endif; ?>
-        <button class="btn" type="submit" style="width:100%;justify-content:center;margin-top:16px"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i><?= $mustReview ? ($editing ? 'Update &amp; send for review' : 'Submit for review') : ($editing ? 'Update Article' : 'Create Article') ?></button>
-      </div>
+        <div class="field"><label class="f-label-above" for="f-source">Dateline / Source</label><input id="f-source" type="text" name="source" maxlength="120" value="<?= e($form['source']) ?>" placeholder="New Delhi"></div>
+        </div>
+        <div style="margin-bottom:12px" data-type="video"><label class="f-label-above" for="f-video-url">Video URL</label><input id="f-video-url" type="url" name="video_url" maxlength="255" value="<?= e($form['video_url']) ?>" placeholder="https://youtube.com/watch?v=…"></div>
+      </section>
+    </div>
 
-      <div class="panel" style="padding:20px;margin-bottom:20px">
-        <h2 class="panel-title side-title">Organisation</h2>
+    <!-- Sidebar -->
+    <div class="ae-side">
+      <section class="panel ae-sec ae-pub" id="sec-pub" aria-labelledby="h-pub">
+        <h2 class="panel-title side-title" id="h-pub">Publication</h2>
+        <dl class="pub-facts">
+          <dt>Status</dt><dd><?= App\Workflow::pill($status) ?></dd>
+          <?php if ($editing && !empty($article['published_at'])): ?><dt><?= $status === 'scheduled' ? 'Goes live' : 'Published' ?></dt><dd><?= e(date('M j, Y, H:i', strtotime((string) $article['published_at']))) ?></dd><?php endif; ?>
+          <?php if ($editing && !empty($article['modified_at']) && $status === 'published'): ?><dt>Updated</dt><dd><?= e(date('M j, Y, H:i', strtotime((string) $article['modified_at']))) ?></dd><?php endif; ?>
+        </dl>
+        <?php if ($editing && in_array($status, ['rejected', 'approved'], true) && !empty($article['review_note'])): ?>
+        <div class="review-note"><strong>Editor's note</strong><p><?= nl2br(e((string) $article['review_note'])) ?></p></div>
+        <?php endif; ?>
+        <div class="field"><label for="f-published-at">Publish date and time</label>
+          <input id="f-published-at" type="datetime-local" step="60" name="published_at" value="<?= e($pubVal !== '' ? substr($pubVal, 0, 16) : '') ?>" aria-describedby="tzHelp">
+          <p class="hint" id="tzHelp">Time zone: <?= e($tz) ?> (UTC<?= e(date('P')) ?>). Needed for Schedule; blank = when published.</p></div>
+        <fieldset class="flags"><legend class="sr-only">Placement</legend>
+          <label class="check"><input type="checkbox" name="is_featured" value="1"<?= $form['is_featured'] ? ' checked' : '' ?>> Featured (hero)</label>
+          <label class="check"><input type="checkbox" name="is_trending" value="1"<?= $form['is_trending'] ? ' checked' : '' ?>> Trending</label>
+          <label class="check"><input type="checkbox" name="is_breaking" value="1"<?= $form['is_breaking'] ? ' checked' : '' ?>> Breaking news</label>
+        </fieldset>
+        <?php if ($askDuplicate): ?><label class="check" style="color:var(--warning)"><input type="checkbox" name="confirm_duplicate" value="1"> This is a separate story</label><?php endif; ?>
+        <?php if (in_array('reject', $wfAllowed, true) && $editing): ?>
+        <div class="field reject-box" id="rejectBox" hidden><label for="f-review-note">Reason for rejecting <span class="req" aria-hidden="true">*</span></label>
+          <textarea id="f-review-note" name="review_note" rows="3" maxlength="2000" placeholder="What should the writer change?"></textarea></div>
+        <?php endif; ?>
+        <div class="pub-actions">
+          <?php if ($editing): ?><button class="btn ghost" type="submit" name="wf_action" value="save" data-wf="save"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $status === 'published' ? 'Update' : 'Save' ?></button><?php endif; ?>
+          <?= $status !== 'draft' || !$editing ? $wfBtn('save_draft', 'fa-file-pen', 'ghost', in_array($status, ['published', 'scheduled'], true) ? 'Move this story back to draft? It will be hidden from readers.' : '') : '' ?>
+          <button class="btn ghost" type="submit" name="wf_action" value="preview" formtarget="_blank" formnovalidate data-wf="preview"><i class="fa-solid fa-eye" aria-hidden="true"></i>Preview</button>
+          <?= $wfBtn('submit', 'fa-paper-plane') ?>
+          <?= $wfBtn('approve', 'fa-check') ?>
+          <?= $wfBtn('reject', 'fa-xmark', 'ghost danger') ?>
+          <?= $wfBtn('schedule', 'fa-calendar-check', 'ghost') ?>
+          <?= $status === 'published' ? '' : $wfBtn('publish', 'fa-globe', '', 'Publish this story now? It will be visible to readers immediately.') ?>
+          <?= $wfBtn('unpublish', 'fa-eye-slash', 'ghost', 'Unpublish this story? Readers will no longer see it.') ?>
+          <?= $wfBtn('archive', 'fa-box-archive', 'ghost', 'Archive this story? It will be removed from the site.') ?>
+          <?= $wfBtn('restore', 'fa-rotate-left', 'ghost') ?>
+        </div>
+        <?php if ($history !== []): ?>
+        <details class="wf-history"><summary>History</summary>
+          <ol><?php foreach ($history as $h): ?><li><b><?= e(App\Workflow::ACTIONS[$h['action']][3] ?? ucfirst(str_replace('_', ' ', (string) $h['action']))) ?></b> <span><?= e((string) ($h['user_name'] ?? 'System')) ?> &middot; <?= e(date('M j, H:i', strtotime((string) $h['created_at']))) ?></span><?php if (!empty($h['note'])): ?><q><?= e((string) $h['note']) ?></q><?php endif; ?></li><?php endforeach; ?></ol>
+        </details>
+        <?php endif; ?>
+      </section>
+
+      <section class="panel ae-sec" id="sec-cat" aria-labelledby="h-cat">
+        <h2 class="panel-title side-title" id="h-cat">Category &amp; tags</h2>
         <div style="margin-bottom:12px"><label class="f-label-above">Category * <span style="font-weight:400;color:var(--muted)">&mdash; जितनी चाहें चुनें</span></label>
           <input type="hidden" name="category_id" id="catMain" value="<?= (int) $form['category_id'] ?>">
           <div class="cat-pick" id="catPick">
@@ -363,32 +498,19 @@ require __DIR__ . '/includes/head.php';
           <div id="artTagsChips" class="tag-chips"></div>
           <small style="display:block;margin-top:4px;color:var(--muted);font-size:var(--fs-xs)">Story page par <b>#tags</b> ban kar dikhenge (+ SEO keywords). Blank = auto from title.</small>
         </div>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="f-author-id">Author *</label>
-          <select id="f-author-id" name="author_id" required>
+      </section>
+
+      <section class="panel ae-sec" id="sec-author" aria-labelledby="h-author">
+        <h2 class="panel-title side-title" id="h-author">Author</h2>
+        <div style="margin-bottom:12px"><label class="f-label-above" for="f-author-id">Byline <span class="req" aria-hidden="true">*</span></label>
+          <select id="f-author-id" name="author_id" required<?= $isReporter ? ' disabled' : '' ?>>
             <?php foreach ($authors as $au): ?>
             <option value="<?= (int) $au['id'] ?>"<?= $form['author_id'] === (int) $au['id'] ? ' selected' : '' ?>><?= e($au['name']) ?> (<?= e($au['role']) ?>)</option>
             <?php endforeach; ?>
           </select>
         </div>
-        <div><label class="f-label-above" for="articleType">Type</label>
-          <select name="type" id="articleType">
-            <?php foreach (['article' => 'Article', 'video' => 'Video', 'photo' => 'Photo', 'web_story' => 'Web Story', 'live_blog' => 'Live Blog'] as $v => $l): ?>
-            <option value="<?= e($v) ?>"<?= $form['type'] === $v ? ' selected' : '' ?>><?= e($l) ?></option>
-            <?php endforeach; ?>
-          </select>
-        </div>
-      </div>
-
-      <div class="panel" style="padding:20px">
-        <h2 class="panel-title side-title">Media</h2>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="fe_image">Featured image</label><div style="display:flex;gap:8px;margin-top:4px"><input id="fe_image" type="text" name="featured_image" maxlength="255" value="<?= e($form['featured_image']) ?>" placeholder="https://… / pick / upload" data-preview="#fe_image_prev"><button type="button" class="btn media-pick-btn" data-target="#fe_image"><i class="fa-solid fa-images" aria-hidden="true"></i>Media</button><button type="button" class="btn ghost media-upload-btn" data-target="#fe_image" data-hint-from="#f-title" data-crop="16:9"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload</button></div></div>
-        <div id="fe_image_prev" class="media-prev" style="width:100%;height:auto;aspect-ratio:16/9;margin-bottom:12px"></div>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-alt">Alt text <span style="font-weight:400;color:var(--muted)">&mdash; what the photo shows</span></label><input id="f-image-alt" type="text" name="image_alt" maxlength="255" value="<?= e($form['image_alt']) ?>" placeholder="e.g. Virat Kohli celebrates a century at Wankhede Stadium"></div>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-caption">Image caption</label><input id="f-image-caption" type="text" name="image_caption" maxlength="255" value="<?= e($form['image_caption']) ?>"></div>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-credit">Image credit</label><input id="f-image-credit" type="text" name="image_credit" maxlength="160" value="<?= e($form['image_credit']) ?>" placeholder="e.g. PTI / Photographer name"></div>
-        <div style="margin-bottom:12px" data-type="video"><label class="f-label-above" for="f-video-url">Video URL</label><input id="f-video-url" type="url" name="video_url" maxlength="255" value="<?= e($form['video_url']) ?>" placeholder="https://youtube.com/watch?v=…"></div>
-        <div><label class="f-label-above" for="f-source">Dateline / Source</label><input id="f-source" type="text" name="source" maxlength="120" value="<?= e($form['source']) ?>" placeholder="New Delhi"></div>
-      </div>
+        <?php if ($isReporter): ?><input type="hidden" name="author_id" value="<?= (int) $form['author_id'] ?>"><p class="hint">Stories you write are credited to you.</p><?php endif; ?>
+      </section>
     </div>
   </div>
 </form>
@@ -554,6 +676,60 @@ require __DIR__ . '/includes/head.php';
     inp.addEventListener('input', suggest);
     inp.addEventListener('blur', function(){ setTimeout(function(){ sug.style.display = 'none'; }, 150); });
   }
+})();
+</script>
+<script>
+/* Basic info helpers: slug validation + live URL preview, regenerate, reject reason, alt/caption suggestions. */
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var slug = $('f-slug'), title = $('f-title'), state = $('slugState'), url = $('slugUrl'), base = <?= json_encode($siteUrl) ?>;
+  function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); }
+  function checkSlug(){
+    if (!slug) return;
+    var v = slug.value.trim(), ok = v === '' || /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v);
+    slug.setAttribute('aria-invalid', ok ? 'false' : 'true');
+    state.textContent = v === '' ? '' : (ok ? 'Valid' : 'Use lowercase letters, numbers and single hyphens');
+    state.className = 'slug-state ' + (v === '' ? '' : (ok ? 'is-ok' : 'is-bad'));
+    url.innerHTML = esc(base) + '<b>' + esc(v || '…') + '</b>';
+  }
+  if (slug) {
+    slug.addEventListener('input', checkSlug);
+    slug.addEventListener('blur', function(){   // tidy common mistakes instead of rejecting them
+      var v = slug.value.trim().toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
+      if (v !== slug.value) { slug.value = v; checkSlug(); }
+    });
+    checkSlug();
+  }
+  var regen = $('slugRegen');
+  if (regen) regen.addEventListener('click', function(){
+    var t = title.value.trim(); if (!t) { title.focus(); return; }
+    regen.disabled = true; regen.setAttribute('aria-busy', 'true');
+    fetch('slug.php?id=<?= (int) $id ?>&fresh=1&title=' + encodeURIComponent(t), { credentials: 'same-origin' })
+      .then(function(r){ if (!r.ok) throw 0; return r.json(); })
+      .then(function(d){ if (d && d.slug) { slug.value = d.slug; checkSlug(); } })
+      .catch(function(){ state.textContent = 'Could not generate a slug. Try again.'; state.className = 'slug-state is-bad'; })
+      .then(function(){ regen.disabled = false; regen.removeAttribute('aria-busy'); });
+  });
+  // Reject needs a reason: the first click reveals the box, the second sends it.
+  var rejectBox = $('rejectBox');
+  document.querySelectorAll('button[data-wf=reject]').forEach(function(b){
+    b.addEventListener('click', function(e){
+      if (!rejectBox) return;
+      var note = $('f-review-note');
+      if (rejectBox.hidden || !note.value.trim()) { e.preventDefault(); rejectBox.hidden = false; note.required = true; note.focus(); }
+    });
+  });
+  // Image metadata suggestions: fill only empty fields, never overwrite the editor's words.
+  var sug = $('altSuggest');
+  if (sug) sug.addEventListener('click', function(){
+    var img = ($('fe_image') || {}).value || '', t = title.value.trim();
+    var file = decodeURIComponent((img.split('/').pop() || '').replace(/\.[a-z0-9]+$/i, '')).replace(/[-_]+/g, ' ').replace(/\b\d{6,}\b/g, '').trim();
+    var alt = file.split(' ').length >= 3 && /[a-z]{3}/i.test(file) ? file.charAt(0).toUpperCase() + file.slice(1) : t;
+    var a = $('f-image-alt'), c = $('f-image-caption');
+    if (a && !a.value.trim() && alt) a.value = alt.slice(0, 160);
+    if (c && !c.value.trim() && t) c.value = t.slice(0, 200);
+    sug.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>Suggestions added, please check them';
+  });
 })();
 </script>
 <?php require __DIR__ . '/includes/foot.php';

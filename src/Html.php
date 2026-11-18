@@ -5,21 +5,21 @@ declare(strict_types=1);
 namespace App;
 
 /**
- * Lightweight allow-list sanitiser for editor-supplied article HTML.
+ * Sanitiser for editor-supplied article HTML, built on HTML Purifier.
  *
- * Strips executable/dangerous tags and attributes so stored content cannot
- * inject scripts when rendered. Article authors are trusted admin users, so
- * this is defence-in-depth; for fully untrusted input use HTML Purifier.
+ * Two layers:
+ *  1. Trusted embeds. Media URLs (<oembed>), iframes from allow-listed video and
+ *     social hosts, and the platforms' official embed scripts are pulled out first,
+ *     rebuilt from scratch with a fixed attribute list, and parked behind random
+ *     placeholders. Every other iframe, script, object and embed is dropped.
+ *  2. Everything else goes through HTML Purifier with an explicit allow-list of
+ *     elements, attributes, URL schemes and CSS properties (see purifier()).
  *
- * Embeds: video/audio render as iframes; social posts render as the platforms'
- * official embeds (Instagram/TikTok/X blockquote + their embed script, Facebook
- * iframe) so the real post shows on the live site. Trusted iframes/scripts are
- * extracted into placeholders, rebuilt from scratch with a safe attribute
- * allow-list, and restored after the generic pass.
+ * clean()      is used on render (and in previews): oEmbed URLs become provider markup.
+ * forStorage() is used before saving: oEmbed stays as <oembed> so the visual editor
+ *              can load it again, and the result is still fully sanitised.
  *
- * NOTE: Instagram & Facebook embeds only render on a public HTTPS host — on
- * localhost/HTTP the platforms refuse and show their own "post unavailable"
- * box. The visible fallback <a> inside each blockquote keeps it clickable.
+ * NOTE: Instagram & Facebook embeds only render on a public HTTPS host.
  */
 final class Html
 {
@@ -43,60 +43,102 @@ final class Html
         'telegram.org/js/telegram-widget.js',
     ];
 
+    /** Elements article HTML may contain (everything else is removed, text kept). */
+    public const ALLOWED_ELEMENTS = ['p', 'br', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'b', 'em', 'i', 'u', 's',
+        'ul', 'ol', 'li', 'blockquote', 'figure', 'figcaption', 'img', 'a', 'table', 'thead', 'tbody', 'tfoot',
+        'tr', 'th', 'td', 'caption', 'hr', 'pre', 'code', 'sub', 'sup', 'div', 'span'];
+
+    /** Attributes allowed (element.attribute, * = any allowed element). */
+    public const ALLOWED_ATTRIBUTES = ['*.class', '*.id', '*.title', '*.style',
+        'a.href', 'a.target', 'a.rel', 'img.src', 'img.alt', 'img.width', 'img.height', 'img.loading', 'img.decoding',
+        'td.colspan', 'td.rowspan', 'th.colspan', 'th.rowspan', 'th.scope'];
+
+    /** style="" is reduced to these properties only (editor alignment and image size). */
+    public const ALLOWED_CSS = ['text-align', 'width', 'height'];
+
+    /** Bump when the allow-list changes so cached Purifier definitions are rebuilt. */
+    private const DEFINITION_REV = 3;
+
+    private static ?\HTMLPurifier $purifier = null;
+
     /**
-     * @param string $altFallback when given, every <img> without a real alt text gets it
-     *                            (the article title), so inline images never go out unlabelled.
+     * Sanitise for display. Always use this when echoing stored article HTML.
+     * @param string $altFallback when given, every <img> without a real alt text gets it.
      */
     public static function clean(string $html, string $altFallback = ''): string
     {
-        $kept = [];
-
-        // 0. Editor media embeds: <oembed url="…"> → provider markup
-        //    (iframe / blockquote+script) so they render on the public site.
-        $html = self::convertOembeds($html, $kept);
-
-        // 1. Pull trusted iframes/scripts out into inert placeholders so the
-        //    generic pass below cannot touch them.
-        $html = self::extractEmbeds($html, $kept);
-
-        // 2. Generic sanitisation (unchanged behaviour for everything else).
-        $prev = null;
-        // Loop until output stabilises — a single pass can re-expose overlapping patterns.
-        while ($prev !== $html) {
-            $prev = $html;
-
-            // Remove dangerous element blocks (with their content).
-            $html = preg_replace(
-                '#<(script|style|iframe|object|embed|form|input|button|svg|math)\b[^>]*>.*?</\1>#is',
-                '',
-                $html
-            ) ?? $html;
-
-            // Remove standalone/self-closing dangerous tags.
-            $html = preg_replace(
-                '#<(script|style|iframe|object|embed|input|meta|link|base)\b[^>]*/?>#i',
-                '',
-                $html
-            ) ?? $html;
-
-            // Strip inline event handlers. The attribute boundary may be whitespace, /, " or '
-            // (not just whitespace) — keep the boundary char, drop the handler+value.
-            $html = preg_replace('#([\s/"\'])on[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)#i', '$1', $html) ?? $html;
-
-            // Neutralise javascript:/vbscript:/data: URLs in href/src — quoted OR unquoted.
-            $html = preg_replace(
-                '#\b(href|src)\s*=\s*("|\')?\s*(?:javascript|vbscript|data):[^\s"\'>]*("|\')?#i',
-                '$1=$2#$3',
-                $html
-            ) ?? $html;
+        // Purifying a long story costs tens of milliseconds; cache by content hash
+        // (an edit changes the hash, so stale output is never served).
+        if (strlen($html) > 1500 && defined('APP_ROOT') && class_exists(Cache::class)) {
+            $src  = $html;
+            $html = (string) Cache::remember('html_' . sha1(self::DEFINITION_REV . "\0" . $src), 86400, static fn (): string => self::run($src, true));
+        } else {
+            $html = self::run($html, true);
         }
+        return $altFallback !== '' ? self::fillAlt($html, $altFallback) : $html;
+    }
 
-        // 2b. Structural pass: parse the HTML and keep only safe tags, attributes, URL schemes and
-        //     styles. Catches what regexes miss (entity-encoded "javascript&colon;", tabs inside the
-        //     scheme, SVG/animate tricks, full-page overlay styles...).
-        $html = self::sanitizeDom($html);
+    /** Sanitise before saving: same allow-list, but <oembed> media stays editable. */
+    public static function forStorage(string $html): string
+    {
+        return self::run($html, false);
+    }
 
-        // 3. Put the rebuilt embeds back; drop duplicate platform scripts.
+    /**
+     * What sanitising removed, for editor feedback: element names and attribute names
+     * that were present in $before and are gone from $after.
+     * @return array{tags:list<string>,attributes:list<string>}
+     */
+    public static function removed(string $before, string $after): array
+    {
+        $count = static function (string $h): array {
+            $tags = $attrs = [];
+            if (preg_match_all('#<([a-z][a-z0-9]*)\b([^>]*)>#i', $h, $m, PREG_SET_ORDER)) {
+                foreach ($m as $t) {
+                    $n = strtolower($t[1]);
+                    $tags[$n] = ($tags[$n] ?? 0) + 1;
+                    if (preg_match_all('#\s([a-z][a-z0-9:-]*)\s*(?==)#i', $t[2], $am)) {
+                        foreach ($am[1] as $a) { $a = strtolower($a); $attrs[$a] = ($attrs[$a] ?? 0) + 1; }
+                    }
+                }
+            }
+            return [$tags, $attrs];
+        };
+        [$t1, $a1] = $count($before);
+        [$t2, $a2] = $count($after);
+        $gone = static function (array $x, array $y): array {
+            $out = [];
+            foreach ($x as $k => $n) {
+                if ($n > ($y[$k] ?? 0)) { $out[] = (string) $k; }
+            }
+            return $out;
+        };
+        // oEmbed and trusted iframes are rebuilt, not lost; target/rel/url are normalised.
+        return [
+            'tags'       => array_values(array_diff($gone($t1, $t2), ['oembed', 'h1'])),
+            'attributes' => array_values(array_diff($gone($a1, $a2), ['rel', 'target', 'url'])),
+        ];
+    }
+
+    private static function run(string $html, bool $render): string
+    {
+        if (trim($html) === '') {
+            return '';
+        }
+        $kept  = [];
+        $token = bin2hex(random_bytes(6));   // placeholders cannot be forged from the content
+
+        // 0. Editor media embeds (<oembed url="…">).
+        $html = $render ? self::convertOembeds($html, $kept, $token) : self::keepOembeds($html, $kept, $token);
+
+        // 1. Trusted iframes / platform scripts → rebuilt markup behind placeholders.
+        $html = self::extractEmbeds($html, $kept, $token);
+
+        // 2. HTML Purifier with the article allow-list. h1 is reserved for the page headline.
+        $html = (string) preg_replace(['#<h1(\s|>)#i', '#</h1>#i'], ['<h2$1', '</h2>'], $html);
+        $html = self::purifier()->purify($html);
+
+        // 3. Restore embeds; drop duplicate platform scripts.
         if ($kept !== []) {
             $html = strtr($html, $kept);
             $seen = [];
@@ -112,8 +154,46 @@ final class Html
                 $html
             ) ?? $html;
         }
+        return $html;
+    }
 
-        return $altFallback !== '' ? self::fillAlt($html, $altFallback) : $html;
+    private static function purifier(): \HTMLPurifier
+    {
+        if (self::$purifier !== null) {
+            return self::$purifier;
+        }
+        if (!class_exists(\HTMLPurifier::class, false)) {
+            require_once dirname(__DIR__) . '/lib/vendor/ezyang/htmlpurifier/library/HTMLPurifier.auto.php';
+        }
+        $c = \HTMLPurifier_Config::createDefault();
+        $c->set('Core.Encoding', 'UTF-8');
+        $c->set('HTML.Doctype', 'HTML 4.01 Transitional');
+        $c->set('HTML.AllowedElements', self::ALLOWED_ELEMENTS);
+        $c->set('HTML.AllowedAttributes', self::ALLOWED_ATTRIBUTES);
+        $c->set('CSS.AllowedProperties', self::ALLOWED_CSS);
+        $c->set('URI.AllowedSchemes', ['http' => true, 'https' => true, 'mailto' => true, 'tel' => true]);
+        $c->set('Attr.AllowedFrameTargets', ['_blank']);
+        $c->set('Attr.AllowedRel', ['noopener', 'noreferrer', 'nofollow', 'sponsored', 'ugc']);
+        $c->set('Attr.EnableID', true);
+        $c->set('HTML.TargetNoopener', true);
+        $c->set('HTML.TargetNoreferrer', false);
+        $c->set('Output.Newline', "\n");
+        $cacheDir = dirname(__DIR__) . '/storage/cache/htmlpurifier';
+        if ((is_dir($cacheDir) || @mkdir($cacheDir, 0775, true)) && is_writable($cacheDir)) {
+            $c->set('Cache.SerializerPath', $cacheDir);
+        } else {
+            $c->set('Cache.DefinitionImpl', null);
+        }
+        $c->set('HTML.DefinitionID', 'ridhu-article');
+        $c->set('HTML.DefinitionRev', self::DEFINITION_REV);
+        if ($def = $c->maybeGetRawHTMLDefinition()) {
+            // HTML5 elements and image attributes HTML Purifier does not know by default.
+            $def->addElement('figure', 'Block', 'Optional: (figcaption, Flow) | (Flow, figcaption) | Flow', 'Common');
+            $def->addElement('figcaption', 'Inline', 'Flow', 'Common');
+            $def->addAttribute('img', 'loading', 'Enum#lazy,eager');
+            $def->addAttribute('img', 'decoding', 'Enum#async,sync,auto');
+        }
+        return self::$purifier = new \HTMLPurifier($c);
     }
 
     /** Gives every <img> that has no (or an empty) alt attribute the fallback text. */
@@ -127,113 +207,21 @@ final class Html
             $tag = $m[0];
             if (preg_match('#\salt\s*=\s*(?:"([^"]*)"|\'([^\']*)\')#i', $tag, $a)) {
                 if (trim(($a[1] ?? '') . ($a[2] ?? '')) !== '') {
-                    return $tag;                                   // already has a real alt
+                    return $tag;
                 }
-                $tag = (string) preg_replace('#\salt\s*=\s*(?:"[^"]*"|\'[^\']*\')#i', '', $tag, 1);   // empty alt: replace it
+                $tag = (string) preg_replace('#\salt\s*=\s*(?:"[^"]*"|\'[^\']*\')#i', '', $tag, 1);
             } elseif (preg_match('#\salt\b#i', $tag)) {
-                return $tag;                                       // unusual form: leave untouched
+                return $tag;
             }
             return (string) preg_replace('#\s*/?>$#', ' alt="' . $alt . '">', $tag, 1);
         }, $html) ?? $html;
     }
 
-    /** Elements removed together with their content. */
-    private const DROP_TAGS = ['script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'form',
-        'input', 'button', 'select', 'textarea', 'svg', 'math', 'meta', 'link', 'base', 'template', 'noscript', 'animate', 'set'];
-
-    /** CSS properties allowed in style="..." (image size/alignment and simple text styling). */
-    private const STYLE_PROPS = ['width', 'max-width', 'height', 'text-align', 'float', 'vertical-align', 'color',
-        'background-color', 'font-weight', 'font-style', 'text-decoration', 'margin', 'margin-left', 'margin-right',
-        'margin-top', 'margin-bottom', 'padding', 'border', 'border-collapse', 'list-style-type'];
-
-    private static function sanitizeDom(string $html): string
-    {
-        if (trim($html) === '' || !class_exists(\DOMDocument::class)) {
-            return $html;
-        }
-        $doc  = new \DOMDocument();
-        $prev = libxml_use_internal_errors(true);
-        $doc->loadHTML('<?xml encoding="utf-8"?><div id="__clean_root">' . $html . '</div>', LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD | LIBXML_NONET);
-        libxml_clear_errors();
-        libxml_use_internal_errors($prev);
-        $root = $doc->getElementById('__clean_root');
-        if ($root === null) {
-            return $html;
-        }
-        $xp = new \DOMXPath($doc);
-        foreach (iterator_to_array($xp->query('.//*', $root)) as $el) {
-            /** @var \DOMElement $el */
-            if (!$el->parentNode) {
-                continue;
-            }
-            if (in_array(strtolower($el->nodeName), self::DROP_TAGS, true)) {
-                $el->parentNode->removeChild($el);
-                continue;
-            }
-            foreach (iterator_to_array($el->attributes) as $attr) {
-                $name = strtolower($attr->nodeName);
-                $val  = (string) $attr->nodeValue;   // entities already decoded by the parser
-                if (str_starts_with($name, 'on') || (str_contains($name, ':') && $name !== 'xml:lang')
-                    || in_array($name, ['formaction', 'action', 'srcdoc', 'background', 'dynsrc', 'lowsrc'], true)) {
-                    $el->removeAttribute($attr->nodeName);
-                } elseif (in_array($name, ['href', 'src', 'poster', 'cite', 'data-src'], true) && !self::safeUrl($val)) {
-                    $el->removeAttribute($attr->nodeName);
-                } elseif ($name === 'srcset') {
-                    foreach (explode(',', $val) as $part) {
-                        if (!self::safeUrl(explode(' ', trim($part))[0])) {
-                            $el->removeAttribute('srcset');
-                            break;
-                        }
-                    }
-                } elseif ($name === 'style') {
-                    $css = self::safeStyle($val);
-                    $css === '' ? $el->removeAttribute('style') : $el->setAttribute('style', $css);
-                }
-            }
-        }
-        $out = '';
-        foreach (iterator_to_array($root->childNodes) as $child) {
-            $out .= $doc->saveHTML($child);
-        }
-        return $out;
-    }
-
-    /** Relative URLs, #anchors and http(s)/mailto/tel only - after removing control chars and spaces. */
-    private static function safeUrl(string $url): bool
-    {
-        $u = strtolower((string) preg_replace('/[\x00-\x20\x7f]+/', '', html_entity_decode($url, ENT_QUOTES | ENT_HTML5, 'UTF-8')));
-        if ($u === '' || in_array($u[0], ['/', '#', '?', '.'], true)) {
-            return true;
-        }
-        if (preg_match('/^([a-z][a-z0-9+.-]*):/', $u, $m)) {
-            return in_array($m[1], ['http', 'https', 'mailto', 'tel'], true);
-        }
-        return true;   // no scheme -> relative path
-    }
-
-    /** Keep only allow-listed CSS properties with plain values (no url(), expression(), etc.). */
-    private static function safeStyle(string $css): string
-    {
-        $keep = [];
-        foreach (explode(';', $css) as $decl) {
-            if (!str_contains($decl, ':')) {
-                continue;
-            }
-            [$prop, $value] = array_map('trim', explode(':', $decl, 2));
-            $prop = strtolower($prop);
-            if (in_array($prop, self::STYLE_PROPS, true) && $value !== ''
-                && !preg_match('/url\s*\(|expression|javascript|behavio|@import|[<>\\\\]/i', $value)) {
-                $keep[] = $prop . ':' . $value;
-            }
-        }
-        return implode(';', $keep);
-    }
-
     /** Stash trusted HTML behind an inert placeholder; returns the placeholder token. */
-    private static function keep(array &$kept, string $safe): string
+    private static function keep(array &$kept, string $safe, string $token): string
     {
-        // Count-based index keeps keys unique across every caller sharing $kept.
-        $key = '[[KEEPEMBED' . count($kept) . ']]';   // plain text, survives the DOM pass
+        // Random per-call token + index: unique, and cannot be typed into content in advance.
+        $key = 'KEEPEMBED' . $token . 'X' . count($kept) . 'Z';   // plain text, survives Purifier
         $kept[$key] = $safe;
         return $key;
     }
@@ -242,15 +230,28 @@ final class Html
      * Convert the editor's MediaEmbed output — <figure class="media"><oembed url="…">
      * — into real, renderable provider markup.
      */
-    private static function convertOembeds(string $html, array &$kept): string
+    private const OEMBED_RE = '#(?:<figure[^>]*\bclass\s*=\s*"[^"]*\bmedia\b[^"]*"[^>]*>\s*)?<oembed[^>]*\burl\s*=\s*"([^"]+)"[^>]*>(?:\s*</oembed>)?(?:\s*</figure>)?#i';
+
+    private static function convertOembeds(string $html, array &$kept, string $token): string
     {
-        return preg_replace_callback(
-            '#(?:<figure[^>]*\bclass\s*=\s*"[^"]*\bmedia\b[^"]*"[^>]*>\s*)?<oembed[^>]*\burl\s*=\s*"([^"]+)"[^>]*>(?:\s*</oembed>)?(?:\s*</figure>)?#i',
-            static function (array $m): string {
-                return self::buildEmbed(html_entity_decode($m[1], ENT_QUOTES));
-            },
-            $html
-        ) ?? $html;
+        return preg_replace_callback(self::OEMBED_RE, static function (array $m) use (&$kept, $token): string {
+            $embed = self::buildEmbed(html_entity_decode($m[1], ENT_QUOTES));
+            // Provider markup is generated here, but its iframes still get the strict rebuild (lazy, referrer policy).
+            $embed = (string) preg_replace_callback('#<iframe\b[^>]*>(?:\s*</iframe>)?#i', static fn (array $f): string => self::rebuildIframe($f[0]) ?? '', $embed);
+            return $embed === '' ? '' : self::keep($kept, $embed, $token);
+        }, $html) ?? $html;
+    }
+
+    /** Storage mode: keep <oembed> for the editor, rebuilt with only a validated http(s) url. */
+    private static function keepOembeds(string $html, array &$kept, string $token): string
+    {
+        return preg_replace_callback(self::OEMBED_RE, static function (array $m) use (&$kept, $token): string {
+            $url = html_entity_decode($m[1], ENT_QUOTES);
+            if (!preg_match('#^https?://[^\s<>"]+$#i', $url) || filter_var($url, FILTER_VALIDATE_URL) === false) {
+                return '';
+            }
+            return self::keep($kept, '<figure class="media"><oembed url="' . htmlspecialchars($url, ENT_QUOTES) . '"></oembed></figure>', $token);
+        }, $html) ?? $html;
     }
 
     /** Provider markup for a media URL; unknown providers degrade to a plain link. */
@@ -317,14 +318,14 @@ final class Html
      * Replace trusted <iframe>/<script> embeds with placeholders and collect
      * their safe, rebuilt-from-scratch replacements in $kept.
      */
-    private static function extractEmbeds(string $html, array &$kept): string
+    private static function extractEmbeds(string $html, array &$kept, string $token): string
     {
         // Trusted-provider iframes → rebuilt with an attribute allow-list.
         $html = preg_replace_callback(
             '#<iframe\b[^>]*>(?:\s*</iframe>)?#i',
-            static function (array $m) use (&$kept): string {
+            static function (array $m) use (&$kept, $token): string {
                 $safe = self::rebuildIframe($m[0]);
-                return $safe === null ? $m[0] : self::keep($kept, $safe); // untrusted → sanitiser strips
+                return $safe === null ? '' : self::keep($kept, $safe, $token); // untrusted iframe: dropped
             },
             $html
         ) ?? $html;
@@ -332,13 +333,13 @@ final class Html
         // Official platform embed scripts (Twitter/X, Instagram, TikTok, …).
         $html = preg_replace_callback(
             '#<script\b[^>]*\bsrc\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)[^>]*>\s*</script>#i',
-            static function (array $m) use (&$kept): string {
+            static function (array $m) use (&$kept, $token): string {
                 $src  = trim($m[1], "\"' \t");
                 $bare = strtolower((string) preg_replace('#^(https?:)?//#i', '', $src));
                 if (!in_array($bare, self::EMBED_SCRIPTS, true)) {
-                    return $m[0]; // not an allow-listed embed script — sanitiser strips it
+                    return ''; // not an allow-listed embed script: dropped
                 }
-                return self::keep($kept, '<script async src="https://' . htmlspecialchars($bare, ENT_QUOTES) . '"></script>');
+                return self::keep($kept, '<script async src="https://' . htmlspecialchars($bare, ENT_QUOTES) . '"></script>', $token);
             },
             $html
         ) ?? $html;

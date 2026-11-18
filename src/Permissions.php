@@ -34,6 +34,7 @@ final class Permissions
         'ads'         => ['Ads',          'Manage advertisements',                      ['editor']],
         'live_tv'     => ['Live TV',      'Live TV and YouTube videos',                 ['editor']],
         'pages'       => ['Pages',        'Edit About, Privacy, Terms and other pages', ['editor']],
+        'appearance'  => ['Website appearance', 'Branding, menus, homepage sections, footer, typography and theme', []],
     ];
 
     private const SETTING = 'role_permissions';

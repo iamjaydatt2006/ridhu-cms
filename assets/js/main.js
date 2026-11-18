@@ -260,4 +260,60 @@
     more.querySelector('a').addEventListener('click', function(e){ e.preventDefault(); });
   })();
 
+
+  /* Load More: progressive enhancement over the numbered pager (which stays in the
+     HTML for crawlers and no-JS readers). Fetches ?partial=1 and appends items. */
+  document.querySelectorAll('[data-load-more]').forEach(function (box) {
+    var btn = box.querySelector('button'), status = box.querySelector('.lm-status'), label = btn.querySelector('.lm-tx');
+    var feed = box.parentNode.querySelector('[data-feed]'), pager = box.parentNode.querySelector('.dyn-pager');
+    if (!feed || !window.fetch) return;
+    box.hidden = false; box.setAttribute('data-ready', '');
+    if (pager) pager.hidden = true;
+    var page = parseInt(btn.getAttribute('data-page'), 10), pages = parseInt(btn.getAttribute('data-pages'), 10), busy = false;
+    btn.addEventListener('click', function () {
+      if (busy) return;
+      busy = true; btn.setAttribute('aria-busy', 'true'); label.textContent = 'Loading…';
+      status.classList.remove('is-error'); status.textContent = '';
+      var url = new URL(btn.getAttribute('data-next'), location.href);
+      url.searchParams.set('page', String(page + 1));
+      url.searchParams.set('partial', '1');
+      fetch(url.toString(), { headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+        .then(function (html) {
+          var tpl = document.createElement('template'); tpl.innerHTML = html.trim();
+          var nodes = Array.prototype.slice.call(tpl.content.children);
+          if (!nodes.length) throw new Error('empty');
+          nodes.forEach(function (n) { feed.appendChild(n); });
+          page += 1;
+          status.textContent = nodes.length + ' more stories loaded. Page ' + page + ' of ' + pages + '.';
+          var link = nodes[0].querySelector('a[href]') || (nodes[0].matches('a[href]') ? nodes[0] : null);
+          if (link) link.focus({ preventScroll: true });
+          if (page >= pages) { box.remove(); if (pager) pager.hidden = false; return; }
+          label.textContent = 'Load more stories';
+        })
+        .catch(function () {
+          label.textContent = 'Try again';
+          status.textContent = 'Could not load more stories. Check your connection and try again.';
+          status.classList.add('is-error');
+        })
+        .then(function () { busy = false; btn.removeAttribute('aria-busy'); });
+    });
+  });
+
+  /* Reading progress bar on article pages */
+  (function () {
+    var bar = document.querySelector('.read-progress span'), body = document.querySelector('[data-article-body]');
+    if (!bar || !body) return;
+    var raf = 0;
+    function draw() {
+      raf = 0;
+      var r = body.getBoundingClientRect(), total = r.height - window.innerHeight * 0.6;
+      var p = total > 0 ? Math.min(1, Math.max(0, -r.top / total)) : 1;
+      bar.style.transform = 'scaleX(' + p.toFixed(3) + ')';
+    }
+    window.addEventListener('scroll', function () { if (!raf) raf = requestAnimationFrame(draw); }, { passive: true });
+    window.addEventListener('resize', draw);
+    draw();
+  })();
+
 })();

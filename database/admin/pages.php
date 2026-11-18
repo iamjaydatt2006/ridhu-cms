@@ -19,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($page !== null) {
         $title = trim((string) ($_POST['title'] ?? ''));
         $meta  = trim((string) ($_POST['meta_desc'] ?? ''));
-        $body  = (string) ($_POST['body'] ?? ''); // raw HTML, admin-entered (trusted)
+        $body  = App\Html::forStorage((string) ($_POST['body'] ?? '')); // sanitised before storing (and again on render)
         if ($title === '') {
             $errors[] = 'Title is required.';
         }

@@ -13,6 +13,10 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('workflow_v1') === null) {
+                self::workflowV1();
+                Settings::set('workflow_v1', date('c'));
+            }
             if (Settings::get('seo_engine_v1') === null) {
                 self::seoEngineV1();
                 Settings::set('seo_engine_v1', date('c'));
@@ -433,6 +437,74 @@ final class Upgrade
      *  - article_redirects: old slug → article, for 301s when a published URL genuinely changes;
      *  - media: content hash (duplicate uploads) and descriptive metadata.
      */
+    /**
+     * Editorial workflow + site customisation schema (idempotent; every step checks first).
+     *  - articles.status gains approved / archived / rejected; review columns
+     *  - article_events: audit trail of workflow actions
+     *  - nav_items: admin-managed header / footer menus
+     * MySQL commits DDL implicitly, so each step is written to be safely re-runnable
+     * instead of relying on a transaction. Reverse with tools/migrate-down-workflow.sql.
+     */
+    private static function workflowV1(): void
+    {
+        $type = (string) Database::scalar(
+            "SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'articles' AND COLUMN_NAME = 'status'"
+        );
+        if (!str_contains($type, "'approved'")) {
+            Database::execute("ALTER TABLE articles MODIFY status ENUM('draft','pending','approved','scheduled','published','archived','rejected','trash') NOT NULL DEFAULT 'draft'");
+        }
+        $add = [
+            'review_note'  => 'TEXT NULL',
+            'reviewed_by'  => 'BIGINT UNSIGNED NULL',
+            'reviewed_at'  => 'DATETIME NULL',
+            'submitted_at' => 'DATETIME NULL',
+        ];
+        foreach ($add as $col => $def) {
+            if (!self::hasColumn('articles', $col)) {
+                Database::execute("ALTER TABLE articles ADD COLUMN `$col` $def");
+            }
+        }
+        Database::execute(
+            "CREATE TABLE IF NOT EXISTS article_events (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                article_id BIGINT UNSIGNED NOT NULL,
+                user_id BIGINT UNSIGNED NULL,
+                action VARCHAR(32) NOT NULL,
+                from_status VARCHAR(20) NOT NULL,
+                to_status VARCHAR(20) NOT NULL,
+                note TEXT NULL,
+                created_at DATETIME NOT NULL,
+                PRIMARY KEY (id),
+                KEY idx_article_time (article_id, created_at),
+                CONSTRAINT fk_evt_article FOREIGN KEY (article_id) REFERENCES articles (id) ON DELETE CASCADE,
+                CONSTRAINT fk_evt_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        Database::execute(
+            "CREATE TABLE IF NOT EXISTS nav_items (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                menu VARCHAR(20) NOT NULL DEFAULT 'header',
+                parent_id BIGINT UNSIGNED NULL,
+                label VARCHAR(80) NOT NULL,
+                type VARCHAR(20) NOT NULL DEFAULT 'internal',
+                url VARCHAR(500) NULL,
+                category_id BIGINT UNSIGNED NULL,
+                position INT NOT NULL DEFAULT 0,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                new_tab TINYINT(1) NOT NULL DEFAULT 0,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NULL,
+                PRIMARY KEY (id),
+                KEY idx_menu_order (menu, parent_id, position, id),
+                CONSTRAINT fk_nav_parent FOREIGN KEY (parent_id) REFERENCES nav_items (id) ON DELETE CASCADE,
+                CONSTRAINT fk_nav_category FOREIGN KEY (category_id) REFERENCES categories (id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        if (!Database::scalar("SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'articles' AND INDEX_NAME = 'idx_sched'")) {
+            Database::execute('ALTER TABLE articles ADD KEY idx_sched (status, published_at, id)');
+        }
+    }
+
     private static function seoEngineV1(): void
     {
         $add = [

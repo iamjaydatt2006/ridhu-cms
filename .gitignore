@@ -52,6 +52,7 @@ DEPLOY_*.zip
 node_modules/
 vendor/
 !assets/vendor/
+!lib/vendor/
 .claude/
 .kiro/
 mobile_app/
@@ -70,3 +71,4 @@ desktop.ini
 *.swp
 *.swo
 *~
+storage/backups/

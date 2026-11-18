@@ -1,0 +1,237 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+/**
+ * Editorial workflow for articles.
+ *
+ *   draft ──submit──▶ pending ──approve──▶ approved ──publish──▶ published ──archive──▶ archived
+ *     ▲                 │  ▲                  │  └──schedule──▶ scheduled ──(time)──▶ published
+ *     │                 └──reject (reason)──▶ rejected                      │
+ *     └──────────── restore / unpublish ◀───────────────────────────────────┘
+ *
+ * Who may do what:
+ *  - anyone who can open the article: save draft, submit for review
+ *  - "verify" right (editors by default): approve, reject
+ *  - "publish" right: publish, schedule, unpublish, archive, restore
+ * Admins hold every right. Nothing is ever published without someone who holds the
+ * publish right choosing Publish or Schedule; scheduled stories go live on time through
+ * publishDue(), which runs on page requests (throttled) and from tools/cron.php.
+ */
+final class Workflow
+{
+    public const STATUSES = [
+        'draft'     => 'Draft',
+        'pending'   => 'Pending review',
+        'approved'  => 'Approved',
+        'scheduled' => 'Scheduled',
+        'published' => 'Published',
+        'archived'  => 'Archived',
+        'rejected'  => 'Rejected',
+        'trash'     => 'Trash',
+    ];
+
+    /** action => [allowed from-statuses ('*' = any), to-status, required right ('' = none), label] */
+    public const ACTIONS = [
+        'save_draft' => [['*'], 'draft', '', 'Save draft'],
+        'submit'     => [['draft', 'rejected', 'pending', 'approved'], 'pending', '', 'Submit for review'],
+        'approve'    => [['pending'], 'approved', 'verify', 'Approve'],
+        'reject'     => [['pending', 'approved', 'scheduled'], 'rejected', 'verify', 'Reject'],
+        'schedule'   => [['draft', 'pending', 'approved', 'rejected', 'scheduled'], 'scheduled', 'publish', 'Schedule'],
+        'publish'    => [['draft', 'pending', 'approved', 'rejected', 'scheduled', 'published'], 'published', 'publish', 'Publish'],
+        'unpublish'  => [['published', 'scheduled'], 'draft', 'publish', 'Unpublish'],
+        'archive'    => [['published'], 'archived', 'publish', 'Archive'],
+        'restore'    => [['archived', 'trash', 'rejected'], 'draft', 'publish', 'Restore to draft'],
+    ];
+
+    /** Actions this user may run on an article in $status. */
+    public static function allowed(string $status, bool $isOwner = true): array
+    {
+        $out = [];
+        foreach (self::ACTIONS as $action => [$from, , $right]) {
+            if (!in_array('*', $from, true) && !in_array($status, $from, true)) {
+                continue;
+            }
+            if ($right !== '' && !Auth::can($right)) {
+                continue;
+            }
+            // Contributors work on their own stories only, and cannot pull a live story back to draft.
+            if ($right === '' && !$isOwner && !Auth::can('verify')) {
+                continue;
+            }
+            if ($action === 'save_draft' && in_array($status, ['published', 'scheduled'], true) && !Auth::can('publish')) {
+                continue;
+            }
+            $out[] = $action;
+        }
+        return $out;
+    }
+
+    public static function can(string $action, string $status, bool $isOwner = true): bool
+    {
+        return in_array($action, self::allowed($status, $isOwner), true);
+    }
+
+    /**
+     * Move an article through the workflow. Validates the transition and the user's
+     * rights, writes the status and the audit event, and runs publish side effects.
+     * @param array{note?:string,published_at?:string} $ctx
+     * @return string the new status
+     * @throws \RuntimeException with a message safe to show the editor
+     */
+    public static function apply(int $id, string $action, array $ctx = []): string
+    {
+        $row = Database::selectOne('SELECT id, status, author_id, published_at FROM articles WHERE id = :id', [':id' => $id]);
+        if ($row === null) {
+            throw new \RuntimeException('Article not found.');
+        }
+        $from    = (string) $row['status'];
+        $isOwner = (int) $row['author_id'] === (int) Auth::id();
+        if (!isset(self::ACTIONS[$action])) {
+            throw new \RuntimeException('Unknown action.');
+        }
+        if (!self::can($action, $from, $isOwner)) {
+            throw new \RuntimeException('You are not allowed to ' . strtolower(self::ACTIONS[$action][3]) . ' a story that is ' . strtolower(self::STATUSES[$from] ?? $from) . '.');
+        }
+        $to   = self::ACTIONS[$action][1];
+        $note = trim(mb_substr((string) ($ctx['note'] ?? ''), 0, 2000));
+        $set  = ['status = :s'];
+        $p    = [':s' => $to, ':id' => $id];
+
+        switch ($action) {
+            case 'reject':
+                if ($note === '') {
+                    throw new \RuntimeException('Please give a reason for rejecting the story.');
+                }
+                $set[] = 'review_note = :note'; $set[] = 'reviewed_by = :rb'; $set[] = 'reviewed_at = NOW()';
+                $p[':note'] = $note; $p[':rb'] = Auth::id();
+                break;
+            case 'approve':
+                $set[] = 'review_note = NULL'; $set[] = 'reviewed_by = :rb'; $set[] = 'reviewed_at = NOW()';
+                $p[':rb'] = Auth::id();
+                break;
+            case 'submit':
+                $set[] = 'submitted_at = NOW()';
+                break;
+            case 'schedule':
+                $when = self::parseLocal((string) ($ctx['published_at'] ?? ''));
+                if ($when === null || $when <= time() + 30) {
+                    throw new \RuntimeException('Choose a publish date and time in the future to schedule the story.');
+                }
+                $set[] = 'published_at = :pa';
+                $p[':pa'] = date('Y-m-d H:i:s', $when);
+                break;
+            case 'publish':
+                // Keep the first publication time; a future date given with Publish becomes "now".
+                $set[] = 'published_at = CASE WHEN published_at IS NULL OR published_at > NOW() THEN NOW() ELSE published_at END';
+                $set[] = 'modified_at = GREATEST(COALESCE(modified_at, NOW()), COALESCE(published_at, NOW()))';
+                break;
+        }
+        Database::execute('UPDATE articles SET ' . implode(', ', $set) . ' WHERE id = :id', $p);
+        self::log($id, $action, $from, $to, $note);
+        Cache::forget('home_data_v1');
+
+        if ($to === 'published' && $from !== 'published') {
+            IndexNow::notifyArticle($id);
+            WebPush::maybeNotifyArticle($id);
+        }
+        return $to;
+    }
+
+    /** Record a workflow event (who, what, from → to, note). */
+    public static function log(int $articleId, string $action, string $from, string $to, string $note = ''): void
+    {
+        try {
+            Database::execute(
+                'INSERT INTO article_events (article_id, user_id, action, from_status, to_status, note, created_at)
+                 VALUES (:a, :u, :ac, :f, :t, :n, NOW())',
+                [':a' => $articleId, ':u' => Auth::id() ?: null, ':ac' => $action, ':f' => $from, ':t' => $to, ':n' => $note !== '' ? $note : null]
+            );
+        } catch (\Throwable) {
+            // The audit trail must never block publishing.
+        }
+    }
+
+    /** @return list<array<string,mixed>> newest first */
+    public static function history(int $articleId, int $limit = 20): array
+    {
+        return Database::select(
+            'SELECT e.action, e.from_status, e.to_status, e.note, e.created_at, u.name AS user_name
+               FROM article_events e LEFT JOIN users u ON u.id = e.user_id
+              WHERE e.article_id = :a ORDER BY e.created_at DESC, e.id DESC LIMIT ' . max(1, $limit),
+            [':a' => $articleId]
+        );
+    }
+
+    /**
+     * Publish every scheduled story whose time has come. Safe to run concurrently:
+     * each row is claimed with a conditional UPDATE, so a story is published once.
+     * @return list<int> ids published by this call
+     */
+    public static function publishDue(): array
+    {
+        $due = Database::select("SELECT id FROM articles WHERE status = 'scheduled' AND published_at <= NOW() ORDER BY published_at ASC, id ASC LIMIT 50");
+        $done = [];
+        foreach ($due as $r) {
+            $id = (int) $r['id'];
+            $n  = Database::execute(
+                "UPDATE articles SET status = 'published', modified_at = GREATEST(COALESCE(modified_at, published_at), published_at)
+                  WHERE id = :id AND status = 'scheduled' AND published_at <= NOW()",
+                [':id' => $id]
+            );
+            if ($n > 0) {
+                $done[] = $id;
+                self::log($id, 'auto_publish', 'scheduled', 'published', 'Published on schedule');
+                IndexNow::notifyArticle($id);
+                WebPush::maybeNotifyArticle($id);
+            }
+        }
+        if ($done !== []) {
+            Cache::forget('home_data_v1');
+        }
+        return $done;
+    }
+
+    /** Run publishDue() at most once a minute per server (lock file mtime), on any request. */
+    public static function tick(): void
+    {
+        $lock = APP_ROOT . '/storage/cache/schedule.tick';
+        $last = is_file($lock) ? (int) @filemtime($lock) : 0;
+        if (time() - $last < 60) {
+            return;
+        }
+        @touch($lock);
+        try {
+            self::publishDue();
+        } catch (\Throwable) {
+            // never break a page because of the scheduler
+        }
+    }
+
+    /** Parse a datetime-local value in the site timezone; null when invalid. */
+    public static function parseLocal(string $v): ?int
+    {
+        $v = trim($v);
+        if ($v === '') {
+            return null;
+        }
+        $d = \DateTime::createFromFormat('Y-m-d\TH:i:s', $v) ?: \DateTime::createFromFormat('Y-m-d\TH:i', $v) ?: \DateTime::createFromFormat('Y-m-d H:i:s', $v);
+        return $d instanceof \DateTime ? $d->getTimestamp() : null;
+    }
+
+    /** Status badge HTML for admin lists. */
+    public static function pill(string $status): string
+    {
+        $cls = match ($status) {
+            'published' => 'p-pub',
+            'pending'   => 'p-pend',
+            'approved'  => 'p-ok',
+            'scheduled' => 'p-sched',
+            'rejected'  => 'p-rej',
+            default     => 'p-draft',
+        };
+        return '<span class="pill ' . $cls . '">' . htmlspecialchars(self::STATUSES[$status] ?? ucfirst($status), ENT_QUOTES, 'UTF-8') . '</span>';
+    }
+}

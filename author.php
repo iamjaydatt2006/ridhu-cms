@@ -30,6 +30,20 @@ $desig  = (string) ($author['designation'] ?: $roleLb);
 $avatar = (string) ($author['avatar'] ?? '');
 $site   = setting('site_name', 'Blue Tick News');
 
+$pageUrl    = static fn (int $p): string => author_url($author['username']) . ($p > 1 ? '?page=' . $p : '');
+$renderRows = static function (array $items): void {
+    foreach ($items as $a): ?>
+    <a class="author-row" href="<?= e(article_url($a['slug'])) ?>">
+      <span class="author-row-img"><img loading="lazy" src="<?= e(article_image($a, '300/200')) ?>" alt=""></span>
+      <span class="author-row-body">
+        <h3><?= e($a['title']) ?></h3>
+        <?php if (!empty($a['subtitle'])): ?><p><?= e(excerpt((string) $a['subtitle'], 22)) ?></p><?php endif; ?>
+        <span class="author-row-meta"><?= e((string) ($a['category_name'] ?? '')) ?><?php if (!empty($a['published_at'])): ?> &middot; <?= e(date('M j, Y', strtotime((string) $a['published_at']))) ?><?php endif; ?></span>
+      </span>
+    </a>
+<?php endforeach;
+};
+feed_partial($page, $pages, static function () use ($renderRows, $items): void { $renderRows($items); });
 $meta = App\Seo::forAuthor($author, array_map(static fn (array $a): string => article_url((string) $a['slug']), $items), $page, $pages, $total);
 
 require __DIR__ . '/includes/partials/header.php';
@@ -62,20 +76,12 @@ require __DIR__ . '/includes/partials/header.php';
   <?php if ($items === []): ?>
     <div class="dyn-empty"><h2>No articles yet</h2><p><?= e($author['name']) ?> hasn't published any articles yet.</p></div>
   <?php else: ?>
-  <div class="author-list">
-    <?php foreach ($items as $a): ?>
-    <a class="author-row" href="<?= e(article_url($a['slug'])) ?>">
-      <span class="author-row-img"><img loading="lazy" src="<?= e(article_image($a, '300/200')) ?>" alt=""></span>
-      <span class="author-row-body">
-        <h3><?= e($a['title']) ?></h3>
-        <?php if (!empty($a['subtitle'])): ?><p><?= e(excerpt((string) $a['subtitle'], 22)) ?></p><?php endif; ?>
-        <span class="author-row-meta"><?= e((string) ($a['category_name'] ?? '')) ?><?php if (!empty($a['published_at'])): ?> &middot; <?= e(date('M j, Y', strtotime((string) $a['published_at']))) ?><?php endif; ?></span>
-      </span>
-    </a>
-    <?php endforeach; ?>
+  <div class="author-list" data-feed>
+    <?php $renderRows($items); ?>
   </div>
 
-  <?= pager($page, $pages, static fn (int $p): string => author_url($author['username']) . ($p > 1 ? '?page=' . $p : '')) ?>
+  <?= load_more($page, $pages, $pageUrl) ?>
+  <?= pager($page, $pages, $pageUrl) ?>
   <?php endif; ?>
 </div>
 <?php require __DIR__ . '/includes/partials/footer.php';

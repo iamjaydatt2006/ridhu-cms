@@ -72,6 +72,7 @@ require APP_ROOT . '/includes/helpers.php';
 /* ---- 5. Database -------------------------------------------------------- */
 App\Database::connect($config['db']);
 App\Upgrade::run();
+App\Workflow::tick();   // publish scheduled stories that are due (at most once a minute)
 
 /* ---- 6. Hardened session ------------------------------------------------ */
 if (session_status() !== PHP_SESSION_ACTIVE && !defined('NO_SESSION')) {   // the app API (api/index.php) is stateless

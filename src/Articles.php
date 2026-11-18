@@ -33,15 +33,36 @@ final class Articles
     {
         return Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .
-            " ORDER BY a.published_at DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset)
+            " ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset)
         );
+    }
+
+    /**
+     * Previous (older) and next (newer) published stories relative to one article,
+     * ordered by publish time with id as the tie-breaker so the chain is stable.
+     * @return array{prev:?array,next:?array}
+     */
+    public static function adjacent(int $id, string $publishedAt): array
+    {
+        $cols = 'SELECT a.id, a.title, a.slug, a.featured_image, a.published_at, c.name AS category_name ';
+        $prev = Database::selectOne(
+            $cols . self::from() . ' AND (a.published_at < :p1 OR (a.published_at = :p2 AND a.id < :id1)) AND a.id <> :id2
+              ORDER BY a.published_at DESC, a.id DESC LIMIT 1',
+            [':p1' => $publishedAt, ':p2' => $publishedAt, ':id1' => $id, ':id2' => $id]
+        );
+        $next = Database::selectOne(
+            $cols . self::from() . ' AND (a.published_at > :p1 OR (a.published_at = :p2 AND a.id > :id1)) AND a.id <> :id2
+              ORDER BY a.published_at ASC, a.id ASC LIMIT 1',
+            [':p1' => $publishedAt, ':p2' => $publishedAt, ':id1' => $id, ':id2' => $id]
+        );
+        return ['prev' => $prev, 'next' => $next];
     }
 
     public static function featured(int $limit = 5): array
     {
         return Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .
-            " AND a.is_featured = 1 ORDER BY a.published_at DESC LIMIT " . max(0, $limit)
+            " AND a.is_featured = 1 ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit)
         );
     }
 
@@ -49,7 +70,7 @@ final class Articles
     {
         return Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .
-            " AND a.is_trending = 1 ORDER BY a.published_at DESC LIMIT " . max(0, $limit)
+            " AND a.is_trending = 1 ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit)
         );
     }
 
@@ -57,7 +78,7 @@ final class Articles
     {
         return Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .   // full card: the app API shows these as cards
-            " AND a.is_breaking = 1 ORDER BY a.published_at DESC LIMIT " . max(0, $limit)
+            " AND a.is_breaking = 1 ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit)
         );
     }
 
@@ -67,14 +88,14 @@ final class Articles
         $rows = Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .
             " AND a.published_at > (NOW() - INTERVAL 7 DAY)
-              ORDER BY a.views DESC, a.published_at DESC LIMIT " . max(0, $limit)
+              ORDER BY a.views DESC, a.published_at DESC, a.id DESC LIMIT " . max(0, $limit)
         );
         // Degrade gracefully: nothing published in the last 7 days → fall back to all-time most-viewed,
         // so the "Most Read" widget never silently vanishes on article/category pages.
         if ($rows === []) {
             $rows = Database::select(
                 "SELECT " . self::CARD_COLS . " " . self::from() .
-                " ORDER BY a.views DESC, a.published_at DESC LIMIT " . max(0, $limit)
+                " ORDER BY a.views DESC, a.published_at DESC, a.id DESC LIMIT " . max(0, $limit)
             );
         }
         return $rows;
@@ -84,7 +105,7 @@ final class Articles
     {
         return Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .
-            " AND a.type = :type ORDER BY a.published_at DESC LIMIT " . max(0, $limit),
+            " AND a.type = :type ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit),
             [':type' => $type]
         );
     }
@@ -100,14 +121,14 @@ final class Articles
                 "SELECT " . self::CARD_COLS . " " . self::from() .
                 " AND (a.category_id = :cid
                        OR a.id IN (SELECT article_id FROM article_category WHERE category_id = :cid2))
-                  ORDER BY a.published_at DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
+                  ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
                 [':cid' => $categoryId, ':cid2' => $categoryId]
             );
         }
         return Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .
             " AND " . self::inCategoryTree() . "
-              ORDER BY a.published_at DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
+              ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
             self::categoryTreeParams($categoryId)
         );
     }
@@ -131,7 +152,7 @@ final class Articles
     {
         return Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .
-            " AND a.author_id = :aid ORDER BY a.published_at DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
+            " AND a.author_id = :aid ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
             [':aid' => $authorId]
         );
     }
@@ -199,6 +220,32 @@ final class Articles
     }
 
     /** Like findBySlug but ANY status — for authenticated editor preview only. */
+    /**
+     * An unsaved version of a story for the editor's Preview: stored fields from $base
+     * (or none, for a new story) overlaid with the form values, plus the category and
+     * author display columns. Content is sanitised on render like any other story.
+     */
+    public static function previewRecord(array $form, ?array $base): array
+    {
+        $rec = $base ?? ['id' => 0, 'slug' => 'preview', 'status' => 'draft', 'views' => 0, 'likes' => 0, 'shares' => 0,
+            'comment_count' => 0, 'created_at' => date('Y-m-d H:i:s'), 'modified_at' => null, 'published_at' => null];
+        foreach (['title', 'subtitle', 'content', 'featured_image', 'image_caption', 'image_alt', 'image_credit', 'meta_keywords',
+                  'type', 'video_url', 'source', 'meta_title', 'meta_desc', 'category_id', 'author_id'] as $k) {
+            if (array_key_exists($k, $form)) {
+                $rec[$k] = $form[$k];
+            }
+        }
+        $rec['reading_time'] = max(1, (int) ceil(text_word_count((string) ($rec['content'] ?? '')) / 200));
+        $extra = Database::selectOne(
+            'SELECT c.name AS category_name, c.slug AS category_slug, c.color AS category_color,
+                    u.name AS author_name, u.avatar AS author_avatar, u.username AS author_username,
+                    u.designation AS author_designation, u.bio AS author_bio
+               FROM categories c, users u WHERE c.id = :c AND u.id = :u',
+            [':c' => (int) ($rec['category_id'] ?? 0), ':u' => (int) ($rec['author_id'] ?? 0)]
+        );
+        return array_merge($rec, $extra ?? []);
+    }
+
     public static function findBySlugAnyStatus(string $slug): ?array
     {
         return Database::selectOne(
@@ -264,7 +311,7 @@ final class Articles
         return Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .
             " AND a.category_id = :cid AND a.id <> :ex
-              ORDER BY a.published_at DESC LIMIT " . max(0, $limit),
+              ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit),
             [':cid' => $categoryId, ':ex' => $excludeId]
         );
     }
@@ -279,7 +326,7 @@ final class Articles
         return Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .
             " AND MATCH(a.title, a.subtitle, a.content) AGAINST(:q IN NATURAL LANGUAGE MODE)
-              ORDER BY a.published_at DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
+              ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
             [':q' => $query]
         );
     }
@@ -290,7 +337,7 @@ final class Articles
         return Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .
             " AND a.id IN (SELECT article_id FROM article_tag WHERE tag_id = :t)
-              ORDER BY a.published_at DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
+              ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
             [':t' => $tagId]
         );
     }
@@ -368,7 +415,7 @@ final class Articles
                JOIN categories c ON c.id = a.category_id
                JOIN users u      ON u.id = a.author_id
               {$where}
-              ORDER BY {$col} {$dir}
+              ORDER BY {$col} {$dir}, a.id {$dir}
               LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
             $params
         );
@@ -391,7 +438,7 @@ final class Articles
         }
         if ($q !== '') {
             $where .= ' AND a.title LIKE :q';
-            $params[':q'] = '%' . $q . '%';
+            $params[':q'] = '%' . addcslashes($q, '%_\\') . '%';
         }
         if ($authorId > 0) {
             $where .= ' AND a.author_id = :auth';

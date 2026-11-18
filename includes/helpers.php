@@ -180,6 +180,11 @@ function icon(string $name, string $class = '', string $label = ''): string
         'close' => ['0 0 384 512', 'M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z'],
         'chevron-right' => ['0 0 320 512', 'M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256 73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z'],
         'chevron-left' => ['0 0 320 512', 'M9.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l192 192c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256 246.6 86.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-192 192z'],
+        'angles-left' => ['0 0 512 512', 'M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160zm352-160l-160 160c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L301.3 256 438.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0z'],
+        'angles-right' => ['0 0 512 512', 'M470.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-160-160c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L402.7 256 265.4 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l160-160zm-352 160l160-160c12.5-12.5 12.5-32.8 0-45.3l-160-160c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L210.7 256 73.4 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0z'],
+        'user-pen' => ['0 0 640 512', 'M224 256A128 128 0 1 0 224 0a128 128 0 1 0 0 256zm-45.7 48C79.8 304 0 383.8 0 482.3C0 498.7 13.3 512 29.7 512l293.1 0c-3.1-8.8-3.7-18.4-1.4-27.8l15-60.1c2.8-11.3 8.6-21.5 16.8-29.7l40.3-40.3c-32.1-31-75.7-50.1-123.9-50.1l-91.4 0zm435.5-68.3c-15.6-15.6-40.9-15.6-56.6 0l-29.4 29.4 71 71 29.4-29.4c15.6-15.6 15.6-40.9 0-56.6l-14.4-14.4zM375.9 417c-4.1 4.1-7 9.2-8.4 14.9l-15 60.1c-1.4 5.5 .2 11.2 4.2 15.2s9.7 5.6 15.2 4.2l60.1-15c5.6-1.4 10.8-4.3 14.9-8.4L576.1 358.7l-71-71L375.9 417z'],
+        'calendar-check' => ['0 0 448 512', 'M128 0c17.7 0 32 14.3 32 32l0 32 128 0 0-32c0-17.7 14.3-32 32-32s32 14.3 32 32l0 32 48 0c26.5 0 48 21.5 48 48l0 48L0 160l0-48C0 85.5 21.5 64 48 64l48 0 0-32c0-17.7 14.3-32 32-32zM0 192l448 0 0 272c0 26.5-21.5 48-48 48L48 512c-26.5 0-48-21.5-48-48L0 192zM329 305c9.4-9.4 9.4-24.6 0-33.9s-24.6-9.4-33.9 0l-95 95-47-47c-9.4-9.4-24.6-9.4-33.9 0s-9.4 24.6 0 33.9l64 64c9.4 9.4 24.6 9.4 33.9 0L329 305z'],
+        'pen-to-square' => ['0 0 512 512', 'M471.6 21.7c-21.9-21.9-57.3-21.9-79.2 0L362.3 51.7l97.9 97.9 30.1-30.1c21.9-21.9 21.9-57.3 0-79.2L471.6 21.7zm-299.2 220c-6.1 6.1-10.8 13.6-13.5 21.9l-29.6 88.8c-2.9 8.6-.6 18.1 5.8 24.6s15.9 8.7 24.6 5.8l88.8-29.6c8.2-2.7 15.7-7.4 21.9-13.5L437.7 172.3 339.7 74.3 172.4 241.7zM96 64C43 64 0 107 0 160L0 416c0 53 43 96 96 96l256 0c53 0 96-43 96-96l0-96c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 96c0 17.7-14.3 32-32 32L96 448c-17.7 0-32-14.3-32-32l0-256c0-17.7 14.3-32 32-32l96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L96 64z'],
         'chevron-down' => ['0 0 512 512', 'M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z'],
         'chevron-up' => ['0 0 512 512', 'M233.4 105.4c12.5-12.5 32.8-12.5 45.3 0l192 192c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L256 173.3 86.6 342.6c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3l192-192z'],
         'arrow-right' => ['0 0 448 512', 'M438.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-160-160c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L338.8 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l306.7 0L233.4 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l160-160z'],
@@ -224,31 +229,163 @@ function icon(string $name, string $class = '', string $label = ''): string
  * Numbered pager (category, tag, search, author and admin lists).
  * $url maps a page number to its href (page 1 should be the clean URL).
  */
-function pager(int $page, int $pages, callable $url): string
+function pager(int $page, int $pages, callable $url, string $label = 'Pagination'): string
 {
     if ($pages <= 1) {
         return '';
     }
-    $h = '<nav class="dyn-pager" aria-label="Pagination">';
-    $h .= $page > 1
-        ? '<a class="pg-step" href="' . e($url($page - 1)) . '" rel="prev">' . icon('chevron-left') . '<span>Previous</span></a>'
-        : '<span class="pg-step disabled" aria-disabled="true">' . icon('chevron-left') . '<span>Previous</span></span>';
-    for ($p = 1; $p <= $pages; $p++) {
-        $h .= $p === $page
-            ? '<span class="cur" aria-current="page">' . $p . '</span>'
-            : '<a href="' . e($url($p)) . '" aria-label="Page ' . $p . '">' . $p . '</a>';
+    $page = max(1, min($page, $pages));
+    $btn  = static function (int $p, string $cls, string $inner, string $aria, bool $on, string $rel = '') use ($url): string {
+        if (!$on) {
+            return '<span class="pg-btn ' . $cls . ' is-disabled" aria-disabled="true">' . $inner . '</span>';
+        }
+        return '<a class="pg-btn ' . $cls . '" href="' . e($url($p)) . '" aria-label="' . e($aria) . '"'
+            . ($rel !== '' ? ' rel="' . $rel . '"' : '') . '>' . $inner . '</a>';
+    };
+    $h  = '<nav class="dyn-pager" aria-label="' . e($label) . '">';
+    $h .= $btn(1, 'pg-edge', icon('angles-left'), 'First page', $page > 1);
+    $h .= $btn($page - 1, 'pg-step', icon('chevron-left') . '<span class="pg-tx">Previous</span>', 'Previous page', $page > 1, 'prev');
+
+    // Window: first, last, current ±1 (±2 near the ends), with ellipsis gaps.
+    $show = [1, $pages];
+    for ($p = $page - 1; $p <= $page + 1; $p++) {
+        $show[] = $p;
     }
-    $h .= $page < $pages
-        ? '<a class="pg-step" href="' . e($url($page + 1)) . '" rel="next"><span>Next</span>' . icon('chevron-right') . '</a>'
-        : '<span class="pg-step disabled" aria-disabled="true"><span>Next</span>' . icon('chevron-right') . '</span>';
+    if ($page <= 3) { $show = array_merge($show, [2, 3, 4]); }
+    if ($page >= $pages - 2) { $show = array_merge($show, [$pages - 3, $pages - 2, $pages - 1]); }
+    $show = array_values(array_unique(array_filter($show, static fn (int $p): bool => $p >= 1 && $p <= $pages)));
+    sort($show);
+    $prev = 0;
+    foreach ($show as $p) {
+        if ($prev && $p - $prev > 1) {
+            $h .= $p - $prev === 2
+                ? '<a class="pg-btn pg-num" href="' . e($url($prev + 1)) . '" aria-label="Page ' . ($prev + 1) . '">' . ($prev + 1) . '</a>'
+                : '<span class="pg-gap" aria-hidden="true">&hellip;</span>';
+        }
+        $h .= $p === $page
+            ? '<span class="pg-btn pg-num is-current" aria-current="page"><span class="sr-only">Page </span>' . $p . '</span>'
+            : '<a class="pg-btn pg-num" href="' . e($url($p)) . '" aria-label="Page ' . $p . '">' . $p . '</a>';
+        $prev = $p;
+    }
+
+    $h .= $btn($page + 1, 'pg-step', '<span class="pg-tx">Next</span>' . icon('chevron-right'), 'Next page', $page < $pages, 'next');
+    $h .= $btn($pages, 'pg-edge', icon('angles-right'), 'Last page', $page < $pages);
     return $h . '</nav>';
 }
 
-/** Render a numbered admin list pager (reuses the .dyn-pager styling). $base e.g. 'reporters.php'. */
+/**
+ * Validate paging input and compute the window for a server-side list.
+ * $perPage is taken from ?per_page only when it is one of $allowed.
+ * @param list<int> $allowed
+ * @return array{page:int,pages:int,per_page:int,offset:int,total:int,from:int,to:int}
+ */
+function paginate(int $total, int $perPage, array $allowed = [], string $param = 'page'): array
+{
+    $req = filter_var($_GET['per_page'] ?? null, FILTER_VALIDATE_INT);
+    if ($allowed !== [] && $req !== false && in_array($req, $allowed, true)) {
+        $perPage = (int) $req;
+    }
+    $perPage = max(1, min($perPage, 200));
+    $pages   = max(1, (int) ceil(max(0, $total) / $perPage));
+    $page    = filter_var($_GET[$param] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $page    = min($page === false ? 1 : (int) $page, $pages);
+    $offset  = ($page - 1) * $perPage;
+    return [
+        'page' => $page, 'pages' => $pages, 'per_page' => $perPage, 'offset' => $offset, 'total' => max(0, $total),
+        'from' => $total > 0 ? $offset + 1 : 0, 'to' => min($total, $offset + $perPage),
+    ];
+}
+
+/**
+ * Build a URL that keeps the current query string (search, filters, sort) and
+ * applies $changes; null values are removed. Page 1 is dropped for a clean URL.
+ * @param array<string, scalar|null> $changes
+ */
+function query_url(string $base, array $changes = []): string
+{
+    $q = $_GET;
+    unset($q['partial']);
+    foreach ($changes as $k => $v) {
+        if ($v === null || $v === '') { unset($q[$k]); } else { $q[$k] = $v; }
+    }
+    if (isset($q['page']) && (int) $q['page'] <= 1) {
+        unset($q['page']);
+    }
+    $q = array_filter($q, static fn ($v): bool => is_scalar($v) && $v !== '');
+    return $base . ($q !== [] ? (str_contains($base, '?') ? '&' : '?') . http_build_query($q) : '');
+}
+
+/** Numbered admin pager that keeps the current filters. $base e.g. 'reporters.php'. */
 function admin_pager(int $page, int $pages, string $base): string
 {
-    $sep = str_contains($base, '?') ? '&' : '?';
-    return pager($page, $pages, static fn (int $p): string => $base . $sep . 'page=' . $p);
+    return pager($page, $pages, static fn (int $p): string => query_url($base, ['page' => $p]));
+}
+
+/**
+ * Admin list footer: summary, page-size selector and numbered pager. Filters,
+ * search and sort in the current query string are preserved.
+ * @param list<int> $sizes
+ */
+function admin_pager_bar(array $pg, string $base, string $noun = 'items', array $sizes = [10, 20, 50, 100]): string
+{
+    if ($pg['total'] === 0) {
+        return '';
+    }
+    $hidden = '';
+    foreach ($_GET as $k => $v) {
+        if (in_array($k, ['page', 'per_page', 'partial'], true) || !is_scalar($v) || $v === '') { continue; }
+        $hidden .= '<input type="hidden" name="' . e((string) $k) . '" value="' . e((string) $v) . '">';
+    }
+    $opts = '';
+    foreach ($sizes as $n) {
+        $opts .= '<option value="' . $n . '"' . ($n === $pg['per_page'] ? ' selected' : '') . '>' . $n . '</option>';
+    }
+    $form = '<form method="get" action="' . e($base) . '" class="pg-size" data-autosubmit>' . $hidden
+        . '<label for="pgSize">Rows</label><select id="pgSize" name="per_page">' . $opts . '</select>'
+        . '<noscript><button type="submit" class="btn sm ghost">Apply</button></noscript></form>';
+    return '<div class="pg-bar">' . pager_summary($pg, $noun) . $form . admin_pager($pg['page'], $pg['pages'], $base) . '</div>';
+}
+
+/**
+ * Answer a Load More request (?partial=1) with just the list items and stop.
+ * Normal page loads fall through. The partial is never indexed or shared-cached.
+ */
+function feed_partial(int $page, int $pages, callable $render): void
+{
+    if (($_GET['partial'] ?? '') !== '1') {
+        return;
+    }
+    header('Content-Type: text/html; charset=utf-8');
+    header('X-Robots-Tag: noindex, nofollow');
+    header('Cache-Control: private, max-age=60');
+    header('Vary: X-Requested-With');
+    header('X-Page: ' . $page);
+    header('X-Pages: ' . $pages);
+    $render();
+    exit;
+}
+
+/** "Showing 21–40 of 312" summary for a paginate() result. */
+function pager_summary(array $pg, string $noun = 'items'): string
+{
+    if ($pg['total'] === 0) {
+        return '';
+    }
+    return '<p class="pg-summary" aria-live="polite">Showing ' . number_format($pg['from']) . '&ndash;' . number_format($pg['to'])
+        . ' of ' . number_format($pg['total']) . ' ' . e($noun) . '</p>';
+}
+
+/**
+ * Load More button for public lists: progressive enhancement over the numbered pager.
+ * JS fetches $nextUrl with partial=1 and appends the returned cards to [data-feed].
+ */
+function load_more(int $page, int $pages, callable $url): string
+{
+    if ($page >= $pages) {
+        return '';
+    }
+    return '<div class="load-more" data-load-more hidden><button type="button" class="btn-more" data-next="' . e($url($page + 1)) . '" data-page="' . $page . '" data-pages="' . $pages . '">'
+        . '<span class="lm-tx">Load more stories</span></button><p class="lm-status sr-only" role="status" aria-live="polite"></p></div>';
 }
 
 /** Darken (factor<1) or lighten (factor>1) a #hex colour; returns #rrggbb. */
@@ -1156,4 +1293,47 @@ function google_tag_html(): string
     }
     return $out . "</script>
 ";
+}
+
+/**
+ * Review queue actions (All News + Verify News): approve, approve & publish, reject with a note.
+ * Returns the flash message. All checks happen in App\Workflow::apply().
+ */
+function admin_review_action(int $id, string $action, string $note = ''): string
+{
+    if ($id <= 0) {
+        return 'Story not found.';
+    }
+    try {
+        switch ($action) {
+            case 'approve':
+                App\Workflow::apply($id, 'approve');
+                return 'Approved. Schedule or publish it from the editor.';
+            case 'approve_publish':
+                App\Workflow::apply($id, 'approve');
+                App\Workflow::apply($id, 'publish');
+                return 'Approved and published.';
+            case 'reject':
+                App\Workflow::apply($id, 'reject', ['note' => $note]);
+                return 'Returned to the writer with your note.';
+        }
+    } catch (RuntimeException $e) {
+        return $e->getMessage();
+    }
+    return 'Unknown action.';
+}
+
+/** Approve / approve & publish / reject (asks for a reason) buttons for one pending story. */
+function review_buttons(int $id, string $field = 'action'): string
+{
+    $f = static fn (string $value, string $cls, string $icon, string $label, string $extra = ''): string =>
+        '<form method="post" style="display:inline">' . csrf_field() . '<input type="hidden" name="id" value="' . $id . '">'
+        . ($value === 'reject' ? '<input type="hidden" name="note" value="">' : '')
+        . '<button type="submit" name="' . e($field) . '" value="' . $value . '" class="' . $cls . '" title="' . e($label) . '" aria-label="' . e($label) . '"' . $extra . '>'
+        . '<i class="fa-solid ' . $icon . '" aria-hidden="true"></i></button></form>';
+    $out = $f('approve', 'ok', 'fa-check', 'Approve');
+    if (App\Auth::can('publish')) {
+        $out .= $f('approve_publish', 'ok', 'fa-globe', 'Approve and publish now', ' data-confirm="Approve and publish this story now?"');
+    }
+    return $out . $f('reject', 'del', 'fa-xmark', 'Reject with a reason', ' data-prompt="Why are you rejecting this story? The writer will see this note." data-prompt-field="note"');
 }

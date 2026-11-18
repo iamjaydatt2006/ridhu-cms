@@ -48,7 +48,7 @@ ErrorDocument 404 /404.php
 
   # --- Never serve hidden folders (.git …) or internal code/data folders ---
   RewriteRule (^|/)\.(?!well-known/) - [F,L]
-  RewriteRule ^(src|includes|database|config|storage)(/|$) - [F,L]
+  RewriteRule ^(src|includes|database|config|storage|lib|tools|composer\.(json|lock))(/|$) - [F,L]
   RewriteRule ^(_diag\.php|ok\.txt|lcj|.*\.sql)$ - [F,L]
 
   # IndexNow key file: /{key}.txt (answered only when it matches the saved key — see indexnow-key.php)

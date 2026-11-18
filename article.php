@@ -9,16 +9,21 @@ use App\Articles;
 $slug = trim((string) ($_GET['slug'] ?? ''));
 $article = $slug !== '' ? Articles::findBySlug($slug) : null;
 
-// Logged-in editors/authors may preview an unpublished article via ?preview=1.
+// Logged-in editors/authors may preview an unpublished article via ?preview=1, or the
+// editor's unsaved version via ?preview={token} (form data kept in the session by article-edit.php).
 $isPreview = false;
-if ($article === null && $slug !== '' && isset($_GET['preview']) && App\Auth::check()) {
-    $maybe = Articles::findBySlugAnyStatus($slug);
-    if ($maybe !== null) {
-        $role = (string) (App\Auth::user()['role'] ?? '');
-        if (in_array($role, ['admin', 'editor'], true) || (int) $maybe['author_id'] === (int) App\Auth::id()) {
-            $article   = $maybe;
-            $isPreview = true;
-        }
+if ($slug !== '' && isset($_GET['preview']) && App\Auth::check()) {
+    $tok     = (string) $_GET['preview'];
+    $draft   = preg_match('/^[a-f0-9]{24}$/', $tok) ? ($_SESSION['_preview'][$tok] ?? null) : null;
+    $maybe   = Articles::findBySlugAnyStatus($slug);
+    $canSee  = static fn (?array $a): bool => App\Auth::can('verify') || in_array((string) (App\Auth::user()['role'] ?? ''), ['admin', 'editor'], true)
+        || ($a !== null && (int) ($a['author_id'] ?? 0) === (int) App\Auth::id());
+    if (is_array($draft) && (int) ($draft['_id'] ?? 0) === (int) ($maybe['id'] ?? 0) && $canSee($maybe ?? ['author_id' => $draft['author_id'] ?? 0])) {
+        $article   = Articles::previewRecord($draft, $maybe);
+        $isPreview = true;
+    } elseif ($article === null && $maybe !== null && $canSee($maybe)) {
+        $article   = $maybe;
+        $isPreview = true;
     }
 }
 
@@ -108,6 +113,8 @@ if (!$isPreview) {
 }
 
 $related      = Articles::relatedSmart($articleId, (int) $article['category_id'], 7);
+$adjacent     = $isPreview || empty($article['published_at']) ? ['prev' => null, 'next' => null] : Articles::adjacent($articleId, (string) $article['published_at']);
+$sideLatest   = array_values(array_filter(Articles::latest(6), static fn (array $a): bool => (int) $a['id'] !== $articleId));
 $sideMostRead = Articles::mostRead(6);
 $sideVids     = Articles::byType('video', 4);
 
@@ -124,40 +131,51 @@ require __DIR__ . '/includes/partials/header.php';
 ?>
 <?php if ($isPreview): ?>
 <div class="notice notice--warn notice--bar" role="status">
-  Preview &mdash; this article is in <strong><?= e((string) $article['status']) ?></strong> status and is not visible to the public. <a href="<?= e(base_url('admin/article-edit.php?id=' . (int) $article['id'])) ?>">Edit</a>
+  Preview &mdash; <?= isset($draft) && is_array($draft) ? 'unsaved changes, ' : '' ?>status <strong><?= e(App\Workflow::STATUSES[(string) $article['status']] ?? (string) $article['status']) ?></strong>. Only signed-in editors can see this page.<?php if ((int) $article['id'] > 0): ?> <a href="<?= e(base_url('admin/article-edit.php?id=' . (int) $article['id'])) ?>">Back to editor</a><?php endif; ?>
 </div>
 <?php endif; ?>
+<div class="read-progress" aria-hidden="true"><span></span></div>
 <div class="wrap dyn">
+  <?php if ($adTop = ad_slot('article_top', '970x90')): ?><div class="tp-ad"><div class="lbl">Advertisement</div><?= $adTop ?></div><?php endif; ?>
   <div class="dyn-layout">
     <article class="dyn-article">
       <?= breadcrumb_html($meta['breadcrumbs']) ?>
 
-      <div class="dyn-tags">
-        <?php foreach ($articleCategories as $ac): ?>
-        <a class="dyn-tag" href="<?= e(category_url((string) $ac['slug'])) ?>"><?= e((string) $ac['name']) ?></a>
-        <?php endforeach; ?>
-      </div>
-      <h1><?= e($article['title']) ?></h1>
-      <?php if (!empty($article['subtitle'])): ?><p class="lede"><?= e($article['subtitle']) ?></p><?php endif; ?>
+      <header class="art-head">
+        <div class="dyn-tags">
+          <?php foreach ($articleCategories as $ac): ?>
+          <a class="dyn-tag" href="<?= e(category_url((string) $ac['slug'])) ?>"><?= e((string) $ac['name']) ?></a>
+          <?php endforeach; ?>
+        </div>
+        <h1><?= e($article['title']) ?></h1>
+        <?php if (!empty($article['subtitle'])): ?><p class="lede"><?= e($article['subtitle']) ?></p><?php endif; ?>
 
-      <?php
-        $bylineAuthorUrl = !empty($article['author_username']) ? author_url((string) $article['author_username']) : '';
-        // Byline always credits this site, never an external wire/outlet name stored in the article's source field.
-        $bylineSource    = (string) setting('site_name', 'Blue Tick News');
-        $pubIso          = (string) ($meta['article']['published'] ?? '');
-        $modIso          = (string) ($meta['article']['modified'] ?? '');
-        $showUpdated     = $pubIso !== '' && $modIso !== '' && strtotime($modIso) - strtotime($pubIso) > 600;   // edited after publishing
-      ?>
-      <div class="dyn-byline">
-        <p class="dyn-byline-pub">
-          <span class="lbl">Author:</span>
-          <?php if ($bylineAuthorUrl !== ''): ?><a class="auth" href="<?= e($bylineAuthorUrl) ?>"><?= e($article['author_name']) ?></a><?php else: ?><span class="auth"><?= e($article['author_name']) ?></span><?php endif; ?><span class="src">, <?= e($bylineSource) ?></span>
-        </p>
-        <?php if ($pubIso !== ''): ?>
-        <p class="dyn-byline-upd"><span class="lbl">Published:</span> <time datetime="<?= e($pubIso) ?>"><?= e(date('F j, Y, H:i', strtotime($pubIso))) ?> IST</time>
-          <?php if ($showUpdated): ?><span class="lbl"> · Updated:</span> <time datetime="<?= e($modIso) ?>"><?= e(date('F j, Y, H:i', strtotime($modIso))) ?> IST</time><?php endif; ?></p>
-        <?php endif; ?>
-      </div>
+        <?php
+          $bylineAuthorUrl = !empty($article['author_username']) ? author_url((string) $article['author_username']) : '';
+          $pubIso          = (string) ($meta['article']['published'] ?? '');
+          $modIso          = (string) ($meta['article']['modified'] ?? '');
+          $showUpdated     = $pubIso !== '' && $modIso !== '' && strtotime($modIso) - strtotime($pubIso) > 600;   // edited after publishing
+          $readMins        = max(1, (int) ($article['reading_time'] ?? 0) ?: (int) ceil(text_word_count((string) $article['content']) / 200));
+          $tz              = date('T');
+          $bylineAv        = !empty($article['author_avatar'])
+              ? '<img src="' . e((string) $article['author_avatar']) . '" alt="" width="40" height="40" loading="lazy">'
+              : '<span>' . e(mb_strtoupper(mb_substr((string) $article['author_name'], 0, 1))) . '</span>';
+        ?>
+        <div class="art-meta">
+          <div class="art-by">
+            <span class="art-av" aria-hidden="true"><?= $bylineAv ?></span>
+            <div class="art-by-tx">
+              <p class="art-author">By <?php if ($bylineAuthorUrl !== ''): ?><a rel="author" href="<?= e($bylineAuthorUrl) ?>"><?= e($article['author_name']) ?></a><?php else: ?><span><?= e($article['author_name']) ?></span><?php endif; ?><?php if (!empty($article['author_designation'])): ?><span class="art-desig">, <?= e((string) $article['author_designation']) ?></span><?php endif; ?></p>
+              <p class="art-dates">
+                <?php if ($pubIso !== ''): ?><span>Published <time datetime="<?= e($pubIso) ?>"><?= e(date('M j, Y, H:i', strtotime($pubIso))) ?> <?= e($tz) ?></time></span><?php endif; ?>
+                <?php if ($showUpdated): ?><span>Updated <time datetime="<?= e($modIso) ?>"><?= e(date('M j, Y, H:i', strtotime($modIso))) ?> <?= e($tz) ?></time></span><?php endif; ?>
+                <span><?= icon('clock') ?><?= $readMins ?> min read</span>
+              </p>
+            </div>
+          </div>
+          <div class="art-share-top"><?= share_buttons($article) ?></div>
+        </div>
+      </header>
 
       <?php if (!empty($article['featured_image'])): $figCap = App\Seo::articleImageCaption($article); $figCredit = trim((string) ($article['image_credit'] ?? '')); $figImg = App\Seo::image((string) $article['featured_image']); ?>
       <figure class="dyn-figure">
@@ -177,8 +195,13 @@ require __DIR__ . '/includes/partials/header.php';
         <ol><?php foreach ($body['toc'] as $t): ?><li><a href="#<?= e($t['id']) ?>"><?= e($t['text']) ?></a></li><?php endforeach; ?></ol>
       </nav>
       <?php endif; ?>
-      <div class="dyn-article-body">
-        <?= $body['html'] ?>
+      <?php $adMid = ad_slot('in_article', '728x90'); $bodyHtml = $body['html'];
+        if ($adMid !== '') {   // middle ad after the third paragraph, only in longer stories
+            $parts = preg_split('#(?<=</p>)#i', $bodyHtml, 4);
+            if (is_array($parts) && count($parts) === 4) { $bodyHtml = $parts[0] . $parts[1] . $parts[2] . '<aside class="ad-slot ad-inline" aria-label="Advertisement"><span class="ad-tag">Advertisement</span>' . $adMid . '</aside>' . $parts[3]; }
+        } ?>
+      <div class="dyn-article-body" data-article-body>
+        <?= $bodyHtml ?>
       </div>
 
       <?php $tags = array_values(array_filter(array_map('trim', explode(',', (string) ($article['meta_keywords'] ?? ''))))); ?>
@@ -224,6 +247,19 @@ require __DIR__ . '/includes/partials/header.php';
       </section>
       <?php endif; ?>
 
+      <?php if ($adjacent['prev'] || $adjacent['next']): ?>
+      <nav class="art-adjacent" aria-label="More stories">
+        <?php foreach (['prev' => ['Previous story', 'arrow-left'], 'next' => ['Next story', 'arrow-right']] as $k => [$lbl, $ic]): $adj = $adjacent[$k]; ?>
+          <?php if ($adj): ?>
+          <a class="adj adj-<?= $k ?>" href="<?= e(article_url((string) $adj['slug'])) ?>" rel="<?= $k ?>">
+            <span class="adj-lbl"><?= $k === 'prev' ? icon($ic) : '' ?><?= $lbl ?><?= $k === 'next' ? icon($ic) : '' ?></span>
+            <span class="adj-title"><?= e((string) $adj['title']) ?></span>
+          </a>
+          <?php else: ?><span class="adj adj-empty" aria-hidden="true"></span><?php endif; ?>
+        <?php endforeach; ?>
+      </nav>
+      <?php endif; ?>
+
       <?php require __DIR__ . '/includes/partials/comments.php'; ?>
 
     </article>
@@ -234,9 +270,23 @@ require __DIR__ . '/includes/partials/header.php';
       <?php if ($relatedSide !== []): ?>
       <div class="dyn-widget">
         <h2 class="widget-title">Related News</h2>
-        <ul class="dyn-list">
+        <ul class="side-stories">
           <?php foreach ($relatedSide as $a): ?>
-          <li><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a></li>
+          <li><a href="<?= e(article_url($a['slug'])) ?>">
+            <span class="ss-img"><img loading="lazy" src="<?= e(article_image($a, '160/107')) ?>" alt="" width="96" height="64"></span>
+            <span class="ss-tx"><?php if (!empty($a['category_name'])): ?><span class="ss-cat"><?= e((string) $a['category_name']) ?></span><?php endif; ?><span class="ss-title"><?= e($a['title']) ?></span></span>
+          </a></li>
+          <?php endforeach; ?>
+        </ul>
+      </div>
+      <?php endif; ?>
+
+      <?php if ($sideLatest !== []): ?>
+      <div class="dyn-widget">
+        <h2 class="widget-title">Latest News</h2>
+        <ul class="side-latest">
+          <?php foreach (array_slice($sideLatest, 0, 5) as $a): ?>
+          <li><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a><time datetime="<?= e(date('c', strtotime((string) $a['published_at']))) ?>"><?= e(time_ago($a['published_at'])) ?></time></li>
           <?php endforeach; ?>
         </ul>
       </div>

@@ -1,0 +1,14 @@
+{
+    "name": "iamjaydatt2006/ridhu-cms",
+    "description": "Ridhu CMS: a PHP news CMS",
+    "type": "project",
+    "require": {
+        "php": ">=8.1",
+        "ezyang/htmlpurifier": "^4.17"
+    },
+    "config": {
+        "vendor-dir": "lib/vendor",
+        "optimize-autoloader": true,
+        "sort-packages": true
+    }
+}
