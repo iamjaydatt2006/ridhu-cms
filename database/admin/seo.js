@@ -64,6 +64,20 @@
   if (cm) cm.on('change', function () { clearTimeout(timer); timer = setTimeout(check, 500); });
   else ta.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(check, 500); });
   var btn = $('#robotsCheck'); if (btn) btn.addEventListener('click', check);
+  /* Sitemap directive management: append the sitemap index / news lines that are missing */
+  var sm = $('#robotsSitemaps');
+  if (sm) sm.addEventListener('click', function () {
+    var lines = JSON.parse(sm.getAttribute('data-lines') || '[]'), text = cm ? cm.getValue() : ta.value;
+    var origin = (document.getElementById('robotsPreview') || {}).textContent || '';
+    var add = lines.filter(function (l) {
+      var url = l.replace(/^Sitemap:\s*/i, '');
+      var re = new RegExp('^\\s*sitemap\\s*:\\s*' + url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$', 'im');
+      return !re.test(text);
+    });
+    if (!add.length) { issues.insertAdjacentHTML('afterbegin', '<p class="ri ri-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>The sitemap lines are already there.</p>'); return; }
+    var next = text.replace(/\s*$/, '') + '\n\n' + add.join('\n') + '\n';
+    if (cm) cm.setValue(next); else { ta.value = next; check(); }
+  });
   form.addEventListener('submit', function () { if (cm) cm.save(); }, true);
   check();
 })();

@@ -193,7 +193,7 @@ final class RobotsTxt
         Settings::set('robots_txt', $text === null ? '' : $text);
         // keep the last 50 versions
         Database::execute('DELETE FROM robots_history WHERE id NOT IN (SELECT id FROM (SELECT id FROM robots_history ORDER BY id DESC LIMIT 50) k)');
-        error_log('[robots] updated by user #' . (int) Auth::id() . ($note !== '' ? ': ' . $note : ''));
+        SeoLog::add('info', 'robots', 'robots.txt ' . ($text === null ? 'reset to the default' : 'saved') . ($note !== '' ? ': ' . $note : ''), ['previous' => mb_substr($prev, 0, 2000)]);
     }
 
     /** @return list<array<string,mixed>> */

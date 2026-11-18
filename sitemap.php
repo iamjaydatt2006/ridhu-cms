@@ -44,7 +44,8 @@ try {
         // post-sitemap.xml <-> post-sitemap-1.xml when the number of files changed
         if (preg_match('/^([a-z]+)-sitemap(?:-(\d+))?\.xml$/', $name, $m) && isset(Sitemap::SECTIONS[$m[1]])) {
             foreach (Sitemap::plan() as $f) {
-                if ($f['section'] === $m[1] && $f['n'] === (int) ($m[2] ?? 1)) {
+                // post-sitemap.xml -> its first file; image-sitemap-1.xml -> image-sitemap.xml when there is one file
+                if ($f['section'] === $m[1] && (!isset($m[2]) || $f['n'] === (int) $m[2])) {
                     $to($f['name']);
                 }
             }

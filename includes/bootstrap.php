@@ -73,6 +73,7 @@ require APP_ROOT . '/includes/helpers.php';
 App\Database::connect($config['db']);
 App\Upgrade::run();
 App\Workflow::tick();   // publish scheduled stories that are due (at most once a minute)
+App\SeoConfig::enforce();   // optional 301 to the canonical host / https (Admin → SEO → Canonical URL settings)
 
 /* ---- 6. Hardened session ------------------------------------------------ */
 if (session_status() !== PHP_SESSION_ACTIVE && !defined('NO_SESSION')) {   // the app API (api/index.php) is stateless

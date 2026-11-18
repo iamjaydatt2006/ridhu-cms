@@ -21,6 +21,7 @@ use DateTimeZone;
 final class Seo
 {
     /** Tag archives with fewer published stories than this are noindex and left out of the sitemap. */
+    /** @deprecated read SeoConfig::tagMin() (admin setting); kept for compatibility */
     public const TAG_MIN_ARTICLES = 2;
     /** Google truncates around these lengths; used for trimming and editor warnings. */
     public const TITLE_MAX = 65;
@@ -60,7 +61,8 @@ final class Seo
         if (self::isLocalHost($host) && !self::isLocalHost()) {
             $base = 'https://' . brand('domain', 'blueticknews.com');
         }
-        return $origin = $base;
+        // Preferred hostname and HTTPS from Admin → SEO → Canonical URL settings.
+        return $origin = SeoConfig::normalize($base);
     }
 
     /** Absolute URL for a path, root-relative URL or absolute URL (protocol-relative → https). */
@@ -281,16 +283,16 @@ final class Seo
 
     public static function organization(): array
     {
-        $logo = self::image(brand_asset_abs('brand_logo', 'img/logo.png'));
+        $logo = self::image(SeoConfig::publisherLogo());
         $org  = [
             '@type' => 'NewsMediaOrganization',
             '@id'   => self::orgId(),
-            'name'  => self::siteName(),
+            'name'  => SeoConfig::publisherName(),
             'url'   => self::origin() . '/',
         ];
         if ($logo !== null) {
             $org['logo'] = array_filter(['@type' => 'ImageObject', '@id' => self::origin() . '/#logo', 'url' => $logo['url'],
-                'contentUrl' => $logo['url'], 'width' => $logo['width'], 'height' => $logo['height'], 'caption' => self::siteName()]);
+                'contentUrl' => $logo['url'], 'width' => $logo['width'], 'height' => $logo['height'], 'caption' => SeoConfig::publisherName()]);
             $org['image'] = ['@id' => self::origin() . '/#logo'];
         }
         if (($d = self::plain(page_text((string) setting('footer_about', '')))) !== '') {
@@ -554,7 +556,7 @@ final class Seo
         return self::paginated(self::base([
             'type' => 'tag', 'title' => $name . ' — Latest News & Updates',
             'description' => self::description('Latest news, updates and reports on ' . $name . ' from ' . self::siteName() . '.'),
-            'canonical' => $url, 'robots' => $total >= self::TAG_MIN_ARTICLES ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX,
+            'canonical' => $url, 'robots' => $total >= SeoConfig::tagMin() ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX,
             'webpage_type' => 'CollectionPage', 'breadcrumbs' => [['Home', self::origin() . '/'], ['#' . $name, $baseUrl]],
             'graph' => $urls !== [] ? [self::itemList($urls, $url)] : [], 'webpage_extra' => ['mainEntity' => $urls !== [] ? ['@id' => $url . '#itemlist'] : null],
         ]), $baseUrl, $page, $pages);
@@ -574,7 +576,7 @@ final class Seo
         return self::paginated(self::base([
             'type' => 'author', 'title' => self::plain((string) $u['name']) . ($desig !== '' && $desig !== $u['name'] ? ', ' . $desig : ''),
             'description' => self::description((string) ($u['bio'] ?? ''), self::plain((string) $u['name']) . ' — news and reports on ' . self::siteName() . '.'),
-            'canonical' => $url, 'robots' => $total > 0 ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'og_type' => 'profile',
+            'canonical' => $url, 'robots' => $total > 0 && SeoConfig::indexAuthors() ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'og_type' => 'profile',
             'image' => !empty($u['avatar']) ? self::image((string) $u['avatar'], (string) $u['name']) : null,
             'webpage_type' => 'ProfilePage', 'webpage_extra' => ['mainEntity' => ['@id' => $person['@id']]],
             'breadcrumbs' => [['Home', self::origin() . '/'], [self::plain((string) $u['name']), $base]], 'graph' => $graph,
@@ -607,7 +609,7 @@ final class Seo
         $url = self::canonical('web-story');
         return self::base([
             'type' => 'stories', 'title' => 'Web Stories', 'description' => self::description(self::siteName() . ' Web Stories — the news in pictures and quick highlights.'),
-            'canonical' => $url, 'webpage_type' => 'CollectionPage', 'active' => 'web-stories',
+            'canonical' => $url, 'robots' => SeoConfig::indexStories() ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'webpage_type' => 'CollectionPage', 'active' => 'web-stories',
             'breadcrumbs' => [['Home', self::origin() . '/'], ['Web Stories', $url]],
             'graph' => $urls !== [] ? [self::itemList($urls, $url)] : [], 'webpage_extra' => ['mainEntity' => $urls !== [] ? ['@id' => $url . '#itemlist'] : null],
         ]);
@@ -630,6 +632,7 @@ final class Seo
         ]);
         return self::base([
             'type' => 'story', 'title' => (string) (($s['meta_title'] ?? '') ?: $s['title']), 'description' => $desc, 'canonical' => $url,
+            'robots' => SeoConfig::indexStories() ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX,
             'image' => $img, 'og_type' => 'article', 'article' => ['published' => $pub, 'modified' => $mod, 'section' => 'Web Stories', 'tags' => [], 'author' => ''],
             'graph' => [$gallery],   // no BreadcrumbList: the full-screen player shows no visible breadcrumb
         ]);

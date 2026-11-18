@@ -25,7 +25,7 @@ final class Feed
 
     public static function limit(): int
     {
-        return max(5, min(100, (int) setting('seo_feed_items', '30') ?: 30));
+        return max(5, min(100, (int) SeoConfig::get('seo_feed_items')));
     }
 
     public static function fullText(): bool
@@ -299,7 +299,7 @@ final class Feed
             $w->endElement();
         }
         $w->startElement('author');
-        $w->writeElement('name', Seo::siteName());
+        $w->writeElement('name', SeoConfig::publisherName());
         $w->writeElement('uri', Seo::origin() . '/');
         $w->endElement();
         $w->startElement('generator');
@@ -361,7 +361,7 @@ final class Feed
             'language'      => Seo::inLanguage(),
             'icon'          => Seo::abs(brand_asset('brand_favicon', 'img/favicon-512.png')),
             'favicon'       => Seo::abs(brand_asset('brand_favicon', 'img/favicon-32.png')),
-            'authors'       => [['name' => Seo::siteName(), 'url' => Seo::origin() . '/']],
+            'authors'       => [['name' => SeoConfig::publisherName(), 'url' => Seo::origin() . '/']],
             'items'         => [],
         ];
         foreach ($items as $a) {

@@ -130,7 +130,7 @@ final class Workflow
                 break;
         }
         Database::execute('UPDATE articles SET ' . implode(', ', $set) . ' WHERE id = :id', $p);
-        SitemapStore::dirty(['post', 'page', 'category', 'tag', 'author', 'image', 'video', 'news']);
+        SitemapStore::dirtyArticle($id);
         self::log($id, $action, $from, $to, $note);
         Cache::forget('home_data_v1');
 
@@ -184,6 +184,7 @@ final class Workflow
             );
             if ($n > 0) {
                 $done[] = $id;
+                SitemapStore::dirtyArticle($id);
                 self::log($id, 'auto_publish', 'scheduled', 'published', 'Published on schedule');
                 IndexNow::notifyArticle($id);
                 WebPush::maybeNotifyArticle($id);
@@ -191,7 +192,7 @@ final class Workflow
         }
         if ($done !== []) {
             Cache::forget('home_data_v1');
-            SitemapStore::dirty(['post', 'page', 'category', 'tag', 'author', 'image', 'video', 'news']);
+            SeoLog::add('success', 'schedule', count($done) . ' scheduled stor' . (count($done) === 1 ? 'y' : 'ies') . ' published', ['ids' => $done]);
         }
         return $done;
     }

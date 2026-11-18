@@ -76,7 +76,7 @@ final class Settings
             [':k' => $key, ':v' => $value]
         );
         self::$cache[$key] = $value;
-        if (in_array($key, self::SEO_OUTPUT_KEYS, true) || (str_starts_with($key, 'seo_') && !in_array($key, ['seo_sitemap_generated', 'seo_validation'], true))) {
+        if (in_array($key, self::SEO_OUTPUT_KEYS, true) || (str_starts_with($key, 'seo_') && !in_array($key, ['seo_sitemap_generated', 'seo_validation', 'seo_cron_last'], true) && !preg_match('/_v\d+$/', $key))) {
             SitemapStore::dirtyAll();   // the site URL, name, language or a sitemap/feed option changed
         }
     }

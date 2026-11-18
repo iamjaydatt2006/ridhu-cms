@@ -20,7 +20,7 @@ namespace App;
  */
 final class SitemapStore
 {
-    /** A cached file is regenerated after this many seconds even without a change event. */
+    /** Default for SeoConfig::maxAge() (Admin → SEO → Sitemap Manager → regeneration interval). */
     public const MAX_AGE = 21600;
 
     /** Sections that content changes can mark dirty. */
@@ -71,7 +71,8 @@ final class SitemapStore
      */
     public static function dirty(array $sections): void
     {
-        $sections = array_values(array_intersect(array_unique(array_merge($sections, ['index', 'feed'])), self::SECTIONS));
+        $sections = array_values(array_filter(array_unique(array_merge($sections, ['index', 'feed'])),
+            static fn (string $s): bool => in_array(explode('#', $s)[0], self::SECTIONS, true)));
         $f = self::dirtyFile();
         if (!is_dir(dirname($f))) {
             @mkdir(dirname($f), 0775, true);
@@ -99,6 +100,20 @@ final class SitemapStore
         Cache::forget('home_data_v1');
     }
 
+    /**
+     * One article changed: mark only the files that can contain it (its range of the article,
+     * image and video sitemaps), plus Google News, feeds, the index and the small sections whose
+     * lastmod follows the newest story. Other article sitemap files stay cached.
+     */
+    public static function dirtyArticle(int $id): void
+    {
+        $keys = ['news', 'page', 'category', 'tag', 'author'];
+        foreach (Sitemap::RANGED as $s) {
+            $keys[] = $id > 0 ? $s . '#' . Sitemap::chunkOf($s, $id) : $s;
+        }
+        self::dirty($keys);
+    }
+
     /** Mark everything dirty (settings that affect all output, e.g. the site URL or name). */
     public static function dirtyAll(): void
     {
@@ -113,12 +128,16 @@ final class SitemapStore
             return false;
         }
         $mt = (float) filemtime($p);
-        if (time() - $mt > self::MAX_AGE) {
+        if (time() - $mt > SeoConfig::maxAge()) {
             return false;
         }
+        // Compare with the moment generation STARTED (microseconds): a change made while the
+        // file was being written still invalidates it, and a change in the same second before
+        // it does not cause a needless rebuild (filemtime has only whole seconds).
+        $started = (float) (self::manifest()[$name]['started'] ?? $mt);
         $map = self::dirtyMap();
         foreach ($sections as $s) {
-            if (($map[$s] ?? 0) >= $mt) {
+            if (($map[$s] ?? 0) >= $started) {
                 return false;
             }
         }
@@ -147,24 +166,43 @@ final class SitemapStore
             if (!$force && self::fresh($name, $sections)) {
                 return $path;
             }
-            $t0  = microtime(true);
-            $tmp = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
-            try {
-                $count = (int) $writer($tmp);
-                clearstatcache(true, $tmp);
-                if (!is_file($tmp) || filesize($tmp) === 0) {
-                    throw new \RuntimeException('Generator wrote nothing for ' . $name);
+            $t0   = microtime(true);
+            $last = null;
+            for ($attempt = 1; $attempt <= 2; $attempt++) {            // one retry for transient failures (DB timeout, disk)
+                $tmp = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
+                try {
+                    $count = (int) $writer($tmp);
+                    clearstatcache(true, $tmp);
+                    if (!is_file($tmp) || filesize($tmp) === 0) {
+                        throw new \RuntimeException('Generator wrote nothing for ' . $name);
+                    }
+                    if (!@rename($tmp, $path)) {             // atomic replace
+                        throw new \RuntimeException('Could not move the generated file into place: ' . $name . ' (is storage/cache writable?)');
+                    }
+                    clearstatcache(true, $path);
+                    $ms = (int) round((microtime(true) - $t0) * 1000);
+                    self::record($name, ['urls' => $count, 'bytes' => (int) filesize($path), 'generated' => time(), 'started' => $t0, 'ms' => $ms]);
+                    if ($attempt > 1) {
+                        SeoLog::add('warning', 'generate', "$name generated on the second attempt", ['error' => $last?->getMessage()]);
+                    }
+                    return $path;
+                } catch (\Throwable $e) {
+                    @unlink($tmp);
+                    $last = $e;
+                    if ($attempt === 1) {
+                        usleep(250000);
+                        Database::reconnectIfGone();
+                    }
                 }
-                if (!@rename($tmp, $path)) {             // atomic replace
-                    throw new \RuntimeException('Could not move the generated file into place: ' . $name);
-                }
-            } catch (\Throwable $e) {
-                @unlink($tmp);
-                throw $e;
             }
-            clearstatcache(true, $path);
-            self::record($name, ['urls' => $count, 'bytes' => (int) filesize($path), 'generated' => time(), 'ms' => (int) round((microtime(true) - $t0) * 1000)]);
-            return $path;
+            // Both attempts failed: keep serving the previous file if there is one, and report it.
+            $info = self::manifest()[$name] ?? [];
+            self::record($name, ['error' => $last->getMessage(), 'failed_at' => time()] + $info);
+            SeoLog::add('error', 'generate', "$name could not be generated: " . $last->getMessage(), ['file' => $name, 'stale' => is_file($path)]);
+            if (is_file($path)) {
+                return $path;
+            }
+            throw $last;
         } finally {
             if ($lock !== false) {
                 flock($lock, LOCK_UN);

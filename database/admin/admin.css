@@ -1035,3 +1035,7 @@ html[data-width="fixed"]{--content-max:1280px}
 @media (max-width:575px){.canon-facts{grid-template-columns:minmax(0,1fr)}}
 .canon-facts code,.plain-list code{overflow-wrap:anywhere;word-break:break-word}.canon-facts > *{min-width:0}
 .ae-sec p > .btn{max-width:100%;white-space:normal;height:auto;min-height:var(--ctl);text-align:left}
+.sub-h{margin:var(--sp-5) 0 var(--sp-2);font-size:var(--fs-sm);font-weight:var(--fw-sb);text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.seo-checks .sc-ok .fa-solid{color:var(--success)}
+.seo-regen-one{margin-bottom:var(--sp-3)}
+.seo-regen-one select{flex:1 1 180px}

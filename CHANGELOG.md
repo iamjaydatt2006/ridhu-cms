@@ -6,6 +6,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Central SEO configuration** (`src/SeoConfig.php`): production URL, preferred hostname, HTTPS, optional canonical-host redirect, publisher name and logo, language, tag/author/web-story indexing policy, rebuild interval, feed limit; used by pages, sitemaps, feeds and robots.txt.
+- **Incremental sitemaps**: article, image and video files are fixed id ranges (`post-sitemap-{k}.xml`); a story change rebuilds only its file. Retry with reconnect, stale-file fallback and error reporting; 50 MB guard.
+- **Image sitemap metadata** from the database (caption, title, licence) and an Image Sitemap admin page.
+- **SEO Activity Logs** (`seo_log`), validation with passed checks, recommended fixes, robots.txt blocking evaluation, canonical consistency and story metadata checks; sitemap downloads; selected-sitemap regeneration; cron lock against overlapping runs.
+
 - **Sitemap system** (`docs/SITEMAPS.md`): `post-`, `page-`, `category-`, `tag-`, `author-`, `story-`, `image-`, `video-` and `news-sitemap.xml` under one index, from one engine; automatic splitting (configurable, cut by id, keyset batches, streamed with XMLWriter); per-host cache with change tracking, locking and atomic writes; ETag/304; old addresses redirect.
 - **`/sitemap.xsl`** stylesheet (responsive, index/URL/image/video/news) and an **HTML view at `/sitemap/`** for browsers without XSLT (Chrome 158+).
 - **Feeds**: RSS 2.0 (`/feed.xml`, `/rss.xml`, `/feed/rss.xml`), Atom (`/atom.xml`) and JSON Feed 1.1 (`/feed.json`) for the site and each category, author and tag; stable tag-URI ids; optional full text; autodiscovery links.

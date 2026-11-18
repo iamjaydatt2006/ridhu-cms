@@ -24,6 +24,15 @@ use App\SeoValidator;
 use App\Sitemap;
 
 $opts = getopt('', ['check-links::', 'validate', 'quiet']);
+
+// One run at a time: a slow run is never overlapped by the next minute's run.
+$lockFile = APP_ROOT . '/storage/cache/cron.lock';
+$lock = @fopen($lockFile, 'c');
+if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+    exit(0);
+}
+$started = microtime(true);
+$summary = [];
 $log  = static function (string $m) use ($opts): void {
     if (!isset($opts['quiet'])) {
         echo date('c') . ' ' . $m . PHP_EOL;
@@ -32,25 +41,32 @@ $log  = static function (string $m) use ($opts): void {
 
 $ids = App\Workflow::publishDue();
 $log('published ' . count($ids) . ($ids ? ': ' . implode(', ', $ids) : ''));
+$summary['published'] = count($ids);
 
 try {
     $n = 0;
+    $rebuilt = [];
     foreach (array_merge([['name' => 'sitemap.xml']], Sitemap::plan()) as $f) {
-        Sitemap::file($f['name']);        // regenerates only stale files
+        $before = App\SitemapStore::manifest()[$f['name']]['generated'] ?? 0;
+        Sitemap::file($f['name']);        // regenerates only stale (dirty or expired) files; failed ones are retried here
+        if ((App\SitemapStore::manifest()[$f['name']]['generated'] ?? 0) !== $before) {
+            $rebuilt[] = $f['name'];
+        }
         $n++;
     }
+    $summary['rebuilt'] = $rebuilt;
     foreach (['rss', 'atom', 'json'] as $fmt) {
         Feed::file($fmt, Feed::source());
     }
-    $log("sitemaps checked: $n files, feeds refreshed");
+    $log("sitemaps checked: $n files, rebuilt " . count($rebuilt) . ($rebuilt ? ' (' . implode(', ', $rebuilt) . ')' : '') . ', feeds refreshed');
 } catch (Throwable $e) {
-    error_log('[cron] sitemap refresh failed: ' . $e->getMessage());
+    App\SeoLog::add('error', 'cron', 'Sitemap refresh failed: ' . $e->getMessage());
     $log('sitemap refresh FAILED: ' . $e->getMessage());
 }
 
 $last = SeoValidator::last();
 if (isset($opts['validate']) || $last === null || strtotime((string) $last['at']) < time() - 86400) {
-    $r = SeoValidator::run();
+    $r = SeoValidator::run(true, true);   // CLI: also compares page canonical tags over HTTP
     $log('validation: ' . ($r['ok'] ? 'passed' : $r['errors'] . ' error(s)') . ", {$r['warnings']} warning(s), {$r['checked']} files");
 }
 
@@ -76,8 +92,17 @@ if (isset($opts['check-links'])) {
         if ($code !== 200) {
             $bad++;
             $log("BROKEN $code $u");
-            error_log("[cron] sitemap URL answered $code: $u");
+            App\SeoLog::add('error', 'linkcheck', "Sitemap URL answered $code: $u", ['url' => $u, 'status' => $code]);
         }
     }
     $log('link check: ' . min($want, count($urls)) . " URLs, $bad not OK");
+    App\SeoLog::add($bad === 0 ? 'success' : 'warning', 'linkcheck', min($want, count($urls)) . " sitemap URLs requested, $bad did not answer 200");
 }
+
+App\SeoLog::prune(90);
+App\Settings::set('seo_cron_last', date('c'));
+if (($summary['published'] ?? 0) > 0 || ($summary['rebuilt'] ?? []) !== []) {
+    App\SeoLog::add('info', 'cron', 'Cron run: ' . ($summary['published'] ?? 0) . ' published, ' . count($summary['rebuilt'] ?? []) . ' files rebuilt',
+        $summary + ['ms' => (int) round((microtime(true) - $started) * 1000)]);
+}
+flock($lock, LOCK_UN);

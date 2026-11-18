@@ -123,7 +123,9 @@ jobs:
           set -e
           check() { got=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' -H 'Host: blueticknews.com' "http://127.0.0.1:8099$1"); echo "$got  $1"; [[ "$got" == "$2"* ]]; }
           check /sitemap.xml '200 application/xml'
-          check /post-sitemap.xml '200 application/xml'
+          check /post-sitemap-1.xml '200 application/xml'
+          check /post-sitemap.xml '301'
+          check /image-sitemap.xml '200 application/xml'
           check /page-sitemap.xml '200 application/xml'
           check /category-sitemap.xml '200 application/xml'
           check /news-sitemap.xml '200 application/xml'
@@ -136,8 +138,8 @@ jobs:
           check /robots.txt '200 text/plain'
           check /nope-sitemap.xml '404 text/plain'
           check /feed/category/does-not-exist.xml '404 text/plain'
-          curl -s -H 'Host: blueticknews.com' http://127.0.0.1:8099/sitemap.xml | grep -q 'https://blueticknews.com/post-sitemap.xml'
-          ! curl -s -H 'Host: blueticknews.com' http://127.0.0.1:8099/post-sitemap.xml | grep -q '127.0.0.1'
+          curl -s -H 'Host: blueticknews.com' http://127.0.0.1:8099/sitemap.xml | grep -q 'https://blueticknews.com/post-sitemap-1.xml'
+          ! curl -s -H 'Host: blueticknews.com' http://127.0.0.1:8099/post-sitemap-1.xml | grep -q '127.0.0.1'
       - name: Scheduler runs (publishes due stories)
         run: php tools/cron.php --quiet
       - name: PHP log

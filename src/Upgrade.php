@@ -13,6 +13,24 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('seo_log_v1') === null) {
+                Database::execute(
+                    "CREATE TABLE IF NOT EXISTS seo_log (
+                        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                        level VARCHAR(10) NOT NULL,
+                        event VARCHAR(40) NOT NULL,
+                        message VARCHAR(500) NOT NULL,
+                        context TEXT NULL,
+                        user_id BIGINT UNSIGNED NULL,
+                        created_at DATETIME NOT NULL,
+                        PRIMARY KEY (id),
+                        KEY idx_time (created_at),
+                        KEY idx_event_time (event, created_at),
+                        CONSTRAINT fk_seolog_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+                );
+                Settings::set('seo_log_v1', date('c'));
+            }
             if (Settings::get('seo_infra_v1') === null) {
                 // robots.txt version history (Admin → SEO → Robots.txt)
                 Database::execute(

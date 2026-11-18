@@ -21,14 +21,16 @@ use App\SitemapStore;
 Auth::requirePermission('seo');
 
 $tabs = [
-    'dashboard'  => ['SEO Dashboard', 'fa-chart-line'],
-    'sitemaps'   => ['Sitemaps', 'fa-sitemap'],
-    'robots'     => ['Robots.txt', 'fa-robot'],
-    'feeds'      => ['RSS & Feeds', 'fa-rss'],
-    'news'       => ['Google News', 'fa-newspaper'],
-    'canonical'  => ['Canonical', 'fa-link'],
-    'indexing'   => ['Indexing', 'fa-filter'],
-    'validation' => ['Validation', 'fa-list-check'],
+    'dashboard'  => ['SEO Overview', 'fa-chart-line'],
+    'sitemaps'   => ['Sitemap Manager', 'fa-sitemap'],
+    'robots'     => ['Robots.txt Manager', 'fa-robot'],
+    'feeds'      => ['RSS & Atom Feeds', 'fa-rss'],
+    'news'       => ['Google News Sitemap', 'fa-newspaper'],
+    'images'     => ['Image Sitemap', 'fa-images'],
+    'canonical'  => ['Canonical URL Settings', 'fa-link'],
+    'indexing'   => ['Indexing Controls', 'fa-filter'],
+    'validation' => ['SEO Validation', 'fa-list-check'],
+    'logs'       => ['SEO Activity Logs', 'fa-clock-rotate-left'],
     'tools'      => ['Search engine tools', 'fa-screwdriver-wrench'],
 ];
 $tab     = array_key_exists((string) ($_GET['tab'] ?? ''), $tabs) ? (string) $_GET['tab'] : 'dashboard';
@@ -38,12 +40,32 @@ $isAjax  = ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch';
 
 /** Settings each form may change: key => [type, default, min, max] */
 $settingForms = [
+    'canonical' => ['site_url' => ['url', ''], 'seo_host_pref' => ['enum', 'asis', ['asis', 'www', 'bare']], 'seo_force_https' => ['bool', '1'],
+                    'seo_redirect_host' => ['bool', '0'], 'seo_publisher_name' => ['text', '', 0, 120], 'seo_publisher_logo' => ['image', ''],
+                    'site_lang' => ['lang', 'en']],
+    'sitemaps' => ['seo_sitemap_per_file' => ['int', '10000', 500, 50000], 'seo_regen_hours' => ['int', '6', 1, 48]],
+    'images'   => ['seo_sm_image' => ['bool', '1']],
     'feeds'    => ['seo_feed_items' => ['int', '30', 5, 100], 'seo_feed_full' => ['bool', '0'], 'seo_feed_copyright' => ['text', '', 0, 200],
                    'seo_feed_editor' => ['person', ''], 'seo_feed_webmaster' => ['person', '']],
     'news'     => ['seo_sm_news' => ['bool', '1'], 'seo_news_name' => ['text', '', 0, 120]],
-    'indexing' => ['seo_sitemap_per_file' => ['int', '10000', 500, 50000], 'seo_sm_tag' => ['bool', '1'], 'seo_sm_author' => ['bool', '1'],
-                   'seo_sm_story' => ['bool', '1'], 'seo_sm_image' => ['bool', '1'], 'seo_sm_video' => ['bool', '1']],
+    'indexing' => ['seo_index_tag_min' => ['int', '2', 1, 50], 'seo_index_authors' => ['bool', '1'], 'seo_index_stories' => ['bool', '1'],
+                   'seo_sm_tag' => ['bool', '1'], 'seo_sm_author' => ['bool', '1'], 'seo_sm_story' => ['bool', '1'], 'seo_sm_video' => ['bool', '1']],
 ];
+
+// Download a sitemap file (GET; same file the crawlers get).
+if (isset($_GET['download_sitemap'])) {
+    $name = strtolower((string) $_GET['download_sitemap']);
+    $path = ($name === 'sitemap.xml' || Sitemap::find($name) !== null) && preg_match('/^[a-z0-9-]{1,60}\.xml$/', $name) ? Sitemap::file($name) : null;
+    if ($path === null) {
+        http_response_code(404);
+        exit('Sitemap not found');
+    }
+    header('Content-Type: application/xml; charset=UTF-8');
+    header('Content-Disposition: attachment; filename="' . $name . '"');
+    header('Cache-Control: no-store');
+    readfile($path);
+    exit;
+}
 
 // robots.txt download (GET)
 if (($_GET['download'] ?? '') === 'robots') {
@@ -82,6 +104,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 }
                 $t0   = microtime(true);
                 $done = Sitemap::regenerate($sec);
+                App\SeoLog::add('success', 'regenerate', 'Manual regeneration of ' . ($sec === '' ? 'all sitemaps and feeds' : Sitemap::SECTIONS[$sec][0] . ' sitemap') . ': ' . count($done) . ' files', ['files' => array_keys($done)]);
                 if ($sec === '') {
                     foreach (['rss', 'atom', 'json'] as $fmt) { Feed::file($fmt, Feed::source(), true); }
                 }
@@ -97,6 +120,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 break;
             case 'clear':
                 SitemapStore::clear();
+                App\SeoLog::add('info', 'cache', 'Sitemap and feed cache cleared');
                 $msg = 'Cache cleared. Files are rebuilt on the next request.';
                 break;
             case 'settings':
@@ -118,6 +142,30 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                             }
                             $pairs[$k] = (string) $n;
                             break;
+                        case 'enum':
+                            $pairs[$k] = in_array((string) $v, $def[2], true) ? (string) $v : $def[1];
+                            break;
+                        case 'url':
+                            $v = rtrim(trim((string) $v), '/');
+                            if ($v !== '' && (!preg_match('#^https?://[a-z0-9.-]+(:\d+)?(/[A-Za-z0-9._~/-]*)?$#i', $v) || filter_var($v, FILTER_VALIDATE_URL) === false)) {
+                                throw new RuntimeException('The production URL must look like https://www.example.com (no query string or spaces).');
+                            }
+                            $pairs[$k] = $v;
+                            break;
+                        case 'lang':
+                            $v = strtolower(trim((string) $v));
+                            if (!preg_match('/^[a-z]{2,3}$/', $v)) {
+                                throw new RuntimeException('The language must be an ISO 639 code such as en or hi.');
+                            }
+                            $pairs[$k] = $v;
+                            break;
+                        case 'image':
+                            $v = trim((string) $v);
+                            if ($v !== '' && !preg_match('#^(/assets/[A-Za-z0-9._/-]+|https?://[^\s"<>]+)$#', $v)) {
+                                throw new RuntimeException('The logo must be an uploaded image or an https:// address.');
+                            }
+                            $pairs[$k] = $v;
+                            break;
                         case 'person':
                             $v = trim((string) $v);
                             if ($v !== '' && (!preg_match('/^(\S+@\S+)(?:\s+\((.+)\))?$/', $v, $m) || !filter_var($m[1], FILTER_VALIDATE_EMAIL))) {
@@ -129,7 +177,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                             $pairs[$k] = trim(mb_substr((string) preg_replace('/[\x00-\x1F\x7F]/', '', (string) $v), 0, (int) $def[3]));
                     }
                 }
+                // Safety: the host redirect may only be switched on from the production address itself,
+                // otherwise a wrong URL would send every visitor elsewhere.
+                if ($form === 'canonical' && ($pairs['seo_redirect_host'] ?? '0') === '1' && !Seo::isLocalHost()) {
+                    $base   = App\SeoConfig::normalize($pairs['site_url'] !== '' ? $pairs['site_url'] : App\SeoConfig::productionUrl());
+                    $reqHost = strtolower(explode(':', (string) ($_SERVER['HTTP_HOST'] ?? ''))[0]);
+                    if ($reqHost !== strtolower((string) parse_url($base, PHP_URL_HOST))) {
+                        throw new RuntimeException('Open the admin on ' . parse_url($base, PHP_URL_HOST) . ' before turning on the redirect, so you can confirm that address works.');
+                    }
+                }
+                $old = [];
+                foreach (array_keys($pairs) as $k) { $old[$k] = (string) (Settings::raw($k) ?? ''); }
                 Settings::setMany($pairs);           // marks sitemaps and feeds for regeneration
+                $changed = array_keys(array_diff_assoc($pairs, $old));
+                App\SeoLog::add('info', 'settings', ucfirst($form) . ' settings changed' . ($changed ? ': ' . implode(', ', $changed) : ' (no differences)'), ['before' => array_intersect_key($old, array_flip($changed)), 'after' => array_intersect_key($pairs, array_flip($changed))]);
                 $msg = 'Settings saved. Sitemaps and feeds are rebuilt with them.';
                 break;
             case 'robots_check':
@@ -245,18 +306,35 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
 </nav>
 
 <?php if ($tab === 'dashboard'): ?>
-<?php $published = (int) App\Database::scalar("SELECT COUNT(*) FROM articles WHERE status = 'published' AND published_at <= NOW()"); ?>
+<?php
+  $published = (int) App\Database::scalar("SELECT COUNT(*) FROM articles WHERE status = 'published' AND published_at <= NOW()");
+  $eligible  = (int) App\Database::scalar('SELECT COUNT(*) FROM articles a WHERE ' . Sitemap::ELIGIBLE);
+  $catTotal  = (int) App\Database::scalar('SELECT COUNT(*) FROM categories WHERE is_active = 1');
+  $authTotal = (int) App\Database::scalar("SELECT COUNT(DISTINCT a.author_id) FROM articles a WHERE " . Sitemap::ELIGIBLE);
+  $robotsRes = RobotsTxt::validate(RobotsTxt::source());
+  $failures  = array_filter($manifest, static fn (array $m): bool => !empty($m['error']) && (int) ($m['failed_at'] ?? 0) > (int) ($m['generated'] ?? 0));
+  $feedBad   = $lastVal !== null && array_filter($lastVal['issues'], static fn (array $i): bool => $i['level'] === 'error' && in_array($i['where'], ['feed.xml', 'atom.xml', 'feed.json'], true));
+?>
+<?php if ($failures !== []): ?>
+<div class="alert alert-danger" role="alert"><b>Generation problems.</b> The previous version of these files is still being served:
+  <ul><?php foreach ($failures as $fn => $m): ?><li><code><?= e((string) $fn) ?></code> — <?= e((string) $m['error']) ?> (<?= e(date('M j, H:i', (int) $m['failed_at'])) ?>)</li><?php endforeach; ?></ul>
+  Check that <code>storage/cache</code> is writable and the database is reachable, then press Regenerate all. Details are in the activity log.</div>
+<?php endif; ?>
 <div class="stats seo-stats">
   <?php foreach ([
       ['Published articles', number_format($published), 'fa-newspaper'],
-      ['URLs in sitemaps', number_format(Sitemap::totalUrls()), 'fa-link'],
+      ['Eligible article URLs', number_format($eligible) . ' <small>indexable, self-canonical</small>', 'fa-circle-check'],
+      ['Sitemap entries', number_format(Sitemap::totalUrls()), 'fa-link'],
       ['Sitemap files', number_format(count($plan)), 'fa-sitemap'],
-      ['Category URLs', number_format($sectionCount('category')), 'fa-folder-tree'],
-      ['Author URLs', number_format($sectionCount('author')), 'fa-user-pen'],
+      ['Categories', number_format($catTotal) . ' <small>' . number_format($sectionCount('category')) . ' in sitemap</small>', 'fa-folder-tree'],
+      ['Authors', number_format($authTotal) . ' <small>' . number_format($sectionCount('author')) . ' in sitemap</small>', 'fa-user-pen'],
       ['Static pages', number_format($sectionCount('page')), 'fa-file-lines'],
       ['Google News entries', number_format($newsLive) . ' <small>last 48 h</small>', 'fa-bolt'],
       ['Last generated', e($fmtTime($lastGen)), 'fa-clock'],
       ['Last validation', $lastVal ? ($lastVal['ok'] ? '<span class="pill p-pub">Passed</span>' : '<span class="pill p-rej">' . (int) $lastVal['errors'] . ' errors</span>') . ' <small>' . e(date('M j, H:i', strtotime((string) $lastVal['at']))) . '</small>' : 'not run yet', 'fa-list-check'],
+      ['Feeds', $lastVal === null ? 'not validated' : ($feedBad ? '<span class="pill p-rej">Errors</span>' : '<span class="pill p-pub">Valid</span>'), 'fa-rss'],
+      ['robots.txt', ($robotsRes['errors'] !== [] ? '<span class="pill p-rej">Errors</span>' : ($robotsRes['warnings'] !== [] ? '<span class="pill p-pend">' . count($robotsRes['warnings']) . ' warnings</span>' : '<span class="pill p-pub">Valid</span>')) . ' <small>' . (RobotsTxt::isCustom() ? 'custom' : 'default') . '</small>', 'fa-robot'],
+      ['Cron', ($c = (string) (Settings::raw('seo_cron_last') ?? '')) !== '' ? e(date('M j, H:i', strtotime($c))) . (strtotime($c) < time() - 600 ? ' <span class="pill p-pend">not running?</span>' : '') : '<span class="pill p-pend">never ran</span>', 'fa-gears'],
   ] as [$l, $v, $ic]): ?>
   <div class="stat"><span class="stat-ic"><i class="fa-solid <?= $ic ?>" aria-hidden="true"></i></span><div><div class="stat-l"><?= e($l) ?></div><div class="stat-v"><?= $v ?></div></div></div>
   <?php endforeach; ?>
@@ -284,18 +362,26 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
   </section>
   <section class="panel pad">
     <h2 class="panel-title side-title">Quick actions</h2>
+    <form method="post" class="filter-row seo-regen-one">
+      <?= csrf_field() ?><input type="hidden" name="action" value="regen">
+      <label class="sr-only" for="regenSec">Sitemap to regenerate</label>
+      <select id="regenSec" name="section"><?php foreach (Sitemap::SECTIONS as $sk => $sd): if (!Sitemap::enabled($sk)) { continue; } ?><option value="<?= e($sk) ?>"><?= e($sd[0]) ?> sitemap</option><?php endforeach; ?></select>
+      <button class="btn" type="submit"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>Regenerate selected</button>
+    </form>
     <div class="seo-actions">
       <?php foreach (['post' => 'Regenerate article sitemap', 'news' => 'Regenerate news sitemap', 'image' => 'Regenerate image sitemap'] as $sec => $lbl): ?>
       <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="regen"><input type="hidden" name="section" value="<?= $sec ?>"><button class="btn ghost" type="submit"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i><?= e($lbl) ?></button></form>
       <?php endforeach; ?>
       <a class="btn ghost" href="<?= e($origin) ?>/sitemap.xml" target="_blank" rel="noopener"><i class="fa-solid fa-sitemap" aria-hidden="true"></i>Open public sitemap</a>
       <a class="btn ghost" href="<?= e($origin) ?>/sitemap/" target="_blank" rel="noopener"><i class="fa-solid fa-table-list" aria-hidden="true"></i>Preview sitemap (HTML)</a>
+      <a class="btn ghost" href="seo.php?download_sitemap=sitemap.xml"><i class="fa-solid fa-download" aria-hidden="true"></i>Download sitemap index</a>
       <a class="btn ghost" href="<?= e($origin) ?>/robots.txt" target="_blank" rel="noopener"><i class="fa-solid fa-robot" aria-hidden="true"></i>Open robots.txt</a>
+      <a class="btn ghost" href="seo.php?tab=robots"><i class="fa-solid fa-pen" aria-hidden="true"></i>Edit robots.txt</a>
       <a class="btn ghost" href="<?= e(Feed::url('rss')) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-rss" aria-hidden="true"></i>Preview RSS</a>
       <a class="btn ghost" href="<?= e(Feed::url('atom')) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-rss" aria-hidden="true"></i>Preview Atom</a>
       <a class="btn ghost" href="<?= e(Feed::url('json')) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-code" aria-hidden="true"></i>Preview JSON Feed</a>
     </div>
-    <p class="hint">Files rebuild by themselves after content changes and every <?= (int) (SitemapStore::MAX_AGE / 3600) ?> hours. Use Regenerate after changing the database outside the admin.</p>
+    <p class="hint">Files rebuild by themselves after content changes (only the file that holds the changed story) and every <?= (int) (App\SeoConfig::maxAge() / 3600) ?> hours. Use Regenerate after changing the database outside the admin.</p>
   </section>
 </div>
 
@@ -308,7 +394,7 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
       <thead><tr><th scope="col">File</th><th scope="col">Contents</th><th scope="col">URLs</th><th scope="col">Size</th><th scope="col">Generated</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
       <tbody>
       <?php $rowsOut = array_merge([['name' => 'sitemap.xml', 'section' => 'index', 'count' => count($plan)]], $plan);
-      foreach ($rowsOut as $f): $m = $manifest[$f['name']] ?? null; $deps = $f['section'] === 'index' ? ['index'] : Sitemap::SECTIONS[$f['section']][2]; $fresh = SitemapStore::fresh($f['name'], $deps); $url = $origin . '/' . $f['name']; ?>
+      foreach ($rowsOut as $f): $m = $manifest[$f['name']] ?? null; $deps = $f['section'] === 'index' ? ['index'] : Sitemap::deps($f); $fresh = SitemapStore::fresh($f['name'], $deps); $url = $origin . '/' . $f['name']; ?>
         <tr>
           <td class="cell-main"><a href="<?= e($url) ?>" target="_blank" rel="noopener"><b><?= e($f['name']) ?></b></a></td>
           <td><?= e($f['section'] === 'index' ? 'Index of all files' : Sitemap::SECTIONS[$f['section']][3]) ?></td>
@@ -319,6 +405,7 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
           <td><div class="row-act">
             <a href="<?= e($url) ?>" target="_blank" rel="noopener" title="Open XML" aria-label="Open <?= e($f['name']) ?>"><i class="fa-solid fa-file-code" aria-hidden="true"></i></a>
             <a href="<?= e($origin . '/sitemap/' . ($f['section'] === 'index' ? '' : '?file=' . rawurlencode($f['name']))) ?>" target="_blank" rel="noopener" title="HTML view" aria-label="HTML view of <?= e($f['name']) ?>"><i class="fa-solid fa-table-list" aria-hidden="true"></i></a>
+            <a href="seo.php?download_sitemap=<?= rawurlencode($f['name']) ?>" title="Download" aria-label="Download <?= e($f['name']) ?>"><i class="fa-solid fa-download" aria-hidden="true"></i></a>
             <?= $copyBtn($url) ?>
             <?php if ($f['section'] !== 'index'): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="regen"><input type="hidden" name="section" value="<?= e($f['section']) ?>"><button type="submit" title="Regenerate" aria-label="Regenerate <?= e($f['name']) ?>"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i></button></form><?php endif; ?>
           </div></td>
@@ -328,16 +415,29 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
     </table>
   </div>
 </section>
+<div class="grid2">
+<section class="panel ae-sec">
+  <h2 class="panel-title"><i class="fa-solid fa-sliders" aria-hidden="true"></i>Generation settings</h2>
+  <form method="post" class="form-stack">
+    <?= csrf_field() ?><input type="hidden" name="action" value="settings"><input type="hidden" name="form" value="sitemaps">
+    <div class="field"><label for="sPer">URLs per article sitemap file</label><input id="sPer" type="number" name="seo_sitemap_per_file" min="500" max="50000" step="500" value="<?= e((string) Sitemap::perFile()) ?>">
+      <p class="hint">Protocol limit 50,000 URLs and 50 MB. Files are cut by article id; changing this renumbers them.</p></div>
+    <div class="field"><label for="sHours">Rebuild unchanged files every (hours)</label><input id="sHours" type="number" name="seo_regen_hours" min="1" max="48" value="<?= e((string) (App\SeoConfig::maxAge() / 3600)) ?>">
+      <p class="hint">Content changes rebuild the affected file right away; this is the safety net for edits made outside the admin.</p></div>
+    <div class="form-actions"><button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save</button></div>
+  </form>
+</section>
 <section class="panel pad">
   <h2 class="panel-title side-title">How the files are built</h2>
   <ul class="plain-list">
     <li>Only published, public stories without noindex or a canonical to another site are listed. Drafts, pending, scheduled, rejected and archived stories never appear.</li>
     <li><code>lastmod</code> is the editorial update time. Views, likes and comments do not change it.</li>
-    <li>Articles are split every <?= number_format(Sitemap::perFile()) ?> URLs (image sitemap every <?= number_format(Sitemap::perFile('image')) ?>), cut by article id, so a URL is in one file only and older files rarely change. The protocol limit is 50,000 URLs or 50 MB per file.</li>
+    <li>Article file <i>k</i> holds article ids <?= number_format(Sitemap::perFile()) ?>×(<i>k</i>−1)+1 to <?= number_format(Sitemap::perFile()) ?>×<i>k</i> (image sitemap: <?= number_format(Sitemap::perFile('image')) ?> per file). A story is always in the same file, so publishing or editing it rebuilds only that file, and no URL can appear twice.</li>
     <li>Sections without URLs get no file and are left out of the index. Files that are no longer needed are deleted when you regenerate.</li>
-    <li>Old addresses (<code>sitemap-pages.xml</code>, <code>sitemap-articles-1.xml</code>…) redirect to the new ones.</li>
+    <li>Old addresses (<code>sitemap-pages.xml</code>, <code>sitemap-articles-1.xml</code>, <code>post-sitemap.xml</code>…) redirect to the current ones.</li>
   </ul>
 </section>
+</div>
 
 <?php elseif ($tab === 'robots'): ?>
 <?php $robotsText = $robotsDraft ?? RobotsTxt::source(); $hist = RobotsTxt::history(); ?>
@@ -357,6 +457,7 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
       <div class="ap-actions">
         <button class="btn" type="submit" name="action" value="robots_save"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save</button>
         <button class="btn ghost" type="button" id="robotsCheck"><i class="fa-solid fa-list-check" aria-hidden="true"></i>Validate</button>
+        <button class="btn ghost" type="button" id="robotsSitemaps" data-lines="<?= e(json_encode(array_values(array_filter(['Sitemap: {{sitemap}}', Sitemap::enabled('news') ? 'Sitemap: {{origin}}/news-sitemap.xml' : null])))) ?>"><i class="fa-solid fa-sitemap" aria-hidden="true"></i>Add sitemap lines</button>
         <a class="btn ghost" href="seo.php?tab=robots&amp;download=robots"><i class="fa-solid fa-download" aria-hidden="true"></i>Download</a>
       </div>
       <?php endif; ?>
@@ -432,8 +533,8 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
     <form method="post" class="form-stack">
       <?= csrf_field() ?><input type="hidden" name="action" value="settings"><input type="hidden" name="form" value="news">
       <label class="check"><input type="checkbox" name="seo_sm_news" value="1"<?= Sitemap::enabled('news') ? ' checked' : '' ?>> Publish <code>/news-sitemap.xml</code></label>
-      <div class="field"><label for="nName">Publication name</label><input id="nName" name="seo_news_name" maxlength="120" value="<?= e((string) setting('seo_news_name', '')) ?>" placeholder="<?= e(Seo::siteName()) ?>">
-        <p class="hint">Must match the name in Google Publisher Center exactly. Blank = the site name.</p></div>
+      <div class="field"><label for="nName">Publication name</label><input id="nName" name="seo_news_name" maxlength="120" value="<?= e((string) setting('seo_news_name', '')) ?>" placeholder="<?= e(App\SeoConfig::publisherName()) ?>">
+        <p class="hint">Must match the name in Google Publisher Center exactly. Blank = the publisher name (Canonical URL settings).</p></div>
       <dl class="pub-facts"><dt>Language</dt><dd><code><?= e(Seo::lang()) ?></code> (Site Settings → Site language)</dd><dt>Window</dt><dd>stories first published in the last <?= Sitemap::NEWS_HOURS ?> hours</dd><dt>Limit</dt><dd><?= number_format(Sitemap::NEWS_MAX) ?> URLs</dd></dl>
       <div class="form-actions"><button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save</button>
         <a class="btn ghost" href="<?= e($origin) ?>/news-sitemap.xml" target="_blank" rel="noopener"><i class="fa-solid fa-file-code" aria-hidden="true"></i>Open</a><?= $copyBtn($origin . '/news-sitemap.xml') ?></div>
@@ -457,32 +558,54 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
 
 <?php elseif ($tab === 'canonical'): ?>
 <?php
-  $cfgBase = rtrim(base_url(), '/');
   $siteUrl = trim((string) (Settings::raw('site_url') ?? ''));
   $sample  = App\Articles::latest(1)[0] ?? null;
-  $checks  = [
-      ['Production origin used in sitemaps, feeds and canonicals', $origin, true],
-      ['Uses HTTPS', str_starts_with($origin, 'https://') ? 'yes' : 'no', str_starts_with($origin, 'https://') || Seo::isLocalHost()],
-      ['Configured base URL (config/config.php)', $cfgBase, true],
-      ['Site URL setting (Site Settings)', $siteUrl !== '' ? $siteUrl : 'blank, the config is used', true],
-      ['Brand domain (config/brand.php)', brand('domain', '—'), true],
-      ['This request', (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? ''), true],
-  ];
+  $reqUrl  = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https' ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? '');
+  $pref    = App\SeoConfig::get('seo_host_pref');
 ?>
-<section class="panel ae-sec">
-  <h2 class="panel-title"><i class="fa-solid fa-link" aria-hidden="true"></i>Canonical URLs</h2>
-  <dl class="pub-facts canon-facts">
-    <?php foreach ($checks as [$l, $v, $ok]): ?><dt><?= e($l) ?></dt><dd><?= $ok ? '' : '<span class="pill p-rej">Check</span> ' ?><code><?= e((string) $v) ?></code></dd><?php endforeach; ?>
-    <?php if ($sample): ?><dt>Example article canonical</dt><dd><code><?= e(Seo::canonical(article_url((string) $sample['slug']))) ?></code></dd><?php endif; ?>
-  </dl>
-  <ul class="plain-list">
-    <li>Every page, sitemap and feed builds its URLs through one function (<code>Seo::canonical()</code>): absolute, production host, no tracking parameters, no fragments.</li>
-    <li>On a public domain a development address is never used, even if the config still points at localhost.</li>
-    <li>Stories with a canonical to another site (syndicated copies) are left out of sitemaps and feeds; set it per story in the editor's <i>Indexing</i> tab.</li>
-    <li>Changed story URLs redirect permanently (301) from the old address; only the current address is listed.</li>
-  </ul>
-  <p><a class="btn ghost" href="settings.php"><i class="fa-solid fa-gear" aria-hidden="true"></i>Change the site URL in Site Settings</a></p>
-</section>
+<div class="grid2">
+  <section class="panel ae-sec">
+    <h2 class="panel-title"><i class="fa-solid fa-sliders" aria-hidden="true"></i>Production SEO configuration</h2>
+    <form method="post" class="form-stack" novalidate>
+      <?= csrf_field() ?><input type="hidden" name="action" value="settings"><input type="hidden" name="form" value="canonical">
+      <div class="field"><label for="cUrl">Production website URL</label><input id="cUrl" type="url" name="site_url" value="<?= e($siteUrl) ?>" placeholder="https://<?= e(brand('domain', 'example.com')) ?>" maxlength="200">
+        <p class="hint">Used by every page, sitemap, feed and robots.txt. Blank = the URL in config/config.php (<?= e(rtrim((string) config('app.base_url', ''), '/') ?: 'not set') ?>).</p></div>
+      <div class="field"><label for="cHost">Preferred hostname</label>
+        <select id="cHost" name="seo_host_pref"><option value="asis"<?= $pref === 'asis' ? ' selected' : '' ?>>As entered above</option><option value="www"<?= $pref === 'www' ? ' selected' : '' ?>>With www (www.example.com)</option><option value="bare"<?= $pref === 'bare' ? ' selected' : '' ?>>Without www (example.com)</option></select></div>
+      <label class="check"><input type="checkbox" name="seo_force_https" value="1"<?= App\SeoConfig::get('seo_force_https') === '1' ? ' checked' : '' ?>> Always use https:// in canonical URLs</label>
+      <label class="check"><input type="checkbox" name="seo_redirect_host" value="1"<?= App\SeoConfig::get('seo_redirect_host') === '1' ? ' checked' : '' ?>> Redirect other hostnames and http:// to this address (301)</label>
+      <p class="hint">The redirect never applies to /admin/, /api/ or development hosts, and can only be switched on while you are on the production address. If the server sits behind a proxy, it must send <code>X-Forwarded-Proto</code>.</p>
+      <div class="row">
+        <div class="field"><label for="cPub">Publisher name</label><input id="cPub" name="seo_publisher_name" maxlength="120" value="<?= e(App\SeoConfig::get('seo_publisher_name')) ?>" placeholder="<?= e(Seo::siteName()) ?>"></div>
+        <div class="field"><label for="cLang">Default language</label><input id="cLang" name="site_lang" maxlength="3" value="<?= e(Seo::lang()) ?>" placeholder="en" pattern="[a-z]{2,3}"></div>
+      </div>
+      <div class="field"><label for="cLogo">Publisher logo <small>(structured data; at least 112 px, ideally 600×60)</small></label>
+        <div class="btn-group" style="flex-wrap:nowrap"><input id="cLogo" name="seo_publisher_logo" value="<?= e(App\SeoConfig::get('seo_publisher_logo')) ?>" placeholder="Site logo" style="flex:1;min-width:0">
+          <button type="button" class="btn ghost media-pick-btn" data-target="#cLogo" aria-label="Choose from media"><i class="fa-solid fa-images" aria-hidden="true"></i></button>
+          <button type="button" class="btn ghost media-upload-btn" data-target="#cLogo" aria-label="Upload"><i class="fa-solid fa-upload" aria-hidden="true"></i></button></div></div>
+      <div class="form-actions"><button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save</button></div>
+    </form>
+  </section>
+  <section class="panel ae-sec">
+    <h2 class="panel-title"><i class="fa-solid fa-link" aria-hidden="true"></i>Result</h2>
+    <dl class="pub-facts canon-facts">
+      <dt>Canonical origin</dt><dd><code><?= e($origin) ?></code><?= !str_starts_with($origin, 'https://') && !Seo::isLocalHost() ? ' <span class="pill p-rej">not https</span>' : '' ?></dd>
+      <dt>This request</dt><dd><code><?= e($reqUrl) ?></code><?= !Seo::isLocalHost() && strtolower((string) parse_url($reqUrl, PHP_URL_HOST)) !== strtolower((string) parse_url($origin, PHP_URL_HOST)) ? ' <span class="pill p-pend">other host</span>' : '' ?></dd>
+      <dt>Publisher</dt><dd><?= e(App\SeoConfig::publisherName()) ?></dd>
+      <dt>Publisher logo</dt><dd><code><?= e(App\SeoConfig::publisherLogo()) ?></code></dd>
+      <dt>Google News name</dt><dd><?= e(App\SeoConfig::newsName()) ?></dd>
+      <dt>Language</dt><dd><code><?= e(Seo::lang()) ?></code> · <code><?= e(Seo::inLanguage()) ?></code></dd>
+      <?php if ($sample): ?><dt>Example story</dt><dd><code><?= e(Seo::canonical(article_url((string) $sample['slug']))) ?></code></dd><?php endif; ?>
+    </dl>
+    <h3 class="sub-h">Canonical URL rules</h3>
+    <ul class="plain-list">
+      <li>One function builds every URL (<code>Seo::canonical()</code>): absolute, the origin above, lowercase host, no fragment, tracking parameters (utm_*, fbclid, gclid…) removed, other parameters sorted.</li>
+      <li>On a public domain a development address is never used, even when the config still points at localhost.</li>
+      <li>Stories with a canonical to another site and noindex stories are left out of sitemaps and feeds (editor → Search &amp; social → Indexing).</li>
+      <li>Changed story URLs answer with a 301 from the old address; only the current address is listed.</li>
+    </ul>
+  </section>
+</div>
 
 <?php elseif ($tab === 'indexing'): ?>
 <?php
@@ -492,14 +615,18 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
 ?>
 <div class="grid2">
   <section class="panel ae-sec">
-    <h2 class="panel-title"><i class="fa-solid fa-sliders" aria-hidden="true"></i>What the sitemaps include</h2>
+    <h2 class="panel-title"><i class="fa-solid fa-sliders" aria-hidden="true"></i>Default indexing policy</h2>
     <form method="post" class="form-stack">
       <?= csrf_field() ?><input type="hidden" name="action" value="settings"><input type="hidden" name="form" value="indexing">
-      <div class="field"><label for="iPer">URLs per sitemap file</label><input id="iPer" type="number" name="seo_sitemap_per_file" min="500" max="50000" step="500" value="<?= e((string) Sitemap::perFile()) ?>">
-        <p class="hint">Protocol limit 50,000. Smaller files are quicker to fetch; the image sitemap uses at most 2,000.</p></div>
-      <?php foreach (['tag' => 'Tag pages (with at least ' . App\Seo::TAG_MIN_ARTICLES . ' stories)', 'author' => 'Author pages', 'story' => 'Web stories', 'image' => 'Image sitemap', 'video' => 'Video sitemap (video stories with a YouTube link)'] as $k => $l): ?>
-      <label class="check"><input type="checkbox" name="seo_sm_<?= $k ?>" value="1"<?= Sitemap::enabled($k) ? ' checked' : '' ?>> <?= e($l) ?></label>
+      <div class="field"><label for="iTag">Index tag pages with at least this many stories</label><input id="iTag" type="number" name="seo_index_tag_min" min="1" max="50" value="<?= App\SeoConfig::tagMin() ?>">
+        <p class="hint">Tag pages below it get <code>noindex</code> and stay out of the tag sitemap (thin pages).</p></div>
+      <label class="check"><input type="checkbox" name="seo_index_authors" value="1"<?= App\SeoConfig::indexAuthors() ? ' checked' : '' ?>> Index author pages</label>
+      <label class="check"><input type="checkbox" name="seo_index_stories" value="1"<?= App\SeoConfig::indexStories() ? ' checked' : '' ?>> Index web stories</label>
+      <h3 class="sub-h">Sitemaps to publish</h3>
+      <?php foreach (['tag' => 'Tag sitemap', 'author' => 'Author sitemap', 'story' => 'Web story sitemap', 'video' => 'Video sitemap (video stories with a YouTube link)'] as $k => $l): ?>
+      <label class="check"><input type="checkbox" name="seo_sm_<?= $k ?>" value="1"<?= setting('seo_sm_' . $k, '1') !== '0' ? ' checked' : '' ?>> <?= e($l) ?></label>
       <?php endforeach; ?>
+      <p class="hint">Pages set to noindex are never put in a sitemap, whatever is ticked here. Article, page, category, image and news sitemaps are configured on their own pages.</p>
       <div class="form-actions"><button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save</button></div>
     </form>
   </section>
@@ -508,8 +635,8 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
     <ul class="plain-list">
       <li>Drafts, pending, approved-but-unpublished, scheduled, rejected, archived and deleted stories.</li>
       <li>Admin, login, API, preview, search result and internal pages.</li>
-      <li><?= number_format(max(0, $thinTags)) ?> tag page<?= $thinTags === 1 ? '' : 's' ?> with fewer than <?= App\Seo::TAG_MIN_ARTICLES ?> stories (they are <code>noindex</code>).</li>
-      <li><?= count($noindex) ?> stor<?= count($noindex) === 1 ? 'y' : 'ies' ?> marked noindex and <?= count($canon) ?> with a canonical to another site (below).</li>
+      <li><?= number_format(max(0, $thinTags)) ?> tag page<?= $thinTags === 1 ? '' : 's' ?> with fewer than <?= App\SeoConfig::tagMin() ?> stories.</li>
+      <li><?= count($noindex) ?> stor<?= count($noindex) === 1 ? 'y' : 'ies' ?> marked noindex and <?= count($canon) ?> with a canonical to another site<?= $noindex !== [] || $canon !== [] ? ':' : '.' ?></li>
     </ul>
     <?php if ($noindex !== [] || $canon !== []): ?>
     <ul class="url-list">
@@ -520,21 +647,106 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
   </section>
 </div>
 
+<?php elseif ($tab === 'images'): ?>
+<?php
+  $imgFiles = array_values(array_filter($plan, static fn (array $f): bool => $f['section'] === 'image'));
+  $withLead = (int) App\Database::scalar("SELECT COUNT(*) FROM articles a WHERE " . Sitemap::ELIGIBLE . " AND a.featured_image IS NOT NULL AND a.featured_image <> ''");
+  $withCap  = (int) App\Database::scalar("SELECT COUNT(*) FROM articles a WHERE " . Sitemap::ELIGIBLE . " AND a.featured_image <> '' AND a.image_caption IS NOT NULL AND a.image_caption <> ''");
+?>
+<div class="grid2">
+  <section class="panel ae-sec">
+    <h2 class="panel-title"><i class="fa-solid fa-images" aria-hidden="true"></i>Image sitemap</h2>
+    <form method="post" class="form-stack">
+      <?= csrf_field() ?><input type="hidden" name="action" value="settings"><input type="hidden" name="form" value="images">
+      <label class="check"><input type="checkbox" name="seo_sm_image" value="1"<?= setting('seo_sm_image', '1') !== '0' ? ' checked' : '' ?>> Publish the image sitemap</label>
+      <div class="form-actions"><button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save</button></div>
+    </form>
+    <dl class="pub-facts"><dt>Pages with images</dt><dd><?= number_format($sectionCount('image')) ?></dd><dt>Stories with a lead image</dt><dd><?= number_format($withLead) ?></dd><dt>…with a stored caption</dt><dd><?= number_format($withCap) ?></dd><dt>Files</dt><dd><?= count($imgFiles) ?></dd></dl>
+    <ul class="url-list">
+      <?php foreach ($imgFiles as $f): $u = $origin . '/' . $f['name']; ?>
+      <li><span><b><?= e($f['name']) ?></b><a class="u-sub" href="<?= e($origin) ?>/sitemap/?file=<?= rawurlencode($f['name']) ?>" target="_blank" rel="noopener">HTML view</a></span>
+        <span class="row-act"><a href="<?= e($u) ?>" target="_blank" rel="noopener" title="Open XML" aria-label="Open <?= e($f['name']) ?>"><i class="fa-solid fa-file-code" aria-hidden="true"></i></a><a href="seo.php?download_sitemap=<?= rawurlencode($f['name']) ?>" title="Download" aria-label="Download <?= e($f['name']) ?>"><i class="fa-solid fa-download" aria-hidden="true"></i></a><?= $copyBtn($u) ?>
+        <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="regen"><input type="hidden" name="section" value="image"><button type="submit" title="Regenerate" aria-label="Regenerate the image sitemap"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i></button></form></span></li>
+      <?php endforeach; ?>
+    </ul>
+  </section>
+  <section class="panel ae-sec">
+    <h2 class="panel-title"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>What is included</h2>
+    <ul class="plain-list">
+      <li>The lead image and up to <?= Sitemap::IMAGES_PER_PAGE ?> images from the text of every published, indexable story.</li>
+      <li><code>image:caption</code>: the lead image caption stored in the editor, a <code>&lt;figcaption&gt;</code> in the text, or the media library caption. <code>image:title</code>: an image's title attribute or media library title. <code>image:license</code>: the media library source when it is a URL. Nothing is generated or guessed.</li>
+      <li>Google has ignored caption, title and licence since August 2022 and uses only <code>image:loc</code>; other search engines may still read them.</li>
+      <li>Left out: data URIs, tracking pixels, non-http addresses, and files on this site that no longer exist.</li>
+    </ul>
+  </section>
+</div>
+
 <?php elseif ($tab === 'validation'): ?>
 <section class="panel">
-  <div class="panel-head"><h2 class="panel-title">Last validation <?= $lastVal ? '<small>(' . e(date('M j, Y, H:i', strtotime((string) $lastVal['at']))) . ', ' . (int) $lastVal['checked'] . ' files)</small>' : '' ?></h2>
+  <div class="panel-head"><h2 class="panel-title">Last validation <?= $lastVal ? '<small>(' . e(date('M j, Y, H:i', strtotime((string) $lastVal['at']))) . ', ' . (int) $lastVal['checked'] . ' files' . (!empty($lastVal['http']) ? ', page tags compared' : '') . ')</small>' : '' ?></h2>
     <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="validate"><button class="btn sm" type="submit"><i class="fa-solid fa-play" aria-hidden="true"></i>Run validation</button></form></div>
   <div class="panel-body pad">
-    <?php if ($lastVal === null): ?><p>Not run yet. It checks every sitemap file against the sitemaps.org schema and Google's extension rules, plus the RSS, Atom and JSON feeds.</p>
-    <?php elseif ($lastVal['issues'] === []): ?><p class="seo-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Everything is valid.</p>
-    <?php else: ?>
+    <?php if ($lastVal === null): ?><p>Not run yet.</p>
+    <?php else: $errs = array_filter($lastVal['issues'], static fn (array $i): bool => $i['level'] === 'error'); $warns = array_filter($lastVal['issues'], static fn (array $i): bool => $i['level'] !== 'error'); ?>
+    <p><?= $lastVal['ok'] ? '<span class="pill p-pub">Passed</span>' : '<span class="pill p-rej">Failed</span>' ?> <?= count($errs) ?> error<?= count($errs) === 1 ? '' : 's' ?>, <?= count($warns) ?> warning<?= count($warns) === 1 ? '' : 's' ?>, <?= count($lastVal['passed'] ?? []) ?> passed check<?= count($lastVal['passed'] ?? []) === 1 ? '' : 's' ?>.</p>
+    <?php foreach (['Errors' => [$errs, 'error', 'fa-circle-xmark'], 'Warnings' => [$warns, 'warn', 'fa-triangle-exclamation']] as $hd => [$list, $cls, $ic]): if ($list === []) { continue; } ?>
+    <h3 class="sub-h"><?= $hd ?></h3>
     <ul class="seo-checks">
-      <?php foreach ($lastVal['issues'] as $i): ?><li class="sc-<?= $i['level'] === 'error' ? 'error' : 'warn' ?>"><i class="fa-solid <?= $i['level'] === 'error' ? 'fa-circle-xmark' : 'fa-triangle-exclamation' ?>" aria-hidden="true"></i><span><b><?= e($i['where']) ?></b> — <?= e($i['msg']) ?></span></li><?php endforeach; ?>
+      <?php foreach ($list as $i): ?><li class="sc-<?= $cls ?>"><i class="fa-solid <?= $ic ?>" aria-hidden="true"></i><span><b><?= e($i['where']) ?></b> — <?= e($i['msg']) ?><?php if (($i['fix'] ?? '') !== ''): ?><span class="u-sub"><b>Fix:</b> <?= e((string) $i['fix']) ?></span><?php endif; ?></span></li><?php endforeach; ?>
+    </ul>
+    <?php endforeach; ?>
+    <?php if (!empty($lastVal['passed'])): ?>
+    <h3 class="sub-h">Passed</h3>
+    <ul class="seo-checks">
+      <?php foreach ($lastVal['passed'] as $p): ?><li class="sc-ok"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><span><b><?= e($p['where']) ?></b> — <?= e($p['msg']) ?></span></li><?php endforeach; ?>
     </ul>
     <?php endif; ?>
-    <p class="hint">Checks: XML well-formedness and root element, sitemaps.org XSD, absolute production URLs, ISO 8601 dates, duplicates within and across files, index references, 50,000 URL / 50 MB limits, image/video/news rules; RSS channel, items, guids and RFC 822 dates; Atom ids and timestamps; JSON Feed 1.1 fields. Cron runs it daily (<code>tools/cron.php</code>).</p>
+    <?php endif; ?>
+    <p class="hint">Checks every sitemap against the sitemaps.org schema and Google's image, video and news rules; the index references; URL uniqueness and canonical consistency between sitemaps, feeds and (from cron) the pages themselves; lastmod values; RSS, Atom and JSON Feed structure; robots.txt syntax and blocking; missing story metadata. Broken URLs are checked by cron (<code>tools/cron.php --check-links=50</code>); results appear in the activity log.</p>
   </div>
 </section>
+
+<?php elseif ($tab === 'logs'): ?>
+<?php
+  $lvl = (string) ($_GET['level'] ?? ''); $evt = (string) ($_GET['event'] ?? '');
+  $lvl = in_array($lvl, App\SeoLog::LEVELS, true) ? $lvl : '';
+  $events = App\SeoLog::events();
+  $evt = in_array($evt, $events, true) ? $evt : '';
+  $first = App\SeoLog::page(1, 0, $lvl, $evt);
+  $pg = paginate($first['total'], 50, [25, 50, 100]);
+  $logRows = App\SeoLog::page($pg['per_page'], $pg['offset'], $lvl, $evt)['rows'];
+?>
+<section class="panel">
+  <div class="panel-head list-filters">
+    <form method="get" action="seo.php" class="filter-row">
+      <input type="hidden" name="tab" value="logs">
+      <label class="sr-only" for="lgLevel">Level</label>
+      <select id="lgLevel" name="level" data-autosubmit-field><option value="">All levels</option><?php foreach (App\SeoLog::LEVELS as $l): ?><option value="<?= $l ?>"<?= $lvl === $l ? ' selected' : '' ?>><?= ucfirst($l) ?></option><?php endforeach; ?></select>
+      <label class="sr-only" for="lgEvent">Event</label>
+      <select id="lgEvent" name="event" data-autosubmit-field><option value="">All events</option><?php foreach ($events as $ev): ?><option value="<?= e($ev) ?>"<?= $evt === $ev ? ' selected' : '' ?>><?= e($ev) ?></option><?php endforeach; ?></select>
+      <noscript><button class="btn ghost sm" type="submit">Filter</button></noscript>
+    </form>
+  </div>
+  <div class="panel-body tbl-wrap">
+    <table class="tbl-cards" data-nosort>
+      <thead><tr><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Event</th><th scope="col">Message</th><th scope="col">By</th></tr></thead>
+      <tbody>
+      <?php if ($logRows === []): ?><tr><td colspan="5" class="tbl-empty">No activity recorded yet.</td></tr><?php endif; ?>
+      <?php foreach ($logRows as $r): $cls = ['success' => 'p-pub', 'warning' => 'p-pend', 'error' => 'p-rej'][$r['level']] ?? ''; ?>
+        <tr>
+          <td class="nowrap"><?= e(date('M j, H:i:s', strtotime((string) $r['created_at']))) ?></td>
+          <td><span class="pill <?= $cls ?>"><?= e(ucfirst((string) $r['level'])) ?></span></td>
+          <td><code><?= e((string) $r['event']) ?></code></td>
+          <td class="cell-main"><?= e((string) $r['message']) ?><?php if (!empty($r['context'])): ?><details><summary>Details</summary><pre class="robots-preview"><?= e((string) json_encode(json_decode((string) $r['context'], true), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) ?></pre></details><?php endif; ?></td>
+          <td><?= e((string) ($r['user_name'] ?? ($r['user_id'] ? '#' . $r['user_id'] : 'System'))) ?></td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+</section>
+<?= admin_pager_bar($pg, 'seo.php', 'entries', [25, 50, 100]) ?>
+<p class="hint">Kept for 90 days. Generation failures, validation results, robots.txt and settings changes, manual actions, scheduled publishing, cron runs and broken links are recorded.</p>
 
 <?php elseif ($tab === 'tools'): ?>
 <?php $host = (string) parse_url($origin, PHP_URL_HOST); $gscProp = 'sc-domain:' . preg_replace('/^www\./', '', $host); ?>

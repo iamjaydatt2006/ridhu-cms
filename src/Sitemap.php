@@ -12,7 +12,7 @@ namespace App;
  *   /post-sitemap.xml                  articles (post-sitemap-1.xml, -2.xml… when split)
  *   /page-sitemap.xml                  home, static pages, web story index
  *   /category-sitemap.xml              active categories with published stories
- *   /tag-sitemap.xml                   tags with at least Seo::TAG_MIN_ARTICLES stories
+ *   /tag-sitemap.xml                   tags with at least SeoConfig::tagMin() stories
  *   /author-sitemap.xml                authors with published stories
  *   /story-sitemap.xml                 web stories
  *   /image-sitemap.xml                 article images (lead image + images in the text)
@@ -71,13 +71,16 @@ final class Sitemap
 
     public static function perFile(string $section = 'post'): int
     {
-        $n = (int) setting('seo_sitemap_per_file', '10000');
+        $n = (int) SeoConfig::get('seo_sitemap_per_file');
         $n = max(500, min(self::MAX_URLS, $n ?: 10000));
         return $section === 'image' ? min($n, 2000) : $n;   // image entries are larger: keep files well under 50 MB
     }
 
     public static function enabled(string $section): bool
     {
+        if (($section === 'author' && !SeoConfig::indexAuthors()) || ($section === 'story' && !SeoConfig::indexStories())) {
+            return false;                                     // noindex pages never go into a sitemap
+        }
         return match ($section) {
             'tag', 'author', 'story', 'image', 'video' => setting('seo_sm_' . $section, '1') !== '0',
             'news'  => setting('seo_sm_news', '1') !== '0',
@@ -96,7 +99,7 @@ final class Sitemap
             'category' => (int) Database::scalar("SELECT COUNT(*) FROM categories c WHERE c.is_active = 1 AND EXISTS (
                               SELECT 1 FROM articles a WHERE $e AND (a.category_id = c.id OR a.id IN (SELECT article_id FROM article_category WHERE category_id = c.id)))"),
             'tag'      => (int) Database::scalar("SELECT COUNT(*) FROM (SELECT t.id FROM tags t JOIN article_tag x ON x.tag_id = t.id JOIN articles a ON a.id = x.article_id
-                              WHERE $e AND t.slug <> '' GROUP BY t.id HAVING COUNT(*) >= " . Seo::TAG_MIN_ARTICLES . ') q'),
+                              WHERE $e AND t.slug <> '' GROUP BY t.id HAVING COUNT(*) >= " . SeoConfig::tagMin() . ') q'),
             'author'   => (int) Database::scalar("SELECT COUNT(*) FROM users u WHERE u.status = 'active' AND u.username <> '' AND EXISTS (SELECT 1 FROM articles a WHERE $e AND a.author_id = u.id)"),
             'story'    => (int) Database::scalar("SELECT COUNT(*) FROM web_stories WHERE status = 'published' AND (published_at IS NULL OR published_at <= NOW()) AND slug <> ''"),
             'image'    => (int) Database::scalar("SELECT COUNT(*) FROM articles a WHERE $e AND ((a.featured_image IS NOT NULL AND a.featured_image <> '') OR a.content LIKE '%<img%')"),
@@ -106,9 +109,24 @@ final class Sitemap
         };
     }
 
+    /** Article-based sections are cut into fixed article-id ranges, so a change touches one file. */
+    public const RANGED = ['post', 'image', 'video'];
+
+    /** Which numbered file of a ranged section holds an article id. */
+    public static function chunkOf(string $section, int $id): int
+    {
+        return intdiv(max(1, $id) - 1, self::perFile($section)) + 1;
+    }
+
     /**
-     * Every sitemap file that currently exists, in index order.
-     * @return list<array{name:string,section:string,n:int,files:int,count:int}>
+     * Every sitemap file that currently exists, in index order, with URL count and lastmod.
+     *
+     * Ranged sections: file k holds article ids ((k-1)*per, k*per]. Membership is fixed by id,
+     * so publishing, editing or removing one story changes exactly one file (plus the news,
+     * index and small sections), and a URL can never be in two files. One grouped query
+     * returns every file's count and lastmod. Ranges without eligible stories get no file.
+     *
+     * @return list<array{name:string,section:string,n:int,files:int,count:int,lastmod:?string}>
      */
     public static function plan(): array
     {
@@ -121,6 +139,20 @@ final class Sitemap
             if (!self::enabled($s)) {
                 continue;
             }
+            if (in_array($s, self::RANGED, true)) {
+                $per  = self::perFile($s);
+                $rows = Database::select(
+                    'SELECT FLOOR((a.id - 1) / ' . $per . ') + 1 AS k, COUNT(*) AS c, MAX(COALESCE(a.modified_at, a.published_at)) AS lm
+                       FROM articles a WHERE ' . self::ELIGIBLE . self::sectionWhere($s) . ' GROUP BY k ORDER BY k'
+                );
+                $numbered = $s === 'post' || count($rows) > 1 || (int) ($rows[0]['k'] ?? 1) !== 1;
+                foreach ($rows as $r) {
+                    $k = (int) $r['k'];
+                    $plan[] = ['name' => self::SECTIONS[$s][1] . ($numbered ? '-' . $k : '') . '.xml', 'section' => $s, 'n' => $k,
+                        'files' => count($rows), 'count' => (int) $r['c'], 'lastmod' => Seo::iso($r['lm'] ? (string) $r['lm'] : null)];
+                }
+                continue;
+            }
             $c = self::count($s);
             if ($c === 0) {
                 continue;                                    // no file for an empty section
@@ -128,16 +160,23 @@ final class Sitemap
             $per   = $s === 'news' ? self::NEWS_MAX : self::perFile($s);
             $files = max(1, (int) ceil($c / $per));
             for ($n = 1; $n <= $files; $n++) {
-                $plan[] = ['name' => self::fileName($s, $n, $files), 'section' => $s, 'n' => $n, 'files' => $files,
-                    'count' => min($per, $c - ($n - 1) * $per)];
+                $plan[] = ['name' => self::SECTIONS[$s][1] . ($files > 1 ? '-' . $n : '') . '.xml', 'section' => $s, 'n' => $n, 'files' => $files,
+                    'count' => min($per, $c - ($n - 1) * $per), 'lastmod' => null];
             }
         }
         return $plan;
     }
 
-    public static function fileName(string $section, int $n, int $files): string
+    /** Dirty-flag keys a file depends on: its section, and its own range for ranged sections. */
+    public static function deps(array $f): array
     {
-        return self::SECTIONS[$section][1] . ($files > 1 ? '-' . $n : '') . '.xml';
+        $d = self::SECTIONS[$f['section']][2];
+        if (in_array($f['section'], self::RANGED, true)) {
+            $d[] = $f['section'] . '#' . $f['n'];
+            $d = array_values(array_diff($d, ['post']));      // a ranged file follows its own range, not every article change
+            $d[] = $f['section'];                             // …but a section-wide change (settings, regenerate) still applies
+        }
+        return array_values(array_unique($d));
     }
 
     /** Plan entry for a requested file name, or null. */
@@ -171,7 +210,7 @@ final class Sitemap
         if ($f === null) {
             return null;
         }
-        return SitemapStore::get($name, self::SECTIONS[$f['section']][2], static fn (string $tmp): int => self::write($f['section'], $f['n'], $f['files'], $tmp), $force);
+        return SitemapStore::get($name, self::deps($f), static fn (string $tmp): int => self::write($f['section'], $f['n'], $f['files'], $tmp), $force);
     }
 
     /** Regenerate files now (all, or one section). Removes files that left the plan. @return array<string,int> name => URL count */
@@ -222,6 +261,15 @@ final class Sitemap
         $w->flush();
     }
 
+    /** Stop before a file passes the 50 MB protocol limit (the previous file keeps being served). */
+    private static function guardSize(string $tmp): void
+    {
+        clearstatcache(true, $tmp);
+        if (@filesize($tmp) > self::MAX_BYTES - 1048576) {
+            throw new \RuntimeException('The file would exceed 50 MB. Lower “URLs per file” in SEO → Sitemap Manager.');
+        }
+    }
+
     /** XSL path on this origin (browsers only apply same-origin stylesheets). */
     public static function xslHref(): string
     {
@@ -249,14 +297,11 @@ final class Sitemap
     /** lastmod of one file = newest editorial change of its URLs. */
     private static function lastmod(array $f): ?string
     {
+        if (in_array($f['section'], self::RANGED, true)) {
+            return $f['lastmod'];                             // from the grouped plan query
+        }
         $e = self::ELIGIBLE;
         $v = match ($f['section']) {
-            'post', 'image', 'video' => (function () use ($f, $e): mixed {
-                [$lo, $hi] = self::idRange($f['section'], $f['n'], $f['files']);
-                $extra = self::sectionWhere($f['section']);
-                return Database::scalar("SELECT MAX(COALESCE(a.modified_at, a.published_at)) FROM articles a WHERE $e $extra AND a.id >= :lo" . ($hi !== null ? ' AND a.id < :hi' : ''),
-                    $hi !== null ? [':lo' => $lo, ':hi' => $hi] : [':lo' => $lo]);
-            })(),
             'news'     => ($ids = array_map('intval', array_column(self::newsRows(), 'id'))) === [] ? null
                 : Database::scalar('SELECT MAX(COALESCE(a.modified_at, a.published_at)) FROM articles a WHERE a.id IN (' . implode(',', $ids) . ')'),
             'page'     => max((string) Database::scalar('SELECT MAX(updated_at) FROM pages'), (string) Database::scalar("SELECT MAX(COALESCE(a.modified_at, a.published_at)) FROM articles a WHERE $e")),
@@ -275,27 +320,11 @@ final class Sitemap
         };
     }
 
-    /**
-     * Article id range [lo, hi) for file n of an article-based section. Files are cut by id so
-     * ordering is deterministic, a URL is in exactly one file, and old files rarely change
-     * (new stories land in the last file).
-     * @return array{0:int,1:?int}
-     */
-    private static function idRange(string $section, int $n, int $files): array
+    /** Article id range [lo, hi) of file k of a ranged section. @return array{0:int,1:int} */
+    private static function idRange(string $section, int $k, int $files = 0): array
     {
-        static $memo = [];
-        $key = $section . ':' . $files;
-        if (!isset($memo[$key])) {
-            $per   = self::perFile($section);
-            $where = self::ELIGIBLE . self::sectionWhere($section);
-            $starts = [0];
-            for ($k = 1; $k < $files; $k++) {
-                $starts[] = (int) Database::scalar("SELECT a.id FROM articles a WHERE $where ORDER BY a.id ASC LIMIT 1 OFFSET " . ($k * $per));
-            }
-            $memo[$key] = $starts;
-        }
-        $starts = $memo[$key];
-        return [$starts[$n - 1] ?? 0, $starts[$n] ?? null];
+        $per = self::perFile($section);
+        return [($k - 1) * $per + 1, $k * $per + 1];
     }
 
     /** Stream article rows of one file in id order, BATCH rows at a time (keyset pagination). */
@@ -305,12 +334,8 @@ final class Sitemap
         $where = self::ELIGIBLE . self::sectionWhere($section);
         $after = $lo - 1;
         while (true) {
-            $p = [':after' => $after];
-            $sql = "SELECT a.id, $cols FROM articles a WHERE $where AND a.id > :after";
-            if ($hi !== null) {
-                $sql .= ' AND a.id < :hi';
-                $p[':hi'] = $hi;
-            }
+            $p = [':after' => $after, ':hi' => $hi];
+            $sql = "SELECT a.id, $cols FROM articles a WHERE $where AND a.id > :after AND a.id < :hi";
             $rows = Database::select($sql . ' ORDER BY a.id ASC LIMIT ' . self::BATCH, $p);
             if ($rows === []) {
                 return;
@@ -354,24 +379,44 @@ final class Sitemap
                     if ($url(Seo::canonical(article_url((string) $r['slug'])), Seo::iso((string) ($r['modified_at'] ?: $r['published_at'])))) {
                         $w->endElement();
                     }
-                    if ($count % 500 === 0) { $w->flush(); }
+                    if ($count % 500 === 0) { $w->flush(); self::guardSize($tmp); }
                 }
                 break;
 
             case 'image':
-                foreach (self::articleBatches('image', $n, $files, 'a.slug, a.featured_image, a.content') as $r) {
-                    $imgs = self::articleImages((string) $r['featured_image'], (string) $r['content']);
-                    if ($imgs === [] || !$url(Seo::canonical(article_url((string) $r['slug'])))) {
-                        continue;
-                    }
-                    foreach ($imgs as $img) {
-                        $w->startElement('image:image');
-                        $w->writeElement('image:loc', $img);
+                // Read a batch, look its images up in the media library once, then write it.
+                $flushBatch = static function (array $batch) use ($w, $url, &$count, $tmp): void {
+                    $all = [];
+                    foreach ($batch as $b) { foreach ($b[1] as $img) { $all[] = $img['loc']; } }
+                    $meta = self::mediaMeta(array_values(array_unique($all)));
+                    foreach ($batch as [$loc, $imgs]) {
+                        if (!$url($loc)) {
+                            continue;
+                        }
+                        foreach ($imgs as $img) {
+                            $m = $meta[$img['loc']] ?? [];
+                            $w->startElement('image:image');
+                            $w->writeElement('image:loc', $img['loc']);
+                            // Optional tags: Google ignores them since 2022, other engines may use them. Only stored values.
+                            if (($c = ($img['caption'] ?? '') ?: ($m['caption'] ?? '')) !== '') { $w->writeElement('image:caption', $c); }
+                            if (($t = ($img['title'] ?? '') ?: ($m['title'] ?? '')) !== '') { $w->writeElement('image:title', $t); }
+                            if (($l = $m['license'] ?? '') !== '') { $w->writeElement('image:license', $l); }
+                            $w->endElement();
+                        }
                         $w->endElement();
                     }
-                    $w->endElement();
-                    if ($count % 200 === 0) { $w->flush(); }
+                    $w->flush();
+                    self::guardSize($tmp);
+                };
+                $batch = [];
+                foreach (self::articleBatches('image', $n, $files, 'a.slug, a.featured_image, a.image_caption, a.content') as $r) {
+                    $imgs = self::articleImages((string) $r['featured_image'], (string) $r['content'], (string) $r['image_caption']);
+                    if ($imgs !== []) {
+                        $batch[] = [Seo::canonical(article_url((string) $r['slug'])), $imgs];
+                    }
+                    if (count($batch) >= 200) { $flushBatch($batch); $batch = []; }
                 }
+                if ($batch !== []) { $flushBatch($batch); }
                 break;
 
             case 'video':
@@ -398,7 +443,7 @@ final class Sitemap
                 break;
 
             case 'news':
-                $name = trim((string) setting('seo_news_name', '')) ?: Seo::siteName();
+                $name = SeoConfig::newsName();   // news name, else publisher name, else site name
                 foreach (self::newsRows() as $r) {
                     if (!$url(Seo::canonical(article_url((string) $r['slug'])))) {
                         continue;
@@ -432,7 +477,7 @@ final class Sitemap
             case 'tag':
                 $e = self::ELIGIBLE;
                 foreach (Database::select("SELECT t.id, t.slug, MAX(COALESCE(a.modified_at, a.published_at)) AS lm FROM tags t JOIN article_tag x ON x.tag_id = t.id JOIN articles a ON a.id = x.article_id
-                        WHERE $e AND t.slug <> '' GROUP BY t.id, t.slug HAVING COUNT(*) >= " . Seo::TAG_MIN_ARTICLES . " ORDER BY t.id ASC LIMIT $per OFFSET $offset") as $r) {
+                        WHERE $e AND t.slug <> '' GROUP BY t.id, t.slug HAVING COUNT(*) >= " . SeoConfig::tagMin() . " ORDER BY t.id ASC LIMIT $per OFFSET $offset") as $r) {
                     if ($url(Seo::canonical('tag/' . rawurlencode((string) $r['slug'])), Seo::iso((string) $r['lm']))) { $w->endElement(); }
                 }
                 break;
@@ -505,47 +550,82 @@ final class Sitemap
     /**
      * Images of one article: the lead image, then images in the text. Only real image URLs:
      * no data: URIs, tracking pixels, other schemes, or local files that no longer exist.
-     * @return list<string>
+     * Metadata comes only from the database: the lead image's stored caption, an inline image's
+     * title attribute and <figcaption>, and the media library's title / caption / licence URL.
+     * @return list<array{loc:string,title?:string,caption?:string,license?:string}>
      */
-    public static function articleImages(string $featured, string $content): array
+    public static function articleImages(string $featured, string $content, string $featuredCaption = ''): array
     {
-        $cands = [$featured];
-        if (stripos($content, '<img') !== false && preg_match_all('#<img\b([^>]*)>#i', $content, $m)) {
-            foreach ($m[1] as $attrs) {
-                if (!preg_match('#\bsrc\s*=\s*("([^"]*)"|\'([^\']*)\')#i', $attrs, $s)) {
+        $cands = [['src' => $featured, 'caption' => trim($featuredCaption), 'title' => '']];
+        if (stripos($content, '<img') !== false && preg_match_all('#(<figure\b[^>]*>)?\s*(?:<a\b[^>]*>\s*)?<img\b([^>]*)>(?:\s*</a>)?(?:\s*<figcaption[^>]*>(.*?)</figcaption>)?#is', $content, $m, PREG_SET_ORDER)) {
+            foreach ($m as $hit) {
+                $attrs = $hit[2];
+                if (!preg_match('#\bsrc\s*=\s*("([^"]*)"|\'([^\']*)\')#i', $attrs, $sm)) {
                     continue;
                 }
                 // 1×1 / 0-size images are tracking pixels.
                 if (preg_match('#\b(?:width|height)\s*=\s*["\']?\s*[0-2]\s*(?:px)?["\'\s>]#i', $attrs . ' ')) {
                     continue;
                 }
-                $cands[] = html_entity_decode($s[2] !== '' ? $s[2] : ($s[3] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                $title = preg_match('#\btitle\s*=\s*"([^"]*)"#i', $attrs, $tm) ? html_entity_decode($tm[1], ENT_QUOTES | ENT_HTML5, 'UTF-8') : '';
+                $cands[] = ['src' => html_entity_decode($sm[2] !== '' ? $sm[2] : ($sm[3] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                    'caption' => !empty($hit[1]) && isset($hit[3]) ? Seo::plain($hit[3]) : '', 'title' => trim($title)];
             }
         }
-        $out = [];
+        $out    = [];
+        $origin = Seo::origin();
         foreach ($cands as $c) {
-            $c = trim($c);
-            if ($c === '' || preg_match('#^(data|blob|javascript):#i', $c)) {
+            $src = trim($c['src']);
+            if ($src === '' || preg_match('#^(data|blob|javascript):#i', $src)) {
                 continue;
             }
-            $abs = Seo::abs($c);
-            if ($abs === '' || !self::validUrl($abs) || preg_match('#(google-analytics|doubleclick|facebook\.com/tr|pixel|/beacon)#i', $abs)) {
+            $abs = Seo::abs($src);
+            if ($abs === '' || isset($out[$abs]) || !self::validUrl($abs) || preg_match('#(google-analytics|doubleclick|facebook\.com/tr|pixel|/beacon)#i', $abs)) {
                 continue;
             }
-            // A file on this site must exist (deleted media are left out).
-            $origin = Seo::origin();
-            if (str_starts_with($abs, $origin . '/')) {
+            if (str_starts_with($abs, $origin . '/')) {   // a file on this site must exist (deleted media are left out)
                 $path = (string) parse_url($abs, PHP_URL_PATH);
                 if (!str_starts_with($path, '/assets/') || !is_file(APP_ROOT . rawurldecode($path))) {
                     continue;
                 }
             }
-            $out[$abs] = true;
+            $out[$abs] = array_filter(['loc' => $abs, 'title' => mb_substr($c['title'], 0, 200), 'caption' => mb_substr($c['caption'], 0, 500)], static fn ($v): bool => $v !== '');
             if (count($out) >= self::IMAGES_PER_PAGE) {
                 break;
             }
         }
-        return array_keys($out);
+        return array_values($out);
+    }
+
+    /**
+     * Media-library metadata for a set of image URLs (one query per batch).
+     * @param list<string> $urls absolute URLs
+     * @return array<string,array{title:string,caption:string,license:string}>
+     */
+    private static function mediaMeta(array $urls): array
+    {
+        if ($urls === []) {
+            return [];
+        }
+        $origin = Seo::origin();
+        $keys = [];
+        foreach ($urls as $u) {
+            $keys[$u] = $u;
+            if (str_starts_with($u, $origin . '/')) {
+                $keys[substr($u, strlen($origin))] = $u;          // stored as /assets/uploads/…
+            }
+        }
+        $in   = implode(',', array_fill(0, count($keys), '?'));
+        $rows = Database::select("SELECT url, title, caption, source FROM media WHERE url IN ($in)", array_keys($keys));
+        $out  = [];
+        foreach ($rows as $r) {
+            $abs = $keys[(string) $r['url']] ?? null;
+            if ($abs !== null) {
+                $out[$abs] = ['title' => trim((string) $r['title']), 'caption' => trim((string) $r['caption']),
+                    'license' => preg_match('#^https?://\S+$#i', trim((string) $r['source'])) ? trim((string) $r['source']) : ''];
+            }
+        }
+        return $out;
     }
 
     /** Absolute http(s) URL, at most 2,048 characters, no development host on a public domain. */

@@ -18,6 +18,7 @@ use RuntimeException;
 final class Database
 {
     private static ?PDO $pdo = null;
+    private static array $cfg = [];
 
     /** Open the connection once from the config['db'] array. */
     public static function connect(array $cfg): PDO
@@ -25,6 +26,7 @@ final class Database
         if (self::$pdo instanceof PDO) {
             return self::$pdo;
         }
+        self::$cfg = $cfg;
 
         $dsn = sprintf(
             'mysql:host=%s;port=%d;dbname=%s;charset=%s',
@@ -52,6 +54,25 @@ final class Database
         }
 
         return self::$pdo;
+    }
+
+    /**
+     * Long jobs (cron, large sitemaps): reopen the connection when the server dropped it
+     * ("MySQL server has gone away"). Returns true when a reconnect happened.
+     */
+    public static function reconnectIfGone(): bool
+    {
+        if (!self::$pdo instanceof PDO || self::$cfg === []) {
+            return false;
+        }
+        try {
+            self::$pdo->query('SELECT 1');
+            return false;
+        } catch (\Throwable) {
+            self::$pdo = null;
+            self::connect(self::$cfg);
+            return true;
+        }
     }
 
     public static function pdo(): PDO

@@ -6,7 +6,9 @@ Managed in **Admin → SEO Management** (right: *SEO management*; robots.txt edi
 | File | Role |
 |---|---|
 | `src/Sitemap.php` | One engine for every sitemap file: planning, splitting, streaming XML |
-| `src/SitemapStore.php` | Cache, change tracking ("dirty" sections), locking, atomic writes, manifest |
+| `src/SeoConfig.php` | Central configuration: production URL, hostname, HTTPS, publisher, indexing policy, intervals |
+| `src/SitemapStore.php` | Cache, change tracking ("dirty" sections and article ranges), locking, retry, atomic writes, manifest |
+| `src/SeoLog.php` | SEO activity log (`seo_log` table) |
 | `src/Feed.php` | RSS 2.0, Atom 1.0, JSON Feed 1.1 and `<link rel="alternate">` tags |
 | `src/RobotsTxt.php` | robots.txt default, validation, history |
 | `src/SeoValidator.php` | Checks every sitemap and feed (dashboard, CLI, cron, CI) |
@@ -19,13 +21,13 @@ Managed in **Admin → SEO Management** (right: *SEO management*; robots.txt edi
 | URL | Contents |
 |---|---|
 | `/sitemap.xml` | Index of every non-empty file below, with `lastmod` |
-| `/post-sitemap.xml` | Articles. Split into `post-sitemap-1.xml`, `-2.xml`… when there are more than *URLs per file* |
+| `/post-sitemap-{k}.xml` | Articles. File *k* holds article ids (*k*−1)×N+1 … *k*×N (N = *URLs per file*); `/post-sitemap.xml` redirects to the first file |
 | `/page-sitemap.xml` | Home, static pages, web story index |
 | `/category-sitemap.xml` | Active categories that have published stories |
 | `/tag-sitemap.xml` | Tags with at least 2 stories (the same rule that makes tag pages indexable) |
 | `/author-sitemap.xml` | Active authors with published stories |
 | `/story-sitemap.xml` | Web stories |
-| `/image-sitemap.xml` | Lead image and images in the text of each article (`image:loc`) |
+| `/image-sitemap.xml` | Lead image and images in the text of each article (numbered like the article files when it needs more than one) |
 | `/video-sitemap.xml` | Video stories with a YouTube link (thumbnail, title, description, player URL) |
 | `/news-sitemap.xml` | Google News: stories first published in the last 48 hours, max 1,000 |
 
@@ -37,23 +39,32 @@ A section without URLs has no file and is not in the index. Older addresses (`/s
 - **URLs** come from `Seo::canonical()` on `Seo::origin()`: absolute, production domain, no tracking parameters. On a public domain a development address is never used.
 - **`lastmod`** is `articles.modified_at`, which changes only with editorial edits (text, headline, image, category, author). Views, likes, comments and logins do not change it. Format ISO 8601 with the site offset, e.g. `2026-11-18T10:30:00+05:30`.
 - **`changefreq` / `priority`** are not written; Google ignores them and the protocol makes them optional. The stylesheet shows them only if present.
-- **Images:** only `image:loc` is written. Google removed `image:caption`, `image:title`, `image:license` and `image:geo_location` from its image sitemap support in August 2022, so they are not invented. Data URIs, tracking pixels (≤2 px), non-http schemes and local files that no longer exist are skipped; at most 20 images per page.
-- **Google News:** publication name (Admin → SEO → Google News, default the site name), language (`site_lang`), the original publication time and the headline. When no story is newer than 48 hours, the newest story is listed so the file stays schema-valid; validation shows this as a warning.
+- **Images:** `image:loc` for every image, plus `image:caption`, `image:title` and `image:license` only when the database holds them (the lead image caption, an inline `<figcaption>` or `title`, the media library's title/caption/source URL). Google stopped using those three tags in August 2022 and reads only `image:loc`; other engines may still use them. Data URIs, tracking pixels (≤2 px), non-http schemes and local files that no longer exist are skipped; at most 20 images per page.
+- **Google News:** publication name (Admin → SEO → Google News, else the publisher name, else the site name), language (`site_lang`), the original publication time and the headline. When no story is newer than 48 hours, the newest story is listed so the file stays schema-valid; validation shows this as a warning.
 
 ### Splitting and scale
 
-- *URLs per file* is 10,000 by default (500–50,000; the protocol allows 50,000 URLs and 50 MB). The image sitemap uses at most 2,000 per file.
-- Files are cut by article id (`ORDER BY id`): each URL is in exactly one file, ordering is deterministic, and older files rarely change because new stories land in the last file.
+- *URLs per file* is 10,000 by default (500–50,000; the protocol allows 50,000 URLs and 50 MB). The image sitemap uses at most 2,000 per file. Writing stops with an error before a file passes 50 MB; the previous file keeps being served.
+- Article-based files are **fixed id ranges**: a story always lives in the same file, so a URL can never appear twice and ordering is deterministic. Ranges without eligible stories get no file (numbers can skip, e.g. `post-sitemap-1.xml`, `post-sitemap-3.xml`). One grouped query (`GROUP BY FLOOR((id-1)/N)`) returns every file's URL count and `lastmod` for the index.
 - Rows are read in batches of 1,000 with keyset pagination (`id > last`) and written with `XMLWriter` straight to disk, so memory use does not grow with the site.
 - **Regenerate** deletes cached files that left the plan (e.g. `post-sitemap-9.xml` after many deletions); requests for them then return 404.
 
 ### Caching and freshness
 
 - Generated files live in `storage/cache/seo/{host}/` (one folder per domain, so a staging host never shares files with production).
-- Every content change marks the affected sections dirty (`SitemapStore::dirty()`): article create/update/status/delete, every workflow action, scheduled publishing, categories, tags, authors, pages, web stories, media deletion, and settings that appear in the output (site URL, name, language, logo, any `seo_*` option).
-- A request serves the cached file only when it is newer than its sections' last change and younger than 6 hours; otherwise it regenerates it. One generator runs at a time per file (`flock`), others wait and reuse the result.
+- **Incremental:** a story change (`SitemapStore::dirtyArticle()`: create, update, status, categories, delete, every workflow action, scheduled publishing) marks only that story's article / image / video file, plus Google News, feeds, the index and the small page/category/tag/author files. Other article files stay cached. Categories, tags, authors, pages, web stories and media deletions mark their own sections; settings that appear in the output (site URL, name, language, logo, any `seo_*` option) mark everything.
+- A request serves the cached file only when its generation started after its sections' last change and it is younger than the rebuild interval (Sitemap Manager, default 6 hours); otherwise it regenerates it. One generator runs at a time per file (`flock`), others wait and reuse the result.
+- **Failures:** a failed generation is retried once (with a database reconnect). If it fails again, the previous file keeps being served, the error is stored in the manifest, shown on the SEO Overview and written to the activity log, and the next request or cron run tries again.
 - Files are written to a temporary name and renamed into place, so a crawler never receives half-written XML.
 - Responses send `Content-Type: application/xml; charset=UTF-8`, `ETag`, `Last-Modified` and answer `If-None-Match` / `If-Modified-Since` with 304. Unknown files get a plain-text 404, generation failures a 500 (logged).
+
+## Central configuration
+
+Admin → SEO → **Canonical URL settings** (`SeoConfig`): production URL (the `site_url` setting, also used by `base_url()`), preferred hostname (as entered / www / without www), HTTPS in canonicals, an optional 301 redirect of other hosts and http:// to that origin (never for `/admin/`, `/api/` or development hosts; it can only be switched on from the production address), publisher name and logo (structured data, feeds), default language. **Indexing controls**: tag page threshold, author and web story indexing (a noindex page type is never put in a sitemap), which optional sitemaps are published. **Sitemap Manager**: URLs per file, rebuild interval. **Feeds**: items, full text, copyright, editor addresses. **Google News**: on/off, publication name. Every generator reads these through `SeoConfig` / `Seo::origin()`; no production URL is written in code.
+
+## Activity log
+
+`seo_log` (Admin → SEO → SEO Activity Logs, filter by level and event, kept 90 days): generation retries and failures, validation results, robots.txt changes (with the previous text), settings changes (before/after), manual regeneration and cache clearing, scheduled publishing, cron runs that did work, broken sitemap URLs.
 
 ## Stylesheet and HTML view
 
@@ -87,12 +98,16 @@ A section without URLs has no file and is not in the index. Older addresses (`/s
 
 ## Validation
 
-`SeoValidator` (Admin → SEO → Validation, `php tools/sitemap-validate.php`, daily from cron, and in CI):
+`SeoValidator` (Admin → SEO → Validation, `php tools/sitemap-validate.php`, daily from cron, and in CI). Errors, warnings and passed checks are listed separately, each problem with a recommended fix. A check that cannot run is reported as an error, never as a pass.
 
 - Sitemaps: well-formed XML, root element and namespace, the sitemaps.org XSD (`tools/xsd/`, with extension elements checked `lax`), absolute production URLs ≤ 2,048 characters, ISO 8601 `lastmod`, no future dates, duplicates within and across files, every planned file in the index and no extra references, 50,000 URL / 50 MB limits; image entries and URLs; video thumbnail/title/description/player; news name, ISO 639 language, publication date and title.
 - RSS: `rss version="2.0"`, channel title/link/description, item title or description, link, unique guid, RFC 822 `pubDate`.
 - Atom: namespace, feed id/title/updated, entry id/title/updated, unique ids, RFC 3339 dates.
 - JSON Feed: valid JSON, version 1.1 URL, title and items, item id/content, URLs and dates.
+- robots.txt: the editor's syntax checks, the sitemap index line, and an evaluation (longest match, Allow wins ties) that `/article/`, `/category/` and `/sitemap.xml` are not blocked.
+- Canonical consistency: the 20 newest stories must appear with the same URL in the article sitemap and the RSS feed; from cron/CLI the pages' own `<link rel="canonical">` is compared too.
+- Story metadata (warnings): no lead image, lead image without alt text, no summary, headline over 110 or under 20 characters.
+- Broken URLs: cron `--check-links=N` (results in the activity log).
 
 ## Cron
 

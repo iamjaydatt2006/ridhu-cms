@@ -226,7 +226,7 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
                 <xsl:value-of select="count(image:image)"/>
                 <ul class="imgs">
                   <xsl:for-each select="image:image[position() &lt;= 6]">
-                    <li><a href="{image:loc}" rel="noopener" title="{image:loc}"><img src="{image:loc}" alt="" loading="lazy" width="72" height="48"/></a></li>
+                    <li><a href="{image:loc}" rel="noopener" title="{concat(image:title, ' ', image:caption)}"><img src="{image:loc}" alt="{image:caption}" loading="lazy" width="72" height="48"/></a></li>
                   </xsl:for-each>
                 </ul>
               </td>
