@@ -264,7 +264,7 @@ final class Nav
     public static function defaultLinks(string $menu): array
     {
         return match ($menu) {
-            'company' => [['About Us', '/about-us.php'], ['Contact Us', '/contact-us.php'], ['Advertise', '/advertise.php'], ['Web Stories', '/web-stories.php'], ['RSS Feed', '/feed']],
+            'company' => [['About Us', '/about-us.php'], ['Contact Us', '/contact-us.php'], ['Advertise', '/advertise.php'], ['Web Stories', '/web-stories.php'], ['RSS Feed', '/feed.xml']],
             'legal'   => [['Privacy Policy', '/privacy-policy.php'], ['Terms of Use', '/terms-of-use.php'], ['Cookie Policy', '/cookie-policy.php'], ['Disclaimer', '/disclaimer.php']],
             default   => [],
         };

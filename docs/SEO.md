@@ -6,10 +6,11 @@ Ridhu CMS generates all search and social metadata in one place: [`src/Seo.php`]
 |---|---|
 | `src/Seo.php` | Page contexts (`forHome`, `forArticle`, `forCategory`, `forTag`, `forAuthor`, `forStatic`, `forSearch`, `forStories`, `forStory`, `forError`), meta tags, Open Graph, X cards and the JSON-LD graph |
 | `src/SeoAudit.php` | Editorial checks shown in the article editor (warnings, not a score) |
-| `src/Sitemap.php` | Sitemap index, sitemap parts, Google News sitemap |
+| `src/Sitemap.php` | Every XML sitemap: index, sections, image, video, Google News (see [SITEMAPS.md](SITEMAPS.md)) |
+| `src/Feed.php` | RSS 2.0, Atom and JSON Feed |
 | `src/Articles.php` | Permanent slugs, editorial `modified_at`, 301 redirects, duplicate detection |
 | `src/Media.php` | Upload validation, descriptive file names, duplicate uploads (SHA-1), image metadata |
-| `robots.php` | `/robots.txt` (sitemap URLs follow the configured domain; development hosts disallow all) |
+| `src/RobotsTxt.php`, `robots.php` | `/robots.txt`: default or admin-edited, validated, versioned (development hosts disallow all) |
 | `tools/seo-validate.php` | Crawls a running site and validates the actual output |
 
 ## Pages
@@ -66,24 +67,9 @@ Indexable pages use `index, follow, max-snippet:-1, max-image-preview:large, max
 - **Markup.** The lead image has `width`/`height`, `fetchpriority="high"` and no lazy loading. Other images are lazy.
 - **AVIF is not produced**, because the PHP builds tested here have no AVIF encoder.
 
-## Sitemaps
+## Sitemaps and feeds
 
-`/sitemap.xml` is an index of the parts below. Each part is cached for 5 minutes.
-
-| Part | Contents |
-|---|---|
-| `/sitemap-pages.xml` | home, static pages, web-story index |
-| `/sitemap-categories.xml` | categories with published stories |
-| `/sitemap-articles-{n}.xml` | 5,000 per file, with image entries |
-| `/sitemap-authors.xml` | authors with stories |
-| `/sitemap-tags.xml` | tags with ≥ 2 stories |
-| `/sitemap-stories.xml` | published web stories |
-
-Empty parts are left out of the index.
-
-- **Only indexable, self-canonical, published URLs** are listed. Stories set to noindex or given an external canonical are excluded.
-- **`changefreq` and `priority`** are omitted, because Google ignores them.
-- **`/news-sitemap.xml`** lists stories from the last 48 hours (max 1,000) in the site language. If nothing is that recent it lists the 5 newest, because Search Console reports an error for an empty news sitemap.
+Sitemaps, feeds and robots.txt have their own document: [SITEMAPS.md](SITEMAPS.md). In short: `/sitemap.xml` indexes `post-`, `page-`, `category-`, `tag-`, `author-`, `story-`, `image-`, `video-` and `news-sitemap.xml`; only indexable, self-canonical, published URLs are listed; `lastmod` is the editorial `modified_at`.
 
 ## Editor
 

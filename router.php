@@ -75,23 +75,31 @@ if (preg_match('#^/api/v1(?:/(.*))?$#', $uri, $m)) {
 } elseif (preg_match('#^/([A-Za-z0-9\-]{8,128})\.txt$#', $uri, $m)) {   // IndexNow key file
     $_GET['k'] = $_REQUEST['k'] = $m[1];
     require __DIR__ . '/indexnow-key.php';
-} elseif ($uri === '/sitemap.xml') {
+} elseif (preg_match('#^/((?:[a-z]+-)?sitemap(?:-[a-z0-9-]+)?\.xml)$#', $uri, $m)) {   // every XML sitemap (App\Sitemap)
+    $_GET['file'] = $m[1];
     require __DIR__ . '/sitemap.php';
-} elseif (preg_match('#^/sitemap-(pages|categories|authors|tags|stories)\.xml$#', $uri, $m)) {
-    $_GET['part'] = $m[1];
-    require __DIR__ . '/sitemap.php';
-} elseif (preg_match('#^/sitemap-articles-([0-9]+)\.xml$#', $uri, $m)) {
-    $_GET['part'] = 'articles';
-    $_GET['n'] = $m[1];
-    require __DIR__ . '/sitemap.php';
+} elseif ($uri === '/sitemap.xsl') {
+    require __DIR__ . '/sitemap-xsl.php';
+} elseif (preg_match('#^/sitemap/?$#', $uri)) {
+    require __DIR__ . '/sitemap-view.php';
 } elseif ($uri === '/robots.txt') {
     require __DIR__ . '/robots.php';
-} elseif ($uri === '/news-sitemap.xml') {
-    require __DIR__ . '/news-sitemap.php';
-} elseif (preg_match('#^/(?:feed|rss|rss\.xml|feed\.xml)/?$#', $uri)) {
+} elseif (preg_match('#^/(?:feed|rss)(?:/rss)?(?:\.xml)?/?$#', $uri)) {          // /feed /feed.xml /rss.xml /feed/rss.xml
+    $_GET['format'] = 'rss';
     require __DIR__ . '/feed.php';
-} elseif (preg_match('#^/feed/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
-    $_GET['category'] = $_REQUEST['category'] = $m[1];
+} elseif (preg_match('#^/(?:feed/)?atom\.xml$#', $uri)) {
+    $_GET['format'] = 'atom';
+    require __DIR__ . '/feed.php';
+} elseif (preg_match('#^/feed(?:/feed)?\.json$#', $uri)) {
+    $_GET['format'] = 'json';
+    require __DIR__ . '/feed.php';
+} elseif (preg_match('#^/feed/(category|author|tag)/([A-Za-z0-9][A-Za-z0-9_.-]*?)\.(xml|atom|json)$#', $uri, $m)) {
+    $_GET['type'] = $m[1];
+    $_GET['key'] = $m[2];
+    $_GET['format'] = ['xml' => 'rss', 'atom' => 'atom', 'json' => 'json'][$m[3]];
+    require __DIR__ . '/feed.php';
+} elseif (preg_match('#^/feed/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {          // old category feed address
+    $_GET['legacy'] = $m[1];
     require __DIR__ . '/feed.php';
 } elseif ($uri === '/' || $uri === '/index.php') {
     require __DIR__ . '/index.php';

@@ -76,7 +76,13 @@ final class Settings
             [':k' => $key, ':v' => $value]
         );
         self::$cache[$key] = $value;
+        if (in_array($key, self::SEO_OUTPUT_KEYS, true) || (str_starts_with($key, 'seo_') && !in_array($key, ['seo_sitemap_generated', 'seo_validation'], true))) {
+            SitemapStore::dirtyAll();   // the site URL, name, language or a sitemap/feed option changed
+        }
     }
+
+    /** Settings that appear in sitemaps and feeds. */
+    private const SEO_OUTPUT_KEYS = ['site_url', 'site_name', 'site_lang', 'default_meta_desc', 'brand_logo', 'brand_favicon'];
 
     /** @return array<string,string> every setting as a key/value map */
     public static function all(): array

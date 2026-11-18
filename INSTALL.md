@@ -94,8 +94,16 @@ location / {
 }
 location ~ ^/article/(?<slug>[A-Za-z0-9_-]+)/?$ { rewrite ^ /article.php?slug=$slug last; }
 location ~ ^/category/(?<slug>[A-Za-z0-9_-]+)/?$ { rewrite ^ /category.php?slug=$slug last; }
-location = /sitemap.xml { rewrite ^ /sitemap.php last; }
-location ~ /(config|src|includes|database)/ { deny all; }
+# sitemaps, stylesheet, HTML view, robots.txt, feeds (see docs/SITEMAPS.md)
+location ~ ^/(?<sm>(?:[a-z]+-)?sitemap(?:-[a-z0-9-]+)?\.xml)$ { rewrite ^ /sitemap.php?file=$sm last; }
+location = /sitemap.xsl { rewrite ^ /sitemap-xsl.php last; }
+location ~ ^/sitemap/?$ { rewrite ^ /sitemap-view.php last; }
+location = /robots.txt { rewrite ^ /robots.php last; }
+location ~ ^/(?:feed|rss)(?:/rss)?(?:\.xml)?/?$ { rewrite ^ /feed.php?format=rss last; }
+location ~ ^/(?:feed/)?atom\.xml$ { rewrite ^ /feed.php?format=atom last; }
+location ~ ^/feed(?:/feed)?\.json$ { rewrite ^ /feed.php?format=json last; }
+location ~ ^/feed/(?<t>category|author|tag)/(?<k>[A-Za-z0-9][A-Za-z0-9_.-]*?)\.(?<x>xml|atom|json)$ { rewrite ^ /feed.php?type=$t&key=$k&ext=$x last; }
+location ~ /(config|src|includes|database|storage|lib|tools)/ { deny all; }
 ```
 
 ---

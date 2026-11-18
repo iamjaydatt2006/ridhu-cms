@@ -38,6 +38,7 @@ for ($pc = $category, $guard = 0; !empty($pc['parent_id']) && $guard < 4; $guard
 }
 $meta = App\Seo::forCategory($category, $catParents, array_map(static fn (array $a): string => article_url((string) $a['slug']), $items), $page, $pages, $total);
 
+$feedSection = ['category', (string) $category['slug'], (string) $category['name']];   // feed autodiscovery for this section
 require __DIR__ . '/includes/partials/header.php';
 ?>
 <div class="wrap dyn">

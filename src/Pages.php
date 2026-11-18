@@ -25,6 +25,7 @@ final class Pages
 
     public static function save(string $slug, array $d): void
     {
+        SitemapStore::dirty(['page']);   // sitemaps and feeds follow content changes
         Database::execute(
             'UPDATE pages SET title = :t, meta_desc = :m, body = :b WHERE slug = :s',
             [':t' => $d['title'], ':m' => $d['meta_desc'] ?? '', ':b' => $d['body'] ?? '', ':s' => $slug]

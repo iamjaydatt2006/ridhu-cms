@@ -194,6 +194,7 @@ final class Articles
     /** Replace an article's ADDITIONAL categories (primary stays in articles.category_id). */
     public static function setCategories(int $articleId, array $categoryIds, int $primaryId = 0): void
     {
+        SitemapStore::dirty(['post', 'page', 'category', 'tag', 'author', 'image', 'video', 'news']);   // sitemaps and feeds follow content changes
         Database::execute('DELETE FROM article_category WHERE article_id = :a', [':a' => $articleId]);
         $seen = [];
         foreach ($categoryIds as $cid) {
@@ -470,6 +471,7 @@ final class Articles
     /** Set an article's workflow status (used by the approval queue). */
     public static function setStatus(int $id, string $status): void
     {
+        SitemapStore::dirty(['post', 'page', 'category', 'tag', 'author', 'image', 'video', 'news']);   // sitemaps and feeds follow content changes
         Cache::forget('home_data_v1');
         if (!in_array($status, ['draft', 'pending', 'published', 'scheduled', 'trash'], true)) {
             return;
@@ -566,6 +568,7 @@ final class Articles
     /** Insert a new article; returns its id. */
     public static function create(array $d): int
     {
+        SitemapStore::dirty(['post', 'page', 'category', 'tag', 'author', 'image', 'video', 'news']);   // sitemaps and feeds follow content changes
         Cache::forget('home_data_v1');
         Database::execute(
             "INSERT INTO articles
@@ -595,6 +598,7 @@ final class Articles
 
     public static function update(int $id, array $d): void
     {
+        SitemapStore::dirty(['post', 'page', 'category', 'tag', 'author', 'image', 'video', 'news']);   // sitemaps and feeds follow content changes
         Cache::forget('home_data_v1');
         $old    = Database::selectOne('SELECT * FROM articles WHERE id = :id', [':id' => $id]) ?? [];
         $params = self::bindParams($d);
@@ -639,6 +643,7 @@ final class Articles
 
     public static function delete(int $id): void
     {
+        SitemapStore::dirty(['post', 'page', 'category', 'tag', 'author', 'image', 'video', 'news']);   // sitemaps and feeds follow content changes
         Cache::forget('home_data_v1');
         Database::execute('DELETE FROM article_category WHERE article_id = :id', [':id' => $id]);
         Database::execute('DELETE FROM articles WHERE id = :id', [':id' => $id]);

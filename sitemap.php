@@ -3,26 +3,76 @@
 declare(strict_types=1);
 
 /**
- * XML sitemaps. /sitemap.xml is the index; /sitemap-{part}[-{n}].xml are the parts (see App\Sitemap).
- * Apache: .htaccess rewrites; PHP dev server: router.php.
+ * Every XML sitemap URL: /sitemap.xml (index), /{section}-sitemap[-n].xml and /news-sitemap.xml.
+ * Files come from App\Sitemap and are cached by App\SitemapStore. Apache: .htaccess; dev server: router.php.
  */
+define('NO_SESSION', true);
 require __DIR__ . '/includes/bootstrap.php';
 
 use App\Sitemap;
 
-$part = preg_replace('/[^a-z]/', '', (string) ($_GET['part'] ?? ''));
-$n    = max(1, (int) ($_GET['n'] ?? 1));
+$name = strtolower((string) ($_GET['file'] ?? 'sitemap.xml'));
 
-$known = ['pages', 'categories', 'articles', 'authors', 'tags', 'stories'];
-if ($part !== '' && (!in_array($part, $known, true) || ($part === 'articles' && $n > max(1, (int) ceil(Sitemap::articleCount() / Sitemap::PER_FILE))))) {
-    http_response_code(404);
-    header('Content-Type: text/plain; charset=utf-8');
-    exit('Not found');
+$plain = static function (int $code, string $msg): never {
+    http_response_code($code);
+    header('Content-Type: text/plain; charset=UTF-8');
+    header('X-Robots-Tag: noindex');
+    header('Cache-Control: no-store');
+    exit($msg . "\n");
+};
+$to = static function (string $file): never {
+    header('Location: ' . App\Seo::origin() . '/' . $file, true, 301);
+    exit;
+};
+
+if (!preg_match('/^[a-z0-9-]{1,60}\.xml$/', $name)) {
+    $plain(404, 'Sitemap not found');
 }
 
-$xml = App\Cache::remember('sitemap_' . ($part ?: 'index') . '_' . $n, 300, static fn (): string =>
-    $part === '' ? Sitemap::renderIndex() : Sitemap::renderUrls(Sitemap::part($part, $n)));
+// Older addresses (already submitted to search engines) keep working.
+$legacy = ['sitemap-index.xml' => 'sitemap.xml', 'sitemap-pages.xml' => 'page-sitemap.xml', 'sitemap-categories.xml' => 'category-sitemap.xml',
+    'sitemap-authors.xml' => 'author-sitemap.xml', 'sitemap-tags.xml' => 'tag-sitemap.xml', 'sitemap-stories.xml' => 'story-sitemap.xml'];
+if (isset($legacy[$name])) {
+    $to($legacy[$name]);
+}
+if (preg_match('/^sitemap-articles-\d+\.xml$/', $name)) {
+    $to('sitemap.xml');                                    // files are cut differently now; the index lists the new ones
+}
 
-header('Content-Type: application/xml; charset=utf-8');
+try {
+    if ($name !== 'sitemap.xml' && Sitemap::find($name) === null) {
+        // post-sitemap.xml <-> post-sitemap-1.xml when the number of files changed
+        if (preg_match('/^([a-z]+)-sitemap(?:-(\d+))?\.xml$/', $name, $m) && isset(Sitemap::SECTIONS[$m[1]])) {
+            foreach (Sitemap::plan() as $f) {
+                if ($f['section'] === $m[1] && $f['n'] === (int) ($m[2] ?? 1)) {
+                    $to($f['name']);
+                }
+            }
+        }
+        $plain(404, 'Sitemap not found');
+    }
+    $path = Sitemap::file($name);
+} catch (Throwable $e) {
+    error_log('[sitemap] ' . $name . ': ' . $e->getMessage());
+    $plain(500, 'Sitemap temporarily unavailable');
+}
+if ($path === null || !is_file($path)) {
+    $plain(404, 'Sitemap not found');
+}
+
+$mtime = (int) filemtime($path);
+$etag  = '"' . substr(sha1($name . $mtime . filesize($path)), 0, 16) . '"';
+header('Content-Type: application/xml; charset=UTF-8');
 header('X-Robots-Tag: noindex');
-echo $xml;
+header('Cache-Control: public, max-age=300');
+header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
+header('ETag: ' . $etag);
+if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag
+    || (!isset($_SERVER['HTTP_IF_NONE_MATCH']) && strtotime((string) ($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '')) >= $mtime)) {
+    http_response_code(304);
+    exit;
+}
+header('Content-Length: ' . filesize($path));
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+    readfile($path);
+}

@@ -128,6 +128,7 @@ final class WebStories
      */
     public static function create(array $d): int
     {
+        SitemapStore::dirty(['story', 'page']);   // sitemaps and feeds follow content changes
         Database::execute(
             "INSERT INTO web_stories
                (title, slug, sub, cover_image, slides, status, is_featured, position,
@@ -142,6 +143,7 @@ final class WebStories
 
     public static function update(int $id, array $d): void
     {
+        SitemapStore::dirty(['story', 'page']);   // sitemaps and feeds follow content changes
         $params = self::bind($d);
         $params[':id'] = $id;
         Database::execute(
@@ -156,6 +158,7 @@ final class WebStories
 
     public static function delete(int $id): void
     {
+        SitemapStore::dirty(['story', 'page']);   // sitemaps and feeds follow content changes
         Database::execute('DELETE FROM web_stories WHERE id = :id', [':id' => $id]);
     }
 

@@ -6,6 +6,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Sitemap system** (`docs/SITEMAPS.md`): `post-`, `page-`, `category-`, `tag-`, `author-`, `story-`, `image-`, `video-` and `news-sitemap.xml` under one index, from one engine; automatic splitting (configurable, cut by id, keyset batches, streamed with XMLWriter); per-host cache with change tracking, locking and atomic writes; ETag/304; old addresses redirect.
+- **`/sitemap.xsl`** stylesheet (responsive, index/URL/image/video/news) and an **HTML view at `/sitemap/`** for browsers without XSLT (Chrome 158+).
+- **Feeds**: RSS 2.0 (`/feed.xml`, `/rss.xml`, `/feed/rss.xml`), Atom (`/atom.xml`) and JSON Feed 1.1 (`/feed.json`) for the site and each category, author and tag; stable tag-URI ids; optional full text; autodiscovery links.
+- **Admin → SEO Management**: dashboard, sitemap files, robots.txt editor (validation, warnings, history, rollback, download), feed and Google News settings, canonical and indexing pages, validation report, Search Console guidance. New right: *SEO management*.
+- **Validation**: `App\SeoValidator` with the sitemaps.org XSD (`tools/xsd/`), feed checks, `tools/sitemap-validate.php`, CI steps; `tools/cron.php` refreshes files, validates daily and can check sitemap URLs (`--check-links`).
+
 - **Editorial workflow** (`src/Workflow.php`, `docs/EDITORIAL.md`): statuses Draft, Pending review, Approved, Scheduled, Published, Archived and Rejected; actions save draft, preview, submit, approve, reject (reason required), schedule, publish, unpublish, archive and restore, each checked against the role's rights; an `article_events` history; scheduled stories go live on time from page requests or `tools/cron.php`. New stories start as drafts.
 - **Preview of unsaved changes**: the editor's Preview shows the current form without saving it, to signed-in editors only.
 - **HTML source mode** in the article editor (CodeMirror 5): syntax highlighting, line numbers, formatting, find and replace, full screen. Switching back warns when the visual editor would drop markup; stories with such markup open in source mode.
@@ -34,6 +40,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`tools/seo-validate.php`**, and a CI job that runs it against a fresh install.
 
 ### Changed
+
+- Sitemap file names follow `{section}-sitemap.xml`; `/sitemap-pages.xml`, `/sitemap-articles-N.xml` and the other old names answer with a 301.
+- The Google News sitemap lists only stories from the last 48 hours (the newest single story when there are none, so the file stays valid).
+- Feed item guids are tag URIs instead of URLs; `/feed/{category}` redirects to `/feed/category/{category}.xml`.
+- `robots.txt` comes from the database and can be edited in the admin.
 
 - **Sanitising** uses HTML Purifier (`lib/vendor/`) with an explicit allow-list, before storing and on render; untrusted iframes and scripts are dropped, and links opening a new tab get `rel="noopener"`.
 - **Ordering** of every list is deterministic (`published_at`, then `id`).

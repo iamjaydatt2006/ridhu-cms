@@ -1,0 +1,212 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+/**
+ * robots.txt: generated default, admin-edited custom version, validation and history.
+ *
+ * The file is served by robots.php from the database (setting `robots_txt`); nothing is written
+ * to the web root, so no path on disk can be targeted. {{origin}} and {{sitemap}} in the text
+ * are replaced with the production URLs when served. Every save keeps the previous version in
+ * robots_history (who, when, note) for rollback.
+ *
+ * Development hosts always get "Disallow: /" so a staging copy is never indexed.
+ */
+final class RobotsTxt
+{
+    public const MAX_BYTES = 500 * 1024;   // Google reads the first 500 KiB
+
+    /** Paths that must stay crawlable for the news site to be indexed. */
+    public const IMPORTANT = ['/', '/article/', '/category/', '/author/', '/tag/', '/web-story/', '/assets/', '/sitemap.xml', '/news-sitemap.xml'];
+
+    /** The generated default for this site (uses placeholders). */
+    public static function defaultText(): string
+    {
+        return implode("\n", [
+            '# robots.txt for ' . Seo::siteName(),
+            '# The Sitemap addresses below follow the site URL set in Admin.',
+            'User-agent: *',
+            'Allow: /',
+            'Disallow: /admin/',
+            'Disallow: /api/',
+            'Disallow: /install.php',
+            'Disallow: /like.php',
+            'Disallow: /share.php',
+            'Disallow: /newsletter.php',
+            'Disallow: /*?preview=',
+            'Disallow: /*?ap_preview=',
+            '# Search result pages are crawlable on purpose: they carry "noindex, follow".',
+            '',
+            'Sitemap: {{sitemap}}',
+            'Sitemap: {{origin}}/news-sitemap.xml',
+            '',
+        ]);
+    }
+
+    /** True when an admin saved a custom version. */
+    public static function isCustom(): bool
+    {
+        return trim((string) (Settings::raw('robots_txt') ?? '')) !== '';
+    }
+
+    /** Stored text (custom or default), placeholders not yet filled in. */
+    public static function source(): string
+    {
+        return self::isCustom() ? (string) Settings::raw('robots_txt') : self::defaultText();
+    }
+
+    /** The text robots.php serves on the production host. */
+    public static function render(?string $text = null): string
+    {
+        $o = Seo::origin();
+        return strtr($text ?? self::source(), ['{{origin}}' => $o, '{{sitemap}}' => $o . '/sitemap.xml']);
+    }
+
+    /**
+     * Check a robots.txt. Errors block saving; warnings need confirmation.
+     * @return array{errors:list<string>,warnings:list<string>,groups:int,sitemaps:list<string>}
+     */
+    public static function validate(string $text): array
+    {
+        $errors = $warnings = $sitemaps = [];
+        if (strlen($text) > self::MAX_BYTES) {
+            $errors[] = 'The file is larger than 500 KiB; Google ignores everything after that.';
+        }
+        if (!mb_check_encoding($text, 'UTF-8')) {
+            $errors[] = 'The file must be UTF-8 text.';
+        }
+        $lines   = preg_split('/\r\n|\r|\n/', $text) ?: [];
+        $agents  = [];      // current group's user-agents
+        $groups  = [];      // agent => list<[directive, path, line]>
+        $inRules = false;
+        $known   = ['user-agent', 'allow', 'disallow', 'sitemap', 'crawl-delay', 'host', 'clean-param'];
+        foreach ($lines as $i => $raw) {
+            $n    = $i + 1;
+            $line = trim((string) preg_replace('/#.*$/', '', $raw));
+            if ($line === '') {
+                continue;
+            }
+            if (!preg_match('/^([A-Za-z-]+)\s*:\s*(.*)$/', $line, $m)) {
+                $errors[] = "Line $n: expected “Directive: value”, found “" . mb_substr($line, 0, 60) . '”.';
+                continue;
+            }
+            $dir = strtolower($m[1]);
+            $val = trim($m[2]);
+            if (!in_array($dir, $known, true)) {
+                $warnings[] = "Line $n: “{$m[1]}” is not a standard directive; most crawlers ignore it.";
+                continue;
+            }
+            switch ($dir) {
+                case 'user-agent':
+                    if ($val === '') {
+                        $errors[] = "Line $n: User-agent needs a value (use * for all crawlers).";
+                    }
+                    if ($inRules) {
+                        $agents = [];       // a new group starts
+                        $inRules = false;
+                    }
+                    $agents[] = strtolower($val);
+                    $groups[strtolower($val)] ??= [];
+                    break;
+                case 'allow':
+                case 'disallow':
+                    $inRules = true;
+                    if ($agents === []) {
+                        $errors[] = "Line $n: {$m[1]} must come after a User-agent line.";
+                        break;
+                    }
+                    if ($val !== '' && $val[0] !== '/' && $val[0] !== '*') {
+                        $errors[] = "Line $n: paths must start with / or * (found “{$val}”).";
+                        break;
+                    }
+                    foreach ($agents as $a) {
+                        foreach ($groups[$a] as [$d2, $p2, $l2]) {
+                            if ($p2 === $val && $d2 === $dir) {
+                                $warnings[] = "Line $n: duplicate rule “{$m[1]}: {$val}” for “{$a}” (also on line $l2).";
+                            } elseif ($p2 === $val && $val !== '') {
+                                $warnings[] = "Line $n: “{$m[1]}: {$val}” conflicts with line $l2 for “{$a}”; Google applies the least restrictive (Allow).";
+                            }
+                        }
+                        $groups[$a][] = [$dir, $val, $n];
+                    }
+                    if ($dir === 'disallow' && in_array($val, ['/', '/*'], true)) {
+                        $warnings[] = "Line $n: “Disallow: {$val}” blocks the WHOLE site for " . implode(', ', $agents) . '.';
+                    } elseif ($dir === 'disallow' && $val !== '') {
+                        foreach (self::IMPORTANT as $imp) {
+                            if ($imp !== '/' && self::matches($val, $imp)) {
+                                $warnings[] = "Line $n: “Disallow: {$val}” blocks {$imp}, which search engines need to index the news.";
+                                break;
+                            }
+                        }
+                    }
+                    break;
+                case 'sitemap':
+                    $u = strtr($val, ['{{origin}}' => Seo::origin(), '{{sitemap}}' => Seo::origin() . '/sitemap.xml']);
+                    if (!preg_match('#^https?://[^\s]+$#i', $u) || filter_var($u, FILTER_VALIDATE_URL) === false) {
+                        $errors[] = "Line $n: Sitemap must be a full URL (https://…), found “{$val}”.";
+                    } else {
+                        if (in_array($u, $sitemaps, true)) {
+                            $warnings[] = "Line $n: the sitemap {$u} is listed twice.";
+                        }
+                        $sitemaps[] = $u;
+                        $host = (string) parse_url($u, PHP_URL_HOST);
+                        if ($host !== (string) parse_url(Seo::origin(), PHP_URL_HOST)) {
+                            $warnings[] = "Line $n: the sitemap is on {$host}, not on this site's domain.";
+                        }
+                    }
+                    break;
+                case 'crawl-delay':
+                    if (!is_numeric($val)) {
+                        $errors[] = "Line $n: Crawl-delay must be a number of seconds.";
+                    } else {
+                        $warnings[] = "Line $n: Google ignores Crawl-delay (Bing and Yandex use it).";
+                    }
+                    break;
+            }
+        }
+        if ($groups === []) {
+            $errors[] = 'There is no User-agent group. Start with “User-agent: *”.';
+        }
+        if ($sitemaps === []) {
+            $warnings[] = 'No Sitemap line: add “Sitemap: {{sitemap}}” so crawlers find the sitemap index.';
+        }
+        return ['errors' => array_values(array_unique($errors)), 'warnings' => array_values(array_unique($warnings)), 'groups' => count($groups), 'sitemaps' => $sitemaps];
+    }
+
+    /** Does a robots path pattern (with * and $) match the start of $path? */
+    public static function matches(string $pattern, string $path): bool
+    {
+        $re = '#^' . str_replace(['\*', '\$'], ['.*', '$'], preg_quote($pattern, '#')) . '#';
+        return (bool) preg_match($re, $path);
+    }
+
+    /** Save a new version (null = back to the generated default) and keep the old one in history. */
+    public static function save(?string $text, string $note = ''): void
+    {
+        $prev = self::source();
+        Database::execute(
+            'INSERT INTO robots_history (content, was_custom, user_id, note, created_at) VALUES (:c, :w, :u, :n, NOW())',
+            [':c' => $prev, ':w' => self::isCustom() ? 1 : 0, ':u' => Auth::id() ?: null, ':n' => mb_substr($note, 0, 190)]
+        );
+        Settings::set('robots_txt', $text === null ? '' : $text);
+        // keep the last 50 versions
+        Database::execute('DELETE FROM robots_history WHERE id NOT IN (SELECT id FROM (SELECT id FROM robots_history ORDER BY id DESC LIMIT 50) k)');
+        error_log('[robots] updated by user #' . (int) Auth::id() . ($note !== '' ? ': ' . $note : ''));
+    }
+
+    /** @return list<array<string,mixed>> */
+    public static function history(int $limit = 20): array
+    {
+        return Database::select(
+            'SELECT h.id, h.content, h.was_custom, h.note, h.created_at, u.name AS user_name FROM robots_history h
+               LEFT JOIN users u ON u.id = h.user_id ORDER BY h.id DESC LIMIT ' . max(1, $limit)
+        );
+    }
+
+    public static function version(int $id): ?array
+    {
+        return Database::selectOne('SELECT * FROM robots_history WHERE id = :id', [':id' => $id]);
+    }
+}

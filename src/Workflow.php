@@ -130,6 +130,7 @@ final class Workflow
                 break;
         }
         Database::execute('UPDATE articles SET ' . implode(', ', $set) . ' WHERE id = :id', $p);
+        SitemapStore::dirty(['post', 'page', 'category', 'tag', 'author', 'image', 'video', 'news']);
         self::log($id, $action, $from, $to, $note);
         Cache::forget('home_data_v1');
 
@@ -190,6 +191,7 @@ final class Workflow
         }
         if ($done !== []) {
             Cache::forget('home_data_v1');
+            SitemapStore::dirty(['post', 'page', 'category', 'tag', 'author', 'image', 'video', 'news']);
         }
         return $done;
     }

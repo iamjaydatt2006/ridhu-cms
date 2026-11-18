@@ -3,72 +3,62 @@
 declare(strict_types=1);
 
 /**
- * RSS 2.0 feed of the latest news.  /feed  ·  /rss.xml  ·  /feed/<category-slug>
- * Lets readers, news aggregators and search engines discover new stories as soon as they are published.
+ * Feeds: RSS 2.0, Atom and JSON Feed for the latest stories or one category, author or tag.
+ * Routes in router.php / .htaccess; content from App\Feed (cached by App\SitemapStore).
  */
+define('NO_SESSION', true);
 require __DIR__ . '/includes/bootstrap.php';
 
-use App\Articles;
-use App\Categories;
+use App\Feed;
 
-$siteName = (string) setting('site_name', 'Blue Tick News');
-$slug     = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($_GET['category'] ?? ''));
-$cat      = $slug !== '' ? Categories::findBySlug($slug) : null;
-if ($slug !== '' && $cat === null) {
-    http_response_code(404);
-    header('Content-Type: text/plain; charset=utf-8');
-    exit('Feed not found');
+$plain = static function (int $code, string $msg): never {
+    http_response_code($code);
+    header('Content-Type: text/plain; charset=UTF-8');
+    header('Cache-Control: no-store');
+    exit($msg . "\n");
+};
+
+// Old /feed/{category} address: permanent redirect to the category feed.
+if (isset($_GET['legacy']) || isset($_GET['category'])) {
+    $slug = (string) preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($_GET['legacy'] ?? $_GET['category']));
+    if (Feed::source('category', $slug) === null) {
+        $plain(404, 'Feed not found');
+    }
+    header('Location: ' . Feed::url('rss', 'category', $slug), true, 301);
+    exit;
 }
 
-$items = $cat !== null ? Articles::byCategory((int) $cat['id'], 30) : Articles::latest(30);
+$format = (string) ($_GET['format'] ?? (['xml' => 'rss', 'atom' => 'atom', 'json' => 'json'][(string) ($_GET['ext'] ?? 'xml')] ?? ''));   // ext: nginx rules
+$type   = (string) ($_GET['type'] ?? '');
+if (!isset(Feed::FORMATS[$format]) || !in_array($type, ['', 'category', 'author', 'tag'], true)) {
+    $plain(404, 'Feed not found');
+}
+$src = Feed::source($type, (string) ($_GET['key'] ?? ''));
+if ($src === null) {
+    $plain(404, 'Feed not found');
+}
 
-$selfUrl = $cat !== null ? base_url('feed/' . rawurlencode((string) $cat['slug'])) : base_url('feed');
-$title   = $siteName . ($cat !== null ? ' — ' . $cat['name'] : ' — Latest News');
-$desc    = (string) setting('default_meta_desc', 'Latest news from ' . $siteName);
-$abs     = static function (string $u): string {
-    if ($u === '') {
-        return '';
-    }
-    return preg_match('#^https?://#i', $u) ? $u : base_url(ltrim($u, '/'));
-};
-$x = static fn (string $s): string => htmlspecialchars($s, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+try {
+    $path = Feed::file($format, $src);
+} catch (Throwable $e) {
+    error_log('[feed] ' . $format . ' ' . $type . ': ' . $e->getMessage());
+    $plain(500, 'Feed temporarily unavailable');
+}
 
-$latest = $items !== [] ? (int) strtotime((string) $items[0]['published_at']) : time();
-header('Content-Type: application/rss+xml; charset=utf-8');
+$mtime = (int) filemtime($path);
+$etag  = '"' . substr(sha1($path . $mtime . filesize($path)), 0, 16) . '"';
+header('Content-Type: ' . Feed::FORMATS[$format][0] . '; charset=UTF-8');
 header('Cache-Control: public, max-age=300');
-header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $latest) . ' GMT');
-
-echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
-?>
-<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/">
-<channel>
-  <title><?= $x($title) ?></title>
-  <link><?= $x(base_url()) ?>/</link>
-  <description><?= $x($desc) ?></description>
-  <language>en-IN</language>
-  <lastBuildDate><?= gmdate('D, d M Y H:i:s', $latest) ?> +0000</lastBuildDate>
-  <atom:link href="<?= $x($selfUrl) ?>" rel="self" type="application/rss+xml" />
-<?php foreach ($items as $a):
-    $url  = article_url((string) $a['slug']);
-    $img  = $abs((string) ($a['featured_image'] ?? ''));
-    $body = (string) ($a['content'] ?? '');
-    $sum  = trim((string) ($a['subtitle'] ?? '')) !== '' ? (string) $a['subtitle'] : excerpt($body, 40);
-?>
-  <item>
-    <title><?= $x((string) $a['title']) ?></title>
-    <link><?= $x($url) ?></link>
-    <guid isPermaLink="true"><?= $x($url) ?></guid>
-    <pubDate><?= gmdate('D, d M Y H:i:s', (int) strtotime((string) $a['published_at'])) ?> +0000</pubDate>
-    <dc:creator><?= $x((string) ($a['author_name'] ?? $siteName)) ?></dc:creator>
-<?php if (!empty($a['category_name'])): ?>
-    <category><?= $x((string) $a['category_name']) ?></category>
-<?php endif; ?>
-    <description><?= $x($sum) ?></description>
-    <content:encoded><![CDATA[<?= str_replace(']]>', ']]]]><![CDATA[>', ($img !== '' ? '<p><img src="' . $x($img) . '" alt="' . $x((string) $a['title']) . '"></p>' : '') . $body) ?>]]></content:encoded>
-<?php if ($img !== ''): ?>
-    <media:content url="<?= $x($img) ?>" medium="image" />
-<?php endif; ?>
-  </item>
-<?php endforeach; ?>
-</channel>
-</rss>
+header('X-Robots-Tag: noindex, follow');
+header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
+header('ETag: ' . $etag);
+header('Access-Control-Allow-Origin: *');                      // feed readers in the browser
+if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag
+    || (!isset($_SERVER['HTTP_IF_NONE_MATCH']) && strtotime((string) ($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '')) >= $mtime)) {
+    http_response_code(304);
+    exit;
+}
+header('Content-Length: ' . filesize($path));
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+    readfile($path);
+}

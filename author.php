@@ -46,6 +46,7 @@ $renderRows = static function (array $items): void {
 feed_partial($page, $pages, static function () use ($renderRows, $items): void { $renderRows($items); });
 $meta = App\Seo::forAuthor($author, array_map(static fn (array $a): string => article_url((string) $a['slug']), $items), $page, $pages, $total);
 
+$feedSection = ['author', (string) $author['username'], (string) $author['name']];   // feed autodiscovery for this section
 require __DIR__ . '/includes/partials/header.php';
 ?>
 <div class="wrap author-page">

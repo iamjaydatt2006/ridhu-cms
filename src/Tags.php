@@ -91,6 +91,7 @@ final class Tags
 
     public static function create(string $name): int
     {
+        SitemapStore::dirty(['tag']);   // sitemaps and feeds follow content changes
         $name = self::parse($name)[0] ?? '';
         return $name === '' ? 0 : self::idFor($name);
     }
@@ -101,6 +102,7 @@ final class Tags
      */
     public static function rename(int $id, string $newName): int
     {
+        SitemapStore::dirty(['tag']);   // sitemaps and feeds follow content changes
         $tag = self::find($id);
         $newName = self::parse($newName)[0] ?? '';
         if ($tag === null || $newName === '') {
@@ -127,6 +129,7 @@ final class Tags
     /** Delete a tag and remove it from every story's Tags field. */
     public static function delete(int $id): void
     {
+        SitemapStore::dirty(['tag']);   // sitemaps and feeds follow content changes
         $tag = self::find($id);
         if ($tag === null) {
             return;

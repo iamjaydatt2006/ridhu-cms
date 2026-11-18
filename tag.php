@@ -28,6 +28,7 @@ feed_partial($page, $pages, static function () use ($results): void { foreach ($
 
 $meta = App\Seo::forTag($name, $url, array_map(static fn (array $a): string => article_url((string) $a['slug']), $results), $page, $pages, $total);
 
+$feedSection = ['tag', (string) $tag['slug'], '#' . $name];   // feed autodiscovery for this section
 require __DIR__ . '/includes/partials/header.php';
 ?>
 <div class="wrap dyn">

@@ -106,6 +106,7 @@ final class Users
     /** @return int new user id */
     public static function create(array $d): int
     {
+        SitemapStore::dirty(['author']);   // sitemaps and feeds follow content changes
         Database::execute(
             "INSERT INTO users (name, email, username, password_hash, role, designation, bio, avatar, social_twitter, social_fb, status, created_at)
              VALUES (:name, :email, :username, :hash, :role, :desig, :bio, :avatar, :tw, :fb, :status, NOW())",
@@ -128,6 +129,7 @@ final class Users
 
     public static function update(int $id, array $d): void
     {
+        SitemapStore::dirty(['author']);   // sitemaps and feeds follow content changes
         $sql    = "UPDATE users SET name = :name, email = :email, username = :username, role = :role, designation = :desig, status = :status";
         $params = [
             ':name' => $d['name'], ':email' => $d['email'], ':username' => $d['username'],

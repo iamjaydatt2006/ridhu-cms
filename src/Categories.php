@@ -95,6 +95,7 @@ final class Categories
 
     public static function create(array $d): int
     {
+        SitemapStore::dirty(['category', 'page']);   // sitemaps and feeds follow content changes
         Database::execute(
             "INSERT INTO categories (name, slug, description, color, position, is_active, show_in_menu, created_at)
              VALUES (:name, :slug, :desc, :color, :pos, :active, :menu, NOW())",
@@ -109,6 +110,7 @@ final class Categories
 
     public static function update(int $id, array $d): void
     {
+        SitemapStore::dirty(['category', 'page']);   // sitemaps and feeds follow content changes
         Database::execute(
             "UPDATE categories SET name = :name, slug = :slug, description = :desc, color = :color,
                     position = :pos, is_active = :active, show_in_menu = :menu WHERE id = :id",
@@ -123,6 +125,7 @@ final class Categories
     /** Delete a category — refused if it still has articles. Returns false if blocked. */
     public static function delete(int $id): bool
     {
+        SitemapStore::dirty(['category', 'page']);   // sitemaps and feeds follow content changes
         if ((int) Database::scalar('SELECT COUNT(*) FROM articles WHERE category_id = :id', [':id' => $id]) > 0) {
             return false;
         }

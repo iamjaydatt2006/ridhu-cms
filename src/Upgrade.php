@@ -13,6 +13,26 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('seo_infra_v1') === null) {
+                // robots.txt version history (Admin → SEO → Robots.txt)
+                Database::execute(
+                    "CREATE TABLE IF NOT EXISTS robots_history (
+                        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                        content MEDIUMTEXT NOT NULL,
+                        was_custom TINYINT(1) NOT NULL DEFAULT 0,
+                        user_id BIGINT UNSIGNED NULL,
+                        note VARCHAR(190) NULL,
+                        created_at DATETIME NOT NULL,
+                        PRIMARY KEY (id),
+                        KEY idx_created (created_at),
+                        CONSTRAINT fk_robots_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+                );
+                foreach (glob(APP_ROOT . '/storage/cache/sitemap_*.cache') ?: [] as $f) {
+                    @unlink($f);   // caches of the previous sitemap generator
+                }
+                Settings::set('seo_infra_v1', date('c'));
+            }
             if (Settings::get('newsletter_v1') === null) {
                 Database::execute(
                     "CREATE TABLE IF NOT EXISTS newsletter_subscribers (

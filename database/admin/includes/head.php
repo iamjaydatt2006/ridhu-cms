@@ -53,6 +53,17 @@ $nav = [
         ['reporters.php',    'reporters',   'Reporters',   'fa-users',      $isAdmin, 0],
         ['permissions.php',  'permissions', 'Permissions', 'fa-user-shield', $isAdmin, 0],
     ]],
+    'seo' => ['SEO Management', [
+        ['seo.php',                 'seo-dashboard',  'SEO Dashboard',       'fa-chart-line',        $can('seo'), 0],
+        ['seo.php?tab=sitemaps',    'seo-sitemaps',   'Sitemap Management',  'fa-sitemap',           $can('seo'), 0],
+        ['seo.php?tab=robots',      'seo-robots',     'Robots.txt Manager',  'fa-robot',             $can('seo'), 0],
+        ['seo.php?tab=feeds',       'seo-feeds',      'RSS & Feeds',         'fa-rss',               $can('seo'), 0],
+        ['seo.php?tab=news',        'seo-news',       'Google News Sitemap', 'fa-newspaper',         $can('seo'), 0],
+        ['seo.php?tab=canonical',   'seo-canonical',  'Canonical Settings',  'fa-link',              $can('seo'), 0],
+        ['seo.php?tab=indexing',    'seo-indexing',   'Indexing Controls',   'fa-filter',            $can('seo'), 0],
+        ['seo.php?tab=validation',  'seo-validation', 'SEO Validation',      'fa-list-check',        $can('seo'), 0],
+        ['seo.php?tab=tools',       'seo-tools',      'Search Engine Tools', 'fa-screwdriver-wrench', $can('seo'), 0],
+    ]],
     'settings' => ['Settings', [
         ['settings.php',     'settings',    'Site Settings', 'fa-gear',       $isAdmin, 0],
         ['appearance.php',   'appearance',  'Appearance',    'fa-palette',    $can('appearance'), 0],
@@ -61,7 +72,7 @@ $nav = [
     ]],
 ];
 /* one icon per navigation group (sidebar rail tooltips, dashboard "All sections") */
-$navGroupIcons = ['main' => 'fa-house', 'news' => 'fa-newspaper', 'engagement' => 'fa-comments', 'assets' => 'fa-photo-film', 'people' => 'fa-users', 'settings' => 'fa-gear'];
+$navGroupIcons = ['main' => 'fa-house', 'news' => 'fa-newspaper', 'engagement' => 'fa-comments', 'assets' => 'fa-photo-film', 'people' => 'fa-users', 'seo' => 'fa-magnifying-glass-chart', 'settings' => 'fa-gear'];
 foreach ($nav as $k => [$label, $items]) {                     // drop items/groups the user can't see
     $nav[$k][1] = array_values(array_filter($items, static fn (array $i): bool => (bool) $i[4]));
     if ($nav[$k][1] === []) { unset($nav[$k]); }

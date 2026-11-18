@@ -183,6 +183,7 @@ final class Media
     /** Delete the DB row; returns the file URL so the caller can unlink it. */
     public static function delete(int $id): ?string
     {
+        SitemapStore::dirty(['image']);   // sitemaps and feeds follow content changes
         $m = self::find($id);
         if ($m === null) {
             return null;

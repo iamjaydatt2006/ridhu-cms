@@ -55,14 +55,19 @@ ErrorDocument 404 /404.php
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteRule ^([A-Za-z0-9\-]{8,128})\.txt$ indexnow-key.php?k=$1 [L]
 
-  # Dynamic XML sitemap
-  RewriteRule ^sitemap\.xml$ sitemap.php [L]
-  RewriteRule ^sitemap-(pages|categories|authors|tags|stories)\.xml$ sitemap.php?part=$1 [L]
-  RewriteRule ^sitemap-articles-([0-9]+)\.xml$ sitemap.php?part=articles&n=$1 [L]
+  # XML sitemaps (index, sections, Google News) and their stylesheet / HTML view - App\Sitemap
+  RewriteRule ^((?:[a-z]+-)?sitemap(?:-[a-z0-9-]+)?\.xml)$ sitemap.php?file=$1 [L]
+  RewriteRule ^sitemap\.xsl$ sitemap-xsl.php [L]
+  RewriteRule ^sitemap/?$ sitemap-view.php [L]
   RewriteRule ^robots\.txt$ robots.php [L]
-  RewriteRule ^news-sitemap\.xml$ news-sitemap.php [L]
-  RewriteRule ^(feed|rss|rss\.xml|feed\.xml)/?$ feed.php [L]
-  RewriteRule ^feed/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ feed.php?category=$1 [L,QSA]
+  # Feeds (RSS 2.0, Atom, JSON Feed) - App\Feed
+  RewriteRule ^(?:feed|rss)(?:/rss)?(?:\.xml)?/?$ feed.php?format=rss [L]
+  RewriteRule ^(?:feed/)?atom\.xml$ feed.php?format=atom [L]
+  RewriteRule ^feed(?:/feed)?\.json$ feed.php?format=json [L]
+  RewriteRule ^feed/(category|author|tag)/([A-Za-z0-9][A-Za-z0-9_.-]*?)\.xml$ feed.php?type=$1&key=$2&format=rss [L]
+  RewriteRule ^feed/(category|author|tag)/([A-Za-z0-9][A-Za-z0-9_.-]*?)\.atom$ feed.php?type=$1&key=$2&format=atom [L]
+  RewriteRule ^feed/(category|author|tag)/([A-Za-z0-9][A-Za-z0-9_.-]*?)\.json$ feed.php?type=$1&key=$2&format=json [L]
+  RewriteRule ^feed/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ feed.php?legacy=$1 [L,QSA]
 
   # /article/{slug}
   RewriteRule ^article/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ article.php?slug=$1 [L,QSA]
