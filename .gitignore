@@ -86,3 +86,6 @@ assets/uploads/site-icon/
 
 # Branding images uploaded in Admin → Settings (per-site content, like other uploads)
 assets/uploads/brand_*
+
+# upload packages built by tools/package.sh
+/dist/
