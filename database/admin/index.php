@@ -96,12 +96,30 @@ require __DIR__ . '/includes/head.php';
 
 <div class="db-grid">
   <section class="panel db-c8" aria-labelledby="dbActH">
-    <div class="panel-head"><h2 class="panel-title" id="dbActH">Publishing activity</h2><span class="hint"><?= $sum14 ?> published in the last 14 days</span></div>
+    <?php
+      // display only: the data above is unchanged. Range for the heading, bar height relative to the busiest day.
+      $t0 = strtotime($days[0]['d']); $t1 = strtotime($days[count($days) - 1]['d']);
+      $range = date('M', $t0) === date('M', $t1) ? date('j', $t0) . '–' . date('j M', $t1) : date('j M', $t0) . ' – ' . date('j M', $t1);
+      $today = date('Y-m-d');
+    ?>
+    <div class="panel-head"><h2 class="panel-title" id="dbActH">Publishing activity</h2><span class="hint"><?= $sum14 ?> published · <?= e($range) ?></span></div>
     <div class="panel-body">
-      <div class="chart" role="img" aria-label="Articles published per day, last 14 days: <?= e(implode(', ', array_map(static fn ($d) => date('j M', strtotime($d['d'])) . ' ' . $d['c'], $days))) ?>">
-        <?php foreach ($days as $d): ?><div class="bar<?= $d['c'] === 0 ? ' zero' : '' ?>" title="<?= e(date('d M', strtotime($d['d']))) ?>: <?= $d['c'] ?>"><b><?= $d['c'] ?></b><i style="height:<?= max(3, (int) round($d['c'] / $maxDay * 100)) ?>%"></i></div><?php endforeach; ?>
+      <div class="act" role="img" aria-label="Articles published per day, last 14 days: <?= e(implode(', ', array_map(static fn ($d) => date('j M', strtotime($d['d'])) . ' ' . $d['c'], $days))) ?>">
+        <div class="act-grid" style="--n:<?= count($days) ?>">
+          <?php foreach ($days as $k => $d):
+              $ts = strtotime($d['d']);
+              $pct = $d['c'] > 0 ? max(2, round($d['c'] / $maxDay * 100, 1)) : 0;
+              $cls = ($d['c'] === 0 ? ' is-zero' : '') . ($d['d'] === $today ? ' is-today' : '') . ($k < 4 ? ' is-start' : ($k >= count($days) - 4 ? ' is-end' : '')) . ($pct > 62 ? ' is-tall' : ''); ?>
+          <div class="act-col<?= $cls ?>" style="--h:<?= $pct ?>%;--i:<?= $k ?>">
+            <div class="act-plot"><div class="act-bar">
+              <?php if ($d['c'] > 0): ?><span class="act-n"><?= $d['c'] ?></span><?php endif; ?>
+              <span class="act-tip"><b><?= e(date('D, j M', $ts)) ?><?= $d['d'] === $today ? ' · today' : '' ?></b><span><?= $d['c'] > 0 ? $d['c'] . ($d['c'] === 1 ? ' article' : ' articles') . ' published' : 'No articles published' ?></span></span>
+            </div></div>
+            <div class="act-x"><span class="act-d"><?= e(date('j', $ts)) ?></span><span class="act-w"><?= e(substr(date('D', $ts), 0, 2)) ?></span></div>
+          </div>
+          <?php endforeach; ?>
+        </div>
       </div>
-      <div class="chart-x" aria-hidden="true"><?php foreach ($days as $d): ?><span><?= e(date('j', strtotime($d['d']))) ?></span><?php endforeach; ?></div>
       <?php if ($upcoming !== []): ?>
       <h3 class="db-sub">Next scheduled</h3>
       <ul class="list-r"><?php foreach ($upcoming as $u): ?><li><span class="tx"><a href="article-edit.php?id=<?= (int) $u['id'] ?>"><?= e((string) $u['title']) ?></a><small><?= e(fmt_date((string) $u['published_at'], 'j M, H:i')) ?></small></span></li><?php endforeach; ?></ul>
