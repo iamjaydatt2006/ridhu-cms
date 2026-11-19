@@ -278,7 +278,7 @@ function api_index(): never
             'POST /articles/{id}/view'        => 'Count a view',
             'POST /articles/{id}/like'        => 'Like (POST /unlike to undo)',
             'POST /articles/{id}/share'       => 'Count a share',
-            'POST /articles/{id}/comments'    => 'Add a comment {name, email, body} (may need moderation)',
+            'POST /articles/{id}/comments'    => 'Add a comment {name, email, body, parent_id?} (may need moderation)',
             'GET  /search?q='                 => 'Search stories',
             'GET  /tags'                      => 'Popular tags (?q= to search)',
             'GET  /web-stories'               => 'Web stories list',
@@ -404,6 +404,7 @@ function api_comments(string $key): never
     $a = api_find_article($key) ?? api_error(404, 'not_found', 'Story not found.');
     $out = array_map(static fn (array $c): array => [
         'id'         => (int) $c['id'],
+        'parent_id'  => $c['parent_id'] !== null ? (int) $c['parent_id'] : null,
         'name'       => (string) ($c['guest_name'] ?? $c['name'] ?? ''),
         'body'       => (string) $c['body'],
         'created_at' => api_time($c['created_at'] ?? null),
@@ -527,8 +528,14 @@ function api_comment_create(string $key): never
     if (mb_strlen($body) < 2 || mb_strlen($body) > 2000) {
         api_error(422, 'invalid', 'Comment must be 2–2000 characters.');
     }
-    $status = Comments::create((int) $a['id'], $name, $email, $body, (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
-    api_send(['status' => $status, 'message' => $status === 'approved' ? 'Comment posted.' : 'Thanks! Your comment will appear after review.']);
+    $ip    = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $actor = ['hash' => hash('sha256', 'api:' . $ip), 'user_id' => null, 'staff' => false];
+    $parent = (int) ($in['parent_id'] ?? 0);
+    $res = Comments::submit((int) $a['id'], $parent > 0 ? $parent : null, ['name' => $name, 'email' => $email, 'body' => $body], $actor, $ip);
+    if (!$res['ok']) {
+        api_error($res['code'], $res['code'] === 429 ? 'rate_limited' : 'invalid', (string) (reset($res['errors']) ?: 'Comment not accepted.'));
+    }
+    api_send(['id' => $res['id'], 'status' => $res['status'], 'message' => $res['status'] === 'approved' ? 'Comment posted.' : 'Thanks! Your comment will appear after review.']);
 }
 
 /** Browser push (Web Push): the public key the browser needs to subscribe. */

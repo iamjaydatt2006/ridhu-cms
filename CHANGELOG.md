@@ -6,6 +6,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Threaded comments** (`docs/COMMENTS.md`): replies to comments and replies (configurable depth), thread lines, collapse/expand with reply counts, "View more replies", Load more, sorting (newest, oldest, most liked), likes, reports with reasons, edit and delete of your own comment (soft delete keeps replies under a placeholder), copy link, character counter, per-field errors that keep the typed text, works without JavaScript.
+  - Admin → Comments: All, Pending, Approved, Rejected, Spam, Reported and Deleted tabs; search (text, name, email, IP, story), story filter, sorting, pagination, bulk actions, edit, full conversation view, report review, moderation history.
+  - Admin → Settings → Comments: on/off, guests, approval, replies and depth, likes, reports and auto-hide threshold, default order, page sizes, length limits, link limit, rate limit, edit window, delete, blocked words.
+  - Spam protection: honeypot, timing check, per-person and per-IP rate limits, duplicate detection, link limit, blocked words, capitals and repeated-character checks.
+  - schema.org `Comment` objects nested in the `NewsArticle` JSON-LD, built from the same rows as the page.
+  - Existing comments kept; the table is extended in place on first request.
+
 - **WCAG 2.2 Level AA accessibility implementation** (`docs/ACCESSIBILITY.md`):
   - Semantic landmarks on every page (`<main>`, `<header>`, `<nav aria-label>`, `<aside aria-label>`, `<footer>`, `<address>`); unique labels for advertisement asides.
   - Skip link on every public and admin page; one `<main id="main-content">` per page.

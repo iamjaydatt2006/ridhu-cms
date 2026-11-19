@@ -119,7 +119,27 @@ $fields = [
     'Content' => [
         'posts_per_page'      => ['Posts per page (listings)', 'number'],
         'trending_tags'       => ['Trending hashtags (comma-separated, no #)', 'textarea'],
+    ],
+    'Comments' => [
+        'comments_enabled'    => ['Comments on (turn off to hide the section and stop new comments)', 'checkbox'],
+        'comments_guests'     => ['Let visitors comment without signing in', 'checkbox'],
         'comments_moderation' => ['Hold new comments for approval', 'checkbox'],
+        'comments_replies'    => ['Allow replies to comments', 'checkbox'],
+        'comments_max_depth'  => ['Deepest reply level (1–8)', 'number'],
+        'comments_likes'      => ['Allow likes on comments', 'checkbox'],
+        'comments_reports'    => ['Allow readers to report comments', 'checkbox'],
+        'comments_report_threshold' => ['Hide a comment for review after this many open reports (0 = never)', 'number0'],
+        'comments_sort'       => ['Default order', 'select:newest=Newest first|oldest=Oldest first|liked=Most liked'],
+        'comments_per_page'   => ['Comments per page (1–50)', 'number'],
+        'comments_replies_per_thread' => ['Replies shown per thread before "View more replies" (1–50)', 'number'],
+        'comments_min_len'    => ['Shortest comment (characters)', 'number'],
+        'comments_max_len'    => ['Longest comment (characters)', 'number'],
+        'comments_max_links'  => ['Most links allowed in one comment (more = held for review; 0 = none)', 'number0'],
+        'comments_rate_limit' => ['Most comments one person can post in 10 minutes', 'number'],
+        'comments_allow_edit' => ['Let readers edit their own comments', 'checkbox'],
+        'comments_edit_window' => ['Minutes a reader can edit after posting (0 = no limit)', 'number0'],
+        'comments_allow_delete' => ['Let readers delete their own comments', 'checkbox'],
+        'comments_blocked_words' => ['Blocked words or phrases, one per line. A comment containing one is marked as spam', 'textarea'],
     ],
     'Live TV' => [
         'youtube_api_key'    => ['YouTube Data API v3 key — required to pull the channel\'s videos', 'text'],
@@ -193,6 +213,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pairs[$key] = isset($_POST[$key]) ? '1' : '0';
             } elseif ($type === 'number') {
                 $pairs[$key] = (string) max(1, (int) ($_POST[$key] ?? 1));
+            } elseif ($type === 'number0') {
+                $pairs[$key] = (string) max(0, (int) ($_POST[$key] ?? 0));
+            } elseif (str_starts_with($type, 'select:')) {
+                $allowed = array_map(static fn (string $o): string => explode('=', $o)[0], explode('|', substr($type, 7)));
+                $v = (string) ($_POST[$key] ?? '');
+                $pairs[$key] = in_array($v, $allowed, true) ? $v : $allowed[0];
             } elseif ($type === 'color') {
                 $v = trim((string) ($_POST[$key] ?? ''));
                 $pairs[$key] = preg_match('/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $v) ? strtolower($v) : '';
@@ -275,10 +301,16 @@ require __DIR__ . '/includes/head.php';
 <form method="post" enctype="multipart/form-data" autocomplete="off" style="max-width:920px">
   <?= csrf_field() ?>
   <?php foreach ($fields as $group => $keys): ?>
-  <div class="panel" style="margin-bottom:20px">
+  <div class="panel" style="margin-bottom:20px" id="<?= e(slugify($group)) ?>-settings">
     <div class="panel-head"><h2 class="panel-title"><?= e($group) ?></h2><?php if ($group === 'Tracking & Analytics'): ?> <a href="help-google-analytics.php" style="margin-left:auto;font-size:var(--fs-sm);font-weight:600;color:var(--brand)">ID / key कैसे बनाएँ? (step-by-step help)</a><?php endif; ?></div>
     <div class="panel-body set-grid">
-      <?php foreach ($keys as $key => [$label, $type]): $val = (string) (\App\Settings::raw($key) ?? ''); $bDef = brand($key); ?>
+      <?php foreach ($keys as $key => [$label, $type]): $val = (string) (\App\Settings::raw($key) ?? ''); $bDef = brand($key);
+        // Comment options that were never saved show the value that is actually in effect, so saving this page cannot switch them off by accident.
+        if ($val === '' && str_starts_with($key, 'comments_')) {
+            $cmDefaults = ['comments_max_depth' => '3', 'comments_report_threshold' => '5', 'comments_per_page' => '10', 'comments_replies_per_thread' => '5', 'comments_min_len' => '2', 'comments_max_len' => '2000', 'comments_max_links' => '1', 'comments_rate_limit' => '5', 'comments_edit_window' => '30'];
+            if ($type === 'checkbox' && \App\Settings::raw($key) === null) { $val = '1'; }
+            elseif (isset($cmDefaults[$key])) { $val = $cmDefaults[$key]; }
+        } ?>
         <?php if ($type === 'checkbox'): ?>
         <label class="set-full" style="display:flex;gap:8px;align-items:center;font-size:var(--fs-md);font-weight:600"><input type="checkbox" name="<?= e($key) ?>"<?= $val === '1' ? ' checked' : '' ?>> <?= e($label) ?></label>
         <?php elseif ($type === 'image'): ?>
@@ -292,10 +324,16 @@ require __DIR__ . '/includes/head.php';
         </label>
         <?php elseif ($type === 'color'): $colorDefault = in_array($key, ['button_color', 'icon_color'], true) ? ((string) setting('brand_color', '') ?: '#e00000') : (brand($key) ?: '#e00000'); $colorNote = $val !== '' ? $val : $colorDefault . (in_array($key, ['button_color', 'icon_color'], true) ? ' (brand)' : ' (default)'); ?>
         <label class="f-label"><?= e($label) ?><span style="display:flex;gap:12px;align-items:center"><input type="color" name="<?= e($key) ?>" value="<?= e($val !== '' ? $val : $colorDefault) ?>" style="width:52px;height:36px;padding:2px;border:1px solid var(--line);border-radius:0;background:none;cursor:pointer"><span style="color:var(--muted);font-weight:500"><?= e($colorNote) ?></span></span></label>
+        <?php elseif (str_starts_with($type, 'select:')): ?>
+        <label class="f-label"><?= e($label) ?><select name="<?= e($key) ?>">
+          <?php foreach (explode('|', substr($type, 7)) as $opt): [$ov, $ol] = explode('=', $opt, 2); ?>
+          <option value="<?= e($ov) ?>"<?= ($val !== '' ? $val : 'newest') === $ov ? ' selected' : '' ?>><?= e($ol) ?></option>
+          <?php endforeach; ?>
+        </select></label>
         <?php elseif ($type === 'textarea'): ?>
         <label class="f-label set-full"><?= e($label) ?><textarea name="<?= e($key) ?>" rows="3" placeholder="<?= e($bDef) ?>" style="resize:vertical"><?= e($val) ?></textarea></label>
         <?php else: ?>
-        <label class="f-label"><?= e($label) ?><input type="<?= $type === 'number' ? 'number' : ($type === 'password' ? 'password' : 'text') ?>"<?= $type === 'password' ? ' autocomplete="off"' : '' ?> name="<?= e($key) ?>" value="<?= e($val) ?>" placeholder="<?= e($bDef !== '' ? $bDef . '  (default from config/brand.php)' : '') ?>"></label>
+        <label class="f-label"><?= e($label) ?><input type="<?= in_array($type, ['number', 'number0'], true) ? 'number' : ($type === 'password' ? 'password' : 'text') ?>"<?= $type === 'password' ? ' autocomplete="off"' : '' ?> name="<?= e($key) ?>" value="<?= e($val) ?>" placeholder="<?= e($bDef !== '' ? $bDef . '  (default from config/brand.php)' : '') ?>"></label>
         <?php endif; ?>
       <?php endforeach; ?>
     </div>

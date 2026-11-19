@@ -50,41 +50,36 @@ $commentOld    = ['name' => '', 'email' => '', 'body' => ''];
 $commentFlash  = $_SESSION['_comment_flash'] ?? null;
 unset($_SESSION['_comment_flash']);
 
+$commentFieldErrors = [];
+$cmtActor = App\Comments::actor();
 if (!$isPreview && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['comment_submit'])) {
+    // Works without JavaScript. With JavaScript the same checks run in comment-action.php.
     csrf_check();
     $backToComments = article_url((string) $article['slug']) . '#comments';
-
-    if (trim((string) ($_POST['website'] ?? '')) !== '') {
-        // Honeypot tripped — almost certainly a bot. Pretend success, store nothing.
-        $_SESSION['_comment_flash'] = "Thank you — we've received your comment.";
+    $cmtActor = App\Comments::actor(true);
+    $commentOld = [
+        'name'  => trim((string) ($_POST['name'] ?? '')),
+        'email' => trim((string) ($_POST['email'] ?? '')),
+        'body'  => (string) ($_POST['body'] ?? ''),
+    ];
+    $parentPost = (int) ($_POST['parent_id'] ?? 0);
+    $res = App\Comments::submit($articleId, $parentPost > 0 ? $parentPost : null, $_POST, $cmtActor, (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+    if ($res['ok']) {
+        $_SESSION['_comment_flash'] = $res['message'];
         redirect($backToComments);
-    } elseif (time() - (int) ($_SESSION['_comment_last'] ?? 0) < 20) {
-        $commentErrors[] = 'Please wait a few seconds before posting another comment.';
-    } else {
-        $commentOld = [
-            'name'  => trim((string) ($_POST['name'] ?? '')),
-            'email' => trim((string) ($_POST['email'] ?? '')),
-            'body'  => trim((string) ($_POST['body'] ?? '')),
-        ];
-        if ($commentOld['name'] === '')                               { $commentErrors[] = 'Please enter your name.'; }
-        if (!filter_var($commentOld['email'], FILTER_VALIDATE_EMAIL)) { $commentErrors[] = 'Please enter a valid email address.'; }
-        if (mb_strlen($commentOld['body']) < 2)                       { $commentErrors[] = 'Your comment is too short.'; }
-
-        if ($commentErrors === []) {
-            $savedStatus = App\Comments::create(
-                $articleId,
-                $commentOld['name'],
-                $commentOld['email'],
-                $commentOld['body'],
-                (string) ($_SERVER['REMOTE_ADDR'] ?? '')
-            );
-            $_SESSION['_comment_last']  = time();
-            $_SESSION['_comment_flash'] = $savedStatus === 'approved'
-                ? 'Thank you — your comment has been published.'
-                : 'Thank you — your comment has been submitted and will appear after approval.';
-            redirect($backToComments);
-        }
     }
+    $commentFieldErrors = $res['errors'];
+    $commentErrors = array_values($res['errors']);
+}
+
+/* ---- Comments shown on first load (also feeds the schema.org markup, so they always match) ---- */
+$cmtCfg  = App\Comments::cfg();
+$cmtSort = (string) ($_GET['csort'] ?? '');
+$cmtPage = ($cmtCfg['enabled'] && !$isPreview && $articleId > 0) ? App\Comments::page($articleId, $cmtActor, $cmtSort) : null;
+$commentLd = null;
+if ($cmtPage !== null && $cmtPage['total'] > 0) {
+    $ldItems = App\CommentView::jsonLd($cmtPage['nodes'], App\Seo::canonical(article_url((string) $article['slug'])), App\Seo::inLanguage());
+    $commentLd = $ldItems === [] ? null : ['count' => $cmtPage['total'], 'items' => $ldItems];
 }
 
 /* ---- All categories this article belongs to (primary + extras from the pivot) ---- */
@@ -125,7 +120,7 @@ for ($pc = App\Categories::find((int) $article['category_id']), $guard = 0; $pc 
     $pc = App\Categories::find((int) $pc['parent_id']);
     if ($pc) { array_unshift($parents, [(string) $pc['name'], category_url((string) $pc['slug'])]); }
 }
-$meta = App\Seo::forArticle($article, $tags, array_column($articleCategories, 'name'), $parents, $isPreview);
+$meta = App\Seo::forArticle($article, $tags, array_column($articleCategories, 'name'), $parents, $isPreview, $commentLd);
 
 require __DIR__ . '/includes/partials/header.php';
 ?>

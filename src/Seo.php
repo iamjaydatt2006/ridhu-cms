@@ -437,7 +437,7 @@ final class Seo
      * @param array $sections category names (primary first)
      * @param array $parents  [[name, url], …] parent categories of the primary category (outermost first)
      */
-    public static function forArticle(array $a, array $tags, array $sections, array $parents = [], bool $preview = false): array
+    public static function forArticle(array $a, array $tags, array $sections, array $parents = [], bool $preview = false, ?array $comments = null): array
     {
         $own   = self::canonical(article_url((string) $a['slug']));
         $canon = $own;
@@ -489,6 +489,10 @@ final class Seo
         }
         if ($tags !== []) {
             $article['keywords'] = array_values($tags);
+        }
+        if ($comments !== null && $comments['items'] !== []) {
+            $article['commentCount'] = (int) $comments['count'];   // readers can see these; pending / spam / removed are excluded
+            $article['comment']      = $comments['items'];
         }
         if ($lead !== null) {
             $graph[] = array_filter([

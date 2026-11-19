@@ -13,6 +13,10 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('comments_v2') === null) {
+                self::commentsV2();
+                Settings::set('comments_v2', date('c'));
+            }
             if (Settings::get('seo_log_v1') === null) {
                 Database::execute(
                     "CREATE TABLE IF NOT EXISTS seo_log (
@@ -472,6 +476,86 @@ final class Upgrade
      * old Google Ads tag. A colour or link an admin set by hand is kept. Users' login e-mails are left alone.
      */
     /** True when $table.$column exists (schema migrations must be safe to re-run). */
+    /**
+     * Threaded comments: extra columns and indexes on `comments` (existing rows are kept and
+     * back-filled), plus reaction, report and moderation-log tables. Safe to run twice.
+     */
+    private static function commentsV2(): void
+    {
+        Database::execute("ALTER TABLE comments MODIFY status ENUM('pending','approved','rejected','spam','trash','deleted') NOT NULL DEFAULT 'pending'");
+        $add = [
+            'root_id'     => 'BIGINT UNSIGNED NULL AFTER parent_id',
+            'depth'       => 'TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER root_id',
+            'owner_hash'  => 'CHAR(64) NULL',
+            'fingerprint' => 'CHAR(40) NULL',
+            'edited_at'   => 'DATETIME NULL',
+            'updated_at'  => 'DATETIME NULL',
+            'deleted_at'  => 'DATETIME NULL',
+        ];
+        foreach ($add as $col => $def) {
+            if (!self::hasColumn('comments', $col)) {
+                Database::execute("ALTER TABLE comments ADD COLUMN `$col` $def");
+            }
+        }
+        // Back-fill: existing comments are all top-level (parent_id was never used before).
+        Database::execute('UPDATE comments SET root_id = id, depth = 0 WHERE parent_id IS NULL AND root_id IS NULL');
+        $idx = Database::select("SELECT DISTINCT INDEX_NAME AS n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'comments'");
+        $have = array_column($idx, 'n');
+        foreach ([
+            'idx_cm_thread'  => '(article_id, parent_id, status, created_at)',
+            'idx_cm_root'    => '(root_id, status, id)',
+            'idx_cm_status'  => '(status, created_at)',
+            'idx_cm_user'    => '(user_id)',
+            'idx_cm_owner'   => '(owner_hash)',
+            'idx_cm_finger'  => '(fingerprint, created_at)',
+            'idx_cm_ip'      => '(ip_address, created_at)',
+        ] as $name => $cols) {
+            if (!in_array($name, $have, true)) {
+                Database::execute("ALTER TABLE comments ADD INDEX `$name` $cols");
+            }
+        }
+        Database::execute(
+            "CREATE TABLE IF NOT EXISTS comment_likes (
+                comment_id BIGINT UNSIGNED NOT NULL,
+                voter_hash CHAR(64) NOT NULL,
+                created_at DATETIME NOT NULL,
+                PRIMARY KEY (comment_id, voter_hash),
+                CONSTRAINT fk_cl_comment FOREIGN KEY (comment_id) REFERENCES comments (id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        Database::execute(
+            "CREATE TABLE IF NOT EXISTS comment_reports (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                comment_id BIGINT UNSIGNED NOT NULL,
+                reporter_hash CHAR(64) NOT NULL,
+                reason VARCHAR(20) NOT NULL,
+                note VARCHAR(500) NULL,
+                status ENUM('open','dismissed','actioned') NOT NULL DEFAULT 'open',
+                created_at DATETIME NOT NULL,
+                reviewed_by BIGINT UNSIGNED NULL,
+                reviewed_at DATETIME NULL,
+                PRIMARY KEY (id),
+                UNIQUE KEY uq_report (comment_id, reporter_hash),
+                KEY idx_report_status (status, created_at),
+                CONSTRAINT fk_cr_comment FOREIGN KEY (comment_id) REFERENCES comments (id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        Database::execute(
+            "CREATE TABLE IF NOT EXISTS comment_log (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                comment_id BIGINT UNSIGNED NULL,
+                article_id BIGINT UNSIGNED NULL,
+                user_id BIGINT UNSIGNED NULL,
+                action VARCHAR(30) NOT NULL,
+                detail VARCHAR(500) NULL,
+                created_at DATETIME NOT NULL,
+                PRIMARY KEY (id),
+                KEY idx_cl_comment (comment_id),
+                KEY idx_cl_time (created_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+    }
+
     private static function hasColumn(string $table, string $column): bool
     {
         return (bool) Database::scalar(

@@ -1060,3 +1060,29 @@ html[data-width="fixed"]{--content-max:1280px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important}}
 .robots-cm .CodeMirror-scroll{overflow-x:hidden !important;overflow-y:hidden !important;height:auto;margin-bottom:0;padding-bottom:0}
 .robots-cm .CodeMirror-sizer{margin-bottom:0 !important}
+
+/* ---- Comments moderation ---- */
+.cm-adm-filter{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--sp-3);padding:var(--sp-3) var(--sp-4);border-bottom:1px solid var(--line)}
+.cm-adm-filter input[type=search]{min-width:240px}
+.cm-adm-chip{flex-basis:100%;margin:0;font-size:var(--fs-sm)}
+.cm-adm-chip a{margin-left:var(--sp-1);color:var(--danger)}
+.cm-adm-bulk{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);padding:var(--sp-3) var(--sp-4);border-bottom:1px solid var(--line)}
+.cm-adm-bulk select{width:auto}
+.f-inline{font-size:var(--fs-sm);font-weight:var(--fw-m)}
+.cm-adm-ck{width:36px}
+.cm-adm-tbl td{vertical-align:top}
+.cm-adm-body{min-width:260px;max-width:440px;overflow-wrap:anywhere}
+.cm-adm-small{margin-top:2px;font-size:var(--fs-xs);color:var(--muted);overflow-wrap:anywhere}
+.cm-adm-small a{color:var(--brand)}
+.cm-adm-acts{display:flex;flex-wrap:wrap;gap:var(--sp-1)}
+.cm-adm-edit{margin-top:var(--sp-2);font-size:var(--fs-sm)}
+.cm-adm-edit summary{cursor:pointer;color:var(--brand);font-weight:var(--fw-m)}
+.cm-adm-edit textarea{width:100%;margin:var(--sp-2) 0}
+.cm-adm-pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--sp-2);padding:var(--sp-3) var(--sp-4);border-top:1px solid var(--line)}
+.cm-adm-thread{list-style:none;margin:0;padding:0}
+.cm-adm-thread li{margin-left:calc(var(--d) * 20px);padding:var(--sp-3) 0 var(--sp-3) var(--sp-3);border-left:2px solid var(--line-2);border-bottom:1px solid var(--line)}
+.cm-adm-thread li.is-cur{border-left-color:var(--brand);background:var(--bg-soft,#f7f8fa)}
+.cm-adm-thread p{margin:var(--sp-1) 0 0;overflow-wrap:anywhere}
+.cm-adm-meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);font-size:var(--fs-sm)}
+.cm-adm-sub{margin:var(--sp-5) 0 var(--sp-2);font-size:var(--fs-md)}
+.cm-adm-log{margin:0;padding-left:var(--sp-4);font-size:var(--fs-sm)}
