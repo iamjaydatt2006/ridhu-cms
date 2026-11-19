@@ -119,10 +119,15 @@ final class Tags
             );
             self::rewriteArticles($id, (string) $tag['name'], $newName);
             Database::execute('DELETE FROM tags WHERE id = :id', [':id' => $id]);
+            Archive::rememberSlug('tag', (string) $tag['slug'], $target);
+            Database::execute("UPDATE taxonomy_redirects SET target_id = :n WHERE type = 'tag' AND target_id = :o", [':n' => $target, ':o' => $id]);
             return $target;
         }
         Database::execute('UPDATE tags SET name = :n, slug = :s WHERE id = :id', [':n' => $newName, ':s' => $slug, ':id' => $id]);
         self::rewriteArticles($id, (string) $tag['name'], $newName);
+        if ($slug !== (string) $tag['slug']) {
+            Archive::rememberSlug('tag', (string) $tag['slug'], $id);
+        }
         return $id;
     }
 

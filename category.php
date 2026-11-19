@@ -11,6 +11,11 @@ $slug = trim((string) ($_GET['slug'] ?? ''));
 $category = $slug !== '' ? Categories::findBySlug($slug) : null;
 
 if ($category === null) {
+    if (($moved = App\Archive::movedTo('category', $slug)) !== null) {   // renamed or merged: 301 to the current address
+        $rest = array_diff_key($_GET, ['slug' => 1]);
+        header('Location: ' . $moved . ($rest !== [] ? '?' . http_build_query($rest) : ''), true, 301);
+        exit;
+    }
     http_response_code(404);
     require __DIR__ . '/404.php';
     exit;
@@ -18,14 +23,13 @@ if ($category === null) {
 
 $catId   = (int) $category['id'];
 $perPage = max(4, (int) setting('posts_per_page', '12'));
-$page    = max(1, (int) ($_GET['page'] ?? 1));
 $total   = Articles::countByCategory($catId);
 $pages   = max(1, (int) ceil($total / $perPage));
-$page    = min($page, $pages);
+$pageUrl  = static fn (int $p): string => category_url($category['slug']) . ($p > 1 ? '?page=' . $p : '');
+$page    = App\Archive::page($pages, $pageUrl);   // ?page=1 → 301, past the end or malformed → 404
 $offset  = ($page - 1) * $perPage;
 
 $items    = Articles::byCategory($catId, $perPage, $offset);
-$pageUrl  = static fn (int $p): string => category_url($category['slug']) . ($p > 1 ? '?page=' . $p : '');
 feed_partial($page, $pages, static function () use ($items): void { foreach ($items as $a) { card($a); } });
 $mostRead = Articles::mostRead(6);
 $vids     = Articles::byType('video', 4);
@@ -45,8 +49,15 @@ require __DIR__ . '/includes/partials/header.php';
   <?= breadcrumb_html($meta['breadcrumbs']) ?>
   <div class="dyn-head">
     <h1><?= e($category['name']) ?></h1>
-    <span class="more"><?= (int) $total ?> Articles</span>
+    <span class="more"><?= number_format($total) ?> published article<?= $total === 1 ? '' : 's' ?><?= $pages > 1 ? ' · page ' . $page . ' of ' . $pages : '' ?></span>
   </div>
+  <?php if (trim((string) ($category['description'] ?? '')) !== ''): ?><p class="arc-desc cat-desc"><?= e(trim(strip_tags((string) $category['description']))) ?></p><?php endif; ?>
+  <?php $relCats = App\Archive::relatedCategories($category); if ($relCats !== []): ?>
+  <nav class="arc-related" aria-label="Related categories"><span class="arc-related-h"><?= icon('folder') ?>Related</span>
+    <?php foreach ($relCats as $rc): ?><a href="<?= e(category_url((string) $rc['slug'])) ?>"><?= e((string) $rc['name']) ?></a><?php endforeach; ?>
+    <a class="arc-related-all" href="<?= e(categories_url()) ?>">All categories</a>
+  </nav>
+  <?php endif; ?>
   <?php $subCats = Categories::children($catId); if ($subCats !== []): ?>
   <nav class="cat-subs" aria-label="<?= e($category['name']) ?>">
     <?php foreach ($subCats as $s): ?><a href="<?= e(category_url($s['slug'])) ?>"><?= e($s['name']) ?></a><?php endforeach; ?>
@@ -58,13 +69,13 @@ require __DIR__ . '/includes/partials/header.php';
     <!-- Main column -->
     <div class="dyn-main">
       <?php if ($items === []): ?>
-      <div class="dyn-empty"><h2>No articles yet</h2><p>Check back soon for the latest <?= e($category['name']) ?> news.</p></div>
+      <div class="dyn-empty"><h2>No articles yet</h2><p>Check back soon for the latest <?= e($category['name']) ?> news, or <a href="<?= e(articles_archive_url()) ?>">browse all articles</a>.</p></div>
       <?php else: ?>
       <div class="dyn-grid" data-feed>
         <?php foreach ($items as $a) { card($a); } ?>
       </div>
 
-      <?= load_more($page, $pages, $pageUrl) ?>
+      <?= load_more($page, $pages, $pageUrl, 'stories', $total, $perPage) ?>
       <?= pager($page, $pages, $pageUrl) ?>
       <?php endif; ?>
     </div>

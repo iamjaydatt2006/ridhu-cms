@@ -639,6 +639,44 @@ final class Seo
         ]), $base, $page, $pages);
     }
 
+    /**
+     * Archive directories: /article/, /category/, /tag/. CollectionPage + ItemList of what the page lists.
+     * Filtered or searched views are noindex (they would duplicate the archive); pages 2+ are indexable,
+     * each with its own self-referencing canonical.
+     * @param array{path:string,title:string,desc:string,crumb:string,urls:list<string>,page:int,pages:int,total:int,filtered?:bool,query?:array<string,string>} $o
+     */
+    public static function forArchive(array $o): array
+    {
+        $base = self::canonical((string) $o['path']);
+        $q = array_filter((array) ($o['query'] ?? []), static fn ($v): bool => $v !== '' && $v !== null);
+        if ((int) $o['page'] > 1) {
+            $q['page'] = (string) $o['page'];
+        }
+        $url = self::canonical($base . ($q !== [] ? '?' . http_build_query($q) : ''));
+        $index = empty($o['filtered']) && (int) $o['total'] > 0;
+        $ctx = self::base([
+            'type' => 'archive', 'title' => (string) $o['title'], 'description' => self::description((string) $o['desc']),
+            'canonical' => $url, 'robots' => $index ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'webpage_type' => 'CollectionPage',
+            'breadcrumbs' => [['Home', self::origin() . '/'], [(string) $o['crumb'], $base]],
+            'graph' => $o['urls'] !== [] ? [self::itemList($o['urls'], $url)] : [],
+            'webpage_extra' => ['mainEntity' => $o['urls'] !== [] ? ['@id' => $url . '#itemlist'] : null],
+        ]);
+        $page = (int) $o['page'];
+        $pages = (int) $o['pages'];
+        if ($page > 1) {
+            $ctx['title'] .= ' — Page ' . $page;
+            $ctx['description'] = self::trim('Page ' . $page . ': ' . $ctx['description'], self::DESC_MAX);
+        }
+        $pq = static function (int $p) use ($o, $base): string {
+            $x = array_filter((array) ($o['query'] ?? []), static fn ($v): bool => $v !== '' && $v !== null);
+            if ($p > 1) { $x['page'] = (string) $p; }
+            return self::canonical($base . ($x !== [] ? '?' . http_build_query($x) : ''));
+        };
+        $ctx['prev'] = $page > 1 ? $pq($page - 1) : null;
+        $ctx['next'] = $page < $pages ? $pq($page + 1) : null;
+        return $ctx;
+    }
+
     /** Public image gallery (/gallery/{slug}): ImageGallery page with one ImageObject per image (rights only when recorded). */
     public static function forGallery(array $g, array $items): array
     {

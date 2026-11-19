@@ -71,6 +71,9 @@ $ftCols    = App\Appearance::on('ap_ft_show');
         <ul class="ft-links ft-links--cols">
           <?php if ($ftSecs !== []): foreach ($ftSecs as $l): ?><li><?= $ftLink($l) ?></li><?php endforeach;
           else: foreach ($navCats as $cat): ?><li><a href="<?= e(category_url($cat['slug'])) ?>"><?= e($cat['name']) ?></a></li><?php endforeach; endif; ?>
+          <li><a href="<?= e(articles_archive_url()) ?>">All articles</a></li>
+          <li><a href="<?= e(categories_url()) ?>">All categories</a></li>
+          <li><a href="<?= e(tags_url()) ?>">All topics</a></li>
         </ul>
       </nav>
       <?php endif; ?>
@@ -140,6 +143,9 @@ $ftCols    = App\Appearance::on('ap_ft_show');
   <ul class="drawer-nav">
     <li><a href="<?= e(base_url()) ?>">Home</a></li>
     <li><a href="<?= e(base_url('search')) ?>">Search</a></li>
+    <li><a href="<?= e(articles_archive_url()) ?>">All articles</a></li>
+    <li><a href="<?= e(categories_url()) ?>">All categories</a></li>
+    <li><a href="<?= e(tags_url()) ?>">All topics</a></li>
     <?php foreach ($navCats as $cat): ?>
     <li><a href="<?= e(category_url($cat['slug'])) ?>"><?= e($cat['name']) ?></a></li>
     <?php endforeach; ?>

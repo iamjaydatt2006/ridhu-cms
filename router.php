@@ -10,7 +10,8 @@ declare(strict_types=1);
  * so this file is not used there.
  */
 
-$uri = rawurldecode((string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
+// The path is taken from the raw request line: parse_url() reads "//article//" as a host name.
+$uri = rawurldecode((string) strtok((string) ($_SERVER['REQUEST_URI'] ?? '/'), '?'));
 
 // Defence in depth: never serve source/data/config/dotfiles — even via ../ traversal.
 // (Production Apache denies these via .htaccess; this dev router ignores .htaccess.)
@@ -31,6 +32,12 @@ if ($blocked) {
     return true;
 }
 
+if (str_contains($uri, '//')) {             // collapse duplicate slashes before anything else answers
+    $qs0 = (string) ($_SERVER['QUERY_STRING'] ?? '');
+    header('Location: ' . preg_replace('#/{2,}#', '/', $uri) . ($qs0 !== '' ? '?' . $qs0 : ''), true, 301);
+    return true;
+}
+
 // Let the built-in server serve the remaining real files (assets, admin/*.php, etc.) directly.
 if ($uri !== '/' && is_file($path)) {
     return false;
@@ -48,7 +55,27 @@ if ($uri !== '/' && is_dir($path) && is_file(rtrim($path, '/\\') . '/index.php')
     return true;
 }
 
-if (preg_match('#^/api/v1(?:/(.*))?$#', $uri, $m)) {
+// One address per page: collapse duplicate slashes, give the archive directories their trailing
+// slash, and drop the trailing slash from detail pages (same rules as .htaccess).
+$qs = (string) ($_SERVER['QUERY_STRING'] ?? '');
+$moved = static function (string $to) use ($qs): bool {
+    header('Location: ' . $to . ($qs !== '' ? '?' . $qs : ''), true, 301);
+    return true;
+};
+if (preg_match('#^/(article|category|tag)$#', $uri)) {
+    return $moved($uri . '/');
+}
+if (preg_match('#^/(article|category|tag)/([A-Za-z0-9][A-Za-z0-9_.-]*)/$#', $uri, $m)) {
+    return $moved('/' . $m[1] . '/' . $m[2]);
+}
+
+if ($uri === '/article/') {
+    require __DIR__ . '/article-archive.php';
+} elseif ($uri === '/category/') {
+    require __DIR__ . '/category-archive.php';
+} elseif ($uri === '/tag/') {
+    require __DIR__ . '/tag-archive.php';
+} elseif (preg_match('#^/api/v1(?:/(.*))?$#', $uri, $m)) {
     $_GET['route'] = $_REQUEST['route'] = $m[1] ?? '';
     require __DIR__ . '/api/index.php';
 } elseif (preg_match('#^/article/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {

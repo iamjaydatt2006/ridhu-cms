@@ -65,6 +65,9 @@ ErrorDocument 504 /errors/504.html
   # RewriteBase /
 
   # --- Never serve hidden folders (.git …) or internal code/data folders ---
+  # Duplicate slashes ("//article//") answer 301 to the single-slash address (Apache already merges them in $1).
+  RewriteCond %{THE_REQUEST} ^\S+\s[^?\s]*//
+  RewriteRule ^(.*)$ /$1 [R=301,L,NE]
   RewriteRule (^|/)\.(?!well-known/) - [F,L]
   RewriteRule ^(src|includes|database|config|storage|lib|tools|composer\.(json|lock))(/|$) - [F,L]
   RewriteRule ^(_diag\.php|ok\.txt|lcj|.*\.sql)$ - [F,L]
@@ -88,6 +91,13 @@ ErrorDocument 504 /errors/504.html
   RewriteRule ^feed/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ feed.php?legacy=$1 [L,QSA]
 
   # /article/{slug}
+  # Archive directories (/article/, /category/, /tag/) resolve before the detail pages; the bare
+  # names get their trailing slash and detail pages lose theirs, so every page has one address.
+  RewriteRule ^(article|category|tag)$ /$1/ [R=301,L]
+  RewriteRule ^(article|category|tag)/([A-Za-z0-9][A-Za-z0-9_.-]*)/$ /$1/$2 [R=301,L]
+  RewriteRule ^article/$ article-archive.php [L,QSA]
+  RewriteRule ^category/$ category-archive.php [L,QSA]
+  RewriteRule ^tag/$ tag-archive.php [L,QSA]
   RewriteRule ^article/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ article.php?slug=$1 [L,QSA]
 
   # /web-story (index grid), /web-stories (alias), and /web-story/{slug} (viewer)

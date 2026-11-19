@@ -4,6 +4,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (archives)
+
+- `/article/`, `/category/` and `/tag/` directories (`docs/ARCHIVES.md`): database-driven, searchable and filterable, crawlable numbered pages with Load More on top, CollectionPage/ItemList structured data, listed in the page sitemap and linked from the footer and mobile menu.
+- Category pages show the description and related categories; tag pages show related tags; both validate `?page`.
+- URL hygiene: trailing-slash and duplicate-slash 301s, `?page=1` 301, out-of-range pages 404, tags without published articles 404, renamed categories and tags keep a 301.
+- `tools/site-crawl.php`: internal link, asset and canonical audit.
+
 ### Added (admin dashboard and media library)
 
 - **Dashboard**: real counts for articles (published, drafts, scheduled, pending verification), comments, media files and storage, web stories, authors and reporters; publishing activity, recent articles, comments, messages and uploads, quick actions, system health, storage breakdown.

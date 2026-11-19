@@ -271,8 +271,9 @@
   })();
 
 
-  /* Load More: progressive enhancement over the numbered pager (which stays in the
-     HTML for crawlers and no-JS readers). Fetches ?partial=1 and appends items. */
+  /* Load More: progressive enhancement over the numbered pager (which stays in the HTML for
+     crawlers and no-JS readers). Fetches ?partial=1, skips items already on the page (data-key),
+     shows placeholders while loading, says how many are left, and offers a retry on errors. */
   document.querySelectorAll('[data-load-more]').forEach(function (box) {
     var btn = box.querySelector('button'), status = box.querySelector('.lm-status'), label = btn.querySelector('.lm-tx');
     var feed = box.parentNode.querySelector('[data-feed]'), pager = box.parentNode.querySelector('.dyn-pager');
@@ -280,33 +281,47 @@
     box.hidden = false; box.setAttribute('data-ready', '');
     if (pager) pager.hidden = true;
     var page = parseInt(btn.getAttribute('data-page'), 10), pages = parseInt(btn.getAttribute('data-pages'), 10), busy = false;
+    var noun = btn.getAttribute('data-noun') || 'stories', total = parseInt(btn.getAttribute('data-total') || '0', 10);
+    function keys() { var s = {}; feed.querySelectorAll('[data-key]').forEach(function (n) { s[n.getAttribute('data-key')] = 1; }); return s; }
+    function idle() {
+      var shown = feed.children.length, left = total > 0 ? Math.max(0, total - shown) : 0;
+      label.textContent = 'Load more ' + noun + (left > 0 ? ' (' + left.toLocaleString() + ' left)' : '');
+    }
+    idle();
     btn.addEventListener('click', function () {
       if (busy) return;
-      busy = true; btn.setAttribute('aria-busy', 'true'); label.textContent = 'Loading…';
+      busy = true; btn.setAttribute('aria-busy', 'true'); btn.disabled = true; label.textContent = 'Loading…';
       status.classList.remove('is-error'); status.textContent = '';
+      var skel = [];
+      for (var i = 0; i < 3; i++) { var sk = document.createElement('div'); sk.className = 'skel'; sk.setAttribute('aria-hidden', 'true'); feed.appendChild(sk); skel.push(sk); }
       var url = new URL(btn.getAttribute('data-next'), location.href);
       url.searchParams.set('page', String(page + 1));
       url.searchParams.set('partial', '1');
       fetch(url.toString(), { headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })
         .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
         .then(function (html) {
+          skel.forEach(function (x) { x.remove(); });
           var tpl = document.createElement('template'); tpl.innerHTML = html.trim();
-          var nodes = Array.prototype.slice.call(tpl.content.children);
-          if (!nodes.length) throw new Error('empty');
-          nodes.forEach(function (n) { feed.appendChild(n); });
+          var have = keys(), added = [];
+          Array.prototype.slice.call(tpl.content.children).forEach(function (n) {
+            var k = n.getAttribute('data-key');
+            if (k && have[k]) return;   /* never show an item twice */
+            feed.appendChild(n); added.push(n);
+          });
           page += 1;
-          status.textContent = nodes.length + ' more stories loaded. Page ' + page + ' of ' + pages + '.';
-          var link = nodes[0].querySelector('a[href]') || (nodes[0].matches('a[href]') ? nodes[0] : null);
+          status.textContent = added.length + ' more ' + noun + ' loaded. Page ' + page + ' of ' + pages + '.';
+          var link = added[0] && (added[0].querySelector('h2 a[href], h3 a[href]') || added[0].querySelector('a[href]'));
           if (link) link.focus({ preventScroll: true });
           if (page >= pages) { box.remove(); if (pager) pager.hidden = false; return; }
-          label.textContent = 'Load more stories';
+          idle();
         })
         .catch(function () {
+          skel.forEach(function (x) { x.remove(); });
           label.textContent = 'Try again';
-          status.textContent = 'Could not load more stories. Check your connection and try again.';
-          status.classList.add('is-error');
+          status.textContent = 'Could not load more ' + noun + '. Check your connection and try again.';
+          status.classList.remove('sr-only'); status.classList.add('is-error');
         })
-        .then(function () { busy = false; btn.removeAttribute('aria-busy'); });
+        .then(function () { busy = false; btn.disabled = false; btn.removeAttribute('aria-busy'); });
     });
   });
 

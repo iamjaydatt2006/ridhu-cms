@@ -13,6 +13,18 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('taxonomy_v1') === null) {
+                // old category / tag addresses → the current one (renames and tag merges answer 301)
+                Database::execute("CREATE TABLE IF NOT EXISTS taxonomy_redirects (
+                    type ENUM('category','tag') NOT NULL,
+                    old_slug VARCHAR(160) NOT NULL,
+                    target_id BIGINT UNSIGNED NOT NULL,
+                    created_at DATETIME NOT NULL,
+                    PRIMARY KEY (type, old_slug),
+                    KEY idx_tr_target (type, target_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                Settings::set('taxonomy_v1', date('c'));
+            }
             if (Settings::get('media_v2') === null) {
                 self::mediaV2();
                 Settings::set('media_v2', date('c'));

@@ -544,6 +544,15 @@ final class Sitemap
                 $rows[] = [$o . '/' . $slug . '.php', Seo::iso($pages[$slug] ?? null)];
             }
         }
+        // archive directories (only their first page: numbered pages are reached through their links)
+        $lastPub = Seo::iso((string) Database::scalar("SELECT MAX(COALESCE(modified_at, published_at)) FROM articles WHERE status = 'published' AND published_at <= NOW()") ?: null);
+        if ($lastPub !== null) {
+            $rows[] = [Seo::canonical(articles_archive_url()), $lastPub];
+            $rows[] = [Seo::canonical(categories_url()), $lastPub];
+            if (Database::scalar("SELECT 1 FROM article_tag at JOIN articles a ON a.id = at.article_id WHERE a.status = 'published' AND a.published_at <= NOW() LIMIT 1")) {
+                $rows[] = [Seo::canonical(tags_url()), $lastPub];
+            }
+        }
         if (Database::scalar("SELECT 1 FROM web_stories WHERE status = 'published' LIMIT 1")) {
             $rows[] = [Seo::canonical('web-stories/'), Seo::iso((string) Database::scalar("SELECT MAX(COALESCE(modified_at, published_at)) FROM web_stories WHERE status = 'published'") ?: null)];
         }

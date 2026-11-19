@@ -111,6 +111,10 @@ final class Categories
     public static function update(int $id, array $d): void
     {
         SitemapStore::dirty(['category', 'page']);   // sitemaps and feeds follow content changes
+        $before = (string) Database::scalar('SELECT slug FROM categories WHERE id = :id', [':id' => $id]);
+        if ($before !== '' && $before !== (string) $d['slug']) {
+            Archive::rememberSlug('category', $before, $id);   // the old address answers 301
+        }
         Database::execute(
             "UPDATE categories SET name = :name, slug = :slug, description = :desc, color = :color,
                     position = :pos, is_active = :active, show_in_menu = :menu WHERE id = :id",

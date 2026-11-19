@@ -23,6 +23,7 @@ const PUBLIC = (args.public || [
   '/', '/article/spiritual-guru-nanak-jayanti-gurpurab-2026', '/category/sports', '/tag/as', '/author/admin', '/search?q=police', '/search?q=zzzzqq', '/web-stories.php',
   '/web-story/kriti-sanon-photo-diary', '/about-us.php', '/contact-us.php', '/advertise.php', '/privacy-policy.php',
   '/terms-of-use.php', '/cookie-policy.php', '/disclaimer.php', '/page-does-not-exist', '/sitemap/', '/sitemap/?file=image-sitemap.xml',
+  '/article/', '/article/?page=2', '/category/', '/tag/',
 ].join(',')).split(',');
 const ADMIN = (args.admin || [
   'index.php', 'articles.php', 'article-edit.php', 'article-edit.php?id=45', 'verify-news.php', 'categories.php', 'tags.php',

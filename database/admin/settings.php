@@ -118,6 +118,10 @@ $fields = [
     ],
     'Content' => [
         'posts_per_page'      => ['Posts per page (listings)', 'number'],
+        'archive_articles_per_page'   => ['All Articles (/article/): articles per page (4–60, default 12)', 'number'],
+        'archive_categories_per_page' => ['Categories directory (/category/): categories per page (4–60, default 12)', 'number'],
+        'archive_tags_per_page'       => ['Tags directory (/tag/): tags per page (4–60, default 24)', 'number'],
+        'archive_category_order'      => ['Categories directory order: active, name, count or position', 'text'],
         'trending_tags'       => ['Trending hashtags (comma-separated, no #)', 'textarea'],
     ],
     'Comments' => [
