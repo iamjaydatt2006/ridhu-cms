@@ -4,6 +4,15 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (sitemap presentation)
+
+- XML sitemap stylesheet and the /sitemap/ HTML view share one stylesheet and header (`sitemap_css()`, `sitemap_brand()`):
+  the logo is shown when configured, otherwise the site name, never both; serial numbers no longer wrap one digit per line
+  (a page-wide `overflow-wrap:anywhere` is now limited to URL cells); headings line up with their columns; dates stay whole;
+  tables scroll inside their own box instead of widening the page; on phones URLs wrap within the screen. Links use the
+  site's brand colour and the page language follows the site. The XML sitemaps themselves are unchanged.
+- `tools/a11y/audit.mjs` kept only the part of a URL before a second "=".
+
 ### Changed (brand-independent CMS)
 
 - No website brand is built into the CMS. A fresh install is neutral: name, logo, colours, contact details, social links and

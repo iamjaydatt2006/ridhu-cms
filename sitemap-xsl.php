@@ -15,7 +15,6 @@ use App\Seo;
 $x      = static fn (string $s): string => htmlspecialchars($s, ENT_XML1 | ENT_QUOTES, 'UTF-8');
 $site   = $x(Seo::siteName());
 $origin = $x(Seo::origin());
-$logo   = site_logo() !== '' ? $x(Seo::abs(site_logo())) : '';   // '' = name only
 $view   = $x(Seo::origin() . '/sitemap/');
 
 header('Content-Type: application/xslt+xml; charset=UTF-8');
@@ -70,69 +69,19 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
 
   <xsl:template match="/">
     <xsl:variable name="label"><xsl:call-template name="label"><xsl:with-param name="t" select="$type"/></xsl:call-template></xsl:variable>
-    <html lang="en">
+    <html lang="<?= $x(App\Seo::lang()) ?>">
       <head>
         <meta charset="utf-8"/>
         <meta name="viewport" content="width=device-width, initial-scale=1"/>
         <meta name="robots" content="noindex, follow"/>
         <title><xsl:value-of select="$label"/> — <?= $site ?> XML sitemap</title>
-        <style>
-          *{box-sizing:border-box}
-          html{-webkit-text-size-adjust:100%}
-          body{margin:0;background:#fff;color:#1f1f1f;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif;overflow-wrap:anywhere}
-          a{color:#1a3e8c;text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:1px}
-          a:hover,a:focus-visible{text-decoration-thickness:2px}
-          td a,dd a,.brand{text-decoration:none}
-          .skip{position:absolute;left:8px;top:-60px;padding:8px 12px;background:#1f1f1f;color:#fff}.skip:focus{top:8px}
-          a:focus-visible{outline:2px solid #1a3e8c;outline-offset:2px}
-          .wrap{max-width:1200px;margin:0 auto;padding:0 16px}
-          .hd{border-bottom:1px solid #e5e5e5}
-          .hd .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding-top:20px;padding-bottom:20px}
-          .brand{display:flex;align-items:center;gap:12px;min-width:0}
-          .brand img{display:block;width:auto;height:30px;max-width:200px}
-          .brand b{font-size:15px}
-          .ttl{margin:0;font-size:24px;line-height:1.25;font-weight:700;letter-spacing:-.01em}
-          .intro{padding:20px 0 4px}
-          .intro p{margin:6px 0 0;color:#555;max-width:72ch}
-          dl.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0;margin:20px 0 0;border:1px solid #e5e5e5}
-          dl.meta div{padding:10px 14px;border-right:1px solid #e5e5e5;border-bottom:1px solid #e5e5e5;margin:0 -1px -1px 0}
-          dl.meta dt{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#595959}
-          dl.meta dd{margin:2px 0 0;font-weight:600}
-          .back{display:inline-flex;margin-top:16px;font-size:14px}
-          table{width:100%;margin:20px 0 32px;border-collapse:collapse;font-size:14px}
-          caption{text-align:left;padding:0 0 8px;font-size:13px;color:#555}
-          th{padding:10px 12px;border-bottom:2px solid #1f1f1f;text-align:left;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#444;white-space:nowrap}
-          td{padding:10px 12px;border-bottom:1px solid #e5e5e5;vertical-align:top}
-          tbody tr:hover td{background:#fafafa}
-          td.n{width:1%;color:#636363;font-variant-numeric:tabular-nums}
-          td.d{white-space:nowrap;font-variant-numeric:tabular-nums}
-          .tz{color:#636363}
-          .na{color:#636363}
-          .sub{display:block;margin-top:4px;font-size:13px;color:#555}
-          .imgs{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
-          .imgs a{display:block;width:72px;height:48px;border:1px solid #e5e5e5;background:#f5f5f5}
-          .imgs img{display:block;width:100%;height:100%;object-fit:cover}
-          .pill{display:inline-block;padding:0 6px;border:1px solid #cfcfcf;font-size:12px;color:#444}
-          .ft{border-top:1px solid #e5e5e5;padding:16px 0 32px;font-size:13px;color:#595959}
-          .ft p{margin:4px 0}
-          @media (max-width:767px){
-            .ttl{font-size:20px}
-            thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-            table,tbody,tr,td,caption{display:block;width:100%}
-            tr{padding:10px 0;border-bottom:1px solid #e5e5e5}
-            td{padding:2px 0;border:0}
-            td.n{display:none}
-            td[data-label]::before{content:attr(data-label) ": ";font-size:12px;font-weight:600;color:#595959}
-            td.u::before{display:none}
-            tbody tr:hover td{background:none}
-          }
-        </style>
+        <style><?= sitemap_css() /* shared with /sitemap/ (includes/helpers.php) */ ?></style>
       </head>
       <body>
         <a class="skip" href="#main">Skip to main content</a>
         <header class="hd">
           <div class="wrap">
-            <a class="brand" href="{$origin}/"><?php if ($logo !== ''): ?><img src="<?= $logo ?>" alt="" height="30"/><?php endif; ?><b><?= $site ?></b></a>
+            <?= sitemap_brand(true) /* logo when configured, otherwise the name: never both */ ?>
           </div>
         </header>
         <main class="wrap" id="main" tabindex="-1">
@@ -169,17 +118,18 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
 
   <!-- ===== sitemap index ===== -->
   <xsl:template match="s:sitemapindex">
+    <div class="tbl" role="region" aria-label="Sitemap files" tabindex="0">
     <table>
       <caption><xsl:value-of select="count(s:sitemap)"/> sitemap files</caption>
-      <thead><tr><th scope="col">#</th><th scope="col">Sitemap</th><th scope="col">Last modified</th><th scope="col">URLs / description</th></tr></thead>
+      <thead><tr><th scope="col" class="n">#</th><th scope="col" class="u">Sitemap</th><th scope="col" class="d">Last modified</th><th scope="col" class="c">URLs / description</th></tr></thead>
       <tbody>
         <xsl:for-each select="s:sitemap">
           <xsl:variable name="file" select="substring-after(s:loc, concat($origin, '/'))"/>
           <tr>
             <td class="n"><xsl:value-of select="position()"/></td>
             <td class="u"><a href="{s:loc}"><xsl:value-of select="s:loc"/></a></td>
-            <td class="d" data-label="Last modified"><xsl:call-template name="date"><xsl:with-param name="d" select="s:lastmod"/></xsl:call-template></td>
-            <td data-label="Contents">
+            <td class="d"><xsl:call-template name="date"><xsl:with-param name="d" select="s:lastmod"/></xsl:call-template></td>
+            <td class="c">
               <xsl:if test="processing-instruction('ridhu-count')"><b><xsl:value-of select="format-number(processing-instruction('ridhu-count'), '#,##0')"/></b><xsl:choose><xsl:when test="number(processing-instruction('ridhu-count')) = 1"> URL · </xsl:when><xsl:otherwise> URLs · </xsl:otherwise></xsl:choose></xsl:if>
               <xsl:call-template name="label"><xsl:with-param name="t" select="$file"/></xsl:call-template>
             </td>
@@ -187,6 +137,7 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         </xsl:for-each>
       </tbody>
     </table>
+    </div>
   </xsl:template>
 
   <!-- ===== URL set (plain, image, video, news) ===== -->
@@ -194,17 +145,18 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
     <xsl:variable name="hasFreq" select="s:url/s:changefreq"/>
     <xsl:variable name="hasPrio" select="s:url/s:priority"/>
     <xsl:variable name="hasMod" select="s:url/s:lastmod"/>
+    <div class="tbl" role="region" aria-label="URLs in this sitemap" tabindex="0">
     <table>
       <caption><xsl:value-of select="format-number(count(s:url), '#,##0')"/> URLs</caption>
       <thead>
         <tr>
-          <th scope="col">#</th>
-          <th scope="col">URL</th>
-          <xsl:if test="$hasMod"><th scope="col">Last modified</th></xsl:if>
-          <xsl:if test="$hasFreq"><th scope="col">Change frequency</th></xsl:if>
-          <xsl:if test="$hasPrio"><th scope="col">Priority</th></xsl:if>
-          <xsl:if test="s:url/news:news"><th scope="col">Published</th></xsl:if>
-          <xsl:if test="s:url/image:image"><th scope="col">Images</th></xsl:if>
+          <th scope="col" class="n">#</th>
+          <th scope="col" class="u">URL</th>
+          <xsl:if test="$hasMod"><th scope="col" class="d">Last modified</th></xsl:if>
+          <xsl:if test="$hasFreq"><th scope="col" class="d">Change frequency</th></xsl:if>
+          <xsl:if test="$hasPrio"><th scope="col" class="d">Priority</th></xsl:if>
+          <xsl:if test="s:url/news:news"><th scope="col" class="d">Published</th></xsl:if>
+          <xsl:if test="s:url/image:image"><th scope="col" class="c">Images</th></xsl:if>
         </tr>
       </thead>
       <tbody>
@@ -220,12 +172,12 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
                 <span class="sub"><b>Video:</b><xsl:text> </xsl:text><xsl:value-of select="video:title"/><xsl:if test="video:player_loc"> · <a href="{video:player_loc}" rel="noopener">player</a></xsl:if></span>
               </xsl:for-each>
             </td>
-            <xsl:if test="$hasMod"><td class="d" data-label="Last modified"><xsl:call-template name="date"><xsl:with-param name="d" select="s:lastmod"/></xsl:call-template></td></xsl:if>
-            <xsl:if test="$hasFreq"><td data-label="Change frequency"><xsl:value-of select="s:changefreq"/></td></xsl:if>
-            <xsl:if test="$hasPrio"><td data-label="Priority"><xsl:value-of select="s:priority"/></td></xsl:if>
-            <xsl:if test="../s:url/news:news"><td class="d" data-label="Published"><xsl:call-template name="date"><xsl:with-param name="d" select="news:news/news:publication_date"/></xsl:call-template></td></xsl:if>
+            <xsl:if test="$hasMod"><td class="d"><xsl:call-template name="date"><xsl:with-param name="d" select="s:lastmod"/></xsl:call-template></td></xsl:if>
+            <xsl:if test="$hasFreq"><td class="d"><xsl:value-of select="s:changefreq"/></td></xsl:if>
+            <xsl:if test="$hasPrio"><td class="d"><xsl:value-of select="s:priority"/></td></xsl:if>
+            <xsl:if test="../s:url/news:news"><td class="d"><xsl:call-template name="date"><xsl:with-param name="d" select="news:news/news:publication_date"/></xsl:call-template></td></xsl:if>
             <xsl:if test="../s:url/image:image">
-              <td data-label="Images">
+              <td class="c">
                 <xsl:value-of select="count(image:image)"/>
                 <ul class="imgs">
                   <xsl:for-each select="image:image[position() &lt;= 6]">
@@ -238,5 +190,6 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         </xsl:for-each>
       </tbody>
     </table>
+    </div>
   </xsl:template>
 </xsl:stylesheet>

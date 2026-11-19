@@ -1525,3 +1525,71 @@ function review_buttons(int $id, string $field = 'action'): string
     }
     return $out . $f('reject', 'del', 'fa-xmark', 'Reject with a reason', ' data-prompt="Why are you rejecting this story? The writer will see this note." data-prompt-field="note"');
 }
+
+/**
+ * Shared presentation of the XML sitemaps: the CSS and the brand header used by both the XSL stylesheet
+ * (/sitemap.xsl, applied to every sitemap file) and the HTML view (/sitemap/). Plain CSS without "<" or "&",
+ * so it can sit inside the XSL document as is.
+ */
+function sitemap_css(): string
+{
+    $c = (string) setting('brand_color', '');
+    $c = preg_match('/^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/', $c) ? $c : '#1f4b99';
+    return '*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}'
+        . 'body{margin:0;background:#fff;color:#1f1f1f;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif}'
+        . 'a{color:' . $c . ';text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:1px}'
+        . 'a:hover,a:focus-visible{text-decoration-thickness:2px}a:focus-visible{outline:2px solid ' . $c . ';outline-offset:2px}'
+        . 'td a,dd a{text-decoration:none}td a:hover,td a:focus-visible,dd a:hover{text-decoration:underline}'
+        . '.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}'
+        . '.skip{position:absolute;left:8px;top:-60px;padding:8px 12px;background:#1f1f1f;color:#fff}.skip:focus{top:8px}'
+        . '.wrap{max-width:1200px;margin:0 auto;padding:0 20px}'
+        . '.hd{border-bottom:1px solid #e5e5e5}.hd .wrap{display:flex;align-items:center;min-height:72px}'
+        . '.brand{display:inline-flex;align-items:center;min-height:44px;color:#1f1f1f;text-decoration:none;font-size:18px;font-weight:700;letter-spacing:-.01em}'
+        . '.brand:hover{text-decoration:none}.brand img{display:block;width:auto;height:32px;max-width:min(240px,70vw)}'
+        . '.intro{padding:24px 0 0}.ttl{margin:0;font-size:24px;line-height:1.25;font-weight:700;letter-spacing:-.01em}'
+        . '.intro p{margin:8px 0 0;max-width:72ch;color:#555}.intro p a{overflow-wrap:anywhere}'
+        . 'dl.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin:20px 0 0;border:1px solid #e5e5e5}'
+        . 'dl.meta div{min-width:0;margin:0 -1px -1px 0;padding:12px 16px;border-right:1px solid #e5e5e5;border-bottom:1px solid #e5e5e5}'
+        . 'dl.meta dt{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#595959}'
+        . 'dl.meta dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}'
+        . '.back{display:inline-flex;align-items:center;min-height:44px;margin-top:8px;font-size:14px}'
+        // the table: a real table at every width, scrolling inside its own box on narrow screens
+        . '.tbl{margin:24px 0 32px;overflow-x:auto;-webkit-overflow-scrolling:touch}'
+        . '.tbl:focus-visible{outline:2px solid ' . $c . ';outline-offset:2px}'
+        . 'table{width:100%;min-width:640px;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}'
+        . 'caption{padding:0 0 8px;text-align:left;font-size:13px;color:#555}'
+        . 'th,td{padding:10px 12px;text-align:left;vertical-align:top}'
+        . 'th{border-bottom:2px solid #1f1f1f;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#444;white-space:nowrap}'
+        . 'td{border-bottom:1px solid #e5e5e5}tbody tr:hover td{background:#fafafa}'
+        . '.n{width:1%;padding-right:16px;text-align:right;white-space:nowrap;color:#636363}'   // never wraps: 10, 100, 10,000
+        . '.u{min-width:18em;overflow-wrap:anywhere}'                                                // only URLs may break anywhere
+        . '.d{width:1%;white-space:nowrap}.c{min-width:10em}.tz,.na{color:#636363}'
+        . '.sub{display:block;margin-top:4px;font-size:13px;color:#555;overflow-wrap:anywhere}'
+        . '.imgs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 0;padding:0;list-style:none}'
+        . '.imgs a{display:block;width:72px;height:48px;border:1px solid #e5e5e5;background:#f5f5f5}.imgs img{display:block;width:100%;height:100%;object-fit:cover}'
+        . '.pill{display:inline-block;padding:0 6px;border:1px solid #cfcfcf;font-size:12px;color:#444}'
+        . '.pager{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 32px}'
+        . '.pager a,.pager span{display:inline-flex;align-items:center;justify-content:center;min-width:40px;height:40px;padding:0 10px;border:1px solid #cfcfcf;font-size:14px;text-decoration:none}'
+        . '.pager span{background:#1f1f1f;border-color:#1f1f1f;color:#fff}'
+        . '.ft{border-top:1px solid #e5e5e5;padding:16px 0 32px;font-size:13px;color:#595959}.ft p{margin:4px 0}'
+        . '@media (max-width:767px){.wrap{padding:0 16px}.hd .wrap{min-height:60px}.ttl{font-size:20px}.brand img{height:28px}'
+        // phones: the URL column gets the width; a date may break between day and time (the day itself stays whole)
+        . 'table{min-width:0}th,td{padding:9px 8px}.n{padding-right:10px}.u{min-width:9em}.d{white-space:normal;min-width:5.6em}.d time{display:inline}.c{min-width:6em}'
+        . 'th.d{white-space:nowrap}}';
+}
+
+/**
+ * The sitemap header brand: the site logo when one is configured (its alt text is the site name), otherwise the
+ * site name as text, never both. $xml = true for the XSL stylesheet (self-closing tags).
+ */
+function sitemap_brand(bool $xml = false): string
+{
+    $name = site_name();
+    $logo = site_logo();
+    $href = App\Seo::origin() . '/';
+    $esc = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES | ($xml ? ENT_XML1 : ENT_HTML5), 'UTF-8');
+    $inner = $logo !== ''
+        ? '<img src="' . $esc(App\Seo::abs($logo)) . '" alt="' . $esc($name) . '" height="32"' . ($xml ? '/>' : '>')
+        : $esc($name);
+    return '<a class="brand" href="' . $esc($href) . '">' . $inner . '</a>';
+}

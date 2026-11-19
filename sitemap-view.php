@@ -100,40 +100,17 @@ header('Cache-Control: public, max-age=300');
 <title><?= e($title) ?> — <?= e($site) ?></title>
 <meta name="description" content="<?= e($isIndex ? 'Every sitemap of ' . Seo::siteName() . ' with its number of addresses and last update.' : 'Addresses listed in the ' . $title . ' of ' . Seo::siteName() . '.') ?>">
 <link rel="canonical" href="<?= e(Seo::origin() . '/sitemap/' . ($isIndex ? '' : '?file=' . rawurlencode($file))) ?>">
-<style>
-*{box-sizing:border-box}
-body{margin:0;background:#fff;color:#1f1f1f;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif;overflow-wrap:anywhere}
-a{color:#1a3e8c;text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:1px}a:hover,a:focus-visible{text-decoration-thickness:2px}
-a:focus-visible{outline:2px solid #1a3e8c;outline-offset:2px}
-.wrap{max-width:1200px;margin:0 auto;padding:0 16px}
-.hd{border-bottom:1px solid #e5e5e5}.hd .wrap{display:flex;align-items:center;gap:12px;padding:20px 16px}
-.hd img{height:30px;width:auto;max-width:200px}
-h1{margin:20px 0 4px;font-size:24px;line-height:1.25}
-.intro{color:#555;max-width:72ch;margin:6px 0 0}
-dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin:20px 0 0;border:1px solid #e5e5e5}
-dl div{padding:10px 14px;border-right:1px solid #e5e5e5;border-bottom:1px solid #e5e5e5;margin:0 -1px -1px 0}
-dt{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#595959}dd{margin:2px 0 0;font-weight:600}
-table{width:100%;margin:20px 0 24px;border-collapse:collapse;font-size:14px}
-th{padding:10px 12px;border-bottom:2px solid #1f1f1f;text-align:left;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#444;white-space:nowrap}
-td{padding:10px 12px;border-bottom:1px solid #e5e5e5;vertical-align:top}
-td.n{width:1%;color:#636363}td.d{white-space:nowrap}.tz{color:#636363}.sub{display:block;margin-top:4px;font-size:13px;color:#555}
-.imgs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 0;padding:0;list-style:none}.imgs img{display:block;width:72px;height:48px;object-fit:cover;border:1px solid #e5e5e5;background:#f5f5f5}
-.pager{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 32px}.pager a,.pager span{display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:32px;padding:0 8px;border:1px solid #cfcfcf;font-size:14px}
-.pager span{background:#1f1f1f;border-color:#1f1f1f;color:#fff}
-td a,dd a{text-decoration:none}td a:hover,dd a:hover,td a:focus-visible{text-decoration:underline}
-.skip{position:absolute;left:8px;top:-60px;padding:8px 12px;background:#1f1f1f;color:#fff}.skip:focus{top:8px}
-.ft{border-top:1px solid #e5e5e5;padding:16px 0 32px;font-size:13px;color:#595959}
-@media (max-width:767px){thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}table,tbody,tr,td,caption{display:block;width:100%}tr{padding:10px 0;border-bottom:1px solid #e5e5e5}td{padding:2px 0;border:0}td.n{display:none}td[data-label]::before{content:attr(data-label) ": ";font-size:12px;font-weight:600;color:#595959}h1{font-size:20px}}
-</style>
+<style><?= sitemap_css() /* shared with the XSL stylesheet (includes/helpers.php) */ ?></style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to main content</a>
-<header class="hd"><div class="wrap"><a href="<?= e(Seo::origin()) ?>/"><?= site_logo() !== '' ? '<img src="' . e(Seo::abs(site_logo())) . '" alt="' . e($site) . '" height="30">' : '<b>' . e($site) . '</b>' ?></a></div></header>
+<header class="hd"><div class="wrap"><?= sitemap_brand() /* logo when configured, otherwise the name: never both */ ?></div></header>
 <main class="wrap" id="main" tabindex="-1">
-  <h1><?= e($title) ?></h1>
-  <p class="intro">Human-readable view of the XML sitemap <a href="<?= e($xmlUrl) ?>"><?= e($xmlUrl) ?></a>. Search engines read the XML file.<?php if (!$isIndex): ?> <a href="<?= e(Seo::origin()) ?>/sitemap/">&larr; All sitemaps</a><?php endif; ?></p>
-  <dl>
-    <div><dt>Website</dt><dd><a href="<?= e(Seo::origin()) ?>/"><?= e((string) parse_url(Seo::origin(), PHP_URL_HOST)) ?></a></dd></div>
+  <section class="intro">
+  <h1 class="ttl"><?= e($title) ?></h1>
+  <p>Human-readable view of the XML sitemap <a href="<?= e($xmlUrl) ?>"><?= e($xmlUrl) ?></a>. Search engines read the XML file.</p>
+  <dl class="meta">
+    <div><dt>Website</dt><dd><a href="<?= e(Seo::origin()) ?>/"><?= e((string) preg_replace('#^https?://#', '', Seo::origin())) ?></a></dd></div>
     <div><dt>Sitemap type</dt><dd><?= e($label($file)) ?></dd></div>
     <div><dt>Generated</dt><dd><?= $date($generated) ?></dd></div>
     <?php if ($isIndex): ?>
@@ -143,22 +120,26 @@ td a,dd a{text-decoration:none}td a:hover,dd a:hover,td a:focus-visible{text-dec
     <div><dt>URLs in this file</dt><dd><?= number_format($total) ?></dd></div>
     <?php endif; ?>
   </dl>
+  <?php if (!$isIndex): ?><a class="back" href="<?= e(Seo::origin()) ?>/sitemap/">&larr; All sitemaps</a><?php endif; ?>
+  </section>
+  <div class="tbl" role="region" aria-label="<?= $isIndex ? 'Sitemap files' : 'URLs in this sitemap' ?>" tabindex="0">
   <table>
-    <caption class="sr-only"><?= e($title) ?> — <?= number_format($total) ?> entries</caption>
-    <thead><tr><th scope="col">#</th><th scope="col"><?= $isIndex ? 'Sitemap' : 'URL' ?></th><th scope="col">Last modified</th><?php if ($isIndex): ?><th scope="col">URLs / description</th><?php elseif ($file === 'news-sitemap.xml'): ?><th scope="col">Published</th><?php elseif (str_starts_with($file, 'image')): ?><th scope="col">Images</th><?php endif; ?></tr></thead>
+    <caption><?= number_format($total) ?> <?= $isIndex ? ($total === 1 ? 'sitemap file' : 'sitemap files') : ($total === 1 ? 'URL' : 'URLs') ?><?= $pages > 1 ? ' · page ' . $page . ' of ' . $pages : '' ?></caption>
+    <thead><tr><th scope="col" class="n">#</th><th scope="col" class="u"><?= $isIndex ? 'Sitemap' : 'URL' ?></th><th scope="col" class="d">Last modified</th><?php if ($isIndex): ?><th scope="col" class="c">URLs / description</th><?php elseif ($file === 'news-sitemap.xml'): ?><th scope="col" class="d">Published</th><?php elseif (str_starts_with($file, 'image')): ?><th scope="col" class="c">Images</th><?php endif; ?></tr></thead>
     <tbody>
     <?php foreach ($rows as $i => $row): $n = ($page - 1) * $per + $i + 1; $f = basename((string) parse_url($row['loc'], PHP_URL_PATH)); ?>
       <tr>
         <td class="n"><?= $n ?></td>
-        <td><a href="<?= e($isIndex ? Seo::origin() . '/sitemap/?file=' . rawurlencode($f) : $row['loc']) ?>"><?= e($row['loc']) ?></a><?php if ($row['title'] !== ''): ?><span class="sub"><?= e($row['title']) ?></span><?php endif; ?></td>
-        <td class="d" data-label="Last modified"><?= $date($row['lastmod']) ?></td>
-        <?php if ($isIndex): ?><td data-label="Contents"><b><?= number_format((int) ($row['count'] ?? 0)) ?></b> URL<?= (int) ($row['count'] ?? 0) === 1 ? '' : 's' ?> · <?= e($label($f)) ?></td>
-        <?php elseif ($file === 'news-sitemap.xml'): ?><td class="d" data-label="Published"><?= $date($row['published']) ?></td>
-        <?php elseif (str_starts_with($file, 'image')): ?><td data-label="Images"><?= count($row['images']) ?><ul class="imgs"><?php foreach (array_slice($row['images'], 0, 6) as $img): ?><li><a href="<?= e($img) ?>" aria-label="<?= e(basename((string) parse_url($img, PHP_URL_PATH) ?: $img)) ?>"><img src="<?= e($img) ?>" alt="" loading="lazy" width="72" height="48"></a></li><?php endforeach; ?></ul></td><?php endif; ?>
+        <td class="u"><a href="<?= e($isIndex ? Seo::origin() . '/sitemap/?file=' . rawurlencode($f) : $row['loc']) ?>"><?= e($row['loc']) ?></a><?php if ($row['title'] !== ''): ?><span class="sub"><?= e($row['title']) ?></span><?php endif; ?></td>
+        <td class="d"><?= $date($row['lastmod']) ?></td>
+        <?php if ($isIndex): ?><td class="c"><b><?= number_format((int) ($row['count'] ?? 0)) ?></b> URL<?= (int) ($row['count'] ?? 0) === 1 ? '' : 's' ?> · <?= e($label($f)) ?></td>
+        <?php elseif ($file === 'news-sitemap.xml'): ?><td class="d"><?= $date($row['published']) ?></td>
+        <?php elseif (str_starts_with($file, 'image')): ?><td class="c"><?= count($row['images']) ?><ul class="imgs"><?php foreach (array_slice($row['images'], 0, 6) as $img): ?><li><a href="<?= e($img) ?>" aria-label="<?= e(basename((string) parse_url($img, PHP_URL_PATH) ?: $img)) ?>"><img src="<?= e($img) ?>" alt="" loading="lazy" width="72" height="48"></a></li><?php endforeach; ?></ul></td><?php endif; ?>
       </tr>
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
   <?php if ($pages > 1): ?>
   <nav class="pager" aria-label="Pages"><?php for ($p = 1; $p <= $pages; $p++): ?><?= $p === $page ? '<span aria-current="page">' . $p . '</span>' : '<a href="?file=' . rawurlencode($file) . '&amp;page=' . $p . '">' . $p . '</a>' ?><?php endfor; ?></nav>
   <?php endif; ?>

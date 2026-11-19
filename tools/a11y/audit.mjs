@@ -14,7 +14,8 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-const args = Object.fromEntries(process.argv.slice(3).map(a => a.replace(/^--/, '').split('=')));
+// split on the first "=" only, so URLs with query strings ("/sitemap/?file=post-sitemap.xml") survive
+const args = Object.fromEntries(process.argv.slice(3).map(a => { const s = a.replace(/^--/, ''); const i = s.indexOf('='); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; }));
 const BASE = (process.argv[2] || 'http://127.0.0.1:8099').replace(/\/$/, '');
 const widths = (args.widths || '1280,390').split(',').map(Number);
 const chrome = args.chrome || ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(existsSync);
