@@ -31,6 +31,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $rows   = ContactMessages::all();
+$bulk   = bulk_resource('messages');
+$bulkStates = bulk_states($bulk, array_map(static fn ($m) => (int) $m['id'], $rows));
 $unread = ContactMessages::unreadCount();
 $flash  = $_SESSION['_admin_flash'] ?? null;
 unset($_SESSION['_admin_flash']);
@@ -69,6 +71,8 @@ $snippet = static function (string $t, int $n = 90): string {
 <?php if ($rows === []): ?>
   <div class="panel"><div class="empty"><i class="fa-solid fa-envelope-open" aria-hidden="true"></i><p>No messages yet. Submissions from the Contact form will appear here.</p></div></div>
 <?php else: ?>
+<?= bulk_toolbar($bulk, [], $total) ?>
+
 <div class="inbox" id="inbox">
   <section class="inbox-list" aria-label="Inbox">
     <div class="inbox-tools">
@@ -87,7 +91,8 @@ $snippet = static function (string $t, int $n = 90): string {
           $when   = (string) $m['created_at'];
           $iso    = date('c', (int) strtotime($when));
       ?>
-      <li>
+      <li class="bulk-row">
+        <?php if ($bulk !== null): ?><span class="im-ck"><?= bulk_check($bulk, (int) $m['id'], $bulkStates, 'message from ' . $m['name']) ?></span><?php endif; ?>
         <button type="button" class="im <?= $isRead ? 'read' : 'unread' ?>" data-id="<?= (int) $m['id'] ?>" data-read="<?= $isRead ? 1 : 0 ?>"
                 data-q="<?= e(mb_strtolower($m['name'] . ' ' . $m['email'] . ' ' . $subj . ' ' . $m['body'])) ?>" aria-pressed="false">
           <span class="av" aria-hidden="true"><?= e($initial((string) $m['name'])) ?></span>

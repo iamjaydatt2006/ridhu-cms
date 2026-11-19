@@ -33,6 +33,8 @@ $fRole   = in_array($fRole, ['admin', 'editor', 'reporter', 'author'], true) ? $
 $totalU = Users::count($q, $fRole);
 $pg     = paginate($totalU, 20, [10, 20, 50, 100]);
 $users  = Users::page($pg['per_page'], $pg['offset'], $q, $fRole);
+$bulk   = bulk_resource('users');
+$bulkStates = bulk_states($bulk, array_values(array_filter(array_map(static fn ($u) => (int) $u['id'], $users), static fn (int $i): bool => $i !== (int) Auth::id())));   // never your own account
 
 $flash = $_SESSION['_admin_flash'] ?? null;
 unset($_SESSION['_admin_flash']);
@@ -49,6 +51,8 @@ require __DIR__ . '/includes/head.php';
 <?php if ($flash !== null): ?>
 <div class="alert alert-success"><?= e((string) $flash) ?></div>
 <?php endif; ?>
+
+<?= bulk_toolbar($bulk, ['q' => $q, 'role' => $fRole], $totalU) ?>
 
 <div class="panel">
   <div class="panel-head list-filters">
@@ -69,14 +73,15 @@ require __DIR__ . '/includes/head.php';
   </div>
   <div class="panel-body tbl-wrap">
     <table class="tbl-cards" aria-label="People and reporters">
-      <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Articles</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+      <thead><tr><?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every person on this page') ?></th><?php endif; ?><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Articles</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
       <tbody>
       <?php if ($users === []): ?>
-        <tr><td colspan="5" class="tbl-empty">No people match these filters.</td></tr>
+        <tr><td colspan="<?= $bulk !== null ? 6 : 5 ?>" class="tbl-empty">No people match these filters.</td></tr>
       <?php endif; ?>
       <?php foreach ($users as $u): ?>
         <tr>
           <?php $av = trim((string) ($u['avatar'] ?? '')); $ini = mb_strtoupper(mb_substr((string) $u['name'], 0, 1)); ?>
+          <?php if ($bulk !== null): ?><td class="bulk-cell"><?= bulk_check($bulk, (int) $u['id'], $bulkStates, (string) $u['name']) ?></td><?php endif; ?>
           <td class="cell-main">
             <div class="u-cell">
               <span class="u-av"><?php if ($av !== ''): ?><img src="<?= e($av) ?>" alt="" loading="lazy"><?php else: ?><?= e($ini) ?><?php endif; ?></span>

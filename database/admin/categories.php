@@ -70,6 +70,8 @@ if ($form['id'] === 0 && isset($_GET['edit']) && ($c = Categories::find((int) $_
 }
 
 $cats  = Categories::withCounts();
+$bulk  = bulk_resource('categories');
+$bulkStates = bulk_states($bulk, array_map(static fn ($c) => (int) $c['id'], $cats));
 $flash = $_SESSION['_admin_flash'] ?? null;
 unset($_SESSION['_admin_flash']);
 
@@ -89,14 +91,17 @@ require __DIR__ . '/includes/head.php';
 <div class="alert alert-danger"><?= e(implode(' ', $errors)) ?></div>
 <?php endif; ?>
 
+<?= bulk_toolbar($bulk, [], count($cats)) ?>
+
 <div class="rep-grid">
   <div class="panel">
     <div class="panel-body tbl-wrap">
       <table aria-label="Categories">
-        <thead><tr><th scope="col">Category</th><th scope="col">Pos</th><th scope="col">In menu</th><th scope="col">Active</th><th scope="col">Articles</th><th scope="col">Action</th></tr></thead>
+        <thead><tr><?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every category') ?></th><?php endif; ?><th scope="col">Category</th><th scope="col">Pos</th><th scope="col">In menu</th><th scope="col">Active</th><th scope="col">Articles</th><th scope="col">Action</th></tr></thead>
         <tbody>
         <?php foreach ($cats as $c): ?>
           <tr>
+            <?php if ($bulk !== null): ?><td class="bulk-cell"><?= bulk_check($bulk, (int) $c['id'], $bulkStates, (string) $c['name']) ?></td><?php endif; ?>
             <td><div class="t-title"><span class="cat-dot"><i style="background:<?= e((string) ($c['color'] ?? '#e00000')) ?>"></i><?= e($c['name']) ?></span></div><div style="font-size:var(--fs-xs);color:var(--muted)">/<?= e($c['slug']) ?></div></td>
             <td><?= (int) $c['position'] ?></td>
             <td><form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="field" value="show_in_menu"><input type="hidden" name="id" value="<?= (int) $c['id'] ?>"><button type="submit" title="Toggle menu"><?= $c['show_in_menu'] ? '<span class="pill p-pub">Yes</span>' : '<span class="pill p-draft">No</span>' ?></button></form></td>

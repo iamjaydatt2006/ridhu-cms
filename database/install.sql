@@ -95,6 +95,7 @@ CREATE TABLE `articles` (
   `likes` bigint(20) unsigned DEFAULT 0,
   `shares` bigint(20) unsigned NOT NULL DEFAULT 0,
   `comment_count` int(10) unsigned DEFAULT 0,
+  `comments_closed` tinyint(1) NOT NULL DEFAULT 0,
   `reading_time` smallint(6) DEFAULT 1,
   `video_url` varchar(255) DEFAULT NULL,
   `source` varchar(120) DEFAULT NULL,

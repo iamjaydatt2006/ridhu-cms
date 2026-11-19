@@ -445,14 +445,19 @@ final class Articles
         return (int) Database::scalar("SELECT COUNT(*) FROM articles a {$where}", $params);
     }
 
-    /** @return array{0:string,1:array<string,mixed>} */
-    private static function adminFilter(string $status, string $q, int $authorId = 0): array
+    /**
+     * Admin list filters (also used by bulk actions, App\Bulk\ArticleResource). "All" leaves out the Trash.
+     * @return array{0:string,1:array<string,mixed>}
+     */
+    public static function adminFilter(string $status, string $q, int $authorId = 0): array
     {
         $where  = 'WHERE 1 = 1';
         $params = [];
         if ($status !== '') {
             $where .= ' AND a.status = :st';
             $params[':st'] = $status;
+        } else {
+            $where .= " AND a.status <> 'trash'";
         }
         if ($q !== '') {
             $where .= ' AND a.title LIKE :q';

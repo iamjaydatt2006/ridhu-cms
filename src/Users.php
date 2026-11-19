@@ -63,7 +63,7 @@ final class Users
     }
 
     /** @return array{0:string,1:array<string,string>} */
-    private static function filter(string $q, string $role): array
+    public static function filter(string $q, string $role): array
     {
         $where  = 'WHERE 1 = 1';
         $params = [];

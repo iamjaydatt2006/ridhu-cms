@@ -46,8 +46,12 @@ if ($rowIds !== []) {
     }
 }
 
+$bulk       = bulk_resource('articles');
+$bulkStates = bulk_states($bulk, $rowIds);
+
 $flash = $_SESSION['_admin_flash'] ?? null;
-unset($_SESSION['_admin_flash']);
+$flashErr = $_SESSION['_admin_flash_err'] ?? null;
+unset($_SESSION['_admin_flash'], $_SESSION['_admin_flash_err']);
 
 $adminTitle  = 'All News';
 $adminActive = 'articles';
@@ -72,11 +76,16 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
 <?php if ($flash !== null): ?>
 <div class="alert alert-success"><?= e((string) $flash) ?></div>
 <?php endif; ?>
+<?php if ($flashErr !== null): ?>
+<div class="alert alert-danger"><?= e((string) $flashErr) ?></div>
+<?php endif; ?>
+
+<?= bulk_toolbar($bulk, ['status' => $status, 'q' => $q], $total) ?>
 
 <div class="panel">
   <div class="panel-head" style="gap:12px;flex-wrap:wrap;align-items:center">
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <?php foreach (['' => 'All'] + App\Workflow::STATUSES as $val => $lbl): $cnt = $val === '' ? array_sum($counts) : ($counts[$val] ?? 0); if ($val !== '' && $cnt === 0 && $status !== $val) { continue; } ?>
+      <?php foreach (['' => 'All'] + App\Workflow::STATUSES as $val => $lbl): $cnt = $val === '' ? array_sum($counts) - ($counts['trash'] ?? 0) : ($counts[$val] ?? 0); if ($val !== '' && $cnt === 0 && $status !== $val) { continue; } ?>
       <a href="<?= e(query_url('articles.php', ['status' => $val, 'page' => null])) ?>" class="btn sm<?= $status === $val ? '' : ' ghost' ?>"<?= $status === $val ? ' aria-current="page"' : '' ?>><?= e($lbl) ?> <span class="cnt"><?= number_format($cnt) ?></span></a>
       <?php endforeach; ?>
     </div>
@@ -92,14 +101,14 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
       </button>
       <div class="col-menu" id="colMenu" hidden>
         <strong>Show columns</strong>
-        <label><input type="checkbox" data-col="3"> Category</label>
-        <label><input type="checkbox" data-col="4"> Author</label>
-        <label><input type="checkbox" data-col="5"> Status</label>
-        <label><input type="checkbox" data-col="6"> Views</label>
-        <label><input type="checkbox" data-col="7"> Likes</label>
-        <label><input type="checkbox" data-col="8"> Shares</label>
-        <label><input type="checkbox" data-col="9"> Comments</label>
-        <label><input type="checkbox" data-col="10"> Date</label>
+        <label><input type="checkbox" data-col="4"> Category</label>
+        <label><input type="checkbox" data-col="5"> Author</label>
+        <label><input type="checkbox" data-col="6"> Status</label>
+        <label><input type="checkbox" data-col="7"> Views</label>
+        <label><input type="checkbox" data-col="8"> Likes</label>
+        <label><input type="checkbox" data-col="9"> Shares</label>
+        <label><input type="checkbox" data-col="10"> Comments</label>
+        <label><input type="checkbox" data-col="11"> Date</label>
       </div>
     </div>
     <script>
@@ -114,7 +123,7 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
       var table = document.querySelector('.panel table');
       var btn = document.getElementById('colToggleBtn'), menu = document.getElementById('colMenu');
       if(!table || !btn || !menu) return;
-      var KEY = 'top-admin-news-cols', hidden = {};
+      var KEY = 'top-admin-news-cols-v2', hidden = {};
       try { hidden = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch(e){}
       function apply(n, show){ table.querySelectorAll('tr > :nth-child(' + n + ')').forEach(function(c){ c.style.display = show ? '' : 'none'; }); }
       menu.querySelectorAll('input[data-col]').forEach(function(cb){
@@ -132,12 +141,13 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
   </div>
   <div class="panel-body tbl-wrap">
     <table class="tbl-cards" aria-label="News articles">
-      <thead><tr><th scope="col" style="width:44px">#</th><th scope="col"><?= $sortTh('title', 'Title') ?></th><th scope="col">Category</th><th scope="col">Author</th><th scope="col"><?= $sortTh('status', 'Status') ?></th><th scope="col"><?= $sortTh('views', 'Views') ?></th><th scope="col"><?= $sortTh('likes', 'Likes') ?></th><th scope="col"><?= $sortTh('shares', 'Shares') ?></th><th scope="col"><?= $sortTh('comments', 'Comments') ?></th><th scope="col"><?= $sortTh('created_at', 'Date') ?></th><th scope="col">Action</th></tr></thead>
+      <thead><tr><?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every article on this page') ?></th><?php endif; ?><th scope="col" style="width:44px">#</th><th scope="col"><?= $sortTh('title', 'Title') ?></th><th scope="col">Category</th><th scope="col">Author</th><th scope="col"><?= $sortTh('status', 'Status') ?></th><th scope="col"><?= $sortTh('views', 'Views') ?></th><th scope="col"><?= $sortTh('likes', 'Likes') ?></th><th scope="col"><?= $sortTh('shares', 'Shares') ?></th><th scope="col"><?= $sortTh('comments', 'Comments') ?></th><th scope="col"><?= $sortTh('created_at', 'Date') ?></th><th scope="col">Action</th></tr></thead>
       <tbody>
       <?php if ($rows === []): ?>
-        <tr><td colspan="11" class="tbl-empty">No articles found.</td></tr>
+        <tr><td colspan="<?= $bulk !== null ? 12 : 11 ?>" class="tbl-empty"><?= $status === 'trash' ? 'The Trash is empty.' : 'No articles found.' ?></td></tr>
       <?php else: $sn = ($page - 1) * $perPage; foreach ($rows as $a): $sn++; ?>
         <tr>
+          <?php if ($bulk !== null): ?><td class="bulk-cell"><?= bulk_check($bulk, (int) $a['id'], $bulkStates, (string) $a['title']) ?></td><?php endif; ?>
           <td style="color:var(--muted);font-size:var(--fs-sm)"><?= $sn ?></td>
           <td class="cell-main"><div class="t-title" style="display:flex;align-items:center;gap:12px">
             <img src="<?= e(article_image($a)) ?>" alt="" width="54" height="38" loading="lazy" decoding="async" style="flex:0 0 auto;width:54px;height:38px;object-fit:cover;border-radius:0;background:#e9ecef">
@@ -160,11 +170,19 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
             <a title="<?= $a['status'] === 'published' ? 'View' : 'Preview (unpublished)' ?>" aria-label="<?= $a['status'] === 'published' ? 'View' : 'Preview (unpublished)' ?>" target="_blank" rel="noopener" href="<?= e(article_url($a['slug']) . ($a['status'] === 'published' ? '' : '?preview=1')) ?>"><i class="fa-solid fa-eye" aria-hidden="true"></i></a>
             <a title="Edit" aria-label="Edit" href="article-edit.php?id=<?= (int) $a['id'] ?>"><i class="fa-solid fa-pen" aria-hidden="true"></i></a>
             <?php if ($canApprove && $a['status'] === 'pending'): ?><?= review_buttons((int) $a['id'], 'review') ?><?php endif; ?>
-            <form method="post" action="article-delete.php" style="display:inline" data-confirm="<?= e('Delete “' . $a['title'] . '”? This cannot be undone.') ?>">
+            <?php if ($a['status'] === 'trash'): ?>
+            <form method="post" action="article-delete.php" style="display:inline" data-confirm="<?= e('Delete “' . $a['title'] . '” permanently? This cannot be undone.') ?>">
               <?= csrf_field() ?>
-              <input type="hidden" name="id" value="<?= (int) $a['id'] ?>">
-              <button type="submit" title="Delete" aria-label="Delete" style="color:var(--muted)"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+              <input type="hidden" name="id" value="<?= (int) $a['id'] ?>"><input type="hidden" name="mode" value="delete"><input type="hidden" name="back" value="<?= e(query_url('articles.php')) ?>">
+              <button type="submit" title="Delete permanently" aria-label="Delete permanently" style="color:var(--danger)"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
             </form>
+            <?php else: ?>
+            <form method="post" action="article-delete.php" style="display:inline" data-confirm="<?= e('Move “' . $a['title'] . '” to the Trash? It can be restored from the Trash.') ?>">
+              <?= csrf_field() ?>
+              <input type="hidden" name="id" value="<?= (int) $a['id'] ?>"><input type="hidden" name="mode" value="trash"><input type="hidden" name="back" value="<?= e(query_url('articles.php')) ?>">
+              <button type="submit" title="Move to Trash" aria-label="Move to Trash" style="color:var(--muted)"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+            </form>
+            <?php endif; ?>
           </div></td>
         </tr>
       <?php endforeach; endif; ?>

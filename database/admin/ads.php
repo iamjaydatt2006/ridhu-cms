@@ -93,6 +93,7 @@ unset($_SESSION['_admin_flash']);
 
 $adminTitle  = 'Ads';
 $adminActive = 'ads';
+$bulk        = bulk_resource('ads');
 require __DIR__ . '/includes/head.php';
 
 ?>
@@ -107,16 +108,20 @@ require __DIR__ . '/includes/head.php';
 <div class="alert alert-danger"><?= e(implode(' ', $errors)) ?></div>
 <?php endif; ?>
 
+<?php $bulkStates = bulk_states($bulk, array_map(static fn ($a) => (int) $a['id'], $ads)); ?>
+<?= bulk_toolbar($bulk, [], $aTotal) ?>
+
 <div class="rep-grid">
   <div class="panel">
     <div class="panel-body tbl-wrap">
       <table class="tbl-cards" aria-label="Ads">
-        <thead><tr><th scope="col">Ad</th><th scope="col">Placement</th><th scope="col">Schedule</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+        <thead><tr><?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every ad on this page') ?></th><?php endif; ?><th scope="col">Ad</th><th scope="col">Placement</th><th scope="col">Schedule</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
         <tbody>
         <?php if ($ads === []): ?>
-          <tr><td colspan="5" class="tbl-empty">No ads yet. Add one using the form.</td></tr>
+          <tr><td colspan="<?= $bulk !== null ? 6 : 5 ?>" class="tbl-empty">No ads yet. Add one using the form.</td></tr>
         <?php else: foreach ($ads as $a): $imgs = ad_images($a); ?>
           <tr>
+            <?php if ($bulk !== null): ?><td class="bulk-cell"><?= bulk_check($bulk, (int) $a['id'], $bulkStates, (string) $a['title']) ?></td><?php endif; ?>
             <td><div style="display:flex;gap:12px;align-items:center"><span style="position:relative;flex-shrink:0"><img src="<?= e($imgs[0] ?? '') ?>" alt="" style="width:64px;height:34px;object-fit:cover;border-radius:0;background:#eee;display:block"><?php if (count($imgs) > 1): ?><b style="position:absolute;bottom:2px;right:2px;background:rgba(0,0,0,.65);color:#fff;font-size:var(--fs-2xs);font-weight:700;padding:0 4px;border-radius:0">+<?= count($imgs) - 1 ?></b><?php endif; ?></span><div class="t-title"><?= e($a['title']) ?></div></div></td>
             <td><span class="pill"><?= e(Ads::PLACEMENTS[(string) $a['placement']][1] ?? str_replace('_', ' ', (string) $a['placement'])) ?></span><?= !empty($a['has_code']) ? ' <span class="pill" title="Uses ad code">Code</span>' : '' ?></td>
             <td class="nowrap" style="font-size:var(--fs-sm)"><?= $a['start_date'] || $a['end_date'] ? e(($a['start_date'] ? date('M j, Y', strtotime((string) $a['start_date'])) : 'Now') . ' – ' . ($a['end_date'] ? date('M j, Y', strtotime((string) $a['end_date'])) : 'no end')) : '<span style="color:var(--muted)">Always</span>' ?></td>

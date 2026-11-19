@@ -70,6 +70,8 @@ $res     = Comments::adminSearch(['tab' => $tab, 'q' => $q, 'article' => $articl
 $counts  = Comments::adminCounts();
 $rows    = $res['rows'];
 $self    = 'comments.php?' . http_build_query(array_filter(['status' => $tab, 'q' => $q, 'article' => $article ?: null, 'sort' => $sort !== 'newest' ? $sort : null, 'per_page' => $per !== 25 ? $per : null, 'page' => $res['page'] > 1 ? $res['page'] : null]));
+$bulk       = bulk_resource('comments');
+$bulkStates = bulk_states($bulk, array_map(static fn ($c) => (int) $c['id'], $rows));
 $articleTitle = $article > 0 ? (string) App\Database::scalar('SELECT title FROM articles WHERE id = :id', [':id' => $article]) : '';
 
 $flash = $_SESSION['_admin_flash'] ?? null;
@@ -141,6 +143,8 @@ require __DIR__ . '/includes/head.php';
 </section>
 <?php endif; ?>
 
+<?= bulk_toolbar($bulk, ['status' => $tab, 'q' => $q, 'article' => $article ?: ''], $res['total']) ?>
+
 <div class="panel">
   <nav class="panel-head" aria-label="Comment status" style="gap:8px;flex-wrap:wrap">
     <?php foreach ($tabs as $k => [$lbl]): ?>
@@ -160,34 +164,19 @@ require __DIR__ . '/includes/head.php';
     <?php if ($article > 0): ?><p class="cm-adm-chip">Story: <strong><?= e(mb_strimwidth($articleTitle, 0, 70, '…')) ?></strong> <a href="<?= e($qs(['article' => null, 'page' => null])) ?>" aria-label="Remove story filter"><i class="fa-solid fa-xmark" aria-hidden="true"></i></a></p><?php endif; ?>
   </form>
 
-  <form method="post" id="cm-bulk">
-    <?= csrf_field() ?>
-    <input type="hidden" name="return" value="<?= e($self) ?>">
-    <div class="cm-adm-bulk">
-      <label for="bulk-action" class="f-inline">With selected</label>
-      <select id="bulk-action" name="action">
-        <option value="">Choose an action</option>
-        <option value="approve">Approve</option><option value="reject">Reject</option><option value="spam">Mark as spam</option>
-        <option value="pending">Move to pending</option><option value="delete">Delete</option><option value="restore">Restore</option>
-        <option value="dismiss">Dismiss reports</option>
-        <?php if (Auth::isAdmin()): ?><option value="purge">Delete permanently</option><?php endif; ?>
-      </select>
-      <button class="btn sm" type="submit" data-confirm="Apply this action to the selected comments?">Apply</button>
-      <span class="muted" id="bulk-n" aria-live="polite"></span>
-    </div>
     <div class="panel-body tbl-wrap">
       <table class="cm-adm-tbl">
         <caption class="sr-only"><?= e($tabs[$tab][0]) ?> comments, page <?= $res['page'] ?> of <?= $res['pages'] ?></caption>
         <thead><tr>
-          <th scope="col" class="cm-adm-ck"><input type="checkbox" id="ck-all" aria-label="Select all comments on this page"></th>
+          <?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every comment on this page') ?></th><?php endif; ?>
           <th scope="col">Author</th><th scope="col">Comment</th><th scope="col">Story</th><th scope="col">Status</th><th scope="col">Reports</th><th scope="col">Date</th><th scope="col">Actions</th>
         </tr></thead>
         <tbody>
         <?php if ($rows === []): ?>
-          <tr><td colspan="8" style="text-align:center;padding:32px;color:var(--muted)">No comments here.</td></tr>
+          <tr><td colspan="<?= $bulk !== null ? 8 : 7 ?>" style="text-align:center;padding:32px;color:var(--muted)">No comments here.</td></tr>
         <?php else: foreach ($rows as $c): $cid = (int) $c['id']; ?>
           <tr id="row-<?= $cid ?>">
-            <td class="cm-adm-ck"><input type="checkbox" name="ids[]" value="<?= $cid ?>" aria-label="Select comment <?= $cid ?> by <?= e((string) ($c['author'] ?: 'Guest')) ?>"></td>
+            <?php if ($bulk !== null): ?><td class="bulk-cell"><?= bulk_check($bulk, $cid, $bulkStates, 'comment ' . $cid . ' by ' . ($c['author'] ?: 'Guest')) ?></td><?php endif; ?>
             <td><div style="font-weight:600"><?= e((string) ($c['author'] ?: 'Guest')) ?><?= $c['user_id'] ? ' <span class="pill">Staff</span>' : '' ?></div>
               <div class="cm-adm-small"><?= e((string) $c['guest_email']) ?></div>
               <div class="cm-adm-small">IP <?= e((string) ($c['ip_address'] ?? '—')) ?></div></td>
@@ -217,7 +206,6 @@ require __DIR__ . '/includes/head.php';
         </tbody>
       </table>
     </div>
-  </form>
   <?php foreach ($rows as $c): $cid = (int) $c['id']; ?>
   <form method="post" id="act-form-<?= $cid ?>" hidden><?= csrf_field() ?><input type="hidden" name="id" value="<?= $cid ?>"><input type="hidden" name="return" value="<?= e($self) ?>"></form>
   <form method="post" id="edit-form-<?= $cid ?>" hidden class="cm-edit-form" data-id="<?= $cid ?>"><?= csrf_field() ?><input type="hidden" name="id" value="<?= $cid ?>"><input type="hidden" name="action" value="edit"><input type="hidden" name="return" value="<?= e($self) ?>"></form>
@@ -233,22 +221,4 @@ require __DIR__ . '/includes/head.php';
   <?php endif; ?>
 </div>
 
-<script>
-(function () {
-  var all = document.getElementById('ck-all');
-  var boxes = function () { return document.querySelectorAll('#cm-bulk input[name="ids[]"]'); };
-  var out = document.getElementById('bulk-n');
-  var sync = function () {
-    var n = Array.prototype.filter.call(boxes(), function (b) { return b.checked; }).length;
-    out.textContent = n ? n + ' selected' : '';
-    if (all) { all.checked = n > 0 && n === boxes().length; all.indeterminate = n > 0 && n < boxes().length; }
-  };
-  if (all) { all.addEventListener('change', function () { boxes().forEach(function (b) { b.checked = all.checked; }); sync(); }); }
-  document.getElementById('cm-bulk').addEventListener('change', function (e) { if (e.target.name === 'ids[]') { sync(); } });
-  document.getElementById('cm-bulk').addEventListener('submit', function (e) {
-    if (e.submitter && e.submitter.form !== this) { return; }
-    if (!document.getElementById('bulk-action').value) { e.preventDefault(); out.textContent = 'Choose an action first.'; document.getElementById('bulk-action').focus(); }
-  });
-})();
-</script>
 <?php require __DIR__ . '/includes/foot.php';

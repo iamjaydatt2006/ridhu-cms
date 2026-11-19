@@ -15,7 +15,9 @@ if (!$cmtCfg['enabled'] || $cmtPage === null) {
 $cmtCtx = ['article' => ['id' => $articleId, 'author_id' => (int) ($article['author_id'] ?? 0), 'slug' => (string) $article['slug']], 'url' => $cmtUrl, 'actor' => $cmtActor];
 $cmtTotal = (int) $cmtPage['total'];
 $_SESSION['_cmt_t'] ??= time();
-$canPost = $cmtActor['staff'] || $cmtCfg['guests'];
+$cmtClosed = (int) ($article['comments_closed'] ?? 0) === 1;   // closed for this story (All News → Disable Comments)
+$canPost = !$cmtClosed && ($cmtActor['staff'] || $cmtCfg['guests']);
+$cmtCtx['closed'] = $cmtClosed;
 $sorts = ['newest' => 'Newest first', 'oldest' => 'Oldest first'] + ($cmtCfg['likes'] ? ['liked' => 'Most liked'] : []);
 ?>
 <section class="comments cm-section" id="comments" aria-labelledby="comments-title"
@@ -37,6 +39,8 @@ $sorts = ['newest' => 'Newest first', 'oldest' => 'Oldest first'] + ($cmtCfg['li
   <div class="cm-new" id="cm-new">
     <?= CommentView::form($cmtCtx, ['suffix' => '0', 'old' => $commentOld, 'errors' => array_diff_key($commentFieldErrors ?? [], ['form' => 1])]) ?>
   </div>
+  <?php elseif ($cmtClosed): ?>
+  <p class="notice notice--info comment-note">Comments are closed for this story.</p>
   <?php else: ?>
   <p class="notice notice--info comment-note">Please <a href="<?= e(base_url('admin/login.php')) ?>">sign in</a> to join the discussion.</p>
   <?php endif; ?>

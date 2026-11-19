@@ -48,6 +48,8 @@ $pages   = max(1, (int) ceil($total / $perPage));
 $page    = min(max(1, (int) ($_GET['page'] ?? 1)), $pages);
 $rows    = Tags::adminList($q, $perPage, ($page - 1) * $perPage);
 $editId  = (int) ($_GET['edit'] ?? 0);
+$bulk    = bulk_resource('tags');
+$bulkStates = bulk_states($bulk, array_map(static fn ($t) => (int) $t['id'], $rows));
 $flash   = $_SESSION['_admin_flash'] ?? null;
 unset($_SESSION['_admin_flash']);
 
@@ -69,17 +71,20 @@ $qs  = static fn (array $p): string => 'tags.php?' . http_build_query(array_filt
 <div class="alert alert-success"><?= e((string) $flash) ?></div>
 <?php endif; ?>
 
+<?= bulk_toolbar($bulk, ['q' => $q], $total) ?>
+
 <div class="rep-grid">
   <div class="panel">
     <div class="panel-body tbl-wrap">
       <table aria-label="Tags">
-        <thead><tr><th scope="col">Tag</th><th scope="col">Stories</th><th scope="col">Action</th></tr></thead>
+        <thead><tr><?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every tag on this page') ?></th><?php endif; ?><th scope="col">Tag</th><th scope="col">Stories</th><th scope="col">Action</th></tr></thead>
         <tbody>
         <?php if ($rows === []): ?>
-          <tr><td colspan="3" style="text-align:center;color:var(--muted);padding:24px"><?= $q !== '' ? 'No tags match your search.' : 'No tags yet — they appear here when you publish stories with tags.' ?></td></tr>
+          <tr><td colspan="<?= $bulk !== null ? 4 : 3 ?>" style="text-align:center;color:var(--muted);padding:24px"><?= $q !== '' ? 'No tags match your search.' : 'No tags yet — they appear here when you publish stories with tags.' ?></td></tr>
         <?php endif; ?>
         <?php foreach ($rows as $t): $tid = (int) $t['id']; ?>
           <tr>
+            <?php if ($bulk !== null): ?><td class="bulk-cell"><?= bulk_check($bulk, $tid, $bulkStates, '#' . $t['name']) ?></td><?php endif; ?>
             <td>
               <?php if ($editId === $tid): ?>
               <form method="post" style="display:flex;gap:8px;align-items:center">

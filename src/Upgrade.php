@@ -23,6 +23,41 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('bulk_v1') === null) {
+                // Bulk actions: one job per bulk request, one item per selected record (UNIQUE: never processed twice)
+                Database::execute("CREATE TABLE IF NOT EXISTS bulk_jobs (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    resource VARCHAR(30) NOT NULL,
+                    action VARCHAR(30) NOT NULL,
+                    params TEXT NULL,
+                    status VARCHAR(12) NOT NULL DEFAULT 'pending',
+                    total INT UNSIGNED NOT NULL DEFAULT 0,
+                    done INT UNSIGNED NOT NULL DEFAULT 0,
+                    ok INT UNSIGNED NOT NULL DEFAULT 0,
+                    failed INT UNSIGNED NOT NULL DEFAULT 0,
+                    skipped INT UNSIGNED NOT NULL DEFAULT 0,
+                    retry_of INT UNSIGNED NULL,
+                    created_by BIGINT UNSIGNED NULL,
+                    created_at DATETIME NOT NULL,
+                    finished_at DATETIME NULL,
+                    KEY idx_bulk_user (created_by, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                Database::execute("CREATE TABLE IF NOT EXISTS bulk_job_items (
+                    job_id INT UNSIGNED NOT NULL,
+                    record_id BIGINT UNSIGNED NOT NULL,
+                    seq INT UNSIGNED NOT NULL,
+                    status VARCHAR(10) NOT NULL DEFAULT 'pending',
+                    message VARCHAR(255) NULL,
+                    PRIMARY KEY (job_id, record_id),
+                    KEY idx_bulk_item (job_id, status, seq),
+                    CONSTRAINT fk_bulk_item_job FOREIGN KEY (job_id) REFERENCES bulk_jobs (id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                // per-story switch for reader comments (the site-wide switch stays in Comment settings)
+                if ((int) Database::scalar("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'articles' AND column_name = 'comments_closed'") === 0) {
+                    Database::execute('ALTER TABLE articles ADD COLUMN comments_closed TINYINT(1) NOT NULL DEFAULT 0 AFTER comment_count');
+                }
+                Settings::set('bulk_v1', date('c'));
+            }
             if (Settings::get('backup_v1') === null) {
                 // Backup & Restore: backup history and restore jobs (these two tables are never part of a backup)
                 Database::execute("CREATE TABLE IF NOT EXISTS backups (

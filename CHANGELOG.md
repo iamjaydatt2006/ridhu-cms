@@ -4,6 +4,20 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (bulk actions)
+
+- Checkbox selection and a bulk toolbar on All News, Comments, Categories, Tags, People, Ads and Messages: select rows,
+  a page, or every record matching the filters; the selection survives pagination and filtering; only actions that fit
+  the selection are offered. Jobs run on the server in batches with a per-record report (done, failed, skipped, each with
+  its reason), retry of failures, cancel, activity log and CSV export. Section-specific actions, permission checks per
+  record, one transaction per record, no duplicate processing. See `docs/BULK.md`.
+- Stories have a Trash: *Move to Trash* (also the row button) and *Restore*; permanent deletion only from the Trash.
+- Comments can be disabled per story (`articles.comments_closed`).
+
+### Changed
+
+- The comments list uses the shared bulk toolbar instead of its own "With selected" form.
+
 ### Added (Backup & Restore)
 
 - *Admin → System → Backup & Restore*: full backups (database snapshot, uploaded media, Media Trash, website defaults) as a

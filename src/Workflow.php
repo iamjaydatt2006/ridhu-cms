@@ -11,6 +11,7 @@ namespace App;
  *     ▲                 │  ▲                  │  └──schedule──▶ scheduled ──(time)──▶ published
  *     │                 └──reject (reason)──▶ rejected                      │
  *     └──────────── restore / unpublish ◀───────────────────────────────────┘
+ *   any status ──trash──▶ trash ──restore──▶ draft      (trash ──delete permanently──▶ gone)
  *
  * Who may do what:
  *  - anyone who can open the article: save draft, submit for review
@@ -44,7 +45,19 @@ final class Workflow
         'unpublish'  => [['published', 'scheduled'], 'draft', 'publish', 'Unpublish'],
         'archive'    => [['published'], 'archived', 'publish', 'Archive'],
         'restore'    => [['archived', 'trash', 'rejected'], 'draft', 'publish', 'Restore to draft'],
+        // Trash: the story leaves the site but can be restored (Restore to draft) or deleted for good from the Trash.
+        // Contributors may trash their own unpublished stories; anything live needs the publish right (see allowed()).
+        'trash'      => [['draft', 'pending', 'approved', 'scheduled', 'published', 'archived', 'rejected'], 'trash', '', 'Move to Trash'],
     ];
+
+    /**
+     * Bulk mode (App\Bulk): stories published in a batch are collected here instead of pinging IndexNow one by one,
+     * and no push notification is sent for them (hundreds of stories must not become hundreds of notifications).
+     * The bulk job submits the collected URLs to IndexNow in one request when it finishes.
+     */
+    public static bool $batch = false;
+    /** @var list<int> */
+    public static array $batchPublished = [];
 
     /** Actions this user may run on an article in $status. */
     public static function allowed(string $status, bool $isOwner = true): array
@@ -61,7 +74,7 @@ final class Workflow
             if ($right === '' && !$isOwner && !Auth::can('verify')) {
                 continue;
             }
-            if ($action === 'save_draft' && in_array($status, ['published', 'scheduled'], true) && !Auth::can('publish')) {
+            if (in_array($action, ['save_draft', 'trash'], true) && in_array($status, ['published', 'scheduled', 'archived'], true) && !Auth::can('publish')) {
                 continue;
             }
             $out[] = $action;
@@ -135,8 +148,12 @@ final class Workflow
         Cache::forget('home_data_v1');
 
         if ($to === 'published' && $from !== 'published') {
-            IndexNow::notifyArticle($id);
-            WebPush::maybeNotifyArticle($id);
+            if (self::$batch) {
+                self::$batchPublished[] = $id;
+            } else {
+                IndexNow::notifyArticle($id);
+                WebPush::maybeNotifyArticle($id);
+            }
         }
         return $to;
     }

@@ -44,6 +44,7 @@ $ctxFor = static function (int $articleId) use ($actor): ?array {
         'article' => ['id' => (int) $a['id'], 'author_id' => (int) ($a['author_id'] ?? 0), 'slug' => (string) $a['slug']],
         'url'     => article_url((string) $a['slug']),
         'actor'   => $actor,
+        'closed'  => (int) ($a['comments_closed'] ?? 0) === 1,
     ];
 };
 $ctxForComment = static function (int $commentId) use ($ctxFor): ?array {

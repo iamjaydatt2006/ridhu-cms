@@ -53,6 +53,8 @@ $log('live updates published: ' . $lu . ', web stories published: ' . $ws);
 $bk = App\Backup\Scheduler::tick();
 if (($bk['backup'] ?? null) !== null) { $log('backup #' . $bk['backup']['id'] . ': ' . ($bk['backup']['ok'] ? 'created' : 'failed: ' . $bk['backup']['error'])); }
 if ($bk['pruned'] > 0) { $log('backups removed by retention: ' . $bk['pruned']); }
+// Bulk actions: finished job reports older than 30 days are removed
+if (($bj = App\Bulk\Jobs::prune(30)) > 0) { $log('bulk job reports removed: ' . $bj); }
 
 if ((int) (App\Settings::raw('error_log_pruned') ?? 0) < time() - 3600) {
     $n = App\ErrorPages::prune();

@@ -54,7 +54,7 @@ final class CommentView
         $ts     = (int) strtotime((string) $n['created_at']);
         $own    = !$gone && Comments::owns($n, $actor);
         $depth  = (int) $n['depth'];
-        $canReply = !$gone && $cfg['replies'] && $depth < $cfg['max_depth'] && $n['status'] === 'approved';
+        $canReply = !$gone && $cfg['replies'] && empty($ctx['closed']) && $depth < $cfg['max_depth'] && $n['status'] === 'approved';
         $window = $cfg['edit_window'] > 0 ? ($ts + $cfg['edit_window'] * 60 >= time()) : true;
         $canEdit   = $own && $cfg['allow_edit'] && $window;
         $canDelete = !$gone && (($own && $cfg['allow_delete']) || Comments::canModerate($actor));

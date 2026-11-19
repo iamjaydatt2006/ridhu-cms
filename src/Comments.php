@@ -145,7 +145,7 @@ final class Comments
     public static function openArticle(int $id): ?array
     {
         return Database::selectOne(
-            "SELECT id, slug, title, author_id FROM articles
+            "SELECT id, slug, title, author_id, comments_closed FROM articles
               WHERE id = :id AND status = 'published' AND published_at <= NOW()",
             [':id' => $id]
         );
@@ -490,8 +490,12 @@ final class Comments
         if (!$cfg['enabled']) {
             return $fail(['form' => 'Comments are turned off.'], 403);
         }
-        if (self::openArticle($articleId) === null) {
+        $open = self::openArticle($articleId);
+        if ($open === null) {
             return $fail(['form' => 'This story is not open for comments.'], 404);
+        }
+        if ((int) ($open['comments_closed'] ?? 0) === 1) {
+            return $fail(['form' => 'Comments are closed for this story.'], 403);
         }
         if ($parentId !== null && !$cfg['replies']) {
             return $fail(['form' => 'Replies are turned off.'], 403);
@@ -838,15 +842,16 @@ final class Comments
     }
 
     /**
-     * @param array{tab?:string,q?:string,article?:int,sort?:string,page?:int,per?:int} $f
-     * @return array{rows:array<int,array<string,mixed>>,total:int,page:int,pages:int,per:int}
+     * Conditions of the admin list filters (tab, search, story) on aliases c (comments) and a (articles). Also used
+     * by bulk actions (App\Bulk\CommentResource) to select every comment matching the list.
+     * @return array{0:string,1:array<string,mixed>}
      */
-    public static function adminSearch(array $f): array
+    public static function adminWhere(array $f): array
     {
         $tab = array_key_exists($f['tab'] ?? '', self::ADMIN_TABS) ? (string) ($f['tab'] ?? '') : '';
         $where = [self::ADMIN_TABS[$tab][1]];
         $params = [];
-        $q = trim((string) ($f['q'] ?? ''));
+        $q = mb_substr(trim((string) ($f['q'] ?? '')), 0, 120);
         if ($q !== '') {
             $where[] = '(c.body LIKE :q1 OR c.guest_name LIKE :q2 OR c.guest_email LIKE :q3 OR c.ip_address = :q4 OR a.title LIKE :q5)';
             $like = '%' . addcslashes($q, '%_\\') . '%';
@@ -856,6 +861,17 @@ final class Comments
             $where[] = 'c.article_id = :aid';
             $params[':aid'] = (int) $f['article'];
         }
+        return [implode(' AND ', $where), $params];
+    }
+
+    /**
+     * @param array{tab?:string,q?:string,article?:int,sort?:string,page?:int,per?:int} $f
+     * @return array{rows:array<int,array<string,mixed>>,total:int,page:int,pages:int,per:int}
+     */
+    public static function adminSearch(array $f): array
+    {
+        [$cond, $params] = self::adminWhere($f);
+        $where = [$cond];
         $order = match ((string) ($f['sort'] ?? '')) {
             'oldest'  => 'c.created_at ASC, c.id ASC',
             'reports' => 'reports DESC, c.created_at DESC',

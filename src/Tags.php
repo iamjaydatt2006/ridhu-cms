@@ -172,7 +172,8 @@ final class Tags
     }
 
     /** @return array{0:string,1:array<string,string>} */
-    private static function searchWhere(string $q): array
+    /** Search condition of the admin list (alias t); also used by bulk actions. */
+    public static function searchWhere(string $q): array
     {
         $q = trim($q);
         return $q === '' ? ['', []] : ['WHERE t.name LIKE :q OR t.slug LIKE :q2', [':q' => '%' . $q . '%', ':q2' => '%' . $q . '%']];
