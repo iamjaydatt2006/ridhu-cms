@@ -4,6 +4,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Comment delete and report dialogs showed on every article page**, stacked on top of each other over the footer, and Cancel did nothing. Cause: the CSS reset `dialog { display: block; }` overrode the browser rule that hides a closed `<dialog>`, so both closed dialogs rendered as page content; `.close()` on a dialog that was never opened does nothing, and their buttons sent requests with no comment selected. The reset no longer includes `dialog`, and the dialogs are rebuilt on one modal controller (states `closed`, `delete-confirmation`, `report-form`): opened only by a click, one at a time, fixed and centred with a backdrop, page scroll locked, Escape / Cancel / close button / backdrop click close it, focus kept inside and returned to the trigger, the selected comment quoted, one request per confirmation.
+- Report explanations over 500 characters are refused instead of cut off; comment id 0 or non-numeric answers 400; reports and author deletions are written to the moderation log; signed-in staff with the Comments permission can delete any comment from the story page (logged).
+
 ### Added
 
 - **Threaded comments** (`docs/COMMENTS.md`): replies to comments and replies (configurable depth), thread lines, collapse/expand with reply counts, "View more replies", Load more, sorting (newest, oldest, most liked), likes, reports with reasons, edit and delete of your own comment (soft delete keeps replies under a placeholder), copy link, character counter, per-field errors that keep the typed text, works without JavaScript.

@@ -21,13 +21,16 @@ final class Comments
 {
     /** Report reasons offered to readers (key stored, label shown). */
     public const REASONS = [
-        'spam'           => 'Spam',
-        'harassment'     => 'Harassment',
         'hate'           => 'Hate speech',
         'misinformation' => 'Misinformation',
+        'harassment'     => 'Harassment',
+        'spam'           => 'Spam',
         'inappropriate'  => 'Inappropriate content',
         'other'          => 'Other',
     ];
+
+    /** Longest explanation a reader can add to a report. */
+    public const REPORT_NOTE_MAX = 500;
 
     public const STATUSES = ['pending', 'approved', 'rejected', 'spam', 'deleted'];
 
@@ -128,6 +131,12 @@ final class Comments
             return true;
         }
         return $actor['user_id'] !== null && (int) ($row['user_id'] ?? 0) === (int) $actor['user_id'];
+    }
+
+    /** A signed-in staff member whose role includes the Comments permission. */
+    public static function canModerate(array $actor): bool
+    {
+        return !empty($actor['staff']) && Auth::check() && Auth::can('comments');
     }
 
     /* ===================== Reading ===================== */
@@ -666,18 +675,30 @@ final class Comments
     /** Author removes their own comment. Replies stay; the comment becomes a placeholder. */
     public static function remove(int $id, array $actor): array
     {
-        $row = Database::selectOne('SELECT * FROM comments WHERE id = :id', [':id' => $id]);
         $no  = static fn (string $m, int $code = 403): array => ['ok' => false, 'code' => $code, 'message' => $m];
+        if ($id <= 0) {
+            return $no('No comment was selected.', 400);
+        }
+        $row = Database::selectOne('SELECT * FROM comments WHERE id = :id', [':id' => $id]);
         if ($row === null || $row['status'] === 'deleted') {
             return $no('That comment no longer exists.', 404);
         }
-        if (!self::owns($row, $actor)) {
+        $own = self::owns($row, $actor);
+        $mod = !$own && self::canModerate($actor);
+        if (!$own && !$mod) {
             return $no('You can only delete your own comments.');
         }
-        if (!self::cfg()['allow_delete']) {
+        if ($own && !self::cfg()['allow_delete']) {
             return $no('Deleting comments is turned off.');
         }
-        Database::execute("UPDATE comments SET status = 'deleted', deleted_at = NOW(), updated_at = NOW() WHERE id = :id", [':id' => $id]);
+        $n = Database::execute(
+            "UPDATE comments SET status = 'deleted', deleted_at = NOW(), updated_at = NOW() WHERE id = :id AND status <> 'deleted'",
+            [':id' => $id]
+        );
+        if ($n === 0) {
+            return $no('That comment no longer exists.', 404);   // a second, simultaneous delete request
+        }
+        self::log($id, (int) $row['article_id'], $actor['user_id'], $mod ? 'delete' : 'author_delete', $mod ? 'deleted from the story page' : 'deleted by its author');
         self::syncCount((int) $row['article_id']);
         return ['ok' => true, 'code' => 200, 'message' => 'Your comment has been removed.'];
     }
@@ -745,6 +766,9 @@ final class Comments
         if (!$cfg['reports']) {
             return $r(false, 403, 'Reporting is turned off.');
         }
+        if ($id <= 0) {
+            return $r(false, 400, 'No comment was selected.');
+        }
         if (!isset(self::REASONS[$reason])) {
             return $r(false, 422, 'Please choose a reason.');
         }
@@ -764,7 +788,10 @@ final class Comments
         if ((int) Database::scalar("SELECT COUNT(*) FROM comment_reports WHERE reporter_hash = :h AND created_at > (NOW() - INTERVAL 1 HOUR)", [':h' => $actor['hash']]) >= 10) {
             return $r(false, 429, 'You have sent many reports this hour. Our team will review them.');
         }
-        $note = mb_substr(trim((string) preg_replace('/\s+/u', ' ', $note)), 0, 500);
+        $note = trim((string) preg_replace('/\s+/u', ' ', $note));
+        if (mb_strlen($note) > self::REPORT_NOTE_MAX) {
+            return $r(false, 422, 'Please keep the explanation under ' . self::REPORT_NOTE_MAX . ' characters.');
+        }
         $n = Database::execute(
             'INSERT IGNORE INTO comment_reports (comment_id, reporter_hash, reason, note, created_at) VALUES (:c, :h, :r, :n, NOW())',
             [':c' => $id, ':h' => $actor['hash'], ':r' => $reason, ':n' => $note !== '' ? $note : null]
@@ -772,6 +799,7 @@ final class Comments
         if ($n === 0) {
             return $r(false, 409, 'You have already reported this comment. Thank you.');
         }
+        self::log($id, (int) $row['article_id'], $actor['user_id'], 'report', self::REASONS[$reason]);
         $threshold = $cfg['report_threshold'];
         if ($threshold > 0 && (int) Database::scalar("SELECT COUNT(*) FROM comment_reports WHERE comment_id = :c AND status = 'open'", [':c' => $id]) >= $threshold) {
             Database::execute("UPDATE comments SET status = 'pending', updated_at = NOW() WHERE id = :id AND status = 'approved'", [':id' => $id]);

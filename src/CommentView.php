@@ -57,7 +57,7 @@ final class CommentView
         $canReply = !$gone && $cfg['replies'] && $depth < $cfg['max_depth'] && $n['status'] === 'approved';
         $window = $cfg['edit_window'] > 0 ? ($ts + $cfg['edit_window'] * 60 >= time()) : true;
         $canEdit   = $own && $cfg['allow_edit'] && $window;
-        $canDelete = $own && $cfg['allow_delete'];
+        $canDelete = !$gone && (($own && $cfg['allow_delete']) || Comments::canModerate($actor));
 
         $h  = '<li class="cm' . ($gone ? ' cm-is-removed' : '') . '" id="comment-' . $id . '" data-id="' . $id . '" data-parent="' . (int) ($n['parent_id'] ?? 0) . '" data-depth="' . $depth . '">';
         $h .= '<article class="cm-body" tabindex="-1" aria-labelledby="cm-name-' . $id . '">';
@@ -188,7 +188,7 @@ final class CommentView
         $h .= '<div class="hp-field" aria-hidden="true"><label>Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>';
         $h .= '<div class="form-actions"><button class="btn btn-primary cm-submit" type="submit" name="comment_submit" value="1">' . icon('paper-plane') . '<span>' . ($reply ? 'Post reply' : 'Post comment') . '</span></button>';
         if ($reply) {
-            $h .= '<button class="btn btn-ghost cm-cancel" type="button" data-act="cancel">Cancel</button>';
+            $h .= '<button class="btn btn-secondary cm-cancel" type="button" data-act="cancel">Cancel</button>';
         }
         $h .= '<span class="cm-spin" hidden>' . icon('spinner') . '</span></div>';
         $h .= '<div class="cm-form-msg" role="status" aria-live="polite">' . (isset($err['form']) ? '<p class="field-err" role="alert">' . e($err['form']) . '</p>' : '') . '</div>';

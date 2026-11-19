@@ -47,7 +47,7 @@ $sorts = ['newest' => 'Newest first', 'oldest' => 'Oldest first'] + ($cmtCfg['li
       <select id="cm-sort" name="csort" class="input">
         <?php foreach ($sorts as $k => $lbl): ?><option value="<?= e($k) ?>"<?= $cmtPage['sort'] === $k ? ' selected' : '' ?>><?= e($lbl) ?></option><?php endforeach; ?>
       </select>
-      <noscript><button class="btn btn-ghost" type="submit">Apply</button></noscript>
+      <noscript><button class="btn btn-secondary" type="submit">Apply</button></noscript>
     </form>
   </div>
 
@@ -71,28 +71,51 @@ $sorts = ['newest' => 'Newest first', 'oldest' => 'Oldest first'] + ($cmtCfg['li
   <?php endif; ?>
 
   <?php if ($cmtCfg['reports']): ?>
-  <dialog class="cm-dialog" id="cm-report-dlg" aria-labelledby="cm-report-title">
-    <form method="dialog" id="cm-report-form" novalidate>
-      <h3 id="cm-report-title">Report this comment</h3>
-      <fieldset class="cm-reasons">
-        <legend>Why are you reporting it?</legend>
-        <?php foreach (App\Comments::REASONS as $k => $lbl): ?>
-        <label class="cm-radio"><input type="radio" name="reason" value="<?= e($k) ?>"> <?= e($lbl) ?></label>
-        <?php endforeach; ?>
-      </fieldset>
-      <div class="field"><label class="field-label" for="cm-report-note">Details (optional)</label>
-        <textarea class="input" id="cm-report-note" name="note" rows="3" maxlength="500"></textarea></div>
-      <p class="field-err" id="cm-report-err" role="alert" hidden></p>
-      <div class="form-actions"><button type="submit" class="btn btn-primary"><?= icon('flag') ?>Send report</button><button type="button" class="btn btn-ghost" data-act="dlg-cancel">Cancel</button></div>
-    </form>
+  <dialog class="cm-dialog" id="cm-report-dlg" data-modal="report-form" aria-labelledby="cm-report-title" aria-describedby="cm-report-desc">
+    <div class="cm-dlg-box">
+      <div class="cm-dlg-head">
+        <h3 class="cm-dlg-title" id="cm-report-title"><?= icon('flag') ?>Report this comment</h3>
+        <button type="button" class="cm-dlg-x" data-modal-close aria-label="Close the report dialog"><?= icon('close') ?></button>
+      </div>
+      <form class="cm-dlg-form" id="cm-report-form" novalidate>
+        <p class="cm-dlg-desc" id="cm-report-desc">Tell our moderators what is wrong. The author is not told who reported it.</p>
+        <blockquote class="cm-dlg-quote" data-modal-quote hidden></blockquote>
+        <fieldset class="cm-reasons" aria-describedby="cm-report-err">
+          <legend>Reason <span class="req" aria-hidden="true">*</span><span class="visually-hidden"> (required)</span></legend>
+          <?php foreach (App\Comments::REASONS as $k => $lbl): ?>
+          <label class="cm-radio"><input type="radio" name="reason" value="<?= e($k) ?>" required> <span><?= e($lbl) ?></span></label>
+          <?php endforeach; ?>
+        </fieldset>
+        <div class="field">
+          <label class="field-label" for="cm-report-note">Explanation <span class="cm-opt">(optional)</span></label>
+          <textarea class="input" id="cm-report-note" name="note" rows="3" maxlength="<?= App\Comments::REPORT_NOTE_MAX ?>" data-count="cm-report-count" aria-describedby="cm-report-count"></textarea>
+          <p class="cm-count" id="cm-report-count"><span class="cm-count-n">0</span> / <?= App\Comments::REPORT_NOTE_MAX ?> characters</p>
+        </div>
+        <p class="field-err" id="cm-report-err" role="alert"></p>
+        <div class="cm-dlg-actions">
+          <button type="submit" class="btn btn-primary" data-modal-submit><?= icon('flag') ?><span>Submit report</span></button>
+          <button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+        </div>
+      </form>
+    </div>
   </dialog>
   <?php endif; ?>
-  <dialog class="cm-dialog" id="cm-delete-dlg" aria-labelledby="cm-delete-title">
-    <form method="dialog" id="cm-delete-form">
-      <h3 id="cm-delete-title">Delete your comment?</h3>
-      <p>Replies to it stay in the conversation. This cannot be undone.</p>
-      <div class="form-actions"><button type="submit" class="btn btn-danger"><?= icon('trash') ?>Delete</button><button type="button" class="btn btn-ghost" data-act="dlg-cancel">Cancel</button></div>
-    </form>
+  <dialog class="cm-dialog" id="cm-delete-dlg" data-modal="delete-confirmation" aria-labelledby="cm-delete-title" aria-describedby="cm-delete-desc">
+    <div class="cm-dlg-box">
+      <div class="cm-dlg-head">
+        <h3 class="cm-dlg-title" id="cm-delete-title"><?= icon('trash') ?>Delete your comment?</h3>
+        <button type="button" class="cm-dlg-x" data-modal-close aria-label="Close without deleting"><?= icon('close') ?></button>
+      </div>
+      <form class="cm-dlg-form" id="cm-delete-form" novalidate>
+        <p class="cm-dlg-desc" id="cm-delete-desc">Replies to this comment may remain in the conversation. This cannot be undone.</p>
+        <blockquote class="cm-dlg-quote" data-modal-quote hidden></blockquote>
+        <p class="field-err" id="cm-delete-err" role="alert"></p>
+        <div class="cm-dlg-actions">
+          <button type="submit" class="btn btn-danger" data-modal-submit><?= icon('trash') ?><span>Delete</span></button>
+          <button type="button" class="btn btn-secondary" data-modal-close>Cancel</button>
+        </div>
+      </form>
+    </div>
   </dialog>
 </section>
 <script src="<?= e(asset('js/comments.js')) ?>" defer></script>

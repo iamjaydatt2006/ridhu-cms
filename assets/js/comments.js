@@ -4,7 +4,8 @@
 (function () {
   'use strict';
   var root = document.getElementById('comments');
-  if (!root || !root.dataset.endpoint) { return; }
+  if (!root || !root.dataset.endpoint || root.dataset.ready === '1') { return; }   // never wire the section twice
+  root.dataset.ready = '1';
 
   var endpoint = root.dataset.endpoint;
   var csrf = root.dataset.csrf;
@@ -304,103 +305,159 @@
     });
   }
 
-  /* ---------- report dialog ---------- */
-  var rdlg = document.getElementById('cm-report-dlg');
-  var rform = document.getElementById('cm-report-form');
-  var rState = { id: 0, trigger: null };
-  function openReport(btn) {
-    if (!rdlg || typeof rdlg.showModal !== 'function') { return; }
-    rState.id = btn.closest('.cm').dataset.id;
-    rState.trigger = btn;
-    rform.reset();
-    var err = document.getElementById('cm-report-err');
-    err.hidden = true; err.textContent = '';
-    rdlg.showModal();
-    var first = rform.querySelector('input[name="reason"]');
-    if (first) { first.focus(); }
+  /* ---------- modal controller ----------
+   * One state for the whole section: 'closed' | 'delete-confirmation' | 'report-form'.
+   * Only openModal() shows a dialog, and only from a click handler, so nothing opens on load,
+   * after Load more, sorting or a hash change. Opening one dialog closes any other first. */
+  var modal = { state: 'closed', dialog: null, commentId: 0, trigger: null, busy: false, downOnBackdrop: false };
+  var dialogs = {};
+  Array.prototype.forEach.call(root.querySelectorAll('dialog[data-modal]'), function (d) {
+    dialogs[d.dataset.modal] = d;
+    if (d.open) { d.close(); }                       // defensive: never start open
+    d.addEventListener('cancel', function (e) {      // Escape key
+      e.preventDefault();
+      if (!modal.busy) { closeModal(); }
+    });
+    d.addEventListener('pointerdown', function (e) { modal.downOnBackdrop = e.target === d; });
+    d.addEventListener('click', function (e) {
+      // A click on the dialog element itself is a click on the backdrop (the box fills the dialog).
+      if (e.target === d && modal.downOnBackdrop && !modal.busy) { closeModal(); }
+      modal.downOnBackdrop = false;
+      var x = e.target.closest('[data-modal-close]');
+      if (x && d.contains(x) && !modal.busy) { e.preventDefault(); closeModal(); }
+    });
+    d.addEventListener('keydown', function (e) {     // keep Tab inside the dialog
+      if (e.key !== 'Tab') { return; }
+      var f = Array.prototype.filter.call(d.querySelectorAll('button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])'),
+        function (n) { return !n.disabled && !n.hidden && n.offsetParent !== null; });
+      if (!f.length) { return; }
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
+  });
+
+  function lockScroll(on) {
+    var html = document.documentElement;
+    if (on) {
+      var gap = window.innerWidth - html.clientWidth;
+      html.style.setProperty('--cm-scrollbar', gap + 'px');
+      html.classList.add('cm-modal-lock');
+    } else {
+      html.classList.remove('cm-modal-lock');
+      html.style.removeProperty('--cm-scrollbar');
+    }
   }
+  function quoteOf(li) {
+    var t = li && li.querySelector(':scope > .cm-body .cm-text');
+    var txt = t ? t.textContent.replace(/\s+/g, ' ').trim() : '';
+    return txt.length > 160 ? txt.slice(0, 157) + '…' : txt;
+  }
+  function openModal(name, trigger) {
+    var d = dialogs[name];
+    var li = trigger && trigger.closest('.cm');
+    var id = li ? parseInt(li.dataset.id, 10) : 0;
+    if (!d || !id || typeof d.showModal !== 'function') { return; }
+    if (modal.state !== 'closed') { closeModal(true); }
+    modal.state = name; modal.dialog = d; modal.commentId = id; modal.trigger = trigger; modal.busy = false;
+    var form = d.querySelector('form');
+    form.reset();
+    var err = d.querySelector('.field-err'); if (err) { err.textContent = ''; }
+    Array.prototype.forEach.call(d.querySelectorAll('textarea[data-count]'), updateCount);
+    var q = d.querySelector('[data-modal-quote]');
+    var who = li.querySelector(':scope > .cm-body .cm-name');
+    var text = quoteOf(li);
+    if (q) { q.hidden = !text; q.textContent = text ? (who ? who.textContent + ': ' : '') + '“' + text + '”' : ''; }
+    setSubmitting(false);
+    lockScroll(true);
+    d.showModal();
+    var first = name === 'report-form' ? d.querySelector('input[name="reason"]') : d.querySelector('[data-modal-close]:not(.cm-dlg-x)');
+    (first || d.querySelector('button')).focus();
+  }
+  function closeModal(silent) {
+    var d = modal.dialog, t = modal.trigger;
+    if (d && d.open) { d.close(); }
+    modal.state = 'closed'; modal.dialog = null; modal.commentId = 0; modal.trigger = null; modal.busy = false;
+    lockScroll(false);
+    if (!silent && t && document.contains(t)) {
+      t.focus();
+    }
+  }
+  function setSubmitting(on) {
+    if (!modal.dialog) { return; }
+    modal.busy = on;
+    var b = modal.dialog.querySelector('[data-modal-submit]');
+    if (b) { b.disabled = on; b.classList.toggle('is-loading', on); b.setAttribute('aria-busy', on ? 'true' : 'false'); }
+    Array.prototype.forEach.call(modal.dialog.querySelectorAll('[data-modal-close]'), function (c) { c.disabled = on; });
+  }
+  function modalError(msg) {
+    var err = modal.dialog && modal.dialog.querySelector('.field-err');
+    if (err) { err.textContent = msg || ''; }
+  }
+
+  /* Report: only sent from the report dialog's own submit, for the comment that opened it. */
+  var rform = document.getElementById('cm-report-form');
   if (rform) {
     rform.addEventListener('submit', function (e) {
       e.preventDefault();
-      var reason = rform.elements.reason.value;
-      var err = document.getElementById('cm-report-err');
-      if (!reason) {
-        err.textContent = 'Please choose a reason.';
-        err.hidden = false;
-        rform.querySelector('input[name="reason"]').focus();
-        return;
-      }
-      var submit = rform.querySelector('[type="submit"]');
-      submit.disabled = true;
-      api('POST', { a: 'report', id: rState.id, reason: reason, note: rform.elements.note.value }).then(function (r) {
-        submit.disabled = false;
-        if (!r.ok && r.code !== 409 && !/already reported/i.test(r.message || '')) {
-          err.textContent = r.message || 'Could not send your report.';
-          err.hidden = false;
-          return;
-        }
-        rdlg.close();
-        announce(r.message);
-        var t = rState.trigger;
-        if (t && document.contains(t)) {
-          t.disabled = true;
-          t.querySelector('.cm-lbl').textContent = 'Reported';
-          t.setAttribute('aria-label', 'Reported. Thank you.');
-          var more = t.closest('.cm-actions').querySelector('.cm-more');
+      if (modal.state !== 'report-form' || modal.busy || !modal.commentId) { return; }
+      var picked = rform.querySelector('input[name="reason"]:checked');
+      if (!picked) { modalError('Please choose a reason.'); rform.querySelector('input[name="reason"]').focus(); return; }
+      var note = rform.elements.note.value.trim();
+      var max = parseInt(rform.elements.note.getAttribute('maxlength'), 10) || 500;
+      if (Array.from(note).length > max) { modalError('Please keep the explanation under ' + max + ' characters.'); rform.elements.note.focus(); return; }
+      modalError('');
+      var id = modal.commentId, trigger = modal.trigger;
+      setSubmitting(true);
+      api('POST', { a: 'report', id: id, reason: picked.value, note: note }).then(function (r) {
+        if (modal.state !== 'report-form' || modal.commentId !== id) { return; }
+        setSubmitting(false);
+        var already = r.code === 409 || r.http === 409;
+        if (!r.ok && !already) { modalError(r.message || 'Could not send your report.'); return; }
+        closeModal();
+        announce(r.message || 'Thank you. Our team will review this comment.');
+        if (trigger && document.contains(trigger)) {
+          trigger.disabled = true;
+          trigger.querySelector('.cm-lbl').textContent = 'Reported';
+          trigger.setAttribute('aria-label', 'Reported. Thank you.');
+          var more = trigger.closest('.cm-actions').querySelector('.cm-more');
           if (more) { more.focus(); }
         }
       });
     });
   }
 
-  /* ---------- delete dialog ---------- */
-  var ddlg = document.getElementById('cm-delete-dlg');
+  /* Delete: only sent after the explicit "Delete" button inside the confirmation dialog. */
   var dform = document.getElementById('cm-delete-form');
-  var dState = { id: 0, trigger: null };
-  function openDelete(btn) {
-    dState.id = btn.closest('.cm').dataset.id;
-    dState.trigger = btn.closest('.cm').querySelector(':scope > .cm-body .cm-more');
-    ddlg.showModal();
-    dform.querySelector('.btn-ghost').focus();
-  }
   if (dform) {
     dform.addEventListener('submit', function (e) {
       e.preventDefault();
-      var submit = dform.querySelector('[type="submit"]');
-      submit.disabled = true;
-      api('POST', { a: 'delete', id: dState.id }).then(function (r) {
-        submit.disabled = false;
-        ddlg.close();
-        announce(r.message || 'Done.');
-        if (!r.ok) { showError(r.message); return; }
-        showError('');
+      if (modal.state !== 'delete-confirmation' || modal.busy || !modal.commentId) { return; }
+      var id = modal.commentId;
+      setSubmitting(true);
+      api('POST', { a: 'delete', id: id }).then(function (r) {
+        if (modal.state !== 'delete-confirmation' || modal.commentId !== id) { return; }
+        setSubmitting(false);
+        if (!r.ok) { modalError(r.message || 'Could not delete the comment.'); return; }
+        var li = liById(id);
+        var pid = li ? parseInt(li.dataset.parent, 10) : 0;
+        var next = li && (li.nextElementSibling && li.nextElementSibling.classList.contains('cm') ? li.nextElementSibling : (li.previousElementSibling && li.previousElementSibling.classList.contains('cm') ? li.previousElementSibling : null));
+        closeModal(true);
         setTotal(r.total);
-        var li = liById(dState.id);
-        if (!li) { return; }
-        var pid = parseInt(li.dataset.parent, 10);
-        var next = li.nextElementSibling || li.previousElementSibling;
-        if (r.prune) {
+        if (li && r.prune) {
           li.remove();
           if (pid) { adjustToggle(pid, -1); }
-          var t = (next && next.querySelector('.cm-body')) || (pid && liById(pid));
-          if (t) { focusComment(next && next.classList.contains('cm') ? next : liById(pid)); }
-        } else if (r.html) {
+          var dest = next || (pid ? liById(pid) : null);
+          if (dest) { focusComment(dest); } else { var h = document.getElementById('comments-title'); h.setAttribute('tabindex', '-1'); h.focus(); }
+        } else if (li && r.html) {
           swapBody(li, r.html);
           focusComment(li);
         }
         syncChrome();
+        announce(r.message || 'Your comment has been removed.');
       });
     });
   }
-  Array.prototype.forEach.call(root.querySelectorAll('[data-act="dlg-cancel"]'), function (b) {
-    b.addEventListener('click', function () { b.closest('dialog').close(); });
-  });
-  Array.prototype.forEach.call(root.querySelectorAll('dialog'), function (d) {
-    d.addEventListener('close', function () {
-      var t = d === rdlg ? rState.trigger : dState.trigger;
-      if (t && document.contains(t) && !t.disabled) { t.focus(); }
-    });
-  });
   function adjustToggle(parentId, delta) {
     var pli = liById(parentId);
     var t = pli && pli.querySelector(':scope > .cm-body .cm-toggle');
@@ -430,7 +487,7 @@
   }
   document.addEventListener('click', function (e) { if (!e.target.closest('.cm-menu-wrap')) { closeMenus(); } });
   root.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape') { return; }
+    if (e.key !== 'Escape' || modal.state !== 'closed') { return; }
     var open = root.querySelector('.cm-more[aria-expanded="true"]');
     if (open) { closeMenus(); open.focus(); e.preventDefault(); return; }
     var form = e.target.closest && e.target.closest('.cm-form-reply, .cm-inline-edit');
@@ -467,7 +524,7 @@
       '<textarea class="input" id="' + id + '" rows="4" data-count="' + id + '-c" aria-describedby="' + id + '-c"></textarea>' +
       '<p class="cm-count" id="' + id + '-c"><span class="cm-count-n">0</span> / ' + Number(max).toLocaleString() + ' characters</p>' +
       '<div class="cm-form-msg" role="status" aria-live="polite"></div>' +
-      '<div class="form-actions"><button type="submit" class="btn btn-primary">Save</button><button type="button" class="btn btn-ghost" data-act="edit-cancel">Cancel</button></div>';
+      '<div class="form-actions"><button type="submit" class="btn btn-primary">Save</button><button type="button" class="btn btn-secondary" data-act="edit-cancel">Cancel</button></div>';
     form.dataset.max = max;
     var ta = form.querySelector('textarea');
     ta.value = rawText(text);
@@ -562,11 +619,11 @@
       case 'reply': openReply(b); break;
       case 'cancel': closeReply(b.closest('.cm') ? b.closest('.cm').querySelector(':scope > .cm-body .cm-reply') || b : b); break;
       case 'like': like(b); break;
-      case 'report': openReport(b); break;
+      case 'report': openModal('report-form', b); break;
       case 'more': toggleMenu(b); break;
       case 'copy': copyLink(b); break;
       case 'edit': startEdit(b); break;
-      case 'delete': closeMenus(); openDelete(b); break;
+      case 'delete': { var mb = b.closest('.cm').querySelector(':scope > .cm-body .cm-more'); closeMenus(); openModal('delete-confirmation', mb || b); break; }
       case 'toggle': toggleReplies(b); break;
       case 'more-replies': moreReplies(b); break;
       case 'load': loadPage(false); break;
