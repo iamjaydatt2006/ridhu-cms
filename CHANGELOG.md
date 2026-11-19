@@ -4,6 +4,19 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (SEO Analyzer)
+
+- **SEO Analyzer** (Admin → SEO & Distribution, `docs/SEO.md`): on-page SEO and AI-readiness checks for a published URL
+  (SSRF-safe fetcher), an unsaved article draft (live in the editor sidebar) or pasted HTML/Markdown; weighted scores,
+  prioritised fixes with exact elements, four confirmed one-click fixes, saved reports with history, comparison, re-run and
+  PDF/JSON export.
+- `tools/analyzer-test.php` (run in CI).
+
+### Fixed
+
+- Google Fonts link in the public header used a bare `&` in an attribute.
+- The editor's "Structured data" link opens the inspector for the article's address.
+
 ### Added (SEO round 3)
 
 - Redirect manager, Structured Data inspector and SEO Audit pages (admin); daily site crawl with metadata and JSON-LD checks.

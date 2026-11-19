@@ -332,6 +332,7 @@
     var original = ta.value;
     CK.ClassicEditor.create(ta, config(setCount)).then(function(ed){
       editor = ed;
+      ta.ridhuGetHtml = function(){ return mode === 'source' && cm ? cm.getValue() : editor.getData(); };   /* live SEO analysis reads unsaved text */
       if (ta.form) ta.form.addEventListener('submit', function(){
         if (mode === 'source' && cm) ta.value = cm.getValue(); else editor.updateSourceElement();
       });

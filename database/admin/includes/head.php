@@ -72,6 +72,7 @@ $nav = [
         ['seo-redirects.php',     'seo-redirects', 'Redirects',       'fa-diamond-turn-right', $can('seo'), 0],
         ['seo-schema.php',        'seo-schema',    'Structured Data', 'fa-code',               $can('seo'), 0],
         ['seo-audit.php',         'seo-audit',     'SEO Audit',       'fa-list-check',         $can('seo'), 0],
+        ['seo-analyzer.php',      'seo-analyzer',  'SEO Analyzer',    'fa-magnifying-glass-chart', $can('seo'), 0],
     ]],
     'system' => ['System', [
         ['settings.php',            'settings',       'Site Settings',    'fa-gear',                 $isAdmin, 0],

@@ -116,6 +116,8 @@ jobs:
           curl -sf -o /dev/null http://127.0.0.1:8099/ || (cat /tmp/php.log; exit 1)
       - name: Validate SEO output
         run: php tools/seo-validate.php http://127.0.0.1:8099 --host=blueticknews.com --max=80
+      - name: SEO Analyzer test cases (scores, SSRF guard, timeouts, redirect loops, reports)
+        run: php tools/analyzer-test.php
       - name: Sitemaps and feeds pass schema and protocol checks
         run: php tools/sitemap-validate.php
       - name: Every sitemap and feed URL answers with the right status and type

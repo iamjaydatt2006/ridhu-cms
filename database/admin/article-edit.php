@@ -514,6 +514,15 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
         <?php endif; ?>
       </section>
 
+      <section class="panel ae-sec an-side" id="sec-analyzer" aria-labelledby="h-an">
+        <h2 class="panel-title side-title" id="h-an"><i class="fa-solid fa-magnifying-glass-chart" aria-hidden="true"></i>SEO analysis</h2>
+        <p class="hint">Checks the unsaved text as you write, rendered by the same SEO engine as the published page. Target keyword: the “Focus phrase” field.</p>
+        <div id="anLive" aria-live="off"><p class="hint">Start writing to see the analysis.</p></div>
+        <p class="hint" id="anLiveStatus" role="status" aria-live="polite"></p>
+        <div class="btn-group"><button type="button" class="btn sm ghost" id="anLiveRun"><i class="fa-solid fa-rotate" aria-hidden="true"></i>Analyse now</button>
+        <?php if ($editing && App\Auth::can('seo')): ?><a class="btn sm ghost" href="seo-analyzer.php?article=<?= (int) $id ?>">Full report</a><?php endif; ?></div>
+      </section>
+
       <section class="panel ae-sec" id="sec-cat" aria-labelledby="h-cat">
         <h2 class="panel-title side-title" id="h-cat">Category &amp; tags</h2>
         <div style="margin-bottom:12px"><label class="f-label-above">Category * <span style="font-weight:400;color:var(--muted)">&mdash; जितनी चाहें चुनें</span></label>
@@ -768,6 +777,41 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
     if (c && !c.value.trim() && t) c.value = t.slice(0, 200);
     sug.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>Suggestions added, please check them';
   });
+})();
+</script>
+<script src="seo-analyzer.js?v=<?= filemtime(__DIR__ . '/seo-analyzer.js') ?>"></script>
+<script>
+/* Live SEO analysis of the unsaved draft (debounced; nothing is stored). */
+(function(){
+  var form = document.getElementById('articleForm'), box = document.getElementById('anLive'), st = document.getElementById('anLiveStatus');
+  if (!form || !box || !window.RidhuAnalyzer) return;
+  var timer = null, seq = 0, last = '';
+  var names = ['title', 'subtitle', 'meta_title', 'meta_desc', 'slug', 'focus_keyword', 'featured_image', 'image_alt', 'image_caption', 'image_credit', 'author_id', 'category_id', 'meta_keywords', 'source', 'published_at', 'canonical_url', 'robots', 'schema_type', 'type'];
+  function fields(){
+    var f = { mode: 'draft', id: <?= $editing ? (int) $id : 0 ?> };
+    names.forEach(function(n){ var el = form.querySelector('[name="' + n + '"]'); if (el) f[n] = el.value; });
+    var ta = form.querySelector('[name="content"]'); f.content = ta && ta.ridhuGetHtml ? ta.ridhuGetHtml() : (ta ? ta.value : '');
+    f.keyword = f.focus_keyword || '';
+    return f;
+  }
+  function run(){
+    var f = fields(), key = JSON.stringify(f);
+    if (key === last) return;                       // nothing changed since the last analysis
+    if (!f.title.trim() && !f.content.replace(/<[^>]+>/g, '').trim()) { box.innerHTML = '<p class="hint">Start writing to see the analysis.</p>'; return; }
+    last = key; var my = ++seq; st.textContent = 'Analysing…'; box.setAttribute('aria-busy', 'true');
+    RidhuAnalyzer.request(f).then(function(r){
+      if (my !== seq) return;                       // a newer analysis is on its way
+      RidhuAnalyzer.render(box, r, { compact: true });
+      st.textContent = r.ok ? 'SEO score ' + (r.score == null ? 'n/a' : r.score) + ', AI readiness ' + (r.ai_score == null ? 'n/a' : r.ai_score) + '; ' + r.counts.fail + ' failed, ' + r.counts.warn + ' warnings.' : (r.error || 'Analysis failed.');
+    }).catch(function(){ if (my === seq) st.textContent = 'The analysis could not be loaded.'; })
+      .then(function(){ box.removeAttribute('aria-busy'); });
+  }
+  function later(){ clearTimeout(timer); timer = setTimeout(run, 1500); }
+  form.addEventListener('input', later);
+  form.addEventListener('change', later);
+  form.addEventListener('richtext-count', later);
+  document.getElementById('anLiveRun').addEventListener('click', function(){ last = ''; run(); });
+  setTimeout(run, 800);
 })();
 </script>
 <?php require __DIR__ . '/includes/foot.php';
