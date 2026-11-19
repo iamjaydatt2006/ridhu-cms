@@ -437,7 +437,7 @@ final class Seo
      * @param array $sections category names (primary first)
      * @param array $parents  [[name, url], …] parent categories of the primary category (outermost first)
      */
-    public static function forArticle(array $a, array $tags, array $sections, array $parents = [], bool $preview = false, ?array $comments = null): array
+    public static function forArticle(array $a, array $tags, array $sections, array $parents = [], bool $preview = false, ?array $comments = null, ?array $live = null): array
     {
         $own   = self::canonical(article_url((string) $a['slug']));
         $canon = $own;
@@ -489,6 +489,40 @@ final class Seo
         }
         if ($tags !== []) {
             $article['keywords'] = array_values($tags);
+        }
+        if ($live !== null) {
+            // A live blog is one LiveBlogPosting with its published updates as BlogPosting items.
+            $article['@type'] = 'LiveBlogPosting';
+            $m = $live['meta'];
+            $start = self::iso((string) ($m['coverage_start'] ?? '')) ?? $published;
+            if ($start !== null) {
+                $article['coverageStartTime'] = $start;
+            }
+            if (($m['state'] ?? '') === 'ended') {
+                $end = self::iso((string) ($m['coverage_end'] ?? ''));
+                if ($end !== null) {
+                    $article['coverageEndTime'] = $end;
+                }
+            } elseif (($exp = self::iso((string) ($m['coverage_end_expected'] ?? ''))) !== null) {
+                $article['coverageEndTime'] = $exp;   // planned end while coverage is running
+            }
+            $lang = trim((string) ($m['language'] ?? '')) ?: self::inLanguage();
+            $article['inLanguage'] = $lang;
+            $ups = [];
+            foreach ($live['updates'] as $u) {
+                $o = LiveView::schema($u, $own, $lang);
+                if ($o !== []) {
+                    $ups[] = $o;
+                }
+            }
+            if ($ups !== []) {
+                $article['liveBlogUpdate'] = $ups;
+            }
+            $lastIso = self::iso((string) ($live['last'] ?? ''));
+            if ($lastIso !== null && ($article['dateModified'] === null || strtotime($lastIso) > strtotime((string) $article['dateModified']))) {
+                $article['dateModified'] = $lastIso;
+            }
+            unset($article['wordCount']);
         }
         if ($comments !== null && $comments['items'] !== []) {
             $article['commentCount'] = (int) $comments['count'];   // readers can see these; pending / spam / removed are excluded

@@ -41,7 +41,7 @@ $form = [
     'image_caption' => $article['image_caption']  ?? '',
     'category_id'   => (int) ($article['category_id'] ?? ($categories[0]['id'] ?? 0)),
     'author_id'     => (int) ($article['author_id'] ?? (App\Auth::id() ?? 0)),
-    'type'          => $article['type']           ?? 'article',
+    'type'          => $article['type']           ?? (($_GET['type'] ?? '') === 'live_blog' ? 'live_blog' : 'article'),
     'status'        => $article['status']         ?? 'draft',   // new stories start as drafts; publishing is always an explicit action
     'is_breaking'   => (int) ($article['is_breaking'] ?? 0),
     'is_featured'   => (int) ($article['is_featured'] ?? 0),
@@ -67,6 +67,8 @@ $form = [
 ];
 
 $extraCats = ($article['id'] ?? 0) ? Articles::additionalCategoryIds((int) $article['id']) : [];
+$live      = App\LiveBlogs::meta($editing ? $id : 0);   // coverage fields (only used for live blogs)
+$liveErrs  = [];
 $askDuplicate = false;
 
 $status   = (string) ($article['status'] ?? 'draft');
@@ -98,6 +100,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $form['is_featured'] = isset($_POST['is_featured']) ? 1 : 0;
     $form['is_trending'] = isset($_POST['is_trending']) ? 1 : 0;
     $extraCats           = array_values(array_diff($picked, [$form['category_id']]));
+    if (is_array($_POST['live'] ?? null)) {
+        $live = array_merge($live, $_POST['live'], ['team' => implode(',', array_map('intval', (array) ($_POST['live']['team'] ?? [])))]);
+    }
 
     // Reporters/authors cannot post on someone else's behalf; without the "Publish directly" right
     // (set in Admin → Permissions) nobody can publish, only save a draft or send it for review.
@@ -218,6 +223,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             App\Workflow::log((int) $id, 'create', 'draft', 'draft');
         }
         Articles::setCategories((int) $id, $extraCats, (int) $form['category_id']);
+        if ($form['type'] === 'live_blog' && is_array($_POST['live'] ?? null)) {
+            $liveErrs = App\LiveBlogs::saveMeta((int) $id, $_POST['live']);
+            if ($liveErrs !== []) {
+                $_SESSION['_admin_flash_err'] = 'Coverage details not saved: ' . implode(' ', $liveErrs);
+            }
+        }
 
         $msg = $editing ? 'Changes saved.' : 'Draft created.';
         if ($wfAction !== 'save') {
@@ -248,8 +259,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $form['content'] = $rawContent;   // validation failed: give the writer back exactly what they typed
 }
 
-$adminTitle  = $editing ? 'Edit Article' : 'Add New Article';
-$adminActive = $editing ? 'articles' : 'new';
+$adminTitle  = $form['type'] === 'live_blog' ? ($editing ? 'Edit Live Blog' : 'Create Live Blog') : ($editing ? 'Edit Article' : 'Add New Article');
+$adminActive = $form['type'] === 'live_blog' ? ($editing ? 'live-all' : 'live-new') : ($editing ? 'articles' : 'new');
 $adminRichText = true;
 $seoAudit = ($editing || ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') ? App\SeoAudit::article($form, $editing ? $id : 0) : [];
 $seoHost  = (string) parse_url(App\Seo::origin(), PHP_URL_HOST);
@@ -316,6 +327,31 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
         <h2 class="panel-title" id="h-content"><i class="fa-solid fa-file-lines" aria-hidden="true"></i>Content <span class="req" aria-hidden="true">*</span></h2>
         <label class="sr-only" for="f-content">Story text</label>
         <textarea id="f-content" data-richtext name="content" style="min-height:340px;line-height:1.6"><?= e($form['content']) ?></textarea>
+      </section>
+
+      <?php $lv = static fn ($v): string => $v ? date('Y-m-d\\TH:i', (int) strtotime((string) $v)) : ''; $teamIds = array_map('intval', array_filter(explode(',', (string) ($live['team'] ?? '')))); ?>
+      <section class="panel ae-sec" id="sec-live" aria-labelledby="h-live" data-type="live_blog">
+        <h2 class="panel-title" id="h-live"><i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i>Live coverage</h2>
+        <p class="hint">The text above is the summary at the top of the live blog. Individual updates are written in <?php if ($editing): ?><a href="live-updates.php?id=<?= (int) $id ?>">Live updates</a><?php else: ?>Live updates, after the first save<?php endif; ?>.</p>
+        <div class="row">
+          <div class="field"><label class="f-label-above" for="lv-state">Coverage status</label>
+            <select id="lv-state" name="live[state]"><?php foreach (App\LiveBlogs::STATES as $k => $l): ?><option value="<?= $k ?>"<?= ($live['state'] ?? 'upcoming') === $k ? ' selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?></select></div>
+          <div class="field"><label class="f-label-above" for="lv-refresh">Reader refresh (seconds)</label>
+            <input id="lv-refresh" type="number" min="10" max="600" name="live[refresh_seconds]" value="<?= e((string) ($live['refresh_seconds'] ?? '')) ?>" placeholder="<?= App\LiveBlogs::settings()['refresh'] ?> (site default)"></div>
+        </div>
+        <div class="row">
+          <div class="field"><label class="f-label-above" for="lv-start">Coverage starts</label><input id="lv-start" type="datetime-local" name="live[coverage_start]" value="<?= e($lv($live['coverage_start'] ?? null)) ?>"></div>
+          <div class="field"><label class="f-label-above" for="lv-exp">Expected end</label><input id="lv-exp" type="datetime-local" name="live[coverage_end_expected]" value="<?= e($lv($live['coverage_end_expected'] ?? null)) ?>"></div>
+          <div class="field"><label class="f-label-above" for="lv-end">Actual end</label><input id="lv-end" type="datetime-local" name="live[coverage_end]" value="<?= e($lv($live['coverage_end'] ?? null)) ?>" aria-describedby="lv-end-h"><p class="hint" id="lv-end-h">Filled in when the status is set to "Coverage ended".</p></div>
+        </div>
+        <div class="row">
+          <div class="field"><label class="f-label-above" for="lv-loc">Location</label><input id="lv-loc" name="live[location]" maxlength="120" value="<?= e((string) ($live['location'] ?? '')) ?>" placeholder="e.g. New Delhi"></div>
+          <div class="field"><label class="f-label-above" for="lv-lang">Language</label><input id="lv-lang" name="live[language]" maxlength="12" value="<?= e((string) ($live['language'] ?? '')) ?>" placeholder="<?= e(App\Seo::inLanguage()) ?> (site default)"></div>
+        </div>
+        <div class="field"><label class="f-label-above" for="lv-team">Editorial team</label>
+          <select id="lv-team" name="live[team][]" multiple size="4"><?php foreach ($authors as $au): ?><option value="<?= (int) $au['id'] ?>"<?= in_array((int) $au['id'], $teamIds, true) ? ' selected' : '' ?>><?= e((string) $au['name']) ?></option><?php endforeach; ?></select></div>
+        <div class="field"><label class="f-label-above" for="lv-rel">Related stories (article IDs, comma separated)</label><input id="lv-rel" name="live[related]" value="<?= e((string) ($live['related'] ?? '')) ?>" placeholder="e.g. 45, 61"></div>
+        <label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" name="live[show_badge]" value="1"<?= !empty($live['show_badge']) ? ' checked' : '' ?>> Show the red LIVE label while coverage is live</label>
       </section>
 
       <section class="panel ae-sec" id="sec-image" aria-labelledby="h-image">

@@ -96,7 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $adminTitle  = $editing ? 'Edit Web Story' : 'Add Web Story';
-$adminActive = 'web-stories';
+$adminActive = 'ws-new';
 require __DIR__ . '/includes/head.php';
 
 ?>

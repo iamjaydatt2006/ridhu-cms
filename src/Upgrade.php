@@ -13,6 +13,60 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('live_v1') === null) {
+                Database::execute(
+                    "CREATE TABLE IF NOT EXISTS live_blogs (
+                        article_id BIGINT UNSIGNED NOT NULL,
+                        coverage_start DATETIME NULL,
+                        coverage_end_expected DATETIME NULL,
+                        coverage_end DATETIME NULL,
+                        state ENUM('upcoming','live','paused','ended') NOT NULL DEFAULT 'upcoming',
+                        refresh_seconds SMALLINT UNSIGNED NULL,
+                        location VARCHAR(120) NULL,
+                        language VARCHAR(12) NULL,
+                        team VARCHAR(255) NULL,
+                        related VARCHAR(255) NULL,
+                        show_badge TINYINT(1) NOT NULL DEFAULT 1,
+                        rev INT UNSIGNED NOT NULL DEFAULT 0,
+                        updated_at DATETIME NULL,
+                        PRIMARY KEY (article_id),
+                        CONSTRAINT fk_lb_article FOREIGN KEY (article_id) REFERENCES articles (id) ON DELETE CASCADE
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+                );
+                Database::execute(
+                    "CREATE TABLE IF NOT EXISTS live_updates (
+                        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                        article_id BIGINT UNSIGNED NOT NULL,
+                        author_id BIGINT UNSIGNED NULL,
+                        edited_by BIGINT UNSIGNED NULL,
+                        type VARCHAR(20) NOT NULL DEFAULT 'latest',
+                        heading VARCHAR(200) NULL,
+                        body MEDIUMTEXT NOT NULL,
+                        image VARCHAR(255) NULL,
+                        image_alt VARCHAR(255) NULL,
+                        image_caption VARCHAR(255) NULL,
+                        image_credit VARCHAR(160) NULL,
+                        video_url VARCHAR(255) NULL,
+                        source_url VARCHAR(255) NULL,
+                        source_label VARCHAR(120) NULL,
+                        is_important TINYINT(1) NOT NULL DEFAULT 0,
+                        is_pinned TINYINT(1) NOT NULL DEFAULT 0,
+                        status ENUM('draft','pending','scheduled','published','deleted') NOT NULL DEFAULT 'draft',
+                        scheduled_for DATETIME NULL,
+                        published_at DATETIME NULL,
+                        modified_at DATETIME NULL,
+                        rev INT UNSIGNED NOT NULL DEFAULT 0,
+                        created_at DATETIME NOT NULL,
+                        PRIMARY KEY (id),
+                        KEY idx_lu_feed (article_id, status, is_pinned, published_at),
+                        KEY idx_lu_rev (article_id, rev),
+                        KEY idx_lu_sched (status, scheduled_for),
+                        CONSTRAINT fk_lu_article FOREIGN KEY (article_id) REFERENCES articles (id) ON DELETE CASCADE,
+                        CONSTRAINT fk_lu_author FOREIGN KEY (author_id) REFERENCES users (id) ON DELETE SET NULL
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+                );
+                Settings::set('live_v1', date('c'));
+            }
             if (Settings::get('errors_v1') === null) {
                 Database::execute(
                     "CREATE TABLE IF NOT EXISTS error_log_entries (

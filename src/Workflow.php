@@ -208,6 +208,8 @@ final class Workflow
         @touch($lock);
         try {
             self::publishDue();
+            LiveBlogs::publishDue();
+            WebStories::publishDue();
         } catch (\Throwable) {
             // never break a page because of the scheduler
         }

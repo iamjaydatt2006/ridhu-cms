@@ -42,6 +42,9 @@ $log  = static function (string $m) use ($opts): void {
 $ids = App\Workflow::publishDue();
 $log('published ' . count($ids) . ($ids ? ': ' . implode(', ', $ids) : ''));
 $summary['published'] = count($ids);
+$lu = App\LiveBlogs::publishDue();
+$ws = App\WebStories::publishDue();
+$log('live updates published: ' . $lu . ', web stories published: ' . $ws);
 
 // Error log retention (Admin → Error Pages → Options), at most once an hour.
 if ((int) (App\Settings::raw('error_log_pruned') ?? 0) < time() - 3600) {

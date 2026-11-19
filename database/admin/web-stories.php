@@ -32,7 +32,7 @@ $flash   = $_SESSION['_admin_flash'] ?? null;
 unset($_SESSION['_admin_flash']);
 
 $adminTitle  = 'Web Stories';
-$adminActive = 'web-stories';
+$adminActive = 'ws-all';
 require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">

@@ -4,6 +4,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (live blogs)
+
+- **Live Coverage** (`docs/LIVE.md`): live blogs with their own updates (heading, text, photo with alt text, video, source link, type, important, pinned), a composer with preview, drafts, approval, scheduling, correction that keeps the original time, pin/unpin, unpublish and delete; coverage times and state; automatic refresh for readers (revision based, backoff, pause when hidden); newest/oldest views; `LiveBlogPosting` structured data from published updates only; structured data preview; `tools/a11y/schema-check.mjs` vocabulary checker; permissions `live` and `live_publish`.
+
 ### Added (error handling)
 
 - **HTTP error system** (`docs/ERRORS.md`): pages for 400, 401, 403, 404, 405, 408, 410, 413, 414, 415, 422, 429, 500, 501, 502, 503 and 504, each sent with its real status code, `noindex`, no redirect, correct caching, `Retry-After` on 429/503 and `Allow` on 405. Themed page (search, popular and trending news, useful links) for not-found type errors; plain standalone page for server errors and the admin.

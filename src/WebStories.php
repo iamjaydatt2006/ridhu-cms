@@ -84,6 +84,12 @@ final class WebStories
         );
     }
 
+    /** Scheduled stories whose time has come. Filled in by the AMP stories upgrade. */
+    public static function publishDue(): int
+    {
+        return 0;
+    }
+
     public static function incrementViews(int $id): void
     {
         Database::execute('UPDATE web_stories SET views = views + 1 WHERE id = :id', [':id' => $id]);

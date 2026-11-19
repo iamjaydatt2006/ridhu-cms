@@ -38,7 +38,27 @@ $nav = [
         ['verify-news.php',  'verify',      'Verify News', 'fa-clipboard-check', $canApprove, $pendingN],
         ['categories.php',   'categories',  'Categories',  'fa-folder-tree',    $can('categories'), 0],
         ['tags.php',         'tags',        'Tags',        'fa-tags',           $can('tags'), 0],
-        ['web-stories.php',  'web-stories', 'Web Stories', 'fa-mobile-screen',  $can('web_stories'), 0],
+    ]],
+    'live' => ['Live Coverage', [
+        ['live-blogs.php',               'live-all',       'All Live Blogs',     'fa-tower-broadcast', $can('live'), 0],
+        ['article-edit.php?type=live_blog', 'live-new',    'Create Live Blog',   'fa-plus',            $can('live'), 0],
+        ['live-blogs.php?tab=active',    'live-active',    'Active Coverage',    'fa-circle-dot',      $can('live'), 0],
+        ['live-blogs.php?tab=scheduled', 'live-scheduled', 'Scheduled Coverage', 'fa-calendar',        $can('live'), 0],
+        ['live-blogs.php?tab=drafts',    'live-drafts',    'Drafts',             'fa-file-pen',        $can('live'), 0],
+        ['live-blogs.php?tab=completed', 'live-completed', 'Completed Coverage', 'fa-flag-checkered',  $can('live'), 0],
+        ['live-updates.php',             'live-updates',   'Live Updates',       'fa-list-ul',         $can('live'), 0],
+        ['categories.php',               'categories',     'Categories',         'fa-folder-tree',     $can('categories'), 0],
+        ['live-blogs.php?tab=settings',  'live-settings',  'Live Blog Settings', 'fa-sliders',         $isAdmin, 0],
+    ]],
+    'stories' => ['Web Stories', [
+        ['web-stories.php',               'ws-all',        'All Stories',       'fa-mobile-screen',  $can('web_stories'), 0],
+        ['web-story-edit.php',            'ws-new',        'Create Story',      'fa-plus',           $can('web_stories'), 0],
+        ['web-stories.php?tab=published', 'ws-published',  'Published Stories', 'fa-circle-check',   $can('web_stories'), 0],
+        ['web-stories.php?tab=scheduled', 'ws-scheduled',  'Scheduled Stories', 'fa-calendar',       $can('web_stories'), 0],
+        ['web-stories.php?tab=drafts',    'ws-drafts',     'Draft Stories',     'fa-file-pen',       $can('web_stories'), 0],
+        ['web-stories.php?tab=categories','ws-categories', 'Story Categories',  'fa-folder-tree',    $can('web_stories'), 0],
+        ['web-stories.php?tab=analytics', 'ws-analytics',  'Story Analytics',   'fa-chart-column',   $can('web_stories'), 0],
+        ['web-stories.php?tab=settings',  'ws-settings',   'Story Settings',    'fa-sliders',        $isAdmin, 0],
     ]],
     'engagement' => ['Engagement', [
         ['comments.php',     'comments',    'Comments',      'fa-comments', $can('comments'), 0],
@@ -74,7 +94,7 @@ $nav = [
     ]],
 ];
 /* one icon per navigation group (sidebar rail tooltips, dashboard "All sections") */
-$navGroupIcons = ['main' => 'fa-house', 'news' => 'fa-newspaper', 'engagement' => 'fa-comments', 'assets' => 'fa-photo-film', 'people' => 'fa-users', 'seo' => 'fa-magnifying-glass-chart', 'settings' => 'fa-gear'];
+$navGroupIcons = ['main' => 'fa-house', 'news' => 'fa-newspaper', 'live' => 'fa-tower-broadcast', 'stories' => 'fa-mobile-screen', 'engagement' => 'fa-comments', 'assets' => 'fa-photo-film', 'people' => 'fa-users', 'seo' => 'fa-magnifying-glass-chart', 'settings' => 'fa-gear'];
 foreach ($nav as $k => [$label, $items]) {                     // drop items/groups the user can't see
     $nav[$k][1] = array_values(array_filter($items, static fn (array $i): bool => (bool) $i[4]));
     if ($nav[$k][1] === []) { unset($nav[$k]); }

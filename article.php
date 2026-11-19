@@ -120,7 +120,18 @@ for ($pc = App\Categories::find((int) $article['category_id']), $guard = 0; $pc 
     $pc = App\Categories::find((int) $pc['parent_id']);
     if ($pc) { array_unshift($parents, [(string) $pc['name'], category_url((string) $pc['slug'])]); }
 }
-$meta = App\Seo::forArticle($article, $tags, array_column($articleCategories, 'name'), $parents, $isPreview, $commentLd);
+/* ---- Live blog: coverage, first page of updates, and the same updates for structured data ---- */
+$isLive = ($article['type'] ?? '') === 'live_blog';
+$liveMeta = $liveFeed = null;
+$liveSchema = null;
+if ($isLive) {
+    $liveMeta  = App\LiveBlogs::meta($articleId);
+    $liveOrder = ($_GET['order'] ?? '') === 'oldest' ? 'oldest' : 'newest';
+    $liveOffset = max(0, (int) ($_GET['offset'] ?? 0));
+    $liveFeed  = App\LiveBlogs::feed($articleId, $liveOrder, $liveOffset);
+    $liveSchema = ['meta' => $liveMeta, 'updates' => App\LiveBlogs::forSchema($articleId), 'last' => App\LiveBlogs::lastChange($articleId)];
+}
+$meta = App\Seo::forArticle($article, $tags, array_column($articleCategories, 'name'), $parents, $isPreview, $commentLd, $liveSchema);
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
@@ -142,6 +153,13 @@ require __DIR__ . '/includes/partials/header.php';
           <a class="dyn-tag" href="<?= e(category_url((string) $ac['slug'])) ?>"><?= e((string) $ac['name']) ?></a>
           <?php endforeach; ?>
         </div>
+        <?php if ($isLive): $lvState = (string) $liveMeta['state']; ?>
+        <p class="lb-status" id="lb-status" data-state="<?= e($lvState) ?>">
+          <?php if ($lvState === 'live' && !empty($liveMeta['show_badge'])): ?><span class="lb-live"><span class="lb-dot" aria-hidden="true"></span>Live</span><?php endif; ?>
+          <span class="lb-state-t"<?= $lvState === 'live' && !empty($liveMeta['show_badge']) ? ' hidden' : '' ?>><?= e(App\LiveBlogs::STATES[$lvState] ?? '') ?></span>
+          <?php if (!empty($liveMeta['location'])): ?><span class="lb-loc"><?= icon('location-dot') ?><?= e((string) $liveMeta['location']) ?></span><?php endif; ?>
+        </p>
+        <?php endif; ?>
         <h1><?= e($article['title']) ?></h1>
         <?php if (!empty($article['subtitle'])): ?><p class="lede"><?= e($article['subtitle']) ?></p><?php endif; ?>
 
@@ -164,7 +182,11 @@ require __DIR__ . '/includes/partials/header.php';
               <p class="art-dates">
                 <?php if ($pubIso !== ''): ?><span>Published <time datetime="<?= e($pubIso) ?>"><?= e(date('M j, Y, H:i', strtotime($pubIso))) ?> <?= e($tz) ?></time></span><?php endif; ?>
                 <?php if ($showUpdated): ?><span>Updated <time datetime="<?= e($modIso) ?>"><?= e(date('M j, Y, H:i', strtotime($modIso))) ?> <?= e($tz) ?></time></span><?php endif; ?>
+                <?php if (!empty($isLive)): $lvLast = App\LiveBlogs::lastChange($articleId); ?>
+                <?php if ($lvLast): ?><span class="lb-updated">Updated <time id="lb-updated" datetime="<?= e(date('c', (int) strtotime($lvLast))) ?>"><?= e(date('M j, Y, g:i A', (int) strtotime($lvLast))) ?> <?= e($tz) ?></time></span><?php endif; ?>
+                <?php else: ?>
                 <span><?= icon('clock') ?><?= $readMins ?> min read</span>
+                <?php endif; ?>
               </p>
             </div>
           </div>
@@ -198,6 +220,7 @@ require __DIR__ . '/includes/partials/header.php';
       <div class="dyn-article-body" data-article-body>
         <?= $bodyHtml ?>
       </div>
+      <?php if ($isLive) { require __DIR__ . '/includes/partials/live-feed.php'; } ?>
 
       <?php $tags = array_values(array_filter(array_map('trim', explode(',', (string) ($article['meta_keywords'] ?? ''))))); ?>
       <?php if ($tags !== []): ?>
