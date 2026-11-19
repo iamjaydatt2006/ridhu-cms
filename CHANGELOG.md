@@ -4,6 +4,15 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (branding colours)
+
+- Button, Icon and Footer colours had no effect. The theme wrote variables the stylesheet never used (`--btn`, `--icon`,
+  `--footer-bg`), and buttons were hard-coded to black with a primary-colour hover. Each Branding colour now has its own
+  variable (`--color-primary`, `--color-button`, `--color-icon`, `--color-footer`, `--color-heading`), applied to its own
+  elements, with hover, active and focus shades derived from the button colour. Button and Icon no longer silently
+  fall back to the primary colour; following it is an explicit option. The settings form has a synchronised picker and
+  HEX field, a live preview, per-colour reset and reset all. Saving clears the page cache. See `docs/BRANDING.md`.
+
 ### Changed (typography)
 
 - New website typography: Montserrat for the interface (logo 800, navigation 600, labels 700, metadata 400, buttons 600,

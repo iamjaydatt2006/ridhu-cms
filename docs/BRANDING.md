@@ -53,3 +53,28 @@ fails. Images edited in the image editor are saved without a watermark.
 | `.github/workflows/ci.yml` (`--host=blueticknews.com`) | the SEO job runs against the demo data, whose domain that is |
 | `tools/brand-check.php` | the words it searches for |
 | `docs/screenshots/home.jpg` | screenshot of the demo site, labelled as such |
+
+## Branding colours
+
+*Admin → Settings → Branding* has five independent colours (`App\Theme`). Each colour is written as its own CSS variable,
+and `assets/css/site.css` §19 maps each variable to its elements.
+
+| Setting | Variable | Used for |
+|---|---|---|
+| Primary brand colour | `--color-primary` (also `--brand`) | links, tags, category labels, active states, highlights |
+| Button colour | `--color-button` | every button: primary, submit, search, subscribe, load more, outline buttons, back to top |
+| Icon colour | `--color-icon` | social, share, contact and small meta icons |
+| Footer colour | `--color-footer` | footer background |
+| Heading text colour | `--color-heading` (also `--heading`) | headings and news titles |
+
+- **Independent colours:** no colour is taken from another one. Button and Icon can be set to follow the primary brand
+  colour, but only when *Same as primary brand colour* is ticked; this is stored as the value `primary`.
+- **Default value:** an empty field uses the default from the site identity (`config/brand.php`, or the demo identity).
+- **Derived shades:** the hover and active shades of buttons come from the button colour only. The text colour on
+  buttons is picked for contrast. Outline buttons use the button colour, darkened if needed to reach 4.5:1 on white.
+- **Footer text:** the footer text and line colours are chosen to stay readable on the footer background. The logo for
+  dark backgrounds is shown when that background is dark.
+- **Appearance override:** a *Footer background* set in *Admin → Appearance* takes precedence over the Footer colour.
+- **Editing:** the picker and the HEX field stay in sync, and a preview updates as you edit. Each colour has *Reset to
+  default*, and *Reset all colours to default* clears all five.
+- **Caches:** saving clears the page cache, so every page shows the new colours at once.

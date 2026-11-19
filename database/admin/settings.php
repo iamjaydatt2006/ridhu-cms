@@ -77,11 +77,12 @@ $fields = [
         'default_meta_desc' => ['Default meta description (SEO)', 'textarea'],
     ],
     'Branding' => [   // header, menu, footer, fonts and layout: Admin → Appearance
-        'brand_color'      => ['Primary brand colour (accents, tags, links)', 'color'],
-        'button_color'     => ['Button colour (buttons; defaults to brand)', 'color'],
-        'icon_color'       => ['Icon colour (social, contact & small icons; defaults to brand)', 'color'],
-        'footer_color'     => ['Footer colour (footer background)', 'color'],
-        'heading_color'    => ['Heading text colour (news titles & section headings, light theme)', 'color'],
+        // five independent colours (App\Theme): each one only changes its own elements
+        'brand_color'      => [App\Theme::KEYS['brand_color'][1], 'color'],
+        'button_color'     => [App\Theme::KEYS['button_color'][1], 'color'],
+        'icon_color'       => [App\Theme::KEYS['icon_color'][1], 'color'],
+        'footer_color'     => [App\Theme::KEYS['footer_color'][1], 'color'],
+        'heading_color'    => [App\Theme::KEYS['heading_color'][1], 'color'],
         'brand_logo'       => ['Logo — header, menu & login (PNG / SVG / WebP, transparent background)', 'image'],
         'brand_logo_light' => ['Logo for dark backgrounds — footer (white version)', 'image'],
         'brand_favicon'    => ['Favicon — browser-tab icon (PNG / ICO / SVG)', 'image'],
@@ -224,8 +225,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $v = (string) ($_POST[$key] ?? '');
                 $pairs[$key] = in_array($v, $allowed, true) ? $v : $allowed[0];
             } elseif ($type === 'color') {
+                // the HEX field is the value ('' = default); "same as primary" is stored explicitly as "primary"
                 $v = trim((string) ($_POST[$key] ?? ''));
-                $pairs[$key] = preg_match('/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $v) ? strtolower($v) : '';
+                if (in_array($key, App\Theme::CAN_FOLLOW, true) && !empty($_POST[$key . '_primary'])) {
+                    $pairs[$key] = 'primary';
+                } elseif ($v === '') {
+                    $pairs[$key] = '';
+                } elseif (($hex = App\Theme::hex(str_starts_with($v, '#') ? $v : '#' . $v)) !== '') {
+                    $pairs[$key] = $hex;
+                } else {
+                    $uploadMsgs[] = $label . ' must be a HEX colour such as #1a3e8c — left unchanged.';
+                }
             } elseif ($type === 'image') {
                 if (!empty($_POST['remove_' . $key])) {
                     $pairs[$key] = ''; // explicit remove -> revert to bundled default
@@ -279,9 +289,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $uploadMsgs[] = 'Site URL must start with http:// or https:// — left unchanged.';
         unset($pairs['site_url']);
     }
+    if (!empty($_POST['reset_colors'])) {          // "Reset all colours": every Branding colour back to its default
+        foreach (array_keys(App\Theme::KEYS) as $ck) { $pairs[$ck] = ''; }
+    }
     Settings::setMany($pairs);
     App\Settings::flush();
     App\ErrorPages::writeStatic();   // the static 5xx pages carry the site name and logo
+    foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $cf) {   // cached pages carry colours, logos and names
+        if (!str_starts_with(basename($cf), 'api_rl_')) { @unlink($cf); }
+    }
     $_SESSION['_admin_flash'] = $uploadMsgs === []
         ? 'Settings saved.'
         : 'Settings saved, except: ' . implode('  ', $uploadMsgs);
@@ -291,6 +307,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $flash = $_SESSION['_admin_flash'] ?? null;
 unset($_SESSION['_admin_flash']);
 
+$themeNow = App\Theme::resolve();
 $adminTitle  = 'Site Settings';
 $adminActive = 'settings';
 require __DIR__ . '/includes/head.php';
@@ -328,8 +345,19 @@ require __DIR__ . '/includes/head.php';
             <span class="bimg-msg" role="status" style="font-size:var(--fs-xs);font-weight:600"><?= $val === '' ? '<span style="color:var(--muted);font-weight:500">default image</span>' : '' ?></span>
           </span>
         </div>
-        <?php elseif ($type === 'color'): $colorDefault = in_array($key, ['button_color', 'icon_color'], true) ? ((string) setting('brand_color', '') ?: '#e00000') : (brand($key) ?: '#e00000'); $colorNote = $val !== '' ? $val : $colorDefault . (in_array($key, ['button_color', 'icon_color'], true) ? ' (brand)' : ' (default)'); ?>
-        <label class="f-label"><?= e($label) ?><span style="display:flex;gap:12px;align-items:center"><input type="color" name="<?= e($key) ?>" value="<?= e($val !== '' ? $val : $colorDefault) ?>" style="width:52px;height:36px;padding:2px;border:1px solid var(--line);border-radius:0;background:none;cursor:pointer"><span style="color:var(--muted);font-weight:500"><?= e($colorNote) ?></span></span></label>
+        <?php elseif ($type === 'color'):
+            $cStored = App\Theme::stored($key); $cDef = App\Theme::defaultOf($key); $cRes = $themeNow[$key]['value'];
+            $cFollow = $cStored === 'primary'; $cCan = in_array($key, App\Theme::CAN_FOLLOW, true); ?>
+        <div class="clr-row" data-clr="<?= e($key) ?>" data-default="<?= e($cDef) ?>">
+          <label class="f-label-above" for="set-<?= e($key) ?>"><?= e($label) ?> <span class="hint"><?= e(App\Theme::KEYS[$key][2]) ?></span></label>
+          <div class="clr-ctl">
+            <input type="color" class="clr-pick" value="<?= e($cRes) ?>" aria-label="<?= e($label) ?>: colour picker"<?= $cFollow ? ' disabled' : '' ?>>
+            <input type="text" class="clr-hex" id="set-<?= e($key) ?>" name="<?= e($key) ?>" value="<?= e($cFollow ? '' : $cStored) ?>" placeholder="<?= e($cDef === 'primary' ? 'same as primary' : $cDef) ?>" maxlength="7" pattern="#?[0-9a-fA-F]{3}([0-9a-fA-F]{3})?" spellcheck="false" autocomplete="off" aria-describedby="note-<?= e($key) ?>"<?= $cFollow ? ' disabled' : '' ?>>
+            <?php if ($cCan): ?><label class="check clr-follow"><input type="checkbox" name="<?= e($key) ?>_primary" value="1"<?= $cFollow ? ' checked' : '' ?>> Same as primary brand colour</label><?php endif; ?>
+            <button type="button" class="btn ghost sm clr-reset"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Reset to default</button>
+          </div>
+          <p class="hint clr-note" id="note-<?= e($key) ?>" aria-live="polite"></p>
+        </div>
         <?php elseif (str_starts_with($type, 'select:')): ?>
         <label class="f-label"><?= e($label) ?><select name="<?= e($key) ?>">
           <?php foreach (explode('|', substr($type, 7)) as $opt): [$ov, $ol] = explode('=', $opt, 2); ?>
@@ -343,12 +371,94 @@ require __DIR__ . '/includes/head.php';
         <?php endif; ?>
       <?php endforeach; ?>
     </div>
+    <?php if ($group === 'Branding'): $apFoot = App\Theme::hex(App\Settings::raw('ap_footer_bg') ?? ''); ?>
+    <div class="panel-body clr-preview-wrap">
+      <h3 class="sub-h">Preview</h3>
+      <p class="hint">Updates as you change a colour. Nothing is applied to the website until you save.</p>
+      <div class="clr-preview" id="clrPreview" aria-label="Colour preview">
+        <div class="cp-body">
+          <span class="cp-kicker">Politics</span>
+          <p class="cp-title">Heading and news title colour</p>
+          <p class="cp-text">Body text with <a href="#clrPreview" tabindex="-1">a link in the primary brand colour</a> and a <span class="cp-tag">#tag</span>.</p>
+          <div class="cp-row">
+            <span class="cp-btn">Subscribe</span><span class="cp-btn is-hover">Hover</span><span class="cp-btn-outline">Load more</span>
+            <span class="cp-icons" role="img" aria-label="Icon colour sample"><i class="fa-solid fa-envelope" aria-hidden="true"></i><i class="fa-solid fa-phone" aria-hidden="true"></i><i class="fa-solid fa-share-nodes" aria-hidden="true"></i><i class="fa-solid fa-location-dot" aria-hidden="true"></i></span>
+          </div>
+        </div>
+        <div class="cp-footer">Footer text on the footer colour <span class="cp-footer-strong">Footer link</span></div>
+      </div>
+      <?php if ($apFoot !== ''): ?><p class="hint">Appearance → Footer sets the footer background (<?= e($apFoot) ?>); it takes precedence over the Footer colour here.</p><?php endif; ?>
+      <div class="form-actions"><button class="btn ghost sm" type="submit" name="reset_colors" value="1" data-confirm="Reset all five Branding colours to their defaults? Other settings are saved as they are in the form."><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Reset all colours to default</button></div>
+    </div>
+    <?php endif; ?>
   </div>
   <?php endforeach; ?>
   <button class="btn" type="submit" style="padding:12px 32px"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save Settings</button>
 </form>
 
 <script>
+/* Branding colours: picker and HEX field stay in step, "same as primary" and "Reset to default" per colour, live preview. */
+(function () {
+  var rows = {};
+  document.querySelectorAll('.clr-row').forEach(function (r) { rows[r.getAttribute('data-clr')] = r; });
+  if (!rows.brand_color) return;
+  var norm = function (v) {
+    v = (v || '').trim().toLowerCase(); if (v && v[0] !== '#') v = '#' + v;
+    var m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(v); if (m) v = '#' + m[1] + m[1] + m[2] + m[2] + m[3] + m[3];
+    return /^#[0-9a-f]{6}$/.test(v) ? v : '';
+  };
+  var lum = function (h) { return [1, 3, 5].map(function (i) { var c = parseInt(h.substr(i, 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }).reduce(function (a, c, i) { return a + c * [0.2126, 0.7152, 0.0722][i]; }, 0); };
+  var contrast = function (a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  var mix = function (a, b, t) { var o = '#'; for (var i = 1; i < 7; i += 2) { var x = parseInt(a.substr(i, 2), 16), y = parseInt(b.substr(i, 2), 16); o += ('0' + Math.round(x + (y - x) * t).toString(16)).slice(-2); } return o; };
+  /** effective colour of a key and where it comes from */
+  function value(key) {
+    var r = rows[key], hex = r.querySelector('.clr-hex'), f = r.querySelector('.clr-follow input');
+    if (f && f.checked) return { v: value('brand_color').v, src: 'same as the primary brand colour' };
+    var v = norm(hex.value);
+    if (hex.value.trim() !== '' && v === '') return { v: null, src: 'not a valid HEX colour (#rrggbb)' };
+    if (v) return { v: v, src: 'saved colour' };
+    var d = r.getAttribute('data-default');
+    if (d === 'primary') return { v: value('brand_color').v, src: 'default: same as the primary brand colour' };
+    return { v: d, src: 'default colour' };
+  }
+  function paint() {
+    var c = {};
+    Object.keys(rows).forEach(function (k) {
+      var r = rows[k], x = value(k), note = r.querySelector('.clr-note'), hex = r.querySelector('.clr-hex');
+      hex.setAttribute('aria-invalid', x.v === null ? 'true' : 'false');
+      note.textContent = x.v === null ? x.src : 'Using ' + x.v + ' (' + x.src + ')';
+      if (x.v) { r.querySelector('.clr-pick').value = x.v; }
+      c[k] = x.v || r.getAttribute('data-default');
+    });
+    var pv = document.getElementById('clrPreview'); if (!pv) return;
+    var b = c.button_color, btnText = contrast('#ffffff', b) >= 4.5 || contrast('#ffffff', b) >= contrast('#111111', b) ? '#ffffff' : '#111111';
+    var ink = b; for (var i = 0; i < 12 && contrast(ink, '#ffffff') < 4.5; i++) ink = mix(ink, '#000000', 0.12);
+    var footDark = contrast('#ffffff', c.footer_color) >= contrast('#111111', c.footer_color);
+    pv.style.setProperty('--p-primary', c.brand_color);
+    pv.style.setProperty('--p-button', b);
+    pv.style.setProperty('--p-button-text', btnText);
+    pv.style.setProperty('--p-button-hover', lum(b) < 0.03 ? mix(b, '#ffffff', 0.18) : mix(b, '#000000', 0.14));
+    pv.style.setProperty('--p-button-ink', ink);
+    pv.style.setProperty('--p-icon', c.icon_color);
+    pv.style.setProperty('--p-heading', c.heading_color);
+    pv.style.setProperty('--p-footer', c.footer_color);
+    pv.style.setProperty('--p-footer-text', footDark ? '#d4d4d4' : '#555555');
+    pv.style.setProperty('--p-footer-strong', footDark ? '#ffffff' : '#111111');
+  }
+  Object.keys(rows).forEach(function (k) {
+    var r = rows[k], pick = r.querySelector('.clr-pick'), hex = r.querySelector('.clr-hex'), f = r.querySelector('.clr-follow input');
+    pick.addEventListener('input', function () { hex.value = pick.value; paint(); });
+    hex.addEventListener('input', paint);
+    hex.addEventListener('change', function () { var v = norm(hex.value); if (v) { hex.value = v; } paint(); });
+    if (f) f.addEventListener('change', function () { hex.disabled = pick.disabled = f.checked; paint(); });
+    r.querySelector('.clr-reset').addEventListener('click', function () {
+      hex.value = ''; if (f) { f.checked = false; hex.disabled = pick.disabled = false; }
+      paint(); hex.focus();
+    });
+  });
+  paint();
+})();
+
 /* Brand images upload the moment a file is picked (and "Remove" applies at once) — no Save needed. */
 (function () {
   var form = document.querySelector('form[enctype="multipart/form-data"]');

@@ -16,6 +16,7 @@
    §6  Icons & primitives        §14  Footer, drawer, bottom nav
    §7  Header & navigation       §15  Responsive · reduced motion · print
                                  §18  Typography roles (editorial / interface)
+                                 §19  Colour roles (Branding colours)
 
    Breakpoints (CSS variables can't be used inside @media, keep in sync with
    assets/js/main.js): xl ≤1200 · lg ≤1024 · md ≤768 (phone/tablet-portrait;
@@ -27,12 +28,30 @@
    ========================================================================== */
 :root {
   /* --- colour --- */
-  --brand: #1a3e8c;                   /* overridden by brand_theme_css() */
+  /* Branding colours (Admin → Settings → Branding, written by App\Theme as :root variables; these are the fallbacks).
+     Five independent roles: none is derived from another. Components use the role variables (§19). */
+  --color-primary: #1a3e8c;           /* accents, links, tags, category labels */
+  --color-primary-dark: #152f69;
+  --color-primary-soft: #e3e7ef;
+  --color-button: #111111;            /* every button */
+  --color-button-text: #ffffff;       /* text on a button (chosen for contrast) */
+  --color-button-hover: #2e2e2e;
+  --color-button-active: #454545;
+  --color-button-ink: #111111;        /* the button colour as text / border on white (outline buttons), ≥ 4.5:1 */
+  --color-icon: #2b2b2b;              /* social, share, contact and small icons */
+  --color-heading: #111111;           /* headings and news titles */
+  --color-footer: #ffffff;            /* footer background … */
+  --color-footer-text: #555555;       /* … and the text colours that stay readable on it */
+  --color-footer-strong: #111111;
+  --color-footer-accent: #1a3e8c;
+  --color-footer-line: #e5e5e5;
+  --color-footer-line-2: #cfcfcf;
+  --brand: var(--color-primary);      /* older name of the primary colour, used across this file */
   --red: #c8102e;                     /* breaking, destructive */
   --green: #067647;                   /* success */
   --amber: #b54708;                   /* warning */
   --ink: #111111;                     /* primary text, strong rules */
-  --heading: #111111;                 /* Admin "Heading colour" may override */
+  --heading: var(--color-heading);
   --ink-2: #2b2b2b;                   /* body text */
   --muted: #555555;                   /* secondary text (7.5:1) */
   --faint: #6b6b6b;                   /* meta, captions (5.3:1) */
@@ -1003,9 +1022,11 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
    §14  FOOTER · DRAWER · BOTTOM NAV
    ========================================================================== */
 /* ---- Footer: brand · sections · company · contact, then a three-part bottom bar ----
-   Colours come from Admin → Appearance → Footer (--ap-footer-bg / -text / -link). */
-.site-footer { --ft-text: var(--ap-footer-text, var(--muted)); --ft-strong: var(--ink); --ft-accent: var(--ap-footer-link, var(--brand));
-  margin-top: var(--sp-9); border-top: var(--bw-2) solid var(--ink); background: var(--ap-footer-bg, var(--bg)); font-size: var(--fs-md); line-height: var(--lh-normal); color: var(--ft-text); }
+   Background: Branding → Footer colour (--color-footer; Appearance → Footer background takes precedence when set).
+   Text colours are chosen by App\Theme to stay readable on it; Appearance can still set text and link colours. */
+.site-footer { --ink: var(--color-footer-strong); --muted: var(--color-footer-text); --faint: var(--color-footer-text); --line: var(--color-footer-line); --line-2: var(--color-footer-line-2);
+  --ft-text: var(--ap-footer-text, var(--color-footer-text)); --ft-strong: var(--color-footer-strong); --ft-accent: var(--ap-footer-link, var(--color-footer-accent));
+  margin-top: var(--sp-9); border-top: var(--bw-2) solid var(--ink); background: var(--color-footer); font-size: var(--fs-md); line-height: var(--lh-normal); color: var(--ft-text); }
 .ft-main { padding-block: var(--sp-9) var(--sp-8); }
 .ft-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.45fr) minmax(0, 0.85fr) minmax(0, 1.1fr); gap: var(--sp-8) clamp(var(--sp-6), 3vw, var(--sp-9)); }
 .ft-grid:not(:has(> :nth-child(4))) { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
@@ -1581,3 +1602,44 @@ h5, h6,
 .btn, .btn-more, .sec-more, .author-more { font-weight: var(--fw-semibold); }
 .site-footer { font-family: var(--font-ui); font-weight: var(--fw-regular); }
 .util-bar, .tp-nav, .drawer, .bottom-nav, .pager, .dyn-pager, .arc-filters, .arc-search, .tg-az { font-family: var(--font-ui); }
+
+/* ==========================================================================
+   §19  COLOUR ROLES — Admin → Settings → Branding (App\Theme)
+   Each Branding colour has its own variable and its own elements; nothing here derives one colour from another.
+     --color-primary  links, tags, category labels, active states (via --brand, §1)
+     --color-button   buttons: primary, submit, subscribe, load / read more, outline and back-to-top; hover, active
+                      and focus shades come from the button colour (--color-button-hover / -active / -ink)
+     --color-icon     social, share, contact and small meta icons
+     --color-heading  headings and news titles (via --heading, §1)
+     --color-footer   footer background (§14)
+   ========================================================================== */
+
+/* ---- buttons ---- */
+.btn-primary, .ft-news-row button {
+  background: var(--color-button); border-color: var(--color-button); color: var(--color-button-text);
+}
+.btn-primary:hover, .ft-news-row button:hover { background: var(--color-button-hover); border-color: var(--color-button-hover); color: var(--color-button-text); }
+.btn-primary:active, .ft-news-row button:active { background: var(--color-button-active); border-color: var(--color-button-active); color: var(--color-button-text); }
+.btn:hover:not(.btn-primary, .btn-danger, .btn-success, .btn-text), .cm-load:hover { border-color: var(--color-button-ink); color: var(--color-button-ink); }
+.btn-outline, .btn-more { border-color: var(--color-button-ink); color: var(--color-button-ink); }
+.btn-outline:hover, .btn-more:hover, .btn-more:focus-visible, .to-top:hover {
+  background: var(--color-button); border-color: var(--color-button); color: var(--color-button-text);
+}
+.btn-outline:active, .btn-more:active, .to-top:active { background: var(--color-button-active); border-color: var(--color-button-active); color: var(--color-button-text); }
+:is(.btn, .btn-more, .ft-news-row button, .to-top):focus-visible { outline: var(--bw-2) solid var(--color-button-ink); outline-offset: 2px; }
+.ft-news-row button:focus-visible { background: var(--color-button-hover); border-color: var(--color-button-hover); color: var(--color-button-text); }
+.btn-primary.is-loading::after { border-color: color-mix(in srgb, var(--color-button-text) 35%, transparent) color-mix(in srgb, var(--color-button-text) 35%, transparent) var(--color-button-text) var(--color-button-text); }
+
+/* ---- icons ---- */
+.dyn-follow .fl, .ft-social .fl, .cs, .ft-ic, .ft-ident .ft-ic, .art-dates .icon, .tc-name .icon, .ft-map .icon, .ft-ci .icon { color: var(--color-icon); }
+.tc-name .icon { fill: var(--color-icon); }
+.dyn-follow .fl:hover, .dyn-follow .fl:focus-visible, .ft-social .fl:hover, .ft-social .fl:focus-visible, .cs:hover, .cs:focus-visible {
+  color: color-mix(in srgb, var(--color-icon) 78%, #000); border-color: var(--color-icon);
+}
+.cs.copied { border-color: var(--color-icon); color: var(--color-icon); }
+
+/* ---- headings and news titles ---- */
+.lead-title, .title-md, .title-sm, .story-row-title, .brief-title, .dyn-card-title, .ac-title, .adj-title, .ss-title,
+.vs-title, .wsx-title, .lb-up-title, .page-h1, .err-title, .sec-title, .widget-title, .arc-sec-title,
+.sec-list a, .headline-list a, .grid3--text a, .rank-list a, .dyn-rank a, .dyn-list a, .side-latest a, .lb-related a, .err-list a { color: var(--heading); }
+.lb-up.is-important .lb-up-title { color: var(--red); }

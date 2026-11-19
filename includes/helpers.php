@@ -535,92 +535,19 @@ function archive_card(array $a, bool $eager = false, string $variant = ''): void
     include APP_ROOT . '/includes/partials/archive-card.php';
 }
 
-/** Darken (factor<1) or lighten (factor>1) a #hex colour; returns #rrggbb. */
-function shade(string $hex, float $factor): string
-{
-    $hex = ltrim(trim($hex), '#');
-    if (strlen($hex) === 3) {
-        $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
-    }
-    if (!preg_match('/^[0-9a-fA-F]{6}$/', $hex)) {
-        return '#e5050a';
-    }
-    $r = (int) max(0, min(255, round(hexdec(substr($hex, 0, 2)) * $factor)));
-    $g = (int) max(0, min(255, round(hexdec(substr($hex, 2, 2)) * $factor)));
-    $b = (int) max(0, min(255, round(hexdec(substr($hex, 4, 2)) * $factor)));
-    return sprintf('#%02x%02x%02x', $r, $g, $b);
-}
-
-/** Mix a #hex colour toward a target hex by $ratio (0..1); e.g. toward #fff for a soft tint. */
-function tint(string $hex, string $target, float $ratio): string
-{
-    $parse = static function (string $h): ?array {
-        $h = ltrim(trim($h), '#');
-        if (strlen($h) === 3) { $h = $h[0] . $h[0] . $h[1] . $h[1] . $h[2] . $h[2]; }
-        return preg_match('/^[0-9a-fA-F]{6}$/', $h)
-            ? [hexdec(substr($h, 0, 2)), hexdec(substr($h, 2, 2)), hexdec(substr($h, 4, 2))]
-            : null;
-    };
-    $a = $parse($hex);
-    $b = $parse($target);
-    if ($a === null || $b === null) {
-        return '#e5050a';
-    }
-    $ratio = max(0.0, min(1.0, $ratio));
-    $mix = static fn (int $x, int $y): int => (int) round($x + ($y - $x) * $ratio);
-    return sprintf('#%02x%02x%02x', $mix($a[0], $b[0]), $mix($a[1], $b[1]), $mix($a[2], $b[2]));
-}
-
 /**
- * Admin-managed colour theme as a <style> block — the single source of truth for
- * the PUBLIC site AND the ADMIN panel. Reads the Branding settings (Primary
- * brand / Button / Icon colours), derives dark + soft shades, and overrides the
- * shared CSS custom properties (--brand, --btn, --icon, …). Button & Icon fall
- * back to the brand colour when their own value is blank. Returns '' when no
- * colour is configured (both keep their bundled default palette).
+ * Website colour theme (Admin → Settings → Branding) as a <style> block: --color-primary, --color-button,
+ * --color-icon, --color-footer, --color-heading and their derived shades (see App\Theme).
  */
 function brand_theme_css(): string
 {
-    $vhex = static fn ($c): string => (is_string($c) && preg_match('/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', trim($c)))
-        ? strtolower(trim($c)) : '';
-    $brandCol = $vhex(setting('brand_color', ''));
-    $btnCol   = $vhex(setting('button_color', '')) ?: $brandCol;
-    $iconCol  = $vhex(setting('icon_color', '')) ?: $brandCol;
-    $menuCol  = $vhex(setting('menu_bar_color', ''));
-    $footCol  = $vhex(setting('footer_color', ''));
-    $headCol  = $vhex(setting('heading_color', ''));
-    if ($brandCol === '' && $btnCol === '' && $iconCol === '' && $menuCol === '' && $footCol === '' && $headCol === '') {
+    // Admin → Settings → Branding: five independent colours as CSS variables (App\Theme). The admin and login
+    // pages use the same call for their accent colour (--brand).
+    try {
+        return App\Theme::css();
+    } catch (Throwable) {
         return '';
     }
-    $d = [];
-    if ($brandCol !== '') {
-        $d[] = '--brand:' . $brandCol;
-        $d[] = '--brand-dark:' . shade($brandCol, 0.82);
-        $d[] = '--brand-soft:' . tint($brandCol, '#ffffff', 0.88);
-    }
-    if ($btnCol !== '') {
-        $bd = shade($btnCol, 0.82);
-        $d[] = '--btn:' . $btnCol;   $d[] = '--btn-dark:' . $bd;
-        $d[] = '--livetv:' . $btnCol; $d[] = '--livetv-dark:' . $bd;
-    }
-    if ($iconCol !== '') {
-        $d[] = '--icon:' . $iconCol;
-    }
-    if ($menuCol !== '') {
-        $d[] = '--menu-bg:' . $menuCol;
-    }
-    if ($footCol !== '') {
-        $d[] = '--footer-bg:' . $footCol;
-    }
-    $css = '<style>:root{' . implode(';', $d) . ';}';
-    // Heading text colour applies to the light theme only — dark mode keeps its light headings.
-    if ($headCol !== '') {
-        $css .= ':root:not([data-theme="dark"]){--heading:' . $headCol . ';}';
-    }
-    if ($brandCol !== '') {
-        $css .= ':root[data-theme="dark"]{--brand-soft:' . tint($brandCol, '#16181d', 0.80) . ';}';
-    }
-    return $css . '</style>';
 }
 
 /** Per-session CSRF token (created lazily). */

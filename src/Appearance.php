@@ -411,9 +411,7 @@ final class Appearance
         if ($dark($hex('ap_menu_bg')) && $hex('ap_nav_text') === '') {
             $css .= '.tp-nav{--menu-fg:#f2f2f2;--ink:#fff;--line:rgba(255,255,255,.2)}.tp-nav .icon-btn{color:#fff}';
         }
-        if ($dark($hex('ap_footer_bg'))) {
-            $css .= '.site-footer{--ink:#fff;--ink-2:#e8e8e8;--muted:#c9c9c9;--faint:#b5b5b5;--line:rgba(255,255,255,.18);--line-2:rgba(255,255,255,.3)}';
-        }
+        // footer background: App\Theme (Branding → Footer colour, or this Appearance colour when set) also picks its text colours
         if ($dark($hex('ap_header_bg'))) {
             $css .= '.site-header{--ink:#fff;--ink-2:#ececec;--muted:#d0d0d0;--line:rgba(255,255,255,.2)}';
         }

@@ -41,8 +41,8 @@ $ftLink    = static function (array $l): string {
         . ($ext ? icon('arrow-up-right-from-square', 'ft-ext') . '<span class="sr-only"> (opens in a new tab)</span>' : '') . '</a>';
 };
 $ftDefault = static fn (string $m): array => array_map(static fn (array $d): array => ['label' => $d[0], 'url' => base_url(ltrim($d[1], '/')), 'new_tab' => false], App\Nav::defaultLinks($m));
-// the light logo only when the footer has its own (dark) background; '' = text wordmark
-$ftLogo    = site_logo(trim((string) (App\Settings::raw('brand_logo_light') ?? '')) !== '' && trim((string) (App\Settings::raw('ap_footer_bg') ?? '')) !== '');
+// the logo for dark backgrounds when the footer background (Branding → Footer colour or Appearance) is dark; '' = text wordmark
+$ftLogo    = site_logo(trim((string) (App\Settings::raw('brand_logo_light') ?? '')) !== '' && App\Theme::footerIsDark());
 $ftCopy    = strtr(App\Appearance::get('ap_ft_copyright'), ['{{year}}' => date('Y'), '{{site_name}}' => $ftSite]);
 $ftNews    = App\Appearance::on('ap_ft_newsletter');
 // the contact block appears only when there is something to show (a new site has no contact details yet)
