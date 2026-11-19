@@ -312,7 +312,7 @@ function api_config(): never
         'logo'        => site_logo() !== '' ? api_url(site_logo()) : '',
         'logo_light'  => site_logo(true) !== '' ? api_url(site_logo(true)) : '',
         'logo_png'    => site_logo() !== '' ? api_url(site_logo()) : '',
-        'icon'        => api_url(brand_asset('brand_favicon', 'img/favicon-512.png')),
+        'icon'        => api_url(App\SiteIcon::src(512)),
         'colors'      => ['primary' => $s('heading_color', '#111316'), 'accent' => $s('icon_color', $s('brand_color', '#1f4b99')), 'brand' => $s('brand_color', '#1f4b99')],
         'contact'     => ['email' => $s('contact_email'), 'ads_email' => $s('contact_ads_email', $s('contact_email')),
                           'phone' => $s('contact_phone'), 'address' => $s('contact_address')],

@@ -53,7 +53,6 @@ $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#ffffff">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="application-name" content="<?= e(site_name()) ?>">
 <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
@@ -74,12 +73,8 @@ $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
   }
 ?>
 
-<!-- Favicon -->
-<?php $favicon = brand_asset('brand_favicon', 'img/favicon-192.png'); ?>
-<link rel="icon" href="<?= e($favicon) ?>">
-<link rel="shortcut icon" href="<?= e($favicon) ?>">
-<link rel="apple-touch-icon" href="<?= e(brand_asset('brand_favicon', 'img/apple-touch-icon.png')) ?>">
-<link rel="manifest" href="<?= e(base_url('manifest.php')) ?>">
+<!-- Website icon: favicons, home-screen and tile icons, manifest, theme colour (Settings → Branding → Website icon) -->
+<?= App\SiteIcon::tags() ?>
 
 <!-- Fonts: interface + editorial (Admin → Appearance → Typography), one request, before the stylesheet -->
 <?= App\Appearance::fontLink() ?>

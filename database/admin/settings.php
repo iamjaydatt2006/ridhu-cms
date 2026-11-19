@@ -85,7 +85,7 @@ $fields = [
         'heading_color'    => [App\Theme::KEYS['heading_color'][1], 'color'],
         'brand_logo'       => ['Logo — header, menu & login (PNG / SVG / WebP, transparent background)', 'image'],
         'brand_logo_light' => ['Logo for dark backgrounds — footer (white version)', 'image'],
-        'brand_favicon'    => ['Favicon — browser-tab icon (PNG / ICO / SVG)', 'image'],
+        'brand_favicon'    => ['Website icon — square, 512×512 (all favicons and app icons are made from it)', 'siteicon'],
         'app_playstore_url' => ['Android app — Google Play link (adds a Play Store button on /app)', 'text'],
         'og_default_image' => ['Default share image — OpenGraph (PNG / JPG, ~1200×630)', 'image'],
     ],
@@ -175,6 +175,44 @@ $imageDefaults = [
     'og_default_image' => 'img/og-cover.jpg',
 ];
 
+// Website icon (App\SiteIcon): check, generate, regenerate or remove — answers JSON; the rest of the form is untouched.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['_siteicon'])) {
+    csrf_check();
+    header('Content-Type: application/json; charset=utf-8');
+    $act = (string) $_POST['_siteicon'];
+    $opts = App\SiteIcon::options(['fit' => $_POST['fit'] ?? null, 'bg' => $_POST['bg'] ?? null, 'pad' => $_POST['pad'] ?? null]);
+    $upload = static function (): array {
+        $f = $_FILES['icon'] ?? null;
+        if (!is_array($f) || ($f['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string) $f['tmp_name'])) {
+            $code = (int) ($f['error'] ?? UPLOAD_ERR_NO_FILE);
+            return [null, $code === UPLOAD_ERR_INI_SIZE || $code === UPLOAD_ERR_FORM_SIZE ? 'The file is larger than the server accepts.' : 'Choose an image file.'];
+        }
+        return [(string) $f['tmp_name'], (string) ($f['name'] ?? '')];
+    };
+    try {
+        if ($act === 'check' || $act === 'generate') {
+            [$tmp, $name] = $upload();
+            if ($tmp === null) {
+                echo json_encode(['ok' => false, 'errors' => [$name]]);
+                exit;
+            }
+            $r = $act === 'check' ? App\SiteIcon::inspect($tmp) : App\SiteIcon::generate($tmp, $opts, $name);
+        } elseif ($act === 'regenerate') {
+            $r = App\SiteIcon::regenerate($opts);
+        } elseif ($act === 'remove') {
+            App\SiteIcon::remove();
+            $r = ['ok' => true, 'errors' => [], 'warnings' => []];
+        } else {
+            $r = ['ok' => false, 'errors' => ['Unknown action.']];
+        }
+    } catch (Throwable $e) {
+        error_log('[site-icon] ' . $e->getMessage());
+        $r = ['ok' => false, 'errors' => ['The icons could not be generated; the current icons are unchanged.']];
+    }
+    echo json_encode($r, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 // Instant upload / remove of ONE brand image (the Branding tab's file pickers post here
 // by fetch as soon as a file is chosen) — answers JSON, the rest of the form is untouched.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['_instant'])) {
@@ -236,6 +274,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } else {
                     $uploadMsgs[] = $label . ' must be a HEX colour such as #1a3e8c — left unchanged.';
                 }
+            } elseif ($type === 'siteicon') {
+                continue;                               // managed by its own buttons (App\SiteIcon), never by Save
             } elseif ($type === 'image') {
                 if (!empty($_POST['remove_' . $key])) {
                     $pairs[$key] = ''; // explicit remove -> revert to bundled default
@@ -336,6 +376,8 @@ require __DIR__ . '/includes/head.php';
         } ?>
         <?php if ($type === 'checkbox'): ?>
         <label class="set-full" style="display:flex;gap:8px;align-items:center;font-size:var(--fs-md);font-weight:600"><input type="checkbox" name="<?= e($key) ?>"<?= $val === '1' ? ' checked' : '' ?>> <?= e($label) ?></label>
+        <?php elseif ($type === 'siteicon'): ?>
+        <?php require __DIR__ . '/includes/site-icon-field.php'; ?>
         <?php elseif ($type === 'image'): ?>
         <div class="f-label set-full"><label for="set-<?= e($key) ?>"><?= e($label) ?></label>
           <span class="bimg" data-key="<?= e($key) ?>" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:2px">

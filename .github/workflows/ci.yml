@@ -160,6 +160,8 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
           php -r 'echo "imagick: ", extension_loaded("imagick") ? Imagick::getVersion()["versionString"] : "missing", PHP_EOL;'
           php tools/image-test.php
+      - name: Website icon generator (all favicon sizes, ICO, transparency, contain / cover, replace, remove; Imagick here)
+        run: php tools/site-icon-test.php --yes
       - name: SEO Analyzer test cases (scores, SSRF guard, timeouts, redirect loops, reports)
         run: php tools/analyzer-test.php
       - name: Sitemaps and feeds pass schema and protocol checks

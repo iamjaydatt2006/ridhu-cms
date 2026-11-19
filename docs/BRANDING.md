@@ -78,3 +78,44 @@ and `assets/css/site.css` §19 maps each variable to its elements.
 - **Editing:** the picker and the HEX field stay in sync, and a preview updates as you edit. Each colour has *Reset to
   default*, and *Reset all colours to default* clears all five.
 - **Caches:** saving clears the page cache, so every page shows the new colours at once.
+
+## Website icon (favicons and app icons)
+
+*Admin → Settings → Branding → Website icon* takes one square image, 512×512 recommended (PNG, WebP or JPEG). Before
+anything is generated, the server checks the real file contents: the format matches the MIME type, the image is not
+animated, it is between 192 and 4096 pixels, and transparency is detected. A non-square or smaller image is accepted
+with a warning. The page shows a preview and the checks first. *Generate icons* then builds the set (`App\SiteIcon`):
+
+| File | Size |
+|---|---|
+| `favicon.ico` | 16, 32 and 48 px (PNG-compressed entries) |
+| `favicon-16x16.png`, `favicon-32x32.png`, `favicon-48x48.png` | 16, 32, 48 |
+| `apple-touch-icon.png` | 180 (always opaque: white behind a transparent logo, as iOS would otherwise show black) |
+| `android-chrome-192x192.png`, `android-chrome-512x512.png` | 192, 512 |
+| `mstile-150x150.png` + `browserconfig.xml` | 150, Windows tile in the primary colour |
+| `site.webmanifest` | the web app manifest (`/manifest.php` serves the same, always current) |
+
+- **Options:** *Fit* is contain (the whole image) or cover (fills the square, trims the sides). *Background* is
+  transparent, white or a colour. *Padding* is 0–20 %. The image is never distorted. With a background and at least
+  10 % padding, the icon is also declared `maskable` for Android.
+- **Engines:** decoding goes through `ImageEngine` (Imagick, GD or ffmpeg, whichever reads the format). Resizing and
+  composing use Imagick with Lanczos when available, else GD with stepwise halving.
+- **Safety:** every file is read back and checked before the set is used: dimensions, PNG type, and the ICO directory.
+  A set is built in a temporary folder and moved into place, and only then is the previous set deleted, so a failed
+  generation never touches the working icons. The same image with the same options does not create a duplicate set.
+- **Cache busting:** each set lives in `assets/uploads/site-icon/<date>-<hash>/`. A new icon has new URLs, so browsers
+  never keep the old one. `/favicon.ico` is served by `favicon.php`; see the rewrite rules in `.htaccess`, `router.php`
+  and INSTALL.md (nginx).
+- **Where it is used:**
+  - the icon tags on the website, admin, sign-in page and web stories (`SiteIcon::tags()`);
+  - `theme-color` and the tile colour, from the primary brand colour;
+  - the manifest and the feed and API icons;
+  - the admin sidebar, in place of the site name's initial.
+- **Regenerate and remove:** *Regenerate* rebuilds the set from the stored source with new options. *Remove custom
+  icon* returns to the bundled default icon, and the sidebar shows the first letter of the site name again.
+- **Earlier uploads:** an icon uploaded with the earlier single *Favicon* field was converted to a set automatically.
+
+No Safari pinned-tab SVG is generated: tracing a raster logo into a monochrome vector does not give a reliable result.
+Current Safari versions use the favicon and the Apple touch icon instead.
+
+Tests: `php tools/site-icon-test.php --yes` (also run in CI, where Imagick is installed).

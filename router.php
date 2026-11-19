@@ -38,6 +38,11 @@ if (str_contains($uri, '//')) {             // collapse duplicate slashes before
     return true;
 }
 
+if ($uri === '/favicon.ico') {            // the generated website icon (favicon.php), not the bundled file
+    require __DIR__ . '/favicon.php';
+    return true;
+}
+
 // Let the built-in server serve the remaining real files (assets, admin/*.php, etc.) directly.
 if ($uri !== '/' && is_file($path)) {
     return false;

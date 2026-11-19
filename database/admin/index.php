@@ -27,7 +27,7 @@ $recentComments = $canCom ? Database::select("SELECT c.id, COALESCE(u.name, c.gu
                                                 FROM comments c LEFT JOIN articles a ON a.id = c.article_id LEFT JOIN users u ON u.id = c.user_id
                                                WHERE c.status <> 'deleted' AND c.deleted_at IS NULL ORDER BY c.created_at DESC LIMIT 5") : [];
 $recentMsgs = Auth::can('messages') ? Database::select('SELECT id, name, subject, is_read, created_at FROM contact_messages ORDER BY created_at DESC LIMIT 5') : [];
-$recentMedia = $canMedia ? Database::select("SELECT m.id, m.url, m.filename, m.width, m.height, m.alt_text, m.created_at,
+$recentMedia = $canMedia ? Database::select("SELECT m.id, m.url, m.filename, m.width, m.height, m.alt_text, m.created_at, m.has_alpha,
                                                     (SELECT d.url FROM media_derivatives d WHERE d.media_id = m.id AND d.kind = 'thumb') AS thumb
                                                FROM media m WHERE m.status = 'active' AND m.type = 'image' ORDER BY m.id DESC LIMIT 8") : [];
 
@@ -191,7 +191,7 @@ require __DIR__ . '/includes/head.php';
     <div class="panel-head"><h2 class="panel-title" id="dbMedH">Recently uploaded</h2><a href="media.php">Media Library</a></div>
     <?php if ($recentMedia === []): ?><div class="empty-s">No images in the library yet. <a href="media.php">Upload images</a>.</div><?php else: ?>
     <ul class="db-media" role="list"><?php foreach ($recentMedia as $mm): ?>
-      <li><a href="media-item.php?id=<?= (int) $mm['id'] ?>"><img src="<?= e(base_url((string) ($mm['thumb'] ?: $mm['url']))) ?>" alt="" loading="lazy" width="160" height="120"><span><?= e((string) ($mm['filename'] ?: basename((string) $mm['url']))) ?></span></a></li>
+      <li><a href="media-item.php?id=<?= (int) $mm['id'] ?>"><span class="db-media-th<?= (int) $mm['has_alpha'] === 1 ? ' is-alpha' : '' ?>"><img src="<?= e(base_url((string) ($mm['thumb'] ?: $mm['url']))) ?>" alt="" loading="lazy"<?= (int) $mm['width'] > 0 ? ' width="' . (int) $mm['width'] . '" height="' . (int) $mm['height'] . '"' : '' ?>></span><span class="db-media-n" title="<?= e((string) ($mm['filename'] ?: basename((string) $mm['url']))) ?>"><?= e((string) ($mm['filename'] ?: basename((string) $mm['url']))) ?></span></a></li>
     <?php endforeach; ?></ul>
     <?php endif; ?>
   </section>

@@ -106,7 +106,7 @@ foreach ($nav as $k => [, $items]) {
 <meta name="robots" content="noindex, nofollow">
 <meta name="admin-csrf" content="<?= e(csrf_token()) ?>">
 <title><?= e($adminTitle) ?> | <?= e($siteName) ?> · <?= e(cms_name()) ?></title>
-<link rel="icon" href="<?= e(brand_asset('brand_favicon', 'img/favicon-192.png')) ?>">
+<?= App\SiteIcon::tags() /* the website's icon: favicon, home screen, theme colour */ ?>
 <script>
 /* apply saved display preferences before first paint (sidebar rail, density, width) */
 (function(d){try{var p=JSON.parse(localStorage.getItem('btn-admin-prefs')||'{}');
@@ -133,7 +133,7 @@ foreach ($nav as $k => [, $items]) {
 
 <aside class="sidebar" id="sidebar" aria-label="Admin navigation">
   <div class="sb-brand">
-    <span class="sb-logo" aria-hidden="true"><?= e(mb_strtoupper(mb_substr($siteName, 0, 1))) ?></span>
+    <?php if (App\SiteIcon::active()): ?><img class="sb-logo sb-logo-img" src="<?= e(App\SiteIcon::src(192)) ?>" alt="" width="32" height="32"><?php else: ?><span class="sb-logo" aria-hidden="true"><?= e(mb_strtoupper(mb_substr(trim($siteName) !== '' ? trim($siteName) : cms_name(), 0, 1))) ?></span><?php endif; ?>
     <span class="sb-name"><?= e($siteName) ?><small><?= e(cms_name()) ?></small></span>   <?php /* the website being managed, then the CMS product */ ?>
     <button type="button" class="icon-btn sb-close" aria-label="Close navigation" title="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
   </div>

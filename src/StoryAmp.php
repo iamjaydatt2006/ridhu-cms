@@ -25,7 +25,7 @@ final class StoryAmp
         if ($site !== '') {
             return WebStories::url($site);
         }
-        return WebStories::url(brand_asset('brand_favicon', 'img/favicon-192.png'));
+        return WebStories::url(SiteIcon::src(192));
     }
 
     /** @return array{portrait:string,square:string,landscape:string} absolute URLs ('' when not set) */
@@ -289,7 +289,7 @@ final class StoryAmp
         $d  = '<!doctype html>' . "\n" . '<html amp lang="' . e($lang) . '">' . "\n<head>\n<meta charset=\"utf-8\">\n";
         $d .= '<meta name="viewport" content="width=device-width,minimum-scale=1,initial-scale=1">' . "\n";
         $d .= Seo::head($meta);
-        $d .= '<link rel="icon" href="' . e(WebStories::url(brand_asset('brand_favicon', 'img/favicon-192.png'))) . '">' . "\n";
+        $d .= '<link rel="icon" href="' . e(WebStories::url(SiteIcon::src(192))) . '">' . "\n";
         $d .= '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' . "\n";
         $d .= '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&amp;display=swap">' . "\n";
         $d .= '<meta name="amp-story-generator-name" content="Ridhu CMS">' . "\n";

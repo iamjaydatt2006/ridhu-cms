@@ -4,6 +4,22 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (website icon)
+
+- Settings → Branding → Website icon: one square image generates favicon.ico (16/32/48), PNG favicons, the Apple
+  touch icon, Android and Windows tile icons, site.webmanifest and browserconfig.xml, with contain / cover, background
+  and padding options, a checked preview before generating, a file list, regenerate and remove. Sets are versioned
+  folders (cache busting), built and verified before they replace the current one. The icon is used on the website,
+  admin, sign-in page, manifest, feeds and API, and replaces the site-name initial in the admin sidebar. `/favicon.ico`
+  serves the current icon. See `docs/BRANDING.md`.
+
+### Fixed (Media Library)
+
+- Thumbnails show the whole image, centred, never cropped, stretched or enlarged (`object-fit: scale-down`) in the
+  library grid and list, Recently uploaded, galleries and the image pickers; transparent images get a checkerboard.
+  Grid cards have a selection row above the thumbnail (the checkbox no longer covers the image), even spacing and
+  consistent heights on every screen size.
+
 ### Fixed (branding colours)
 
 - Button, Icon and Footer colours had no effect. The theme wrote variables the stylesheet never used (`--btn`, `--icon`,

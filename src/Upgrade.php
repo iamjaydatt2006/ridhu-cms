@@ -23,6 +23,11 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('site_icon_v1') === null) {
+                // an icon uploaded with the old single "Favicon" field becomes a generated icon set (all sizes)
+                Settings::set('site_icon_v1', date('c'));
+                try { SiteIcon::migrateLegacy(); } catch (\Throwable $e) { error_log('[site-icon] migration: ' . $e->getMessage()); }
+            }
             if (Settings::get('typography_v2') === null) {
                 // Montserrat (interface) + Faustina (editorial) replace Inter as the default pair; a site that kept the
                 // old default (Inter for both) moves to the new pair, any other font chosen in Appearance stays.

@@ -81,6 +81,7 @@ ErrorDocument 504 /errors/504.html
   RewriteRule ^sitemap\.xsl$ sitemap-xsl.php [L]
   RewriteRule ^sitemap/?$ sitemap-view.php [L]
   RewriteRule ^robots\.txt$ robots.php [L]
+  RewriteRule ^favicon\.ico$ favicon.php [L]
   # Feeds (RSS 2.0, Atom, JSON Feed) - App\Feed
   RewriteRule ^(?:feed|rss)(?:/rss)?(?:\.xml)?/?$ feed.php?format=rss [L]
   RewriteRule ^(?:feed/)?atom\.xml$ feed.php?format=atom [L]

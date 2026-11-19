@@ -136,7 +136,7 @@ require __DIR__ . '/includes/head.php';
   <div class="ml-dcol">
     <section class="panel" aria-labelledby="hPrev">
       <div class="panel-head"><h2 class="panel-title" id="hPrev">Preview</h2><?php if ($isImg): ?><span class="hint">Aspect ratio <?= e($ratio((int) $m['width'], (int) $m['height'])) ?></span><?php endif; ?></div>
-      <div class="panel-body ml-preview">
+      <div class="panel-body ml-preview<?= (int) ($m['has_alpha'] ?? 0) === 1 ? ' is-alpha' : '' ?>">
         <?php if ($isImg): ?><img src="<?= e(Media::adminSrc($m)) ?>" alt="<?= e((string) $m['alt_text']) ?>"<?= (int) $m['width'] > 0 ? ' width="' . (int) $m['width'] . '" height="' . (int) $m['height'] . '"' : '' ?>>
         <?php elseif ($m['type'] === 'video'): ?><video src="<?= e(Media::adminSrc($m)) ?>" controls preload="metadata"></video>
         <?php else: ?><p><a href="<?= e(Media::adminSrc($m)) ?>">Open the file</a></p><?php endif; ?>

@@ -82,6 +82,7 @@ location ~ ^/(?<sm>(?:[a-z]+-)?sitemap(?:-[a-z0-9-]+)?\.xml)$ { rewrite ^ /sitem
 location = /sitemap.xsl { rewrite ^ /sitemap-xsl.php last; }
 location ~ ^/sitemap/?$ { rewrite ^ /sitemap-view.php last; }
 location = /robots.txt { rewrite ^ /robots.php last; }
+location = /favicon.ico { rewrite ^ /favicon.php last; }
 location ~ ^/(?:feed|rss)(?:/rss)?(?:\.xml)?/?$ { rewrite ^ /feed.php?format=rss last; }
 location ~ ^/(?:feed/)?atom\.xml$ { rewrite ^ /feed.php?format=atom last; }
 location ~ ^/feed(?:/feed)?\.json$ { rewrite ^ /feed.php?format=json last; }

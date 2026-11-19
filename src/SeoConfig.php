@@ -92,7 +92,7 @@ final class SeoConfig
     public static function publisherLogo(): string
     {
         $l = trim(self::get('seo_publisher_logo'));
-        return Seo::abs($l !== '' ? $l : (site_logo() ?: brand_asset('brand_favicon', 'img/favicon-512.png')));   // no logo: the square site icon
+        return Seo::abs($l !== '' ? $l : (site_logo() ?: SiteIcon::src(512)));   // no logo: the square site icon
     }
 
     public static function newsName(): string

@@ -276,7 +276,7 @@ final class Feed
         $w->writeElement('generator', 'Ridhu CMS');
         $w->writeElement('docs', 'https://www.rssboard.org/rss-specification');
         $w->writeElement('ttl', '15');
-        $logo = brand_asset('brand_favicon', 'img/favicon-192.png');
+        $logo = SiteIcon::src(192);
         if (preg_match('#\.(png|jpe?g|gif)(\?.*)?$#i', $logo)) {          // RSS images must be GIF, JPEG or PNG
             $w->startElement('image');
             $w->writeElement('url', Seo::abs($logo));
@@ -354,7 +354,7 @@ final class Feed
         $w->writeAttribute('uri', 'https://github.com/iamjaydatt2006/ridhu-cms');
         $w->text('Ridhu CMS');
         $w->endElement();
-        $w->writeElement('icon', Seo::abs(brand_asset('brand_favicon', 'img/favicon-192.png')));
+        $w->writeElement('icon', Seo::abs(SiteIcon::src(192)));
         if (($c = trim((string) setting('seo_feed_copyright', ''))) !== '') {
             $w->writeElement('rights', strtr($c, ['{{year}}' => date('Y'), '{{site_name}}' => Seo::siteName()]));
         }
@@ -407,8 +407,8 @@ final class Feed
             'feed_url'      => self::url('json', $src['type'], $src['key']),
             'description'   => $src['description'],
             'language'      => Seo::inLanguage(),
-            'icon'          => Seo::abs(brand_asset('brand_favicon', 'img/favicon-512.png')),
-            'favicon'       => Seo::abs(brand_asset('brand_favicon', 'img/favicon-32.png')),
+            'icon'          => Seo::abs(SiteIcon::src(512)),
+            'favicon'       => Seo::abs(SiteIcon::src(32)),
             'authors'       => [['name' => SeoConfig::publisherName(), 'url' => Seo::origin() . '/']],
             'items'         => [],
         ];

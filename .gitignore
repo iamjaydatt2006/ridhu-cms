@@ -82,3 +82,4 @@ assets/uploads/stories/*.vtt
 
 # Static 5xx pages: generated from this site's name and logo (ErrorPages::writeStatic), not shipped
 /errors/*.html
+assets/uploads/site-icon/

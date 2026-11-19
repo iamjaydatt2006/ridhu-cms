@@ -88,7 +88,7 @@ final class StoryReport
         }
         $logo = trim((string) ($s['publisher_logo'] ?? '')) ?: trim((string) (Settings::raw('stories_logo') ?? ''));
         if ($logo === '') {
-            $logo = brand_asset('brand_favicon', 'img/favicon-192.png');
+            $logo = SiteIcon::src(192);
             $this->img($g, 'Publisher logo', (string) parse_url($logo, PHP_URL_PATH), 'logo', 'Site icon used; set a square logo in Story Settings.');
         } else {
             $this->img($g, 'Publisher logo', $logo, 'logo');
