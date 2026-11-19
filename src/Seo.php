@@ -642,17 +642,19 @@ final class Seo
         ]);
     }
 
-    /** @param array{page?:int,pages?:int,filtered?:bool} $o */
+    /** @param array{page?:int,pages?:int,path?:string,title?:string,desc?:string,crumb?:list<array{0:string,1:string}>} $o */
     public static function forStories(array $urls, array $o = []): array
     {
-        $base = self::canonical('web-stories/');
+        $base = self::canonical((string) ($o['path'] ?? 'web-stories/'));
         $page = (int) ($o['page'] ?? 1);
         $url  = $page > 1 ? $base . '?page=' . $page : $base;
         $idx  = WebStories::settings()['index'] && SeoConfig::indexStories();
+        $root = self::canonical('web-stories/');
         return self::paginated([
-            'type' => 'stories', 'title' => 'Web Stories', 'description' => self::description(self::siteName() . ' Web Stories — the news in pictures and quick highlights.'),
-            'canonical' => !empty($o['filtered']) ? $base : $url, 'robots' => !$idx ? self::ROBOTS_NOINDEX : (!empty($o['filtered']) ? 'noindex, follow' : self::ROBOTS_INDEX), 'webpage_type' => 'CollectionPage', 'active' => 'web-stories',
-            'breadcrumbs' => [['Home', self::origin() . '/'], ['Web Stories', $base]],
+            'type' => 'stories', 'title' => (string) ($o['title'] ?? 'Web Stories'),
+            'description' => self::description((string) ($o['desc'] ?? ''), self::siteName() . ' Web Stories: the news in pictures and quick highlights.'),
+            'canonical' => $url, 'robots' => $idx ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'webpage_type' => 'CollectionPage', 'active' => 'web-stories',
+            'breadcrumbs' => array_merge([['Home', self::origin() . '/'], ['Web Stories', $root]], (array) ($o['crumb'] ?? [])),
             'graph' => $urls !== [] ? [self::itemList($urls, $url)] : [], 'webpage_extra' => ['mainEntity' => $urls !== [] ? ['@id' => $url . '#itemlist'] : null],
         ], $base, $page, (int) ($o['pages'] ?? 1));
     }
@@ -663,7 +665,9 @@ final class Seo
      */
     public static function forStory(array $s, string $poster, int $pageCount = 0, bool $preview = false): array
     {
-        $url  = self::canonical('web-story/' . rawurlencode((string) $s['slug']));
+        // Google recommends images in several aspect ratios: the portrait poster first, then square and landscape.
+        $images = array_values(array_unique(array_filter([$poster, WebStories::url((string) ($s['poster_square'] ?? '')), WebStories::url((string) ($s['poster_landscape'] ?? ''))])));
+        $url  = self::canonical('web-stories/' . rawurlencode((string) $s['slug']));
         $own  = $url;
         $cu   = trim((string) ($s['canonical_url'] ?? ''));
         $canon = $cu !== '' && preg_match('#^https://#i', $cu) && !self::isLocalHost((string) parse_url($cu, PHP_URL_HOST)) ? self::canonical($cu) : $url;
@@ -684,7 +688,8 @@ final class Seo
         $graph[] = array_filter([
             '@type' => 'NewsArticle', '@id' => $own . '#article', 'headline' => self::trim((string) $s['title'], self::HEADLINE_MAX),
             'description' => $desc, 'url' => $canon, 'mainEntityOfPage' => ['@id' => $own . '#webpage'], 'isPartOf' => ['@id' => $own . '#webpage'],
-            'image' => $img !== null ? [$img['url']] : null, 'datePublished' => $pub, 'dateModified' => $mod, 'author' => [$author], 'publisher' => ['@id' => self::orgId()],
+            'image' => $images !== [] ? $images : null, 'datePublished' => $pub,
+            'keywords' => WebStories::tagList((string) ($s['tags'] ?? '')) ?: null, 'dateModified' => $mod, 'author' => [$author], 'publisher' => ['@id' => self::orgId()],
             'articleSection' => (string) ($s['category_name'] ?? '') ?: null, 'inLanguage' => (string) ($s['language'] ?? '') ?: self::inLanguage(), 'isAccessibleForFree' => true,
         ], static fn ($v): bool => $v !== null);
         $robots = $preview ? self::ROBOTS_PRIVATE : (($s['robots'] ?? '') === 'noindex' || !WebStories::settings()['index'] ? self::ROBOTS_NOINDEX : self::ROBOTS_INDEX);

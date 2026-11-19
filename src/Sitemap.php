@@ -353,7 +353,7 @@ final class Sitemap
     /** Write one file of a section. Returns the number of <url> entries. */
     private static function write(string $section, int $n, int $files, string $tmp): int
     {
-        $ns = match ($section) { 'image' => ['image'], 'video' => ['video'], 'news' => ['news'], default => [] };
+        $ns = match ($section) { 'image', 'story' => ['image'], 'video' => ['video'], 'news' => ['news'], default => [] };
         $w = self::open($tmp, $section, $ns);
         $count = 0;
         $seen  = [];
@@ -491,9 +491,31 @@ final class Sitemap
                 break;
 
             case 'story':
-                foreach (Database::select("SELECT id, slug, COALESCE(modified_at, published_at) AS lm FROM web_stories
+                foreach (Database::select("SELECT id, slug, title, slides, poster_portrait, cover_image, COALESCE(modified_at, published_at) AS lm FROM web_stories
                         WHERE status = 'published' AND (published_at IS NULL OR published_at <= NOW()) AND slug <> '' ORDER BY id ASC LIMIT $per OFFSET $offset") as $r) {
-                    if ($url(Seo::canonical('web-story/' . rawurlencode((string) $r['slug'])), Seo::iso((string) $r['lm']))) { $w->endElement(); }
+                    if (!$url(Seo::canonical('web-stories/' . rawurlencode((string) $r['slug'])), Seo::iso((string) $r['lm']))) { continue; }
+                    // the poster and every photo of the story, as image:image entries (at most 20)
+                    $imgs = [];
+                    $add = static function (string $u, string $cap) use (&$imgs): void {
+                        $abs = WebStories::url($u);
+                        if ($abs !== '' && self::validUrl($abs) && !isset($imgs[$abs]) && count($imgs) < 20) { $imgs[$abs] = $cap; }
+                    };
+                    $add((string) ($r['poster_portrait'] ?: $r['cover_image']), (string) $r['title']);
+                    foreach (WebStories::pages(['slides' => (string) $r['slides'], 'title' => (string) $r['title']]) as $pg) {
+                        if (WebStories::isV2($pg)) {
+                            if ($pg['bg']['type'] === 'image') { $add($pg['bg']['src'], $pg['bg']['alt']); }
+                            foreach ($pg['elements'] as $el) { if ($el['type'] === 'image') { $add($el['src'], trim($el['caption'] ?: $el['alt'])); } }
+                        } elseif ($pg['bg_type'] === 'image') {
+                            $add($pg['bg'], $pg['heading'] ?: $pg['bg_alt']);
+                        }
+                    }
+                    foreach ($imgs as $loc => $cap) {
+                        $w->startElement('image:image');
+                        $w->writeElement('image:loc', $loc);
+                        if ($cap !== '') { $w->writeElement('image:caption', mb_substr($cap, 0, 250)); }
+                        $w->endElement();
+                    }
+                    $w->endElement();
                 }
                 break;
         }

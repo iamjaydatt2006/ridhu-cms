@@ -30,9 +30,9 @@ $f = [
     'template' => $story['template'] ?? $st['default_template'],
     'poster_portrait' => $story['poster_portrait'] ?? '', 'poster_square' => $story['poster_square'] ?? '', 'poster_landscape' => $story['poster_landscape'] ?? '',
     'publisher_logo' => $story['publisher_logo'] ?? '', 'background_audio' => $story['background_audio'] ?? '', 'robots' => $story['robots'] ?? '',
-    'canonical_url' => $story['canonical_url'] ?? '', 'is_featured' => (int) ($story['is_featured'] ?? 0), 'live_mode' => $story['live_mode'] ?? 'off', 'live_poll' => (int) ($story['live_poll'] ?? 30),
+    'canonical_url' => $story['canonical_url'] ?? '', 'tags' => $story['tags'] ?? '', 'is_featured' => (int) ($story['is_featured'] ?? 0), 'live_mode' => $story['live_mode'] ?? 'off', 'live_poll' => (int) ($story['live_poll'] ?? 30),
 ];
-$pages  = $editing ? WebStories::pages($story) : [];
+$pages  = $editing ? array_map(static fn (array $p): array => WebStories::toV2($p, (string) $story['title']), WebStories::pages($story)) : [];
 $errors = [];
 $notes  = [];
 
@@ -55,18 +55,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (in_array($op, ['publish', 'schedule'], true)) {
         $errors = array_merge($errors, $chk['publish']);
     }
+    $ajax = !empty($_POST['ajax']);
+    if ($errors !== [] && $ajax) {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['ok' => false, 'errors' => $errors]);
+        exit;
+    }
     if ($errors === []) {
         $id = WebStories::save($editing ? $id : null, $f, $pages, (int) Auth::id());
+        if ($ajax && $op === 'save') {
+            $cur = WebStories::find($id);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => true, 'id' => $id, 'slug' => $cur['slug'], 'status' => $cur['status'], 'preview' => WebStories::storyUrl((string) $cur['slug']) . ($cur['status'] === 'published' ? '' : '?preview=1'), 'message' => 'Saved ' . date('g:i:s A')]);
+            exit;
+        }
         $msg = $editing ? 'Story saved.' : 'Story created as a draft.';
         $err = '';
         if ($op === 'publish' || $op === 'schedule' || $op === 'submit') {
             $s2 = WebStories::find($id);
-            if (in_array($op, ['publish', 'schedule'], true) && App\AmpValidator::available()['ok'] && $s2 !== null) {
-                $r = App\AmpValidator::run($s2);        // never publish a story the official validator rejects
-                if ($r['status'] === 'FAIL') {
-                    $err = 'Saved, but not published: the AMP validator found ' . count($r['errors']) . ' error(s). See "Checks" below.';
-                }
-            }
             if ($err === '') {
                 $err = WebStories::apply($id, $op, (string) ($_POST['when'] ?? ''), $canPublish);
             }
@@ -125,6 +131,7 @@ $img = static function (string $id, string $name, string $val, string $label, st
         <label class="f-label">Address (slug)<input name="slug" maxlength="150" value="<?= e((string) $f['slug']) ?>" placeholder="made from the title"></label>
         <label class="f-label">Subtitle (card text)<input name="sub" maxlength="200" value="<?= e((string) $f['sub']) ?>"></label>
       </div>
+      <label class="f-label">Tags (comma separated, up to 10)<input name="tags" maxlength="255" value="<?= e((string) $f['tags']) ?>" placeholder="election, delhi, results"></label>
       <label class="f-label">Description for search and sharing (155 characters or fewer)<textarea name="meta_desc" rows="2" maxlength="255"><?= e((string) $f['meta_desc']) ?></textarea></label>
       <div class="set-grid">
         <label class="f-label">Category<select name="category_id"><option value="0">No category</option><?php foreach ($categories as $c): ?><option value="<?= (int) $c['id'] ?>"<?= (int) $f['category_id'] === (int) $c['id'] ? ' selected' : '' ?>><?= e((string) $c['name']) ?></option><?php endforeach; ?></select></label>
@@ -136,48 +143,46 @@ $img = static function (string $id, string $name, string $val, string $label, st
     </div>
   </section>
 
-  <section class="panel" aria-labelledby="se-ed-h" style="margin-top:16px">
-    <div class="panel-head"><h2 class="panel-title" id="se-ed-h"><i class="fa-solid fa-mobile-screen" aria-hidden="true"></i>Pages</h2>
-      <span class="muted" style="margin-left:auto" id="se-count" aria-live="polite"></span></div>
+  <section class="panel se-wrap" aria-labelledby="se-ed-h" style="margin-top:16px">
+    <div class="panel-head se-top"><h2 class="panel-title" id="se-ed-h"><i class="fa-solid fa-pen-ruler" aria-hidden="true"></i>Story editor</h2>
+      <div class="se-bar" role="toolbar" aria-label="Editor actions">
+        <button type="button" class="btn sm ghost" id="se-undo" disabled><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Undo</button>
+        <button type="button" class="btn sm ghost" id="se-redo" disabled><i class="fa-solid fa-rotate-right" aria-hidden="true"></i>Redo</button>
+        <button type="button" class="btn sm ghost" id="se-playpage" aria-pressed="false"><i class="fa-solid fa-play" aria-hidden="true"></i>Preview page</button>
+        <button type="button" class="btn sm ghost" id="se-previewstory"><i class="fa-solid fa-eye" aria-hidden="true"></i>Preview story</button>
+        <button type="button" class="btn sm" id="se-save"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save</button>
+        <?php if ($canPublish && $status !== 'published'): ?><button class="btn sm" type="submit" name="op" value="publish"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Publish</button><?php endif; ?>
+      </div>
+      <span class="muted" id="se-msg" role="status" aria-live="polite"></span></div>
     <div class="se" id="se" data-live="<?= $f['live_mode'] !== 'off' ? '1' : '0' ?>"
-         data-cfg="<?= e((string) json_encode(['layouts' => WebStories::LAYOUTS, 'anims' => WebStories::ANIMATIONS, 'max' => WebStories::MAX_PAGES, 'templates' => array_map(static fn (array $t): array => ['accent' => $t[1], 'kicker' => $t[2]], WebStories::TEMPLATES), 'accent' => (WebStories::TEMPLATES[(string) $f['template']] ?? WebStories::TEMPLATES['photo'])[1], 'kicker' => (WebStories::TEMPLATES[(string) $f['template']] ?? WebStories::TEMPLATES['photo'])[2]], JSON_UNESCAPED_UNICODE)) ?>">
-      <div class="se-list" aria-label="Pages of the story">
-        <ol class="se-pages" id="se-pages" role="list"></ol>
-        <div class="se-list-acts"><button type="button" class="btn" id="se-add"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add page</button>
-          <button type="button" class="btn ghost" id="se-dup"><i class="fa-solid fa-copy" aria-hidden="true"></i>Duplicate</button>
-          <button type="button" class="btn ghost" id="se-up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i>Move up</button>
-          <button type="button" class="btn ghost" id="se-down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i>Move down</button>
-          <button type="button" class="btn danger" id="se-del"><i class="fa-solid fa-trash" aria-hidden="true"></i>Delete page</button></div>
+         data-cfg="<?= e((string) json_encode([
+             'anims' => WebStories::ANIMATIONS, 'max' => WebStories::MAX_PAGES, 'maxEl' => WebStories::MAX_ELEMENTS, 'textSize' => WebStories::TEXT_SIZE,
+             'templates' => array_map(static fn (array $t): array => ['accent' => $t[1], 'kicker' => $t[2]], WebStories::TEMPLATES),
+             'mediaEndpoint' => 'story-media.php', 'id' => $id, 'slug' => (string) ($story['slug'] ?? ''),
+         ], JSON_UNESCAPED_UNICODE)) ?>">
+      <div class="se-left">
+        <h3 class="se-sub" id="se-pages-h">Pages <span class="muted" id="se-count"></span></h3>
+        <ol class="se-pages" id="se-pages" aria-labelledby="se-pages-h"></ol>
+        <div class="se-list-acts">
+          <details class="se-tpl"><summary class="btn sm"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add page</summary><div class="se-tpl-grid" id="se-tpl-grid"></div></details>
+          <button type="button" class="btn sm ghost" id="se-dup"><i class="fa-solid fa-copy" aria-hidden="true"></i>Duplicate</button>
+          <button type="button" class="btn sm ghost" id="se-up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i>Move up</button>
+          <button type="button" class="btn sm ghost" id="se-down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i>Move down</button>
+          <button type="button" class="btn sm danger" id="se-del"><i class="fa-solid fa-trash" aria-hidden="true"></i>Delete</button>
+        </div>
+        <p class="hint">Drag a page to move it, or use the buttons.</p>
       </div>
-      <div class="se-stage" aria-label="Preview of the selected page">
-        <div class="se-phone" id="se-prev" aria-hidden="true"></div>
-        <p class="hint" style="text-align:center">Approximate preview. Use "Preview in AMP" for the real thing.</p>
+      <div class="se-center">
+        <div class="se-tools" role="toolbar" aria-label="Add to the page">
+          <button type="button" class="btn sm ghost" data-add="text"><i class="fa-solid fa-font" aria-hidden="true"></i>Text</button>
+          <button type="button" class="btn sm ghost" data-add="image"><i class="fa-solid fa-image" aria-hidden="true"></i>Image</button>
+          <button type="button" class="btn sm ghost" data-add="shape"><i class="fa-solid fa-shapes" aria-hidden="true"></i>Shape</button>
+          <button type="button" class="btn sm ghost" data-add="video"><i class="fa-solid fa-film" aria-hidden="true"></i>Video</button>
+        </div>
+        <div class="se-canvas-wrap"><div class="se-canvas" id="se-canvas" tabindex="-1" role="application" aria-label="Story page canvas. Tab moves between elements, arrow keys move the selected element, Delete removes it."></div></div>
+        <p class="hint" id="se-warn" role="status"></p>
       </div>
-      <div class="se-form" id="se-fields" role="group" aria-labelledby="se-fields-h">
-        <h3 id="se-fields-h" class="se-sub">Page <span id="se-n">1</span></h3>
-        <label class="f-label">Layout<select data-k="layout"><?php foreach (WebStories::LAYOUTS as $k => $l): ?><option value="<?= $k ?>"><?= e($l) ?></option><?php endforeach; ?></select></label>
-        <fieldset class="lu-fs"><legend>Background</legend>
-          <div class="se-radio" role="radiogroup" aria-label="Background type"><label><input type="radio" name="se_bgt" value="image"> Photo</label><label><input type="radio" name="se_bgt" value="video"> Video</label><label><input type="radio" name="se_bgt" value="color"> Colour</label></div>
-          <div data-show="image,video"><?php $img('se-bg', '', '', 'Photo or video file', '9:16', 'Photos: use a tall image, at least 720 x 1280 px. Videos: an https:// .mp4 or .webm file.'); ?></div>
-          <label class="f-label" data-show="image,video">Alternative text (describe what is shown)<input data-k="bg_alt" maxlength="255"></label>
-          <div data-show="video"><?php $img('se-poster', '', '', 'Video poster image', '9:16'); ?>
-            <label class="f-label">Captions file (.vtt)<input data-k="captions" maxlength="255" placeholder="https://…/captions.vtt"></label></div>
-          <label class="f-label" data-show="color">Colour<input type="color" data-k="bg_color" value="#111111" style="width:64px;height:40px;padding:2px"></label>
-        </fieldset>
-        <label class="f-label">Heading<input data-k="heading" maxlength="120"></label>
-        <label class="f-label">Text<textarea data-k="body" rows="3" maxlength="400"></textarea><span class="hint" id="se-cnt"></span></label>
-        <fieldset class="lu-fs"><legend>Photo on the page (optional)</legend>
-          <?php $img('se-img', '', '', 'Photo', '4:3'); ?>
-          <label class="f-label">Alternative text<input data-k="image_alt" maxlength="255"></label>
-          <label class="f-label">Caption<input data-k="caption" maxlength="200"></label>
-        </fieldset>
-        <label class="f-label">Credit or source line<input data-k="source" maxlength="160" placeholder="e.g. Photo: PTI"></label>
-        <div class="set-grid"><label class="f-label">Button label<input data-k="cta_label" maxlength="40" placeholder="e.g. Read the report"></label><label class="f-label">Button link<input data-k="cta_url" maxlength="255" placeholder="https://…"></label></div>
-        <div class="set-grid"><label class="f-label">Animation<select data-k="anim"><?php foreach (WebStories::ANIMATIONS as $k => $l): ?><option value="<?= $k ?>"><?= e($l) ?></option><?php endforeach; ?></select></label>
-          <label class="f-label">Move on by itself after (seconds, 0 = on tap)<input type="number" min="0" max="60" data-k="advance"></label></div>
-        <label class="f-label">Sound for this page (.mp3 address, optional)<input data-k="audio" maxlength="255" placeholder="https://…/sound.mp3"></label>
-        <label class="f-label" id="se-at-wrap" hidden>Show from (live story)<input type="datetime-local" data-k="at"></label>
-      </div>
+      <div class="se-right" id="se-props" aria-label="Properties"></div>
     </div>
   </section>
 
@@ -218,19 +223,30 @@ $img = static function (string $id, string $name, string $val, string $label, st
   </div></div>
 </form>
 
-<?php if ($editing): ?>
-<section class="panel" aria-labelledby="se-chk-h" style="margin-top:16px">
-  <div class="panel-head"><h2 class="panel-title" id="se-chk-h"><i class="fa-solid fa-list-check" aria-hidden="true"></i>Checks</h2></div>
+<?php if ($editing): $rep = json_decode((string) ($story['report'] ?? ''), true); $lv = ['valid' => ['Valid', 'p-pub', 'fa-circle-check'], 'warning' => ['Warning', 'p-pend', 'fa-triangle-exclamation'], 'error' => ['Error', 'p-rej', 'fa-circle-xmark'], 'na' => ['Not applicable', '', 'fa-minus'], 'untested' => ['Not tested', '', 'fa-circle-question']]; ?>
+<section class="panel" aria-labelledby="se-chk-h" style="margin-top:16px" id="checks">
+  <div class="panel-head"><h2 class="panel-title" id="se-chk-h"><i class="fa-solid fa-list-check" aria-hidden="true"></i>Checks</h2>
+    <form method="post" action="web-stories.php" style="margin-left:auto"><?= csrf_field() ?><input type="hidden" name="id" value="<?= $id ?>"><input type="hidden" name="back" value="edit">
+      <button class="btn sm" name="op" value="report"><i class="fa-solid fa-play" aria-hidden="true"></i>Run full report</button></form></div>
   <div class="panel-body">
-    <h3 class="se-sub">AMP validator (official)</h3>
-    <?php if ($ampSt === 'PASS'): ?><p><span class="pill p-pub">Valid</span> Checked <?= e(fmt_date((string) $story['amp_checked_at'], 'M j, g:i A')) ?>. Saving the story clears this result, because the page may have changed.</p>
-    <?php elseif ($ampSt === 'FAIL'): ?><p><span class="pill p-rej">Error</span> The validator reported:</p>
-      <ul class="lu-issues"><?php foreach ((array) ($report['errors'] ?? []) as $er): ?><li>Line <?= (int) ($er['line'] ?? 0) ?>: <?= e((string) ($er['message'] ?? '')) ?></li><?php endforeach; ?></ul>
-    <?php else: ?><p><span class="pill">Not tested</span> <?= $av['ok'] ? 'Run the validator to check this story.' : e($av['reason']) ?></p><?php endif; ?>
-    <?php if ($av['ok']): ?><form method="post" action="web-stories.php"><?= csrf_field() ?><input type="hidden" name="id" value="<?= $id ?>"><button class="btn sm" name="op" value="validate"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>Run AMP validator</button></form><?php endif; ?>
-    <h3 class="se-sub" style="margin-top:20px">Story checks (not the AMP validator)</h3>
-    <ul class="lu-issues"><?php foreach ($quality as $q): ?><li><i class="fa-solid <?= $ic[$q['level']] ?>" aria-hidden="true"></i> <span class="pill <?= $q['level'] === 'ok' ? 'p-pub' : ($q['level'] === 'error' ? 'p-rej' : ($q['level'] === 'warning' ? 'p-pend' : '')) ?>"><?= ['ok' => 'Valid', 'warning' => 'Warning', 'error' => 'Error', 'unknown' => 'Not tested'][$q['level']] ?></span> <?= e($q['text']) ?></li><?php endforeach; ?></ul>
-    <p class="hint">Structured data: this story prints one NewsArticle (headline, description, poster image, author, publisher, dates, language). Check it with <code>node tools/a11y/schema-check.mjs <?= e($publicUrl) ?> --expect=NewsArticle</code>.</p>
+    <?php if (!is_array($rep)): ?>
+      <p><span class="pill">Not tested</span> No report yet. Run it, or press Publish: publishing runs the same checks first and stops on any error.</p>
+    <?php else: ?>
+      <p class="se-rep-sum"><strong><?= (int) $rep['errors'] ?> error(s)</strong>, <?= (int) $rep['warnings'] ?> warning(s), <?= (int) $rep['untested'] ?> not tested · <?= e(fmt_date((string) $rep['ran_at'], 'M j, g:i:s A')) ?>.
+        <?= !empty($rep['blocking']) ? 'Publishing is blocked until the errors outside "Public page" and "Links" are fixed.' : 'Nothing blocks publishing.' ?> Saving changes clears the report.</p>
+      <?php $groups = []; foreach ($rep['rows'] as $row) { $groups[$row['group']][] = $row; } ?>
+      <?php foreach ($groups as $gname => $rows): $worst = in_array('error', array_column($rows, 'level'), true) ? 'error' : (in_array('warning', array_column($rows, 'level'), true) ? 'warning' : (in_array('untested', array_column($rows, 'level'), true) ? 'untested' : 'valid')); ?>
+      <details class="se-rep"<?= $worst === 'error' || $worst === 'warning' ? ' open' : '' ?>>
+        <summary><span class="pill <?= $lv[$worst][1] ?>"><?= $lv[$worst][0] ?></span> <?= e($gname) ?> <span class="muted">(<?= count($rows) ?>)</span></summary>
+        <table class="se-rep-t"><caption class="sr-only"><?= e($gname) ?> checks</caption>
+          <thead><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Details and fix</th></tr></thead><tbody>
+          <?php foreach ($rows as $row): ?><tr><td><?= e($row['check']) ?></td><td><span class="pill <?= $lv[$row['level']][1] ?>"><i class="fa-solid <?= $lv[$row['level']][2] ?>" aria-hidden="true"></i><?= $lv[$row['level']][0] ?></span></td>
+            <td><?= e($row['text']) ?><?php if ($row['fix'] !== ''): ?><div class="cm-adm-small"><?= preg_match('#^https://#', $row['fix']) ? '<a href="' . e($row['fix']) . '" target="_blank" rel="noopener">AMP documentation</a>' : e($row['fix']) ?></div><?php endif; ?></td></tr><?php endforeach; ?>
+          </tbody></table>
+      </details>
+      <?php endforeach; ?>
+    <?php endif; ?>
+    <p class="hint">"Valid" means the check ran and passed. "Not tested" means it could not run (for example the AMP validator is not installed, or a site did not answer); it is never counted as passed. Google's Rich Results Test is not run from here: paste the public address into https://search.google.com/test/rich-results.</p>
   </div>
 </section>
 <?php endif; ?>

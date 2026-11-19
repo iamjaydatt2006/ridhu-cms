@@ -19,7 +19,7 @@ final class RobotsTxt
     public const MAX_BYTES = 500 * 1024;   // Google reads the first 500 KiB
 
     /** Paths that must stay crawlable for the news site to be indexed. */
-    public const IMPORTANT = ['/', '/article/', '/category/', '/author/', '/tag/', '/web-story/', '/assets/', '/sitemap.xml', '/news-sitemap.xml'];
+    public const IMPORTANT = ['/', '/article/', '/category/', '/author/', '/tag/', '/web-stories/', '/assets/', '/sitemap.xml', '/news-sitemap.xml'];
 
     /** The generated default for this site (uses placeholders). */
     public static function defaultText(): string

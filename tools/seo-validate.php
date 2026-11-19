@@ -171,7 +171,7 @@ foreach ($sample as $url) {
     }
     if (str_starts_with($path, '/search') && !$noindex) { $report('ERROR', $path, 'internal search page is indexable'); }
     if ($is404 && !$noindex) { $report('ERROR', $path, '404 page is indexable'); }
-    if (count($one('//h1')) !== 1 && !str_starts_with($path, '/web-story/')) { $report('WARN', $path, count($one('//h1')) . ' <h1> elements'); }
+    if (count($one('//h1')) !== 1 && !(str_starts_with($path, '/web-stories/') && $path !== '/web-stories/' && !str_starts_with($path, '/web-stories/category/') && !str_starts_with($path, '/web-stories/tag/'))) { $report('WARN', $path, count($one('//h1')) . ' <h1> elements'); }
     if (!$noindex && !$is404) {
         $titles[$title][] = $path;
         if ($desc !== '') { $descs[$desc][] = $path; }

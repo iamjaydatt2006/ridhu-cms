@@ -149,6 +149,7 @@
         });
       }).catch(function(){ grid.removeAttribute('aria-busy'); grid.innerHTML = '<p class="media-modal-msg" role="alert">Could not load the media library. Close this window and try again.</p>'; });
     }
+    window.RidhuMediaPicker = openPicker;   // used by the web story editor: openPicker(function(url, alt){ … })
     /* fill the target input — append (one URL per line) when the button has data-append */
     function fillTarget(inp, url, btn){
       if (btn && btn.hasAttribute('data-append')){ var cur = inp.value.trim(); inp.value = (cur ? cur + '\n' : '') + url; }

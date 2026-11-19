@@ -4,6 +4,16 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed (web stories, second round)
+
+- **Visual story editor**: page thumbnails with drag-and-drop, a 9:16 canvas with text, image, shape and video elements (drag, resize, keyboard nudging, layers), properties panel (focal point, captions, credit, animation length and delay, links, page timing, sound, page button), undo/redo, page preview with animations, save without reload, nine page templates. Old stories open as element pages.
+- Story addresses are now `/web-stories/{title}-{id}`; `/web-story/{slug}` and changed slugs answer 301.
+- Story tags, category and tag archives, trending stories, related articles on the closing page, story feeds (RSS, Atom, JSON, per category), image entries in the story sitemap, archived stories, duplicate.
+- Video and caption uploads (bytes checked with finfo and ffprobe, H.264/VP8/VP9/AV1 only, 60 s, poster frame made with ffmpeg).
+- Story report with Valid / Warning / Error / Not applicable / Not tested for fields, pages, media, the official AMP validator, amp-story markup, structured data, meta tags, HTTP status, indexability, sitemap, feed and links. Publish and Schedule run it first and stop on errors.
+- `modified_at` changes only when visible content changes. Analytics separate measured views from computed averages.
+- `amp-story-bookend` is not used: it is no longer part of AMP and the validator rejects it.
+
 ### Added (web stories)
 
 - **Web Stories as real AMP stories** (`docs/WEB-STORIES.md`): each story is a valid `<amp-story>` page at `/web-story/{slug}` (checked with the official AMP validator), with portrait/square/landscape posters, publisher logo, photo/video/colour pages, animations, buttons, auto-advance, sound, live-story support, `NewsArticle` structured data, its own Content-Security-Policy, and a closing page. The 9 existing stories keep their content and now validate as AMP.

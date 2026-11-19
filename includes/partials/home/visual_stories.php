@@ -16,6 +16,11 @@ if ($ws !== []) {
     $stripTitle   = 'Web Stories';
     $stripId      = 'sec-web-stories';
     require __DIR__ . '/../story-strip.php';
+    $tr = \App\WebStories::trending(8);
+    if (count($tr) >= 3) {
+        $stripStories = $tr; $stripTitle = 'Trending Web Stories'; $stripId = 'sec-trending-stories';
+        require __DIR__ . '/../story-strip.php';
+    }
     return;
 }
 // No web story published yet: show the latest news pictures so the section is never empty.

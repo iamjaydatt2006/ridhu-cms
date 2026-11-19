@@ -56,9 +56,11 @@ $nav = [
         ['web-stories.php?tab=published', 'ws-published',  'Published Stories', 'fa-circle-check',   $can('web_stories'), 0],
         ['web-stories.php?tab=scheduled', 'ws-scheduled',  'Scheduled Stories', 'fa-calendar',       $can('web_stories'), 0],
         ['web-stories.php?tab=drafts',    'ws-drafts',     'Draft Stories',     'fa-file-pen',       $can('web_stories'), 0],
+        ['web-stories.php?tab=archived',  'ws-archived',   'Archived Stories',  'fa-box-archive',    $can('web_stories'), 0],
         ['web-stories.php?tab=categories','ws-categories', 'Story Categories',  'fa-folder-tree',    $can('web_stories'), 0],
+        ['web-stories.php?tab=tags',      'ws-tags',       'Story Tags',        'fa-tags',           $can('web_stories'), 0],
         ['web-stories.php?tab=analytics', 'ws-analytics',  'Story Analytics',   'fa-chart-column',   $can('web_stories'), 0],
-        ['web-stories.php?tab=settings',  'ws-settings',   'Story Settings',    'fa-sliders',        $isAdmin, 0],
+        ['web-stories.php?tab=settings',  'ws-settings',   'Story SEO Settings',    'fa-sliders',        $isAdmin, 0],
     ]],
     'engagement' => ['Engagement', [
         ['comments.php',     'comments',    'Comments',      'fa-comments', $can('comments'), 0],

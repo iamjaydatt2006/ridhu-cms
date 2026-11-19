@@ -40,6 +40,9 @@ final class Feed
         if ($type === '') {
             return $o . ['rss' => '/feed.xml', 'atom' => '/atom.xml', 'json' => '/feed.json'][$format];
         }
+        if ($type === 'web-stories') {
+            return $o . '/feed/web-stories' . ($key === 'all' || $key === '' ? '' : '/' . rawurlencode($key)) . '.' . self::FORMATS[$format][1];
+        }
         return $o . '/feed/' . $type . '/' . rawurlencode($key) . '.' . self::FORMATS[$format][1];
     }
 
@@ -59,6 +62,13 @@ final class Feed
             return null;
         }
         switch ($type) {
+            case 'web-stories':
+                if ($key === 'all') {
+                    return ['type' => 'web-stories', 'key' => 'all', 'title' => $site . ' — Web Stories', 'description' => 'Web stories from ' . $site, 'home' => Seo::canonical('web-stories/'), 'where' => '', 'params' => []];
+                }
+                $c = Categories::findBySlug($key);
+                return $c === null ? null : ['type' => 'web-stories', 'key' => (string) $c['slug'], 'title' => $site . ' — ' . $c['name'] . ' Web Stories', 'description' => 'Web stories in ' . $c['name'] . ' from ' . $site,
+                    'home' => Seo::canonical('web-stories/category/' . rawurlencode((string) $c['slug'])), 'where' => '', 'params' => ['cat' => (int) $c['id']]];
             case 'category':
                 $c = Categories::findBySlug($key);
                 if ($c === null) {
@@ -92,6 +102,9 @@ final class Feed
     /** Newest eligible stories of a source. */
     public static function items(array $src): array
     {
+        if ($src['type'] === 'web-stories') {
+            return self::storyItems((int) ($src['params']['cat'] ?? 0));
+        }
         return Database::select(
             'SELECT a.id, a.slug, a.title, a.subtitle, a.content, a.featured_image, a.image_alt, a.image_caption, a.meta_keywords,
                     a.published_at, a.modified_at, c.name AS category_name, u.name AS author_name, u.username AS author_username
@@ -102,6 +115,30 @@ final class Feed
         );
     }
 
+    /** Published stories shaped like feed items: link to the AMP page, poster as the image. */
+    private static function storyItems(int $catId): array
+    {
+        $out = [];
+        foreach (WebStories::published(max(1, min(60, self::limit())), $catId) as $s) {
+            $row = WebStories::find((int) $s['id']);
+            $au = Database::selectOne('SELECT name, username FROM users WHERE id = :id', [':id' => (int) ($row['author_id'] ?? 0)]);
+            $desc = trim((string) ($row['meta_desc'] ?: $row['sub'])) ?: (string) $row['title'];
+            $out[] = [
+                'kind' => 'story', 'id' => (int) $s['id'], 'slug' => (string) $s['slug'], 'url' => Seo::canonical('web-stories/' . rawurlencode((string) $s['slug'])), 'title' => (string) $s['title'],
+                'subtitle' => $desc, 'content' => '', 'featured_image' => WebStories::cardImage($row), 'image_alt' => (string) $s['title'], 'image_caption' => '',
+                'meta_keywords' => (string) ($row['tags'] ?? ''), 'published_at' => (string) $s['published_at'], 'modified_at' => (string) ($row['modified_at'] ?? $s['published_at']),
+                'category_name' => (string) ($s['category_name'] ?? ''), 'author_name' => (string) ($au['name'] ?? ''), 'author_username' => (string) ($au['username'] ?? ''),
+            ];
+        }
+        return $out;
+    }
+
+    /** Address of an item: the story page for a web story, the article page otherwise. */
+    private static function itemUrl(array $a): string
+    {
+        return (string) ($a['url'] ?? '') !== '' ? (string) $a['url'] : Seo::canonical(article_url((string) $a['slug']));
+    }
+
     /* ------------------------------------------------------------------ shared item data */
 
     /** Stable, unique id for an article in every feed format (RFC 4151 tag URI). */
@@ -110,7 +147,7 @@ final class Feed
         // The authority is the brand domain (config/brand.php), not the request host, so ids survive
         // a move between www/non-www, staging and production.
         $host = strtolower((string) (brand('domain', '') ?: parse_url(Seo::origin(), PHP_URL_HOST)));
-        return 'tag:' . $host . ',' . substr((string) $a['published_at'], 0, 4) . ':article-' . (int) $a['id'];
+        return 'tag:' . $host . ',' . substr((string) $a['published_at'], 0, 4) . ':' . (($a['kind'] ?? '') === 'story' ? 'story-' : 'article-') . (int) $a['id'];
     }
 
     private static function summary(array $a): string
@@ -122,6 +159,11 @@ final class Feed
     /** Sanitised article HTML with absolute links, plus the lead image. */
     private static function html(array $a): string
     {
+        if (($a['kind'] ?? '') === 'story') {
+            $img = Seo::abs((string) $a['featured_image']);
+            return ($img !== '' ? '<p><a href="' . htmlspecialchars(self::itemUrl($a), ENT_QUOTES) . '"><img src="' . htmlspecialchars($img, ENT_QUOTES) . '" alt="' . htmlspecialchars((string) $a['title'], ENT_QUOTES) . '"></a></p>' : '')
+                . '<p>' . htmlspecialchars((string) $a['subtitle'], ENT_QUOTES) . '</p><p><a href="' . htmlspecialchars(self::itemUrl($a), ENT_QUOTES) . '">Open the web story</a></p>';
+        }
         $body = Html::clean((string) $a['content'], (string) $a['title']);
         $body = (string) preg_replace_callback('#\b(src|href)="(/[^"/][^"]*)"#', static fn (array $m): string => $m[1] . '="' . htmlspecialchars(Seo::abs($m[2]), ENT_QUOTES) . '"', $body);
         $img  = Seo::abs((string) $a['featured_image']);
@@ -243,7 +285,7 @@ final class Feed
         $w->endElement();
         $full = self::fullText();
         foreach ($items as $a) {
-            $url = Seo::canonical(article_url((string) $a['slug']));
+            $url = self::itemUrl($a);
             $w->startElement('item');
             $w->writeElement('title', Seo::plain((string) $a['title']));
             $w->writeElement('link', $url);
@@ -312,7 +354,7 @@ final class Feed
         }
         $full = self::fullText();
         foreach ($items as $a) {
-            $url = Seo::canonical(article_url((string) $a['slug']));
+            $url = self::itemUrl($a);
             $w->startElement('entry');
             $w->writeElement('id', self::itemId($a));
             $w->writeElement('title', Seo::plain((string) $a['title']));
@@ -367,7 +409,7 @@ final class Feed
         foreach ($items as $a) {
             $it = [
                 'id'             => self::itemId($a),
-                'url'            => Seo::canonical(article_url((string) $a['slug'])),
+                'url'            => self::itemUrl($a),
                 'title'          => Seo::plain((string) $a['title']),
                 'summary'        => self::summary($a),
                 'date_published' => Seo::iso((string) $a['published_at']),

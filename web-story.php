@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 /**
- * One web story: a valid AMP document (<amp-story>) at /web-story/{slug}.
+ * One web story: a valid AMP document (<amp-story>) at /web-stories/{slug}.
+ * The old /web-story/{slug} and any earlier slug answer a 301 to the current address.
  * Published stories are public. Admins and editors can open drafts with ?preview=1 (noindex, not counted).
  * /web-story and /web-story/ (no slug) move permanently to the discovery page /web-stories/.
  */
@@ -17,8 +18,25 @@ if ($slug === '') {
     redirect(base_url('web-stories/'), 301);
 }
 
+$viaNew   = isset($_GET['canonical']);                     // reached through /web-stories/{slug}
 $story   = WebStories::findBySlugPublished($slug);
 $preview = false;
+
+// The old address /web-story/{slug}, and addresses a story used before its slug was changed, move permanently.
+if (!$viaNew) {
+    if ($story !== null) {
+        redirect(WebStories::storyUrl((string) $story['slug']), 301);
+    }
+} elseif ($story === null && !isset($_GET['preview'])) {
+    $to = WebStories::redirectTarget($slug);
+    if ($to !== null && $to !== $slug) {
+        redirect(WebStories::storyUrl($to), 301);
+    }
+}
+if ($story === null && !$viaNew && ($to = WebStories::redirectTarget($slug)) !== null) {
+    redirect(WebStories::storyUrl($to), 301);
+}
+
 if ($story === null && isset($_GET['preview']) && App\Auth::check() && App\Auth::can('web_stories')) {
     $story = WebStories::findBySlug($slug, false);
     if ($story !== null && App\Auth::isContributor() && (int) $story['author_id'] !== (int) App\Auth::id()) {
@@ -27,7 +45,8 @@ if ($story === null && isset($_GET['preview']) && App\Auth::check() && App\Auth:
     $preview = $story !== null;
 }
 if ($story === null || WebStories::visiblePages($story) === [] && !$preview) {
-    http_response_code(WebStories::findBySlug($slug, false) === null && App\Gone::has('/web-story/' . $slug) ? 410 : 404);
+    $gone = App\Gone::has('/web-stories/' . $slug) || App\Gone::has('/web-story/' . $slug);
+    http_response_code(WebStories::findBySlug($slug, false) === null && $gone ? 410 : 404);
     require __DIR__ . '/404.php';
     exit;
 }

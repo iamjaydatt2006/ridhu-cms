@@ -62,6 +62,22 @@ if (preg_match('#^/api/v1(?:/(.*))?$#', $uri, $m)) {
     exit;
 } elseif ($uri === '/web-stories/') {
     require __DIR__ . '/web-stories.php';
+} elseif (preg_match('#^/web-stories/category/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
+    $_GET['category'] = $_REQUEST['category'] = $m[1];
+    require __DIR__ . '/web-stories.php';
+} elseif (preg_match('#^/web-stories/tag/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
+    $_GET['tag'] = $_REQUEST['tag'] = $m[1];
+    require __DIR__ . '/web-stories.php';
+} elseif (preg_match('#^/web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
+    $_GET['slug'] = $_REQUEST['slug'] = $m[1];
+    $_GET['canonical'] = '1';
+    require __DIR__ . '/web-story.php';
+} elseif (preg_match('#^/feed/web-stories\.(xml|atom|json)$#', $uri, $m)) {
+    $_GET += ['type' => 'web-stories', 'key' => 'all', 'ext' => $m[1]];
+    require __DIR__ . '/feed.php';
+} elseif (preg_match('#^/feed/web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)\.(xml|atom|json)$#', $uri, $m)) {
+    $_GET += ['type' => 'web-stories', 'key' => $m[1], 'ext' => $m[2]];
+    require __DIR__ . '/feed.php';
 } elseif (preg_match('#^/tag/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
     $_GET['slug'] = $_REQUEST['slug'] = $m[1];
     require __DIR__ . '/tag.php';

@@ -1295,6 +1295,9 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
 
 /* ---- web story player dialog and cards ---- */
 .vs-card { position: relative; }
+.vs-meta { display: block; margin-top: 2px; font-size: var(--fs-xs); color: var(--faint); }
+.vs-cat { font-weight: var(--fw-semibold); color: var(--brand); }
+.wsx-cat { display: block; font-size: var(--fs-xs); font-weight: var(--fw-semibold); letter-spacing: var(--ls-caps); text-transform: uppercase; color: var(--brand); }
 .vs-live { position: absolute; top: var(--sp-2); left: var(--sp-2); padding: 1px var(--sp-2); background: var(--red); color: #fff; font-size: var(--fs-xs); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: var(--ls-caps); }
 .sp-dlg { position: fixed; inset: 0; z-index: 1000; width: min(420px, 100vw); height: min(780px, 100dvh); max-width: none; max-height: none; margin: auto; padding: 0; border: 0; background: #000; overflow: hidden; }
 .sp-dlg::backdrop { background: rgba(0, 0, 0, 0.8); }

@@ -73,3 +73,7 @@ desktop.ini
 *~
 storage/backups/
 tools/amp/validator_wasm.js
+assets/uploads/stories/*-poster.jpg
+assets/uploads/stories/*.mp4
+assets/uploads/stories/*.webm
+assets/uploads/stories/*.vtt

@@ -1,83 +1,117 @@
 # Web Stories
 
-Every story is a real **AMP Web Story**: an `<amp-story>` document at its own address,
-`/web-story/{slug}`, built from the story's pages. Nothing here is a JavaScript slideshow.
+Every story is a real **AMP Web Story**: a standalone `<amp-story>` document at its own address,
+`/web-stories/{slug}`, generated from the story's pages. There is no JavaScript slideshow.
 
-**Admin → Web Stories**: All Stories, Create Story, Published, Scheduled, Drafts, Story Categories,
-Story Analytics, Story Settings.
+**Admin → Web Stories**: All Stories, Create Story, Published, Scheduled, Draft, Archived, Story Categories,
+Story Tags, Story Analytics, Story SEO Settings. Each row can be edited, previewed, checked, duplicated,
+published, unpublished, archived, restored or deleted, depending on its status and your permissions.
 
-## Public pages
+## Addresses
 
 | Address | What it is |
 |---|---|
-| `/web-story/{slug}` | the AMP story (`<html amp>`, `<amp-story standalone>`, one `<amp-story-page>` per page) |
-| `/web-stories/` | discovery page: featured, latest (paged), categories. `/web-story`, `/web-stories` and `/web-stories.php` answer a 301 to it |
-| home page, article pages, category pages | a row of posters. A click opens the story in the official `amp-story-player` in a dialog; without JavaScript the poster is a link to the story page |
+| `/web-stories/{slug}` | the AMP story. New stories get `{title-words}-{id}`; the address does not change on edits |
+| `/web-story/{slug}` | old address: 301 to the new one |
+| an earlier slug | if an editor changes a published slug, the old one answers 301 (`story_redirects`) |
+| `/web-stories/` | discovery: featured, trending, latest, categories, tags, pagination |
+| `/web-stories/category/{slug}/`, `/web-stories/tag/{slug}/` | archives (404 when the category or tag has no stories) |
+| `/feed/web-stories.xml` `.atom` `.json`, `/feed/web-stories/{category}.xml` | story feeds |
 
-## What the AMP page contains
+A deleted public story answers 410 Gone. Drafts, scheduled and archived stories answer 404 to the public;
+editors open them with `?preview=1` (noindex, not counted as a view).
 
-Required `amp-story` attributes (`title`, `publisher`, `publisher-logo-src`, `poster-portrait-src`),
-optional `poster-square-src`, `poster-landscape-src`, `supports-landscape`, `background-audio`, the AMP
-boilerplate and runtime, `amp-video` / `amp-analytics` only when used. Pages: a background layer (photo,
-video with poster and captions, or colour), a text layer (heading, text, photo with caption, credit),
-an optional button (`amp-story-page-outlink`), an entrance animation (AMP presets), an auto-advance time
-and page sound. Every page has a unique `id`. All text is escaped; there are no inline styles and no
-scripts other than the AMP components. The story has its own Content-Security-Policy because the site-wide
-one does not allow the AMP runtime.
+## Editor
 
-Head: unique title and description, a self-referencing canonical, robots, Open Graph, Twitter Card, and one
-`NewsArticle` in the site's shared structured-data graph (headline, description, poster image, author,
-publisher, `datePublished`, `dateModified`, `inLanguage`). `datePublished` is the first publication time and
-never changes; `dateModified` follows editorial edits (not page views).
+Left: page thumbnails (click to open, drag to reorder, or Move up/down, Duplicate, Delete, Add page from a
+template). Centre: a 9:16 canvas; add Text, Image, Shape or Video, drag to move, drag the handles to resize,
+arrow keys nudge (Shift for bigger steps), Delete removes, Ctrl+D duplicates, `[` and `]` change the layer.
+Right: properties of the page (background colour, photo with focal point, or video with poster and captions;
+time before moving on; sound; page button) or of the selected element (text, size, weight, colour, box,
+heading; photo, alt text, caption, credit, fit, focal point; shape and colour; video, poster, captions;
+position, size, rotation, opacity; entrance animation with length and delay; link). Top: Undo, Redo (also
+Ctrl+Z / Ctrl+Shift+Z), Preview page (plays the animations), Preview story (saves and opens the real AMP
+page), Save (no page reload), Publish.
 
-## Live stories
+Page templates: Blank, Cover, Title and text, Photo and caption, Photo and text, Quote, Number, Video, Call
+to action. Story templates (colour accent and label): Photo Story, Breaking News, Election Results, Sports,
+Explainer, Entertainment, Business, Event Coverage, Special Report.
 
-Set a story to **Live** and each page can have a "Show from" time. Pages whose time has not come are left
-out of the page; the viewer reloads the story every *n* seconds (AMP `live-story`, `data-poll-interval`,
-at least 15 s) and appends pages that now appear (`data-sort-time` on every page). Set **Ended** to add
-`live-story-disabled` and the closing page. This is separate from Live Coverage (live blogs): different
-format, different structured data (a live story stays a `NewsArticle`).
+Positions are stored in percent of a 9:16 page and text size in percent of the page width, so the layout is
+the same at every size. The server cleans every value (unknown element types dropped, numbers clamped,
+colours and addresses checked) and the AMP page escapes all text. No HTML, script or style typed into the
+editor reaches the story.
 
-## Workflow and permissions
+Stories made with the earlier editor still work; they open in this editor as element pages.
 
-Draft → In review → Scheduled or Published → Archived. `web_stories` lets a role write stories and send them
-for review; `web_stories_publish` lets it publish, schedule, unpublish, archive and delete reviewed stories.
-Reporters see their own stories only. Scheduled stories go live through `Workflow::tick()` and `tools/cron.php`.
-Publishing is refused when the official validator reports errors. Deleting a public story makes its address
-answer 410 Gone. Story changes are written to Admin → SEO → Activity Logs.
+## The AMP document
 
-## Media rules checked in the editor
+`<!doctype html>`, `<html amp lang>`, the AMP boilerplate, `v0.js`, `amp-story-1.0.js` (and `amp-video`,
+`amp-analytics` only when used), one `<style amp-custom>` (one class per distinct style, well under AMP's
+75,000-byte limit), `<amp-story standalone title publisher publisher-logo-src poster-portrait-src
+[poster-square-src] [poster-landscape-src]>`, `amp-story-page` (unique ids), `amp-story-grid-layer`,
+`amp-img`, `amp-video`, `amp-story-page-outlink` for page buttons and a closing page with related articles.
 
-| Image | Rule |
-|---|---|
-| Publisher logo | square, at least 96 x 96 px |
-| Portrait poster | 3:4, at least 640 x 853 px (required; the first photo is used if none is chosen) |
-| Square poster | 1:1, at least 640 x 640 px |
-| Landscape poster | 4:3, at least 853 x 640 px |
+**`amp-story-bookend` is not used.** It was removed from AMP; the official validator rejects its script
+(tested). The closing page and page outlinks replace it.
 
-Uploaded images are measured. Images given as an external address cannot be measured and show as "not
-tested". Every photo needs alternative text and every video a poster; a video without captions gets a warning.
-Videos are `.mp4` / `.webm` files given by https address: this editor does not upload or inspect video files
-(duration and dimensions are not checked). Uploads use the media library, which re-encodes images.
+Elements sit in a `9:16` layer (`aspect-ratio="9:16"`), and text is sized in container units, so a story keeps
+its proportions on every screen. Desktop shows AMP's centred single panel with previous/next buttons;
+phones show it full screen.
 
-## Validation
+## Media
 
-* **AMP**: `node tools/amp/validate.mjs URL` runs the official `amphtml-validator` (needs `npm install` in
-  `tools/amp` and internet access to cdn.ampproject.org). The editor and the list run it through the server when
-  Node.js is installed; otherwise the story shows **Not tested**. CI validates a seeded story on every push.
-* **Structured data**: `node tools/a11y/schema-check.mjs URL --expect=NewsArticle` checks every type and property
-  against the schema.org vocabulary.
-* Google's own "Web Stories" and "Rich Results" tests were not run; passing the AMP validator and the vocabulary
-  check does not guarantee that Google shows a story.
+* Images: Media library upload (real JPEG/PNG/GIF/WebP checked by bytes, 2 MB, duplicates reused, alt text,
+  caption and credit stored). Poster and logo sizes are checked: logo 1:1 ≥ 96 px, portrait 3:4 ≥ 640x853,
+  square 1:1 ≥ 640, landscape 4:3 ≥ 853x640. External images cannot be measured and show "Not tested".
+* Videos: MP4 (H.264) or WebM (VP8/VP9/AV1), checked by bytes and with ffprobe, at most 60 s and 30 MB (and
+  the server's upload limit), remuxed for streaming with ffmpeg (no re-encoding) and given a poster frame.
+  Needs ffmpeg on the server; without it, use https:// addresses.
+* Captions: WebVTT, at most 200 KB, script tags removed.
+* AMP needs https:// for video and caption addresses. On a plain-http development site those cannot validate;
+  the report says so.
+* WebP: uploads are re-encoded to WebP when PHP's GD has WebP support. AVIF is not produced.
 
-## Sitemap
+## Publishing
 
-Published stories (status published, publication time reached) are in the `story` sitemap with `lastmod` from
-`modified_at`; `/web-stories/` is in the page sitemap. Drafts, scheduled, archived and deleted stories are not.
-There is no separate RSS feed for stories.
+Publish and Schedule first run the story report (below, without the live checks) and stop on any error:
+required fields, poster, logo, alt text, media files present, links and addresses safe, the official AMP
+validator (when it can run), required amp-story attributes, structured data and meta tags. After publishing,
+sitemaps and feeds are marked for rebuild and the home page cache is cleared. Scheduling uses the server
+(`Workflow::tick()` on requests and `tools/cron.php`), never the browser.
 
-## Known limits
+`modified_at` (sitemap `lastmod`, `dateModified`) moves only when something a reader or crawler sees changes
+(content hash); views and saving without changes do not move it.
 
-* The editor needs JavaScript. Page transitions between pages are not configurable (AMP has none per page).
-* No video upload, no audio upload, no drag-and-drop reordering (buttons move pages).
-* Story views are counted when the story page is requested from this site; views of a copy served by an AMP cache are not.
+## Report
+
+Admin → story → Checks → *Run full report*: every check shows Valid, Warning, Error, Not applicable or Not
+tested, with a fix. The full report also requests the public page (status, robots), the story sitemap and
+the story feed, and checks external media and links. "Not tested" is never counted as passed.
+
+Google's Rich Results Test is not run from the CMS (it has no API for this); paste the address into
+https://search.google.com/test/rich-results. Passing these checks does not guarantee that Google indexes a
+story or shows it in a search feature.
+
+## Structured data and meta
+
+One `NewsArticle` in the site's shared graph (one Organization with logo, one WebSite, one WebPage): headline,
+description, image (portrait, square and landscape posters), author (the story's author as a Person),
+publisher, `datePublished`, `dateModified`, `mainEntityOfPage`, `inLanguage`, `articleSection`, `keywords`
+(tags). No BreadcrumbList on the story (none is visible). Meta: title, description, canonical, robots,
+Open Graph, Twitter Card, author, `lang`. Published stories are indexable unless an editor ticks "do not index"
+(the report warns) or indexing is switched off in Story SEO Settings.
+
+## Analytics
+
+Measured: views (each request of the story page from this site; previews and AMP-cache copies are not counted).
+Computed and labelled as such: views per day, views per story by month. Not measured here: depth, taps, time;
+those are in Google Analytics when a Measurement ID is set (event `story_page_view`).
+
+## Commands
+
+```
+node tools/amp/validate.mjs https://example.com/web-stories/slug   # official AMP validator
+node tools/a11y/schema-check.mjs URL --expect=NewsArticle          # schema.org vocabulary
+php tools/ci-seed.php --yes                                         # test data for CI only
+```

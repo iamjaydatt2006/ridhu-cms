@@ -21,6 +21,7 @@ $stripId = $stripId ?? 'sec-web-stories';
     <a class="vs-card" href="<?= e($u) ?>" data-story="<?= e($u) ?>" data-story-title="<?= e((string) $s['title']) ?>">
       <span class="vs-img media-frame"><?php if ($img !== ''): ?><img loading="lazy" src="<?= e($img) ?>" alt="" width="360" height="640"><?php endif; ?></span>
       <span class="vs-title"><?= e((string) $s['title']) ?></span>
+      <span class="vs-meta"><?php if (!empty($s['category_name'])): ?><span class="vs-cat"><?= e((string) $s['category_name']) ?></span> · <?php endif; ?><?= e(App\Seo::siteName()) ?><?php if (!empty($s['published_at'])): ?> · <time datetime="<?= e(date('c', (int) strtotime((string) $s['published_at']))) ?>"><?= e(fmt_date((string) $s['published_at'], 'M j')) ?></time><?php endif; ?></span>
       <?php if (($s['live_mode'] ?? 'off') === 'live'): ?><span class="vs-live">Live</span><?php endif; ?>
     </a>
 <?php endforeach; ?>

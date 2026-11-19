@@ -12,7 +12,7 @@ Auth::requirePermission('web_stories');
 $canPublish = Auth::can('web_stories_publish');
 $mine       = Auth::isContributor();
 
-$tabs = ['' => 'All Stories', 'published' => 'Published', 'scheduled' => 'Scheduled', 'drafts' => 'Drafts', 'categories' => 'Story Categories', 'analytics' => 'Story Analytics', 'settings' => 'Story Settings'];
+$tabs = ['' => 'All Stories', 'published' => 'Published', 'scheduled' => 'Scheduled', 'drafts' => 'Drafts', 'archived' => 'Archived', 'categories' => 'Story Categories', 'tags' => 'Story Tags', 'analytics' => 'Story Analytics', 'settings' => 'Story SEO Settings'];
 $tab  = array_key_exists((string) ($_GET['tab'] ?? ''), $tabs) ? (string) ($_GET['tab'] ?? '') : '';
 if ($tab === 'settings' && !Auth::isAdmin()) {
     $tab = '';
@@ -52,6 +52,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             WebStories::delete($id);
             $msg = 'Story deleted. Its address now answers "410 Gone" if it was public.';
         }
+    } elseif ($op === 'report') {
+        $r = App\StoryReport::run($s, true);
+        $msg = 'Report: ' . $r['errors'] . ' error(s), ' . $r['warnings'] . ' warning(s), ' . $r['untested'] . ' not tested.';
+        if (($_POST['back'] ?? '') === 'edit') {
+            $_SESSION['_admin_flash'] = $msg;
+            redirect(base_url('admin/web-story-edit.php?id=' . $id . '#checks'));
+        }
+    } elseif ($op === 'duplicate') {
+        $new = WebStories::duplicate($id, (int) Auth::id());
+        $_SESSION['_admin_flash'] = 'Copied as a new draft.';
+        redirect(base_url('admin/web-story-edit.php?id=' . $new));
     } elseif ($op === 'validate') {
         $r = App\AmpValidator::run($s);
         $msg = match ($r['status']) { 'PASS' => 'AMP validator: valid.', 'FAIL' => 'AMP validator: ' . count($r['errors']) . ' error(s). Open the story to see them.', default => 'AMP validator not run: ' . $r['reason'] };
@@ -65,7 +76,7 @@ $flash = $_SESSION['_admin_flash'] ?? null;
 unset($_SESSION['_admin_flash']);
 
 $adminTitle  = 'Web Stories';
-$adminActive = 'ws-' . match ($tab) { '' => 'all', 'drafts' => 'drafts', default => $tab };
+$adminActive = 'ws-' . match ($tab) { '' => 'all', 'drafts' => 'drafts', 'archived' => 'archived', default => $tab };
 require __DIR__ . '/includes/head.php';
 $counts = WebStories::adminCounts();
 $av = App\AmpValidator::available();
@@ -117,19 +128,41 @@ $ampPill = static function (array $s): string {
     <tbody><?php foreach ($rows as $r): ?><tr><td><?= e((string) $r['name']) ?></td><td><?= (int) $r['n'] ?></td><td><?= (int) $r['pub'] ?></td><td><a href="<?= e(category_url((string) $r['slug'])) ?>" target="_blank" rel="noopener">Open<span class="sr-only"> <?= e((string) $r['name']) ?> (new tab)</span></a></td></tr><?php endforeach; ?>
     <?php if ($none): ?><tr><td><em>No category</em></td><td><?= $none ?></td><td colspan="2" class="muted">These stories do not appear on any category page.</td></tr><?php endif; ?></tbody></table></div></div>
 
+<?php elseif ($tab === 'tags'): $tl = WebStories::tagsInUse(200); ?>
+<div class="panel"><div class="panel-head"><h2 class="panel-title">Story tags</h2></div>
+  <div class="panel-body"><p class="hint">Tags are typed on each story (Story information → Tags). Each tag has a public page at /web-stories/tag/{tag}/. Only published stories are counted.</p>
+  <div class="tbl-wrap"><table><caption class="sr-only">Tags used by published stories</caption>
+    <thead><tr><th scope="col">Tag</th><th scope="col">Published stories</th><th scope="col">Public page</th></tr></thead>
+    <tbody><?php if ($tl === []): ?><tr><td colspan="3" class="muted" style="text-align:center;padding:24px">No tags yet.</td></tr><?php endif; foreach ($tl as $t): ?>
+      <tr><td>#<?= e($t['name']) ?></td><td><?= (int) $t['n'] ?></td><td><a href="<?= e(base_url('web-stories/tag/' . rawurlencode($t['slug']) . '/')) ?>" target="_blank" rel="noopener">Open<span class="sr-only"> #<?= e($t['name']) ?> (new tab)</span></a></td></tr><?php endforeach; ?>
+    </tbody></table></div></div></div>
+
 <?php elseif ($tab === 'analytics'):
     $rows = Database::select("SELECT id, title, slug, views, published_at, slides FROM web_stories WHERE status = 'published' ORDER BY views DESC LIMIT 50");
-    $total = (int) Database::scalar("SELECT COALESCE(SUM(views),0) FROM web_stories WHERE status = 'published'"); ?>
-<div class="panel"><div class="panel-head"><h2 class="panel-title">Story views</h2></div>
+    $tot = Database::selectOne("SELECT COUNT(*) AS n, SUM(status='published') AS p, SUM(status IN ('draft','pending')) AS d, SUM(status='scheduled') AS sc, SUM(status='archived') AS ar, COALESCE(SUM(views),0) AS v FROM web_stories") ?? [];
+    $byMonth = Database::select("SELECT DATE_FORMAT(published_at, '%Y-%m') AS m, COUNT(*) AS n, COALESCE(SUM(views),0) AS v FROM web_stories WHERE status = 'published' AND published_at >= (NOW() - INTERVAL 12 MONTH) GROUP BY m ORDER BY m DESC");
+    $ga = App\Settings::get('ga_measurement_id') && WebStories::settings()['analytics']; ?>
+<div class="ws-kpis">
+  <?php foreach ([['Total stories', $tot['n'] ?? 0], ['Published', $tot['p'] ?? 0], ['Drafts and in review', $tot['d'] ?? 0], ['Scheduled', $tot['sc'] ?? 0], ['Archived', $tot['ar'] ?? 0], ['Views (measured)', $tot['v'] ?? 0]] as [$l, $v]): ?>
+  <div class="panel ws-kpi"><div class="ws-kpi-n"><?= number_format((int) $v) ?></div><div class="ws-kpi-l"><?= e($l) ?></div></div>
+  <?php endforeach; ?>
+</div>
+<div class="panel"><div class="panel-head"><h2 class="panel-title">Popular stories</h2></div>
   <div class="panel-body">
-    <p class="hint">Counted each time a story page is requested from this site (<?= number_format($total) ?> in total). Views of a copy served by the Google AMP cache or another cache are not counted here.
-      <?= App\Settings::get('ga_measurement_id') && WebStories::settings()['analytics'] ? 'Page-by-page views are also sent to Google Analytics, where you can see how far readers get.' : 'Add a Google Analytics Measurement ID in Site Settings to see page-by-page views and drop-off in Google Analytics.' ?></p>
+    <p class="hint"><strong>Measured:</strong> views are counted each time the story page is requested from this site. Previews and copies served by the Google AMP cache or another cache are not counted.
+      <strong>Computed:</strong> "views per day" is views divided by days since publication; it is an average, not a daily count.
+      <strong>Not measured here:</strong> how far readers get, taps and time spent. <?= $ga ? 'Page-by-page views are sent to Google Analytics (event story_page_view), where these can be seen.' : 'Add a Google Analytics Measurement ID in Site Settings to send page-by-page views to Google Analytics.' ?></p>
     <div class="tbl-wrap"><table><caption class="sr-only">Views per story</caption>
-      <thead><tr><th scope="col">Story</th><th scope="col">Pages</th><th scope="col">Views</th><th scope="col">Published</th></tr></thead>
-      <tbody><?php if ($rows === []): ?><tr><td colspan="4" class="muted" style="text-align:center;padding:24px">No published stories.</td></tr><?php endif; foreach ($rows as $r): ?>
-        <tr><td><a href="<?= e(WebStories::storyUrl((string) $r['slug'])) ?>" target="_blank" rel="noopener"><?= e((string) $r['title']) ?></a></td><td><?= count(WebStories::pages($r)) ?></td><td><?= number_format((int) $r['views']) ?></td><td class="cm-adm-small"><?= e(fmt_date((string) $r['published_at'], 'M j, Y')) ?></td></tr>
+      <thead><tr><th scope="col">Story</th><th scope="col">Pages</th><th scope="col">Views (measured)</th><th scope="col">Days live</th><th scope="col">Views per day (computed)</th><th scope="col">Published</th></tr></thead>
+      <tbody><?php if ($rows === []): ?><tr><td colspan="6" class="muted" style="text-align:center;padding:24px">No published stories.</td></tr><?php endif; foreach ($rows as $r): $days = max(1, (int) ceil((time() - (int) strtotime((string) $r['published_at'])) / 86400)); ?>
+        <tr><td><a href="<?= e(WebStories::storyUrl((string) $r['slug'])) ?>" target="_blank" rel="noopener"><?= e((string) $r['title']) ?></a></td><td><?= count(WebStories::pages($r)) ?></td><td><?= number_format((int) $r['views']) ?></td><td><?= $days ?></td><td><?= number_format((int) $r['views'] / $days, 1) ?></td><td class="cm-adm-small"><?= e(fmt_date((string) $r['published_at'], 'M j, Y')) ?></td></tr>
       <?php endforeach; ?></tbody></table></div>
   </div></div>
+<div class="panel" style="margin-top:16px"><div class="panel-head"><h2 class="panel-title">Publication performance (last 12 months)</h2></div>
+  <div class="panel-body tbl-wrap"><table><caption class="sr-only">Stories and views by month of publication</caption>
+    <thead><tr><th scope="col">Month published</th><th scope="col">Stories</th><th scope="col">Views so far (measured)</th><th scope="col">Views per story (computed)</th></tr></thead>
+    <tbody><?php if ($byMonth === []): ?><tr><td colspan="4" class="muted" style="text-align:center;padding:24px">No stories published in the last 12 months.</td></tr><?php endif; foreach ($byMonth as $m): ?>
+      <tr><td><?= e(date('F Y', (int) strtotime($m['m'] . '-01'))) ?></td><td><?= (int) $m['n'] ?></td><td><?= number_format((int) $m['v']) ?></td><td><?= number_format((int) $m['v'] / max(1, (int) $m['n']), 1) ?></td></tr><?php endforeach; ?></tbody></table></div></div>
 
 <?php else:
     $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
@@ -155,9 +188,12 @@ $ampPill = static function (array $s): string {
           <a class="btn sm ghost" href="<?= e(WebStories::storyUrl((string) $r['slug']) . ($r['status'] === 'published' ? '' : '?preview=1')) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-eye" aria-hidden="true"></i><?= $r['status'] === 'published' ? 'View' : 'Preview' ?><span class="sr-only"> <?= e((string) $r['title']) ?> (new tab)</span></a>
           <form method="post"><?= csrf_field() ?><input type="hidden" name="id" value="<?= $id ?>">
             <?php if ($r['status'] === 'draft'): ?><button class="btn sm ghost" name="op" value="submit"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i>Send for review<span class="sr-only"> <?= e((string) $r['title']) ?></span></button><?php endif; ?>
+            <?php if ($canPublish && $r['status'] === 'archived'): ?><button class="btn sm ghost" name="op" value="restore"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Restore to draft<span class="sr-only"> <?= e((string) $r['title']) ?></span></button><?php endif; ?>
             <?php if ($canPublish && in_array($r['status'], ['draft', 'pending', 'archived'], true)): ?><button class="btn sm" name="op" value="publish"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Publish<span class="sr-only"> <?= e((string) $r['title']) ?></span></button><?php endif; ?>
             <?php if ($canPublish && $r['status'] === 'published'): ?><button class="btn sm ghost" name="op" value="unpublish" data-confirm="Take this story off the site? It becomes a draft."><i class="fa-solid fa-eye-slash" aria-hidden="true"></i>Unpublish<span class="sr-only"> <?= e((string) $r['title']) ?></span></button>
               <button class="btn sm ghost" name="op" value="archive"><i class="fa-solid fa-box-archive" aria-hidden="true"></i>Archive<span class="sr-only"> <?= e((string) $r['title']) ?></span></button><?php endif; ?>
+            <button class="btn sm ghost" name="op" value="duplicate"><i class="fa-solid fa-clone" aria-hidden="true"></i>Duplicate<span class="sr-only"> <?= e((string) $r['title']) ?></span></button>
+            <button class="btn sm ghost" name="op" value="report"><i class="fa-solid fa-list-check" aria-hidden="true"></i>Check<span class="sr-only"> <?= e((string) $r['title']) ?></span></button>
             <?php if ($av['ok']): ?><button class="btn sm ghost" name="op" value="validate"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>Validate AMP<span class="sr-only"> <?= e((string) $r['title']) ?></span></button><?php endif; ?>
             <?php if ($canPublish || $r['status'] === 'draft'): ?><button class="btn sm danger" name="op" value="delete" data-confirm="Delete this story permanently?"><i class="fa-solid fa-trash" aria-hidden="true"></i>Delete<span class="sr-only"> <?= e((string) $r['title']) ?></span></button><?php endif; ?>
           </form></div></td></tr>

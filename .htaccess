@@ -95,7 +95,13 @@ ErrorDocument 504 /errors/504.html
   RewriteRule ^web-story/?$ /web-stories/ [R=301,L]
   RewriteRule ^web-stories$ /web-stories/ [R=301,L]
   RewriteRule ^web-stories/$ web-stories.php [L,QSA]
+  RewriteRule ^web-stories/category/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-stories.php?category=$1 [L,QSA]
+  RewriteRule ^web-stories/tag/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-stories.php?tag=$1 [L,QSA]
+  RewriteRule ^web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-story.php?slug=$1&canonical=1 [L,QSA]
+  # old story address: web-story.php answers a 301 to /web-stories/{slug}
   RewriteRule ^web-story/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-story.php?slug=$1 [L,QSA]
+  RewriteRule ^feed/web-stories\.(xml|atom|json)$ feed.php?type=web-stories&key=all&ext=$1 [L]
+  RewriteRule ^feed/web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)\.(xml|atom|json)$ feed.php?type=web-stories&key=$1&ext=$2 [L]
 
   # App REST API: /api/v1/… -> api/index.php
   RewriteRule ^api/v1/?(.*)$ api/index.php?route=$1 [L,QSA]

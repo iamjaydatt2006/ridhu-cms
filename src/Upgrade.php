@@ -13,6 +13,23 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('stories_v3') === null) {
+                foreach (['tags' => 'VARCHAR(255) NULL', 'content_hash' => 'CHAR(40) NULL', 'report' => 'MEDIUMTEXT NULL', 'report_at' => 'DATETIME NULL'] as $col => $def) {
+                    if (!self::hasColumn('web_stories', $col)) {
+                        Database::execute("ALTER TABLE web_stories ADD COLUMN `$col` $def");
+                    }
+                }
+                Database::execute(
+                    "CREATE TABLE IF NOT EXISTS story_redirects (
+                        old_slug VARCHAR(220) NOT NULL,
+                        story_id BIGINT UNSIGNED NOT NULL,
+                        created_at DATETIME NOT NULL,
+                        PRIMARY KEY (old_slug),
+                        KEY idx_sr_story (story_id)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+                );
+                Settings::set('stories_v3', date('c'));
+            }
             if (Settings::get('stories_v2') === null) {
                 self::storiesV2();
                 Settings::set('stories_v2', date('c'));
