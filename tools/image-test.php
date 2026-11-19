@@ -276,6 +276,9 @@ foreach ([['imagick', ['gd', 'ffmpeg']], ['gd', ['imagick', 'ffmpeg']], ['ffmpeg
     $cx = $lay['lx'] + intdiv($lay['lw'], 2); $cy = $lay['ly'] + intdiv($lay['lh'], 2);
     $in = $r['ok'] ? $rgbAt($r['path'], $cx, $cy) : [-1, -1, -1];
     $far = $r['ok'] ? $diff($rgbAt($r['path'], 100, 100), $rgbAt($f("plain-$eng.png"), 100, 100)) : 999;
+    if ($eng === 'imagick' && !($in[0] > 200 && $in[1] < 60)) {                 // diagnostics for CI
+        echo '    imagick ' . \Imagick::getVersion()['versionString'] . ', logo colorspace ' . (new \Imagick(APP_ROOT . '/assets/' . $logoRel))->getImageColorspace() . ', output type ' . (new \Imagick($r['path']))->getImageType() . "\n";
+    }
     $t("11 logo watermark drawn by $eng in the chosen corner, rest of the image unchanged", $r['ok'] && !empty($r['watermarked']) && $in[0] > 200 && $in[1] < 60 && $far < 6,
         "logo box {$lay['lx']},{$lay['ly']} {$lay['lw']}×{$lay['lh']}; pixel there " . implode(',', $in) . "; elsewhere Δ$far");
 }
