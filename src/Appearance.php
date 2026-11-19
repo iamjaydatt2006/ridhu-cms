@@ -22,7 +22,15 @@ final class Appearance
     private const DRAFT  = 'appearance_draft';
     private const BACKUP = 'appearance_backup';
 
+    /**
+     * Fonts the site can use: key => [label, CSS stack, Google Fonts family spec ('' = no download)].
+     * The site has two roles (assets/css/site.css): the interface font (logo, menus, labels, buttons, dates, footer)
+     * and the editorial font (headlines and article text). Defaults: Montserrat and Faustina. Each stack starts with
+     * a metric-matched local fallback (see site.css) so text does not jump when the web font arrives.
+     */
     public const FONTS = [
+        'montserrat' => ['Montserrat', '"Montserrat", "Montserrat Fallback", "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif', 'Montserrat:wght@400..800'],
+        'faustina'   => ['Faustina (serif)', '"Faustina", "Faustina Fallback", "Noto Serif Devanagari", Georgia, "Times New Roman", serif', 'Faustina:ital,wght@0,400..700;1,400..700'],
         'inter'      => ['Inter', '"Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", Arial, sans-serif', 'Inter:opsz,wght@14..32,400..800'],
         'noto-sans'  => ['Noto Sans', '"Noto Sans", "Noto Sans Devanagari", system-ui, Arial, sans-serif', 'Noto+Sans:wght@400..800'],
         'roboto'     => ['Roboto', 'Roboto, system-ui, Arial, sans-serif', 'Roboto:wght@400;500;700;900'],
@@ -92,8 +100,8 @@ final class Appearance
             'ap_footer_text'    => ['footer', 'color', '', 'Footer text colour', []],
             'ap_footer_link'    => ['footer', 'color', '', 'Footer link hover / accent colour', []],
             // Typography
-            'ap_font_body'      => ['typography', 'select', 'inter', 'Body font', ['options' => $fonts]],
-            'ap_font_heading'   => ['typography', 'select', 'inter', 'Headline font', ['options' => $fonts]],
+            'ap_font_body'      => ['typography', 'select', 'montserrat', 'Interface font (logo, menus, labels, buttons, dates, footer)', ['options' => $fonts]],
+            'ap_font_heading'   => ['typography', 'select', 'faustina', 'Editorial font (headlines and article text)', ['options' => $fonts]],
             'ap_font_scale'     => ['typography', 'range', '100', 'Text size (%)', ['min' => 90, 'max' => 115, 'step' => 5]],
             'ap_heading_weight' => ['typography', 'select', '700', 'Headline weight', ['options' => ['600' => 'Semibold', '700' => 'Bold', '800' => 'Extra bold']]],
             'ap_prose_size'     => ['typography', 'select', 'normal', 'Article text size', ['options' => ['normal' => 'Normal (17–18px)', 'large' => 'Large (19–20px)']]],
@@ -346,20 +354,31 @@ final class Appearance
         }
     }
 
-    /** <link> for the Google Fonts in use, or '' (Inter is loaded by the header already). */
+    /**
+     * Preconnect + one stylesheet request for the web fonts in use (both roles in a single URL, each family once,
+     * only the weight range the site uses, font-display: swap). '' when both fonts are local (System UI).
+     */
     public static function fontLink(): string
     {
         $fams = [];
         foreach (['ap_font_body', 'ap_font_heading'] as $k) {
-            $f = self::FONTS[self::get($k)] ?? self::FONTS['inter'];
-            if ($f[2] !== '' && self::get($k) !== 'inter') {
-                $fams[$f[2]] = true;
+            $key = self::get($k);
+            $spec = (self::FONTS[$key] ?? self::FONTS[$k === 'ap_font_body' ? 'montserrat' : 'faustina'])[2];
+            if ($spec === '') {
+                continue;
             }
+            if ($k === 'ap_font_heading' && self::get('ap_heading_weight') === '800') {
+                $spec = str_replace(['400..700', 'wght@400;700;900'], ['400..800', 'wght@400;700;900'], $spec);   // extra-bold headlines
+            }
+            $fams[explode(':', $spec)[0]] = $spec;                // one entry per family (both roles may use the same font)
         }
         if ($fams === []) {
             return '';
         }
-        return '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=' . implode('&family=', array_map(static fn (string $f): string => htmlspecialchars($f, ENT_QUOTES), array_keys($fams))) . '&display=swap">';
+        $url = 'https://fonts.googleapis.com/css2?family=' . implode('&family=', array_values($fams)) . '&display=swap';
+        return '<link rel="preconnect" href="https://fonts.googleapis.com">' . "\n"
+            . '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' . "\n"
+            . '<link rel="stylesheet" href="' . htmlspecialchars($url, ENT_QUOTES) . '">' . "\n";
     }
 
     /** CSS custom properties for typography, layout, header and theme options ('' when all are default). */
@@ -370,10 +389,9 @@ final class Appearance
         $body = self::get('ap_font_body');
         $head = self::get('ap_font_heading');
         $extra = '';
-        if ($body !== 'inter' && isset(self::FONTS[$body])) { $d[] = '--font:' . self::FONTS[$body][1]; }
-        $hl = 'h1,h2,h3,h4,.title-md,.title-sm,.lead-title,.story-row-title,.brief-title,.dyn-card-title,.adj-title,.ss-title';
-        if (isset(self::FONTS[$head]) && $head !== $body) { $extra .= $hl . '{font-family:' . self::FONTS[$head][1] . '}'; }
-        if (self::get('ap_heading_weight') !== '700') { $extra .= $hl . '{font-weight:' . (int) self::get('ap_heading_weight') . '}'; }
+        if ($body !== 'montserrat' && isset(self::FONTS[$body])) { $d[] = '--font-ui:' . self::FONTS[$body][1]; }
+        if ($head !== 'faustina' && isset(self::FONTS[$head])) { $d[] = '--font-editorial:' . self::FONTS[$head][1]; }
+        if (in_array(self::get('ap_heading_weight'), ['600', '800'], true)) { $d[] = '--fw-headline:' . (int) self::get('ap_heading_weight'); }
         $wrap = (int) self::get('ap_wrap');
         if ($wrap !== 1200) { $d[] = '--wrap:' . $wrap . 'px'; }
         if (self::get('ap_side_w') === '336') { $d[] = '--side-w:336px'; }

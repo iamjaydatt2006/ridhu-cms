@@ -75,6 +75,8 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         <meta name="viewport" content="width=device-width, initial-scale=1"/>
         <meta name="robots" content="noindex, follow"/>
         <title><xsl:value-of select="$label"/> — <?= $site ?> XML sitemap</title>
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous"/>
+        <link rel="stylesheet" href="<?= $x(sitemap_font_href()) ?>"/>
         <style><?= sitemap_css() /* shared with /sitemap/ (includes/helpers.php) */ ?></style>
       </head>
       <body>

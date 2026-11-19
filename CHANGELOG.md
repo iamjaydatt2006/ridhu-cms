@@ -4,6 +4,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed (typography)
+
+- New website typography: Montserrat for the interface (logo 800, navigation 600, labels 700, metadata 400, buttons 600,
+  footer) and Faustina for editorial text (headlines 700, article body 400). Centralised as `--font-ui` / `--font-editorial`
+  with a role map in `site.css` §18; one Google Fonts request (variable fonts, only the weights used, `display=swap`) and
+  metric-matched local fallbacks (no layout shift when the fonts arrive). Appearance → Typography now chooses the font
+  of each role. Error pages and the sitemap pages follow; the admin and web stories keep Inter. See `docs/APPEARANCE.md`.
+
 ### Added (bulk actions)
 
 - Checkbox selection and a bulk toolbar on All News, Comments, Categories, Tags, People, Ads and Messages: select rows,

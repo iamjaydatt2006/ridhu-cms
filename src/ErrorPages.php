@@ -431,10 +431,16 @@ final class ErrorPages
         $icon  = icon($p['icon']);
         $h  = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
         $h .= '<meta name="robots" content="noindex, nofollow"><title>' . e($code . ' ' . $p['title'] . ' | ' . $site) . '</title>';
-        $h .= '<style>*{box-sizing:border-box}body{margin:0;font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff;color:#111;display:flex;min-height:100vh;min-height:100dvh;align-items:center;justify-content:center}'
+        try {
+            $fonts = Appearance::fontLink();                    // the site's interface + editorial fonts
+        } catch (\Throwable) {
+            $fonts = '';                                        // no database: system fonts
+        }
+        $h .= $fonts;
+        $h .= '<style>*{box-sizing:border-box}body{margin:0;font:16px/1.6 "Montserrat",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff;color:#111;display:flex;min-height:100vh;min-height:100dvh;align-items:center;justify-content:center}'
             . 'main{width:min(560px,100%);padding:40px 24px;text-align:center}.logo{display:block;margin:0 auto 32px;height:40px;width:auto;max-width:100%}.wm{display:block;margin:0 0 32px;font-size:24px;font-weight:800;color:#111;text-decoration:none;overflow-wrap:anywhere}'
             . '.ic{width:40px;height:40px;margin:0 auto 12px;color:#636363}.ic svg{width:100%;height:100%;fill:currentColor}'
-            . '.code{margin:0;font-size:72px;font-weight:800;line-height:1;letter-spacing:-.03em;color:#1a3e8c}h1{margin:12px 0 8px;font-size:24px;line-height:1.25}'
+            . '.code{margin:0;font-size:72px;font-weight:800;line-height:1;letter-spacing:-.03em;color:#1a3e8c}h1{margin:12px 0 8px;font-family:"Faustina",Georgia,"Times New Roman",serif;font-size:28px;font-weight:700;line-height:1.2}'
             . 'p.d{margin:0 auto 24px;max-width:44ch;color:#4d4d4d}.a{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}'
             . '.a a{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border:1px solid #111;font-weight:600;text-decoration:none;color:#111}'
             . '.a a.p{background:#111;color:#fff}.a a:hover{background:#1a3e8c;border-color:#1a3e8c;color:#fff}a:focus-visible{outline:2px solid #1a3e8c;outline-offset:2px}'

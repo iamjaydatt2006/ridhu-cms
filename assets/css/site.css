@@ -15,6 +15,7 @@
    §5  Forms & buttons           §13  Pages: static, author, team, stories
    §6  Icons & primitives        §14  Footer, drawer, bottom nav
    §7  Header & navigation       §15  Responsive · reduced motion · print
+                                 §18  Typography roles (editorial / interface)
 
    Breakpoints (CSS variables can't be used inside @media, keep in sync with
    assets/js/main.js): xl ≤1200 · lg ≤1024 · md ≤768 (phone/tablet-portrait;
@@ -43,9 +44,14 @@
   --bg: #ffffff;
   --link-visited: color-mix(in srgb, var(--brand) 62%, #4a1f7a);
 
-  /* --- type --- */
-  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans",
-          "Noto Sans Devanagari", "Helvetica Neue", Arial, sans-serif;
+  /* --- type ---
+     Two roles (§18 TYPOGRAPHY): the interface font for the logo, menus, labels, buttons, dates, forms and footer, and
+     the editorial font for headlines and article text. Admin → Appearance → Typography can choose other fonts; the
+     Google Fonts request is built by App\Appearance::fontLink(). Each stack starts with a metric-matched local
+     fallback (@font-face below) so text keeps its size and line breaks while the web font loads. */
+  --font-ui: "Montserrat", "Montserrat Fallback", "Noto Sans Devanagari", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-editorial: "Faustina", "Faustina Fallback", "Noto Serif Devanagari", Georgia, "Times New Roman", serif;
+  --font: var(--font-ui);
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
 
   /* text scale (rem = 16px) */
@@ -65,7 +71,8 @@
   --fs-h5: 1rem;                                               /* 16 */
   --fs-h6: 0.8125rem;                                          /* 13, caps */
 
-  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-bold: 700;
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-bold: 700; --fw-extrabold: 800;
+  --fw-headline: 700;  /* editorial headlines (Appearance → Headline weight) */
   --lh-tight: 1.2;   /* display, h1 */
   --lh-snug: 1.3;    /* headings, headlines */
   --lh-normal: 1.5;  /* UI text */
@@ -113,6 +120,17 @@
   --focus: 2px solid var(--brand);
   --dur: 0.12s;         /* colour transitions only */
 }
+
+/* Metric-matched local fallbacks (size and vertical metrics of Montserrat / Faustina applied to Arial / Times): while
+   the web fonts load, text already takes the same space, so headlines and menus do not reflow when they arrive. */
+@font-face { font-family: "Montserrat Fallback"; font-weight: 100 500; src: local("Arial"), local("ArialMT"), local("Helvetica"), local("Liberation Sans"), local("Arimo");
+  size-adjust: 112%; ascent-override: 86.4%; descent-override: 22.4%; line-gap-override: 0%; }
+@font-face { font-family: "Montserrat Fallback"; font-weight: 600 900; src: local("Arial Bold"), local("Arial-BoldMT"), local("Helvetica Bold"), local("Liberation Sans Bold"), local("Arimo Bold");
+  size-adjust: 109.2%; ascent-override: 88.6%; descent-override: 23%; line-gap-override: 0%; }
+@font-face { font-family: "Faustina Fallback"; font-weight: 100 500; src: local("Times New Roman"), local("TimesNewRomanPSMT"), local("Times"), local("Liberation Serif"), local("Tinos");
+  size-adjust: 101.4%; ascent-override: 102.9%; descent-override: 21.4%; line-gap-override: 0%; }
+@font-face { font-family: "Faustina Fallback"; font-weight: 600 900; src: local("Times New Roman Bold"), local("TimesNewRomanPS-BoldMT"), local("Times Bold"), local("Liberation Serif Bold"), local("Tinos Bold");
+  size-adjust: 100.3%; ascent-override: 104%; descent-override: 21.6%; line-gap-override: 0%; }
 
 /* ==========================================================================
    §2  BASE — document & text
@@ -392,7 +410,9 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 
 /* section eyebrow above a headline */
 .kicker, .dyn-tag {
-  /* 24 px tall tap target (WCAG 2.2 target size) without moving the text: padding offset by negative margin */
+  /* 24 px tall tap target (WCAG 2.2 target size) without moving the text: padding offset by negative margin; stacked
+     above the headline link that follows, so the overlap never covers the label's own target */
+  position: relative; z-index: 1;
   display: inline-block; margin: calc(-1 * var(--sp-2)) 0 calc(var(--sp-1) - var(--sp-2)); padding-block: var(--sp-2);
   font-size: var(--fs-2xs); font-weight: var(--fw-bold); line-height: var(--lh-tight); letter-spacing: var(--ls-caps); text-transform: uppercase;
   color: var(--brand);
@@ -1486,3 +1506,78 @@ html.sp-lock { overflow: hidden; }
     content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; min-width: 44px; transform: translateY(-50%);
   }
 }
+
+/* ==========================================================================
+   §18  TYPOGRAPHY ROLES — editorial (Faustina) and interface (Montserrat)
+   The two fonts are tokens (--font-editorial, --font-ui, §1). This section only says which role each element plays;
+   sizes stay with the components. Rule of thumb: anything a reader reads as journalism (headlines, standfirsts,
+   article text) is editorial; anything that operates or labels the site is interface. Icons are inline SVG and are
+   not affected. Hierarchy:
+     logo / wordmark ......... UI 800        section & widget headings .. UI 700
+     headlines (home, article) editorial 700  article body ................ editorial 400
+     navigation .............. UI 600        category labels ............. UI 700
+     metadata ................ UI 400        buttons ..................... UI 600        footer .. UI 400
+   ========================================================================== */
+
+/* sizes of the editorial scale: a serif reads smaller than a sans at the same size, so small headlines get a step up */
+:root {
+  --fs-ed-xs: 0.9375rem;                                       /* 15 · sidebar and compact list headlines */
+  --fs-ed-sm: 1.0625rem;                                       /* 17 · list headlines */
+  --fs-prose: clamp(1.125rem, 1.07rem + 0.25vw, 1.1875rem);   /* 18→19 article text */
+  --lh-headline: 1.2;
+  --ls-headline: -0.005em;
+}
+
+/* ---- editorial: headings and headline text ---- */
+h1, h2, h3, h4,
+.lead-title, .title-md, .title-sm, .story-row-title, .brief-title, .dyn-card-title, .ac-title, .adj-title, .ss-title,
+.vs-title, .wsx-title, .lb-up-title, .page-h1, .err-title,
+.sec-list a, .headline-list a, .grid3--text a, .timeline a, .rank-list a, .dyn-rank a, .dyn-list a, .side-latest a,
+.lb-related a, .err-list a, .bv-br-set a, .bv-br-plain {
+  font-family: var(--font-editorial);
+  font-optical-sizing: auto;
+  letter-spacing: var(--ls-headline);
+}
+h1, h2, h3, .lead-title, .title-md, .story-row-title, .dyn-card-title, .ac-title, .page-h1, .err-title { font-weight: var(--fw-headline); }
+h1, .lead-title, .page-h1 { line-height: var(--lh-headline); }
+h4, .title-sm, .brief-title, .adj-title, .ss-title, .vs-title, .wsx-title, .lb-up-title,
+.sec-list a, .headline-list a, .grid3--text a, .timeline a, .rank-list a, .dyn-rank a, .dyn-list a, .side-latest a, .lb-related a, .err-list a { font-weight: var(--fw-bold); }
+.title-sm, .brief-title, .sec-list a, .headline-list a, .grid3--text a { font-size: var(--fs-ed-sm); }
+.ss-title, .side-latest a, .vs-title, .timeline a, .rank-list a, .dyn-rank a, .dyn-list a, .adj-title, .err-list a { font-size: var(--fs-ed-xs); }
+.bv-br-set a, .bv-br-plain { font-size: var(--fs-base); font-weight: var(--fw-semibold); }   /* breaking / latest ticker */
+/* headlines wrap on whole words and avoid single-word last lines; never clipped */
+:is(h1, h2, h3, .lead-title, .title-md, .story-row-title, .dyn-card-title, .ac-title) { text-wrap: balance; overflow-wrap: break-word; hyphens: manual; }
+:is(.title-sm, .brief-title, .ss-title, .adj-title, .sec-list a, .headline-list a) { text-wrap: pretty; overflow-wrap: break-word; }
+
+/* ---- editorial: reading text ---- */
+.prose, .dyn-article-body, .page-body, .dek, .lead-dek, .ac-dek, .dyn-article .lede {
+  font-family: var(--font-editorial);
+  font-weight: var(--fw-regular);
+}
+.dek { font-size: var(--fs-base); }
+:is(.prose, .dyn-article-body, .page-body) { line-height: 1.68; }
+:is(.prose, .dyn-article-body, .page-body) :is(strong, b) { font-weight: var(--fw-bold); }
+:is(.prose, .dyn-article-body, .page-body) :is(h2, h3, h4) { font-family: var(--font-editorial); font-weight: var(--fw-headline); line-height: var(--lh-snug); }
+:is(.prose, .dyn-article-body, .page-body) :is(h5, h6),
+:is(.prose, .dyn-article-body, .page-body) :is(figcaption, table, caption, .raw-html-embed, cite, code, pre, kbd, button, input, select, textarea, .btn) { font-family: var(--font-ui); }
+:is(.prose, .dyn-article-body, .page-body) blockquote { font-family: var(--font-editorial); font-style: italic; }
+
+/* ---- interface: headings that label the site, not stories ---- */
+h5, h6,
+.sec-title, .widget-title, .arc-sec-title, .arc-related-h, .comments-title, .cm-dlg-title, .cm-empty-t, .dyn-toc-title, .dyn-tags-lbl, .dyn-share-lbl,
+.team-head, .team-name, .author-articles-head, .mg-head, .err-h2, .lb-h, .cc-title, .tc-name, .ft-h, .ft-sub {
+  font-family: var(--font-ui);
+  letter-spacing: var(--ls-normal);
+}
+.sec-title, .widget-title, .arc-sec-title, .arc-related-h, .comments-title, .team-head, .author-articles-head, .ft-h, .err-h2, .lb-h { font-weight: var(--fw-bold); }
+
+/* ---- interface: brand, navigation, labels, metadata, controls, footer ---- */
+.wordmark, .brand-fallback { font-family: var(--font-ui); font-weight: var(--fw-extrabold); letter-spacing: -0.02em; }
+.tp-menu > li > a, .tp-more-btn, .tp-menu .drop a, .tp-more .drop li > a, .sub-nav-list a, .drawer a, .bottom-nav a { font-family: var(--font-ui); font-weight: var(--fw-semibold); }
+.tp-menu a.active, .tp-more.has-active > .tp-more-btn { font-weight: var(--fw-bold); }
+.kicker, .dyn-tag, .ss-cat, .vs-cat, .wsx-cat, .ac-kicker, .ac-cat, .lb-tag, .sub-nav-label, .bv-br-label { font-family: var(--font-ui); font-weight: var(--fw-bold); }
+.meta, .dyn-meta, .dyn-byline, .art-dates, .ac-meta, .side-latest time, .sec-list time, .timeline time, .lb-up-time, .dyn-breadcrumb, figcaption, .credit { font-family: var(--font-ui); font-weight: var(--fw-regular); }
+.btn, button, input, select, textarea, label, .field-label { font-family: var(--font-ui); }
+.btn, .btn-more, .sec-more, .author-more { font-weight: var(--fw-semibold); }
+.site-footer { font-family: var(--font-ui); font-weight: var(--fw-regular); }
+.util-bar, .tp-nav, .drawer, .bottom-nav, .pager, .dyn-pager, .arc-filters, .arc-search, .tg-az { font-family: var(--font-ui); }

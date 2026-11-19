@@ -81,16 +81,13 @@ $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 <link rel="apple-touch-icon" href="<?= e(brand_asset('brand_favicon', 'img/apple-touch-icon.png')) ?>">
 <link rel="manifest" href="<?= e(base_url('manifest.php')) ?>">
 
-<!-- Fonts -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&amp;display=swap" rel="stylesheet">
+<!-- Fonts: interface + editorial (Admin → Appearance → Typography), one request, before the stylesheet -->
+<?= App\Appearance::fontLink() ?>
 
 <!-- Styles -->
 <link rel="stylesheet" href="<?= asset('css/site.css') ?>?v=<?= $ver ?>">
 <!-- Admin Branding colour theme (Settings → Branding) — shared by site + admin -->
 <?= brand_theme_css() ?>
-<?= App\Appearance::fontLink() ?>
 <?= App\Appearance::css() ?>
 
 

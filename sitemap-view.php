@@ -100,6 +100,8 @@ header('Cache-Control: public, max-age=300');
 <title><?= e($title) ?> — <?= e($site) ?></title>
 <meta name="description" content="<?= e($isIndex ? 'Every sitemap of ' . Seo::siteName() . ' with its number of addresses and last update.' : 'Addresses listed in the ' . $title . ' of ' . Seo::siteName() . '.') ?>">
 <link rel="canonical" href="<?= e(Seo::origin() . '/sitemap/' . ($isIndex ? '' : '?file=' . rawurlencode($file))) ?>">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="<?= e(sitemap_font_href()) ?>">
 <style><?= sitemap_css() /* shared with the XSL stylesheet (includes/helpers.php) */ ?></style>
 </head>
 <body>

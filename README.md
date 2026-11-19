@@ -69,7 +69,7 @@ Ridhu CMS carries no website brand of its own. A fresh install is a neutral, emp
 | Front end | Plain HTML, CSS and JavaScript, with no framework and no bundler |
 | Editor | CKEditor 5 (vendored in `assets/vendor/ckeditor5`) |
 | Icons | Font Awesome Free 6.7.2, the one icon set for the whole CMS. Admin: self-hosted webfont in `assets/vendor/fontawesome`. Public site: the same glyphs inlined as SVG by `icon()` in `includes/helpers.php` (no font download) |
-| Fonts | Inter (Google Fonts) |
+| Fonts | Website: Montserrat (interface) and Faustina (headlines and article text), Google Fonts, configurable in Appearance; admin: Inter. Web stories keep Inter (designed text frames) |
 | PHP extensions | `pdo_mysql`, `mbstring`, `openssl` (web push signing), `dom`/`libxml` (HTML sanitiser) |
 
 There is no Composer or npm dependency to install.

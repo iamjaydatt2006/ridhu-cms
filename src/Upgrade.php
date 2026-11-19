@@ -23,6 +23,17 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('typography_v2') === null) {
+                // Montserrat (interface) + Faustina (editorial) replace Inter as the default pair; a site that kept the
+                // old default (Inter for both) moves to the new pair, any other font chosen in Appearance stays.
+                $b = (string) (Settings::raw('ap_font_body') ?? '');
+                $h = (string) (Settings::raw('ap_font_heading') ?? '');
+                if (in_array($b, ['', 'inter'], true) && in_array($h, ['', 'inter'], true)) {
+                    Settings::set('ap_font_body', 'montserrat');
+                    Settings::set('ap_font_heading', 'faustina');
+                }
+                Settings::set('typography_v2', date('c'));
+            }
             if (Settings::get('bulk_v1') === null) {
                 // Bulk actions: one job per bulk request, one item per selected record (UNIQUE: never processed twice)
                 Database::execute("CREATE TABLE IF NOT EXISTS bulk_jobs (

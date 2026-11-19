@@ -1531,12 +1531,18 @@ function review_buttons(int $id, string $field = 'action'): string
  * (/sitemap.xsl, applied to every sitemap file) and the HTML view (/sitemap/). Plain CSS without "<" or "&",
  * so it can sit inside the XSL document as is.
  */
+/** Stylesheet URL of the interface font for the sitemap pages (tables and labels only, so no editorial font). */
+function sitemap_font_href(): string
+{
+    return 'https://fonts.googleapis.com/css2?family=Montserrat:wght@400..700&display=swap';
+}
+
 function sitemap_css(): string
 {
     $c = (string) setting('brand_color', '');
     $c = preg_match('/^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/', $c) ? $c : '#1f4b99';
     return '*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}'
-        . 'body{margin:0;background:#fff;color:#1f1f1f;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif}'
+        . 'body{margin:0;background:#fff;color:#1f1f1f;font:15px/1.55 "Montserrat",system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif}'
         . 'a{color:' . $c . ';text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:1px}'
         . 'a:hover,a:focus-visible{text-decoration-thickness:2px}a:focus-visible{outline:2px solid ' . $c . ';outline-offset:2px}'
         . 'td a,dd a{text-decoration:none}td a:hover,td a:focus-visible,dd a:hover{text-decoration:underline}'
