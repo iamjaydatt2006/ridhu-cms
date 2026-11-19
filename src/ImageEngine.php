@@ -647,17 +647,10 @@ final class ImageEngine
             $l = new \Imagick();
             $l->readImage((['jpg' => 'jpeg', 'jpeg' => 'jpeg', 'png' => 'png', 'webp' => 'webp', 'gif' => 'gif'][$fmt] ?? 'png') . ':' . $wm['logo']);
             $l->setIteratorIndex(0);
-            $l->transformImageColorspace(\Imagick::COLORSPACE_SRGB);
             $l->resizeImage($wm['lw'], $wm['lh'], \Imagick::FILTER_LANCZOS, 1);
-            // opacity through the compose operator, not through channel arithmetic: alpha-channel constants and the
-            // meaning of "alpha set" differ between ImageMagick 6 and 7, compose "dissolve" behaves the same in both
-            if ((float) $wm['opacity'] >= 0.999) {
-                $im->compositeImage($l, \Imagick::COMPOSITE_OVER, $wm['lx'], $wm['ly']);
-            } else {
-                $im->setImageArtifact('compose:args', (string) (int) round((float) $wm['opacity'] * 100));
-                $im->compositeImage($l, \Imagick::COMPOSITE_DISSOLVE, $wm['lx'], $wm['ly']);
-                $im->deleteImageArtifact('compose:args');
-            }
+            $l->setImageAlphaChannel(\Imagick::ALPHACHANNEL_SET);
+            $l->evaluateImage(\Imagick::EVALUATE_MULTIPLY, $wm['opacity'], \Imagick::CHANNEL_ALPHA);
+            $im->compositeImage($l, \Imagick::COMPOSITE_OVER, $wm['lx'], $wm['ly']);
             $l->clear();
         }
         if ($wm['text'] !== '') {

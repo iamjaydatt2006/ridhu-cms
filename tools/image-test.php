@@ -254,7 +254,12 @@ $wmSaved = [];
 foreach ($wmKeys as $k) { $wmSaved[$k] = App\Settings::raw($k); }
 $wmSet = static function (array $v) use ($wmKeys): void { foreach ($wmKeys as $k) { App\Settings::set($k, (string) ($v[$k] ?? '')); } App\Settings::flush(); };
 /** RGB of pixel (x, y) of a PNG written by the test. */
-$rgbAt = static function (string $png, int $x, int $y): array { $g = @imagecreatefrompng($png); if (!$g) return [-1, -1, -1]; $c = imagecolorat($g, $x, $y); return [($c >> 16) & 255, ($c >> 8) & 255, $c & 255]; };
+$rgbAt = static function (string $png, int $x, int $y): array {
+    $g = @imagecreatefrompng($png);
+    if (!$g) return [-1, -1, -1];
+    $c = imagecolorsforindex($g, imagecolorat($g, $x, $y));   // also right for palette PNGs (ImageMagick 7 writes few-colour images as palette)
+    return [$c['red'], $c['green'], $c['blue']];
+};
 $diff = static fn (array $a, array $b): int => abs($a[0] - $b[0]) + abs($a[1] - $b[1]) + abs($a[2] - $b[2]);
 $use(['imagick']);
 $wmSet(['media_wm_enabled' => '0']);
@@ -276,9 +281,6 @@ foreach ([['imagick', ['gd', 'ffmpeg']], ['gd', ['imagick', 'ffmpeg']], ['ffmpeg
     $cx = $lay['lx'] + intdiv($lay['lw'], 2); $cy = $lay['ly'] + intdiv($lay['lh'], 2);
     $in = $r['ok'] ? $rgbAt($r['path'], $cx, $cy) : [-1, -1, -1];
     $far = $r['ok'] ? $diff($rgbAt($r['path'], 100, 100), $rgbAt($f("plain-$eng.png"), 100, 100)) : 999;
-    if ($eng === 'imagick' && !($in[0] > 200 && $in[1] < 60)) {                 // diagnostics for CI
-        echo '    imagick ' . \Imagick::getVersion()['versionString'] . ', logo colorspace ' . (new \Imagick(APP_ROOT . '/assets/' . $logoRel))->getImageColorspace() . ', output type ' . (new \Imagick($r['path']))->getImageType() . "\n";
-    }
     $t("11 logo watermark drawn by $eng in the chosen corner, rest of the image unchanged", $r['ok'] && !empty($r['watermarked']) && $in[0] > 200 && $in[1] < 60 && $far < 6,
         "logo box {$lay['lx']},{$lay['ly']} {$lay['lw']}×{$lay['lh']}; pixel there " . implode(',', $in) . "; elsewhere Δ$far");
 }
