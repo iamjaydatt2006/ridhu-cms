@@ -47,7 +47,7 @@ function pageChecks() {
   const mains = document.querySelectorAll('main, [role=main]');
   if (mains.length !== 1) out.push(`expected exactly one <main>, found ${mains.length}`);
   const h1 = [...document.querySelectorAll('h1')];
-  if (h1.length === 0 && !document.querySelector('.ws-player, .login-card')) out.push('no <h1>');
+  if (h1.length === 0 && !document.querySelector('.ws-player, .auth-card')) out.push('no <h1>');
   if (h1.length > 1) out.push(`${h1.length} <h1> elements: ${h1.map(h => h.textContent.trim().slice(0, 30)).join(' | ')}`);
   let prev = 0;
   for (const h of document.querySelectorAll('h1,h2,h3,h4,h5,h6')) {

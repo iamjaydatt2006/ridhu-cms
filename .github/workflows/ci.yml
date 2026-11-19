@@ -102,12 +102,10 @@ jobs:
           cp -r database/admin admin
           php -S 127.0.0.1:8099 router.php > /tmp/php.log 2>&1 &
           for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8099/install.php && break; sleep 1; done
-      - name: Install through the web installer, without demo content
+      - name: Install through the web installer, without demo content (every wizard step, validation, stages, lock)
         run: |
-          curl -sf -o /tmp/install.html --data-urlencode db_host=127.0.0.1 -d db_port=3306 -d db_name=ridhu_clean -d db_user=root -d db_pass=ci \
-            --data-urlencode 'site_name=Example Studio' --data-urlencode base_url=http://127.0.0.1:8099 --data-urlencode timezone=UTC \
-            -d admin_user=owner --data-urlencode admin_email=owner@example.com --data-urlencode 'admin_pass=Clean-Install-1!' http://127.0.0.1:8099/install.php
-          if grep -q 'class="err"' /tmp/install.html; then grep -o '<div class="err">[^<]*' /tmp/install.html; exit 1; fi
+          php tools/install-test.php http://127.0.0.1:8099 --root="$PWD" --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci \
+            --db-name=ridhu_clean --site-name='Example Studio' --admin=owner --admin-pass='Clean-Install-1!'
           test -f config/config.php
           test "$(mysql -h127.0.0.1 -uroot -pci ridhu_clean -Nse "SELECT setting_value FROM settings WHERE setting_key='install_profile'")" = clean
       - name: No trace of the demo identity on any public or admin page

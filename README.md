@@ -213,7 +213,7 @@ Manual upload:
 4. Make `storage/cache/` and `assets/uploads/` writable by the web server.
 5. Apache: the bundled `.htaccess` provides clean URLs, the canonical-host redirect, security headers and blocks for `src/`, `includes/`, `database/`, `config/`, `storage/`, `lib/` and `tools/`. For Nginx, use the rules in [INSTALL.md](INSTALL.md).
 6. Serve the site over HTTPS. Web push and secure session cookies require it, and HSTS is sent automatically on HTTPS.
-7. Remove `install.php` and `database/install.sql` once the site is installed.
+7. Run `https://your-domain/install.php` (see [INSTALL.md](INSTALL.md)), then delete `install.php`. Keep `database/install.sql`: web access to it is blocked and Backup & Restore uses it.
 
 ## Security
 

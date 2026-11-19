@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 require dirname(__DIR__) . '/includes/bootstrap.php';
+require_once APP_ROOT . '/includes/auth-ui.php';
 header('X-Robots-Tag: noindex, nofollow');
+header('Cache-Control: no-store');
 
 use App\Auth;
 
@@ -12,20 +14,40 @@ if (Auth::check()) {
     redirect(base_url('admin/index.php'));
 }
 
+/*
+ * Sign-in. One message for an unknown account and a wrong password (Auth::attempt takes as long for both), so the
+ * page never tells whether a username or e-mail address exists. Too many failures from one IP address get their own
+ * message: that says nothing about any account. An expired form token shows a message instead of a bare error page.
+ */
 $error = null;
+$fieldErr = ['identifier' => null, 'password' => null];
+$notice = isset($_GET['signed_out']) ? 'You have signed out.' : null;
+$identifier = '';
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    csrf_check();
-    $identifier = trim((string) ($_POST['identifier'] ?? ''));
+    $identifier = mb_substr(trim((string) ($_POST['identifier'] ?? '')), 0, 160);
     $password   = (string) ($_POST['password'] ?? '');
+    $notice = null;
 
-    if ($identifier === '' || $password === '') {
-        $error = 'Please enter your username/email and password.';
+    if (!csrf_verify($_POST['_csrf'] ?? null)) {
+        $error = 'The sign-in form expired. Please enter your details again.';
+    } elseif ($identifier === '' || $password === '') {
+        $fieldErr['identifier'] = $identifier === '' ? 'Enter your username or e-mail address.' : null;
+        $fieldErr['password'] = $password === '' ? 'Enter your password.' : null;
+        $error = 'Enter your username or e-mail address and your password.';
     } elseif (Auth::attempt($identifier, $password)) {
         redirect(base_url('admin/index.php'));
+    } elseif (Auth::throttled()) {
+        $m = Auth::retryMinutes();
+        $error = 'Too many unsuccessful sign-in attempts from your network. Wait ' . $m . ' minute' . ($m === 1 ? '' : 's') . ', then try again.';
     } else {
-        $error = 'Invalid credentials, or too many attempts. Please try again.';
+        $error = 'The username, e-mail address or password is incorrect.';
     }
 }
+
+$siteName = site_name();
+$help = trim((string) setting('contact_general_email', (string) setting('contact_email', '')));
+$faV = (string) @filemtime(APP_ROOT . '/assets/vendor/fontawesome/css/fontawesome.min.css');
+$v = static fn (string $f): string => (string) @filemtime(APP_ROOT . '/assets/' . $f);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -33,55 +55,68 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
-<title>Sign in | <?= e(site_name()) ?> · <?= e(cms_name()) ?></title>
+<meta name="referrer" content="same-origin">
+<title>Sign in | <?= e($siteName) ?></title>
 <?= App\SiteIcon::tags() ?>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
-<link rel="stylesheet" href="admin.css?v=<?= filemtime(__DIR__ . '/admin.css') ?>">
-<?= brand_theme_css() /* login page follows the same Branding colour theme */ ?>
+<?= App\Appearance::fontLink() ?>
+<link rel="stylesheet" href="<?= e(base_url('assets/css/site.css')) ?>?v=<?= $v('css/site.css') ?>">
+<?= brand_theme_css() /* Settings → Branding colours, as on the website */ ?>
+<?= App\Appearance::css() ?>
+<link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/fontawesome.min.css')) ?>?v=<?= $faV ?>">
+<link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/solid.min.css')) ?>?v=<?= $faV ?>">
+<link rel="stylesheet" href="<?= e(base_url('assets/css/auth.css')) ?>?v=<?= $v('css/auth.css') ?>">
 </head>
-<body>
-<a class="skip-link" href="#main-content">Skip to sign-in form</a>
-<main class="login-wrap" id="main-content"><div class="login-card">
-  <div class="login-brand"><?= site_logo_html('logo') ?></div>
-  <span class="badge"><?= e(cms_name()) ?></span>
-  <h1>Welcome back</h1>
-  <div class="sub">Sign in to manage <?= e(site_name()) ?></div>
+<body class="auth-body">
+<a class="skip-link" href="#signin">Skip to the sign-in form</a>
+<header class="auth-top">
+  <div class="auth-top-in">
+    <a class="auth-logo" href="<?= e(base_url('/')) ?>"><?= site_logo_html() ?></a>
+    <a class="auth-top-link" href="<?= e(base_url('/')) ?>"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span class="lg">Back to <?= e($siteName) ?></span><span class="sm">Website</span></a>
+  </div>
+</header>
 
-  <?php if ($error !== null): ?>
-  <div class="alert alert-danger"><?= e($error) ?></div>
-  <?php endif; ?>
+<main class="auth-main" id="main-content">
+  <div class="auth-card">
+    <span class="auth-eyebrow"><?= e(cms_name()) ?> · Admin</span>
+    <h1>Sign in</h1>
+    <p class="auth-lede">Sign in to manage <?= e($siteName) ?>.</p>
 
-  <form id="adminLoginForm" method="post" action="login.php" autocomplete="on">
-    <?= csrf_field() ?>
-    <div class="field"><label for="f-identifier">Username or Email</label><input id="f-identifier" class="inp" type="text" name="identifier" value="<?= e($_POST['identifier'] ?? '') ?>" placeholder="admin" required autofocus></div>
-    <div class="field"><label for="adminPw">Password</label>
-      <div class="pw-wrap">
-        <input class="inp" id="adminPw" type="password" name="password" placeholder="••••••••" autocomplete="current-password" required>
-        <button class="pw-eye" type="button" id="pwEye" aria-label="Show password" aria-pressed="false" title="Show password">
-          <i class="fa-solid fa-eye eye-on" aria-hidden="true"></i><i class="fa-solid fa-eye-slash eye-off" aria-hidden="true"></i>
-        </button>
+    <?php if ($notice !== null): ?>
+    <div class="notice notice--ok" role="status"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><p><?= e($notice) ?></p></div>
+    <?php endif; ?>
+    <?php if ($error !== null): ?>
+    <div class="notice notice--err" role="alert" id="signin-error"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><p><?= e($error) ?></p></div>
+    <?php endif; ?>
+
+    <form class="auth-form" id="signin" method="post" action="login.php" data-guard>
+      <?= csrf_field() ?>
+      <div class="field">
+        <label class="field-label" for="f-identifier">Username or e-mail address</label>
+        <input id="f-identifier" type="text" name="identifier" value="<?= e($identifier) ?>" maxlength="160"
+               autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required
+               data-msg-required="Enter your username or e-mail address."<?= auth_aria('f-identifier', $fieldErr['identifier']) ?><?= $identifier === '' ? ' autofocus' : '' ?>>
+        <?= auth_error('f-identifier', $fieldErr['identifier']) ?>
       </div>
-    </div>
-    <button class="btn" type="submit"><i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>Sign In</button>
-  </form>
-  <script>
-  (function () {
-    var i = document.getElementById('adminPw'), b = document.getElementById('pwEye');
-    if (!i || !b) return;
-    b.addEventListener('click', function () {
-      var show = i.type === 'password';
-      i.type = show ? 'text' : 'password';
-      b.classList.toggle('on', show);
-      b.setAttribute('aria-pressed', show ? 'true' : 'false');
-      var t = show ? 'Hide password' : 'Show password';
-      b.setAttribute('aria-label', t); b.title = t;
-      i.focus();
-    });
-  })();
-  </script>
-  <?php $loginHelp = trim((string) setting('contact_general_email', (string) setting('contact_email', ''))); ?>
-  <div class="alt">Forgot password? <?php if ($loginHelp !== ''): ?><a href="mailto:<?= e($loginHelp) ?>?subject=<?= rawurlencode('Admin password reset') ?>">Ask the administrator</a><?php else: ?>Ask the site administrator to reset it.<?php endif; ?></div>
-</div></main>
+      <div class="field">
+        <label class="field-label" for="f-password">Password</label>
+        <?= auth_password_input(['id' => 'f-password', 'name' => 'password', 'autocomplete' => 'current-password', 'error' => $fieldErr['password'],
+            'attrs' => 'data-msg-required="Enter your password."' . ($identifier !== '' ? ' autofocus' : '')]) ?>
+        <?= auth_error('f-password', $fieldErr['password']) ?>
+      </div>
+      <button class="btn btn-primary auth-submit" type="submit" data-busy-label="Signing in"><i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i><span>Sign in</span></button>
+    </form>
+
+    <p class="auth-alt">Forgot your password? An administrator can set a new one in Users<?php if ($help !== ''): ?>, or
+      <a href="mailto:<?= e($help) ?>?subject=<?= rawurlencode('Admin password reset: ' . $siteName) ?>">contact the site administrator</a><?php endif; ?>.</p>
+  </div>
+</main>
+
+<footer class="auth-foot">
+  <div class="auth-foot-in">
+    <span>&copy; <?= date('Y') ?> <?= e($siteName) ?></span>
+    <span>Powered by <?= e(cms_name()) ?></span>
+  </div>
+</footer>
+<script src="<?= e(base_url('assets/js/auth.js')) ?>?v=<?= $v('js/auth.js') ?>" defer></script>
 </body>
 </html>

@@ -112,10 +112,12 @@ is always saved in the run's backup folder first. Put permanent custom rules in 
 3. **DNS and SSL.** `www.theridhutimes.com` must resolve to the server and have a valid certificate (cPanel »
    SSL/TLS Status » Run AutoSSL). With Cloudflare, use SSL/TLS mode **Full (strict)**; **Flexible** also works
    with these rules, but encrypts only the visitor-to-Cloudflare half.
-4. **Install.** Open https://www.theridhutimes.com/install.php, enter the database name, user and password from
-   step 1 and create the administrator account. The installer writes `config/config.php` and
-   `config/install.lock`; from then on the installer is closed.
-5. **Delete `install.php`** in cPanel » File Manager (`public_html/install.php`). Deployments will not put it back.
+4. **Install.** Open https://www.theridhutimes.com/install.php and follow the seven steps (see INSTALL.md §2):
+   requirements, the database details from step 1 (use *Test connection*), website, administrator, options, the
+   installation stages and the summary. The installer writes `config/config.php` and `config/install.lock`; from
+   then on it is closed.
+5. **Delete `install.php`**: use the button on the installer's last page, or cPanel » File Manager
+   (`public_html/install.php`). Deployments will not put it back.
    `database/install.sql` can stay: web access to `database/` is denied, and the Backup & Restore tool reads it to
    recognise the CMS tables. Deleting it is safe for the website, but then keep backups complete by leaving it.
 6. **Cron job.** cPanel » Cron Jobs, every minute (publishes scheduled stories on time):

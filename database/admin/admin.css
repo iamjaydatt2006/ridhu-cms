@@ -575,24 +575,23 @@ html.ed-lock,html.ed-lock body{overflow:hidden}
 /* ==========================================================================
    §6 FEATURE PAGES
    ========================================================================== */
-/* ---- login ---- */
-.login-wrap{display:grid;place-items:center;min-height:100vh;min-height:100dvh;padding:var(--sp-6);background:var(--white)}
-.login-card{width:100%;max-width:380px;padding:var(--sp-7) var(--sp-6);background:var(--white);border:1px solid var(--line)}
-.login-card .logo{width:auto;max-width:100%;height:auto;max-height:48px}
-.login-brand{margin:0 0 var(--sp-4)}
-.login-brand .wordmark{font-size:var(--fs-h3);font-weight:var(--fw-b);color:var(--ink);overflow-wrap:anywhere}
-.cms-foot{margin-top:auto;padding-top:var(--sp-6);border-top:1px solid var(--line);font-size:var(--fs-xs);color:var(--muted)}
-.login-card .badge{margin-bottom:var(--sp-4);font-size:var(--fs-2xs);letter-spacing:.08em;color:var(--muted);border:0;padding:0}
-.login-card h1{font-size:var(--fs-h3);margin-bottom:var(--sp-1)}
-.login-card .sub{margin-bottom:var(--sp-6);font-size:var(--fs-md);color:var(--soft)}
-.login-card .alert,.login-card .field{margin-bottom:var(--sp-4)}
-.login-card .field + .field{margin-top:0}
-.login-card .btn{width:100%;height:40px;margin-top:var(--sp-2)}
-.login-card .alt{margin-top:var(--sp-4);font-size:var(--fs-sm);color:var(--muted)}
-.login-card .alt a{color:var(--brand);font-weight:var(--fw-m)}
-.login-card input:not([type=checkbox]){width:100%;height:var(--ctl);padding:0 var(--sp-3);background:var(--white);border:1px solid var(--control-border);border-radius:0;font-size:var(--fs-md);outline:none}
-.login-card input:focus{border-color:var(--brand);outline:2px solid var(--focus)}
-.login-card label{display:block;margin-bottom:var(--sp-1);font-size:var(--fs-sm);font-weight:var(--fw-m)}
+/* ---- new password: strength meter + rule checklist (Change password, Users); the sign-in page and the installer
+   use assets/css/auth.css. Rules: src/PasswordPolicy.php, behaviour: assets/js/auth.js ---- */
+.pw-meter{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--sp-1);margin-top:var(--sp-2)}
+.pw-meter span{height:4px;background:var(--line)}
+.pw-meter[data-score="1"] span:nth-child(-n+1){background:var(--danger)}
+.pw-meter[data-score="2"] span:nth-child(-n+2){background:var(--warning)}
+.pw-meter[data-score="3"] span:nth-child(-n+3),.pw-meter[data-score="4"] span{background:var(--success)}
+.pw-meter-label{min-height:1em;font-size:var(--fs-xs);font-weight:var(--fw-sb);color:var(--muted)}
+.pw-rules{display:grid;gap:var(--sp-1);margin:var(--sp-1) 0 0;padding:0;list-style:none;font-size:var(--fs-xs);color:var(--muted)}
+.pw-rules li{display:flex;gap:var(--sp-2)}
+.pw-rules li::before{content:"\f111";flex:none;width:1em;font:400 .85em/1.6 "Font Awesome 6 Free";color:var(--line-2)}
+.pw-rules li.ok{color:var(--ink)}
+.pw-rules li.ok::before{content:"\f00c";font-weight:900;color:var(--success)}
+.pw-form{display:grid;gap:var(--sp-4);max-width:480px}
+.pw-form .field-error{font-size:var(--fs-xs);font-weight:var(--fw-m);color:var(--danger)}
+.pw-form .field-error:empty,.caps-hint[hidden]{display:none}
+.caps-hint{font-size:var(--fs-xs);font-weight:var(--fw-m);color:var(--warning)}
 
 /* ---- dashboard ---- */
 .pro-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--sp-6)}
@@ -922,7 +921,6 @@ html[data-width="fixed"]{--content-max:1280px}
   .stat,.kpi{padding:var(--sp-3)}
   .stat .num,.kpi .kn{font-size:var(--fs-h3)}
   .hbar{grid-template-columns:84px minmax(0,1fr) 32px}
-  .login-card{padding:var(--sp-6) var(--sp-4)}
   .filters > :not(.sr-only),.filters .sel,.filters .inp,.filters select,.filters input{width:100%;min-width:0}
   .slide-row{flex-wrap:wrap}
   .form-actions .btn{flex:1 1 auto}
@@ -1554,7 +1552,7 @@ a.db-stat:hover{background:var(--fill)}
   .pw-eye{width:42px;height:42px}
   .ml-pick{display:inline-flex;align-items:center;min-height:44px}
   .ck.ck-toolbar .ck.ck-button{min-width:44px;min-height:44px}
-  .tabs > *,.inbox-tabs button,.login-card .btn,.pg-size select{height:44px}
+  .tabs > *,.inbox-tabs button,.pg-size select{height:44px}
   .skip-link,.set-grid > label.set-full{min-height:44px}
   .chip{min-height:44px}
   /* the remove "x" keeps the chip compact but gets a 44 px hit area */

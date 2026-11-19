@@ -4,6 +4,26 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed (sign-in and installer)
+
+- Sign-in page redesigned with the website's design system (site.css tokens and components, Branding colours,
+  interface and editorial fonts): logo, link back to the website, labelled fields with inline errors, show / hide
+  password, Caps Lock hint, client-side checks, a loading button that blocks double submission, "signed out" notice,
+  a separate message for too many attempts (with the wait time) and a friendly message for an expired form. The
+  Font Awesome icons now load on this page (the eye icon was missing).
+- Unknown accounts take as long to reject as wrong passwords (dummy bcrypt check); one message for both.
+- Change password is its own form in My Profile: current password required (same per-IP throttle as sign-in),
+  new password twice, strength meter and rule list; the session id is renewed.
+- One password policy (`App\PasswordPolicy`) for the installer, Change password and Users: 10+ characters, three
+  character types or a 16+ character passphrase, not common, not containing the username or e-mail name.
+- `install.php` is a seven-step wizard (requirements with fixes, database with Test connection and cPanel prefix
+  help, website, administrator, options and review, real installation stages, completion with security checks).
+  Logic moved to `src/Installer.php`. CSRF on every form, separate SameSite=Strict installer session, no password
+  ever written back into a page, database errors without driver text, no database created unless asked, existing
+  CMS tables replaced only after typing the database name, `config/config.php` written atomically with mode 0640
+  and never over an existing file, a stage lock against parallel runs, a CSP that allows no inline script.
+- New `tools/install-test.php` (53 checks) drives the wizard end to end; CI uses it.
+
 ### Added (deployment)
 
 - cPanel Git Version Control deployment: `.cpanel.yml` runs `tools/deploy/cpanel-deploy.sh`, which copies only

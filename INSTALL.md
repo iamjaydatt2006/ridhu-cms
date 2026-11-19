@@ -16,10 +16,29 @@ website: the name, logo, colours and contact details of your site are set in *Ad
 
 ## 2. Install (recommended: the web installer)
 
-Upload the files, create an empty database, open `https://your-domain/install.php` and fill in the form
-(database, website name and URL, timezone, admin account). Leave **Install demo content** unticked for an
-empty website; tick it to load the sample news site “Blue Tick News” (stories, categories, ads and its
-branding) for evaluation. The installer writes `config/config.php` and locks itself.
+Upload the files (or deploy them, see [DEPLOYMENT.md](DEPLOYMENT.md)), create a database and a database user
+(cPanel » MySQL Databases; add the user to the database with All Privileges), then open
+`https://your-domain/install.php`. The wizard has seven steps:
+
+1. **Requirements**: PHP version, extensions, folder permissions, each marked Passed, Warning or Failed with how to
+   fix it, and a *Check again* button. Failed items block the next step.
+2. **Database**: host, port, name, user, password and *Test connection*. The installer never creates a database
+   unless you tick *Create the database if it does not exist*. If the database already holds Ridhu CMS tables,
+   you must tick a confirmation and type the database name before they are replaced.
+3. **Website**: name, address (URL), timezone and content language.
+4. **Administrator**: username, e-mail and a password that meets the rules shown (at least 10 characters, three of
+   lower case / upper case / numbers / symbols or a 16+ character passphrase, not common, not containing the
+   username or e-mail name), typed twice.
+5. **Options and review**: *Install demo content* is off; turning it on (the sample news site “Blue Tick News” with
+   its branding, categories, pages, ads and author desks) needs a second confirmation. All details are listed.
+6. **Install**: six server stages run one by one, each showing the server's result: validating, connecting,
+   importing the schema, creating the administrator, saving `config/config.php` (mode 0640, never over an existing
+   file) and writing `config/install.lock`. A failed stage can be retried; finished stages are not repeated.
+7. **Done**: the site address, an *Admin sign-in* button, security checks and a button to delete `install.php`.
+
+The installer closes for good once `config/config.php`, `config/config.local.php` or `config/install.lock` exists.
+Keep `database/install.sql` (web access is blocked; Backup & Restore uses it to recognise the CMS tables).
+`php tools/install-test.php` tests the whole wizard against a fresh copy of the site (CI runs it).
 
 ## 3. Manual install
 

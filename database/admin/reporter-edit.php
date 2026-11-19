@@ -52,8 +52,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!filter_var($form['email'], FILTER_VALIDATE_EMAIL))            { $errors[] = 'A valid email is required.'; }
     if ($form['username'] === '')                                      { $errors[] = 'Username is required.'; }
     if (!in_array($form['role'], ['admin', 'editor', 'reporter', 'author'], true)) { $errors[] = 'Invalid role.'; }
-    if ($form['id'] === 0 && strlen($form['password']) < 8)            { $errors[] = 'Password must be at least 8 characters.'; }
-    if ($form['id'] > 0 && $form['password'] !== '' && strlen($form['password']) < 8) { $errors[] = 'Password must be at least 8 characters.'; }
+    if ($form['id'] === 0 && $form['password'] === '')                 { $errors[] = 'Choose a password for the new account.'; }
+    if ($form['password'] !== '') {                                     // the same rules as the installer and Change password
+        array_push($errors, ...App\PasswordPolicy::problems($form['password'], ['username' => $form['username'], 'email' => $form['email']]));
+    }
     if ($errors === [] && Users::loginTaken($form['email'], $form['username'], $form['id'])) { $errors[] = 'That email or username is already in use.'; }
 
     if ($errors === []) {
@@ -110,7 +112,7 @@ require __DIR__ . '/includes/head.php';
         </select></label>
       </div>
 
-      <label class="f-label">Password<input type="password" name="password" placeholder="<?= $form['id'] ? 'leave blank to keep current' : 'min 8 characters' ?>" autocomplete="new-password"></label>
+      <label class="f-label">Password<input type="password" name="password" placeholder="<?= $form['id'] ? 'leave blank to keep current' : 'at least ' . App\PasswordPolicy::MIN_LENGTH . ' characters' ?>" autocomplete="new-password"></label>
 
       <hr style="border:none;border-top:1px solid var(--line);margin:4px 0">
       <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.6px;color:var(--text-mute,var(--muted));font-weight:700">Public author profile</div>

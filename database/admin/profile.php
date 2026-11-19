@@ -28,7 +28,45 @@ $form = [
     'social_youtube'   => (string) ($me['social_youtube'] ?? ''),
 ];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+/*
+ * Change password: its own form. The current password is required (a session left open on a shared computer is not
+ * enough), checked with the sign-in throttle; the new one must pass App\PasswordPolicy and be typed twice. On success
+ * the session id is renewed and the user stays signed in.
+ */
+$pwErr = ['current' => null, 'new' => null, 'confirm' => null];
+$pwError = null;
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'password') {
+    csrf_check();
+    $cur = (string) ($_POST['current_password'] ?? '');
+    $new = (string) ($_POST['new_password'] ?? '');
+    $rep = (string) ($_POST['confirm_password'] ?? '');
+    $ctx = ['username' => (string) $me['username'], 'email' => (string) $me['email']];
+    if ($cur === '') {
+        $pwErr['current'] = 'Enter your current password.';
+    } elseif (Auth::throttled()) {
+        $m = Auth::retryMinutes();
+        $pwErr['current'] = 'Too many incorrect attempts. Wait ' . $m . ' minute' . ($m === 1 ? '' : 's') . ', then try again.';
+    } elseif (!Auth::verifyCurrentPassword($cur)) {
+        $pwErr['current'] = 'Your current password is incorrect.';
+    }
+    if ($new === '') {
+        $pwErr['new'] = 'Choose a new password.';
+    } elseif (($p = App\PasswordPolicy::problems($new, $ctx)) !== []) {
+        $pwErr['new'] = implode(' ', $p);
+    } elseif ($pwErr['current'] === null && hash_equals($cur, $new)) {
+        $pwErr['new'] = 'Choose a password different from the current one.';
+    }
+    if ($pwErr['new'] === null && !hash_equals($new, $rep)) {
+        $pwErr['confirm'] = 'The two passwords do not match.';
+    }
+    if (array_filter($pwErr) === []) {
+        Users::setPassword((int) $me['id'], $new);
+        Auth::refreshSession();
+        $_SESSION['_pw_flash'] = 'Your password has been changed.';
+        redirect(base_url('admin/profile.php#password'));
+    }
+    $pwError = 'Your password was not changed. Check the fields below.';
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $form = [
         'name'           => trim((string) ($_POST['name'] ?? '')),
@@ -43,10 +81,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'social_instagram' => safe_http_url((string) ($_POST['social_instagram'] ?? '')),
         'social_youtube'   => safe_http_url((string) ($_POST['social_youtube'] ?? '')),
     ];
-    $pw = (string) ($_POST['password'] ?? '');
 
     if ($form['name'] === '')                 { $errors[] = 'Name is required.'; }
-    if ($pw !== '' && strlen($pw) < 8)        { $errors[] = 'Password must be at least 8 characters.'; }
 
     if ($errors === []) {
         // Preserve account fields the user may NOT change about themselves.
@@ -64,9 +100,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'expertise'      => $form['expertise'], 'website' => $form['website'], 'social_linkedin' => $form['social_linkedin'],
             'social_instagram' => $form['social_instagram'], 'social_youtube' => $form['social_youtube'],
         ];
-        if ($pw !== '') {
-            $upd['password'] = $pw;
-        }
         Users::update((int) $me['id'], $upd);
         $_SESSION['_admin_flash'] = 'Profile updated.';
         redirect(base_url('admin/profile.php'));
@@ -74,7 +107,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $flash = $_SESSION['_admin_flash'] ?? null;
-unset($_SESSION['_admin_flash']);
+$pwFlash = $_SESSION['_pw_flash'] ?? null;
+unset($_SESSION['_admin_flash'], $_SESSION['_pw_flash']);
 
 $adminTitle  = 'My Profile';
 $adminActive = 'profile';
@@ -126,10 +160,43 @@ require __DIR__ . '/includes/head.php';
         <label class="f-label">YouTube URL<input name="social_youtube" type="url" value="<?= e($form['social_youtube']) ?>" placeholder="https://youtube.com/@…"></label>
       </div>
 
-      <label class="f-label">New password<input type="password" name="password" placeholder="leave blank to keep current" autocomplete="new-password"></label>
-
       <div><button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save Profile</button></div>
     </form>
   </div>
 </div>
+<?php require_once APP_ROOT . '/includes/auth-ui.php'; ?>
+<div class="panel" id="password">
+  <div class="panel-head"><h2 class="panel-title">Change password</h2></div>
+  <div class="panel-body pad">
+    <?php if ($pwFlash !== null): ?><div class="alert alert-success" role="status"><?= e((string) $pwFlash) ?></div><?php endif; ?>
+    <?php if ($pwError !== null): ?><div class="alert alert-danger" role="alert"><?= e($pwError) ?></div><?php endif; ?>
+    <p style="font-size:var(--fs-sm);color:var(--muted);margin:0 0 var(--sp-4)">Enter your current password, then the new one twice. You stay signed in on this device.</p>
+    <form class="pw-form" method="post" action="profile.php#password" data-guard>
+      <?= csrf_field() ?>
+      <input type="hidden" name="action" value="password">
+      <input type="text" name="username" value="<?= e($me['username']) ?>" autocomplete="username" hidden>
+      <div class="field">
+        <label class="f-label" for="pw-current">Current password</label>
+        <input id="pw-current" type="password" name="current_password" autocomplete="current-password" required data-msg-required="Enter your current password."<?= auth_aria('pw-current', $pwErr['current']) ?>>
+        <p class="caps-hint" data-caps-for="pw-current" hidden>Caps Lock is on</p>
+        <?= auth_error('pw-current', $pwErr['current']) ?>
+      </div>
+      <div class="field">
+        <label class="f-label" for="pw-new">New password</label>
+        <input id="pw-new" type="password" name="new_password" autocomplete="new-password" required data-pw-meter data-user-value="<?= e($me['username']) ?>" data-email-value="<?= e($me['email']) ?>"
+               maxlength="200" data-msg-required="Choose a new password."<?= auth_aria('pw-new', $pwErr['new'], 'pw-new-rules') ?>>
+        <p class="caps-hint" data-caps-for="pw-new" hidden>Caps Lock is on</p>
+        <?= auth_password_rules('pw-new', App\PasswordPolicy::requirements()) ?>
+        <?= auth_error('pw-new', $pwErr['new']) ?>
+      </div>
+      <div class="field">
+        <label class="f-label" for="pw-confirm">Confirm new password</label>
+        <input id="pw-confirm" type="password" name="confirm_password" autocomplete="new-password" required data-match="pw-new" maxlength="200" data-msg-required="Type the new password again."<?= auth_aria('pw-confirm', $pwErr['confirm']) ?>>
+        <?= auth_error('pw-confirm', $pwErr['confirm']) ?>
+      </div>
+      <div><button class="btn" type="submit" data-busy-label="Changing password"><i class="fa-solid fa-key" aria-hidden="true"></i>Change password</button></div>
+    </form>
+  </div>
+</div>
+<script src="<?= e(base_url('assets/js/auth.js')) ?>?v=<?= (int) @filemtime(APP_ROOT . '/assets/js/auth.js') ?>" defer></script>
 <?php require __DIR__ . '/includes/foot.php';

@@ -127,6 +127,12 @@ final class Users
         return (int) Database::pdo()->lastInsertId();
     }
 
+    /** Store a new password (bcrypt). The caller checks it against App\PasswordPolicy first. */
+    public static function setPassword(int $id, string $password): void
+    {
+        Database::execute('UPDATE users SET password_hash = :h WHERE id = :id', [':h' => password_hash($password, PASSWORD_BCRYPT), ':id' => $id]);
+    }
+
     public static function update(int $id, array $d): void
     {
         SitemapStore::dirty(['author']);   // sitemaps and feeds follow content changes

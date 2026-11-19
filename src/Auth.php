@@ -9,13 +9,17 @@ namespace App;
  *
  * - Passwords verified with password_verify() against bcrypt hashes.
  * - Session ID regenerated on login (prevents fixation).
- * - Simple per-session throttling slows brute-force attempts.
+ * - Per-IP throttling (login_attempts) slows brute-force attempts.
+ * - Unknown accounts take as long to reject as wrong passwords (a dummy bcrypt check), so response times do not
+ *   reveal which usernames or e-mail addresses exist; callers show one message for both.
  */
 final class Auth
 {
     private const SESSION_KEY = 'auth_user_id';
     private const MAX_ATTEMPTS = 6;
     private const LOCK_SECONDS = 300;
+    /** bcrypt hash of a random value nobody knows: verified against when the account does not exist. */
+    private const DUMMY_HASH = '$2y$10$aTJWJc68P374sn9bt/3HYORic6/toShHXD/uaFcsTajdnyKgxXRE6';
 
     /** @var array<string,mixed>|null */
     private static ?array $cachedUser = null;
@@ -34,7 +38,8 @@ final class Auth
             [':u' => $identifier, ':e' => $identifier]
         );
 
-        if ($user === null || !password_verify($password, (string) $user['password_hash'])) {
+        $valid = password_verify($password, $user !== null ? (string) $user['password_hash'] : self::DUMMY_HASH);
+        if ($user === null || !$valid) {
             self::recordFailure($identifier);
             return false;
         }
@@ -52,6 +57,54 @@ final class Auth
         Database::execute('UPDATE users SET last_login = NOW() WHERE id = :id', [':id' => $user['id']]);
 
         return true;
+    }
+
+    /** Too many failed sign-ins from this IP address (the sign-in page says so instead of "incorrect password"). */
+    public static function throttled(): bool
+    {
+        try {
+            return self::isLockedOut();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /** Minutes until this IP address may try again (at least 1 while throttled). */
+    public static function retryMinutes(): int
+    {
+        $oldest = (string) Database::scalar(
+            'SELECT MIN(created_at) FROM (SELECT created_at FROM login_attempts WHERE ip = :ip AND created_at > :since ORDER BY created_at DESC LIMIT ' . self::MAX_ATTEMPTS . ') t',
+            [':ip' => self::clientIp(), ':since' => date('Y-m-d H:i:s', time() - self::LOCK_SECONDS)]
+        );
+        $left = $oldest !== '' ? self::LOCK_SECONDS - (time() - (int) strtotime($oldest)) : self::LOCK_SECONDS;
+        return max(1, (int) ceil($left / 60));
+    }
+
+    /**
+     * Re-check the signed-in user's password (Change password). Uses the same per-IP throttle as sign-in, so the
+     * form can not be used to guess the password of an unattended session.
+     */
+    public static function verifyCurrentPassword(string $password): bool
+    {
+        $id = self::id();
+        if ($id === null || self::isLockedOut()) {
+            return false;
+        }
+        $hash = (string) Database::scalar("SELECT password_hash FROM users WHERE id = :id AND status = 'active'", [':id' => $id]);
+        if (password_verify($password, $hash !== '' ? $hash : self::DUMMY_HASH) && $hash !== '') {
+            return true;
+        }
+        self::recordFailure('password-change:' . $id);
+        return false;
+    }
+
+    /** After a password change: a new session id, the user stays signed in. */
+    public static function refreshSession(): void
+    {
+        self::$cachedUser = null;
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
     }
 
     public static function check(): bool
