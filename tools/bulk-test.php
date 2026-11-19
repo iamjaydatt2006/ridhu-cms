@@ -131,7 +131,8 @@ $test('Article status actions', static function () use ($check, $as, $admin, $mk
     $s = $run($r, 'publish', [], ['ids' => array_merge($d, [$p])]);
     $check($s['succeeded'] === 3 && $s['skipped'] === 1 && $col($d[0], 'status') === 'published' && $col($d[0], 'published_at') !== null, "publish: 3 published, the already published one skipped ({$s['succeeded']}/{$s['skipped']})");
     $check(str_contains($items($s, 'skipped')[0]['message'] ?? '', 'does not apply'), 'skip reason: ' . ($items($s, 'skipped')[0]['message'] ?? ''));
-    $check((int) Database::scalar("SELECT COUNT(*) FROM articles WHERE id IN (" . implode(',', $d) . ") AND push_sent_at IS NOT NULL") === 0, 'no push notification is sent for bulk publishing');
+    $pushCol = (int) Database::scalar("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'articles' AND column_name = 'push_sent_at'") > 0;   // created on first push use
+    $check(!$pushCol || (int) Database::scalar("SELECT COUNT(*) FROM articles WHERE id IN (" . implode(',', $d) . ") AND push_sent_at IS NOT NULL") === 0, 'no push notification is sent for bulk publishing');
     $check((int) Database::scalar("SELECT COUNT(*) FROM article_events WHERE action = 'publish' AND article_id IN (" . implode(',', $d) . ")") === 3, 'each change is in the story history (article_events), once');
     $s = $run($r, 'unpublish', [], ['ids' => $d]);
     $check($s['succeeded'] === 3 && $col($d[1], 'status') === 'draft', 'unpublish → draft');
