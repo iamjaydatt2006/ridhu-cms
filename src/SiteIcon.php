@@ -354,8 +354,9 @@ final class SiteIcon
         }
         $im->resizeImage($b['dw'], $b['dh'], \Imagick::FILTER_LANCZOS, 1);
         $canvas = new \Imagick();
+        // an opaque colour stays opaque: "activating" the alpha channel of a solid canvas makes it transparent in
+        // ImageMagick 7, so only the transparent canvas gets one (it has it from the transparent fill already)
         $canvas->newImage($size, $size, new \ImagickPixel($bg === '' ? 'transparent' : $bg), 'png');
-        $canvas->setImageAlphaChannel(\Imagick::ALPHACHANNEL_ACTIVATE);
         $canvas->compositeImage($im, \Imagick::COMPOSITE_OVER, $b['dx'], $b['dy']);
         $canvas->setImageFormat('png32');                       // never a palette PNG
         $canvas->stripImage();
