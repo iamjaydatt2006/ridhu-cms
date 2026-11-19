@@ -1,0 +1,259 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+/**
+ * Renders a web story as a valid AMP document: <amp-story> with <amp-story-page> pages, built from
+ * the stored pages only (no scripts of its own, no inline styles, one <style amp-custom>).
+ *
+ * The result is checked with the official AMP validator (tools/amp/validate.mjs); see docs/WEB-STORIES.md.
+ */
+final class StoryAmp
+{
+    private const BOILERPLATE = '<style amp-boilerplate>body{-webkit-animation:-amp-start 8s steps(1,end) 0s 1 normal both;-moz-animation:-amp-start 8s steps(1,end) 0s 1 normal both;-ms-animation:-amp-start 8s steps(1,end) 0s 1 normal both;animation:-amp-start 8s steps(1,end) 0s 1 normal both}@-webkit-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-moz-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-ms-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@-o-keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}@keyframes -amp-start{from{visibility:hidden}to{visibility:visible}}</style><noscript><style amp-boilerplate>body{-webkit-animation:none;-moz-animation:none;-ms-animation:none;animation:none}</style></noscript>';
+
+    /** The publisher logo (square) used when the story has none of its own. */
+    public static function logo(array $s): string
+    {
+        $own = trim((string) ($s['publisher_logo'] ?? ''));
+        if ($own !== '') {
+            return WebStories::url($own);
+        }
+        $site = trim((string) (Settings::raw('stories_logo') ?? ''));
+        if ($site !== '') {
+            return WebStories::url($site);
+        }
+        return WebStories::url(brand_asset('brand_favicon', 'img/favicon-192.png'));
+    }
+
+    /** @return array{portrait:string,square:string,landscape:string} absolute URLs ('' when not set) */
+    public static function posters(array $s): array
+    {
+        $portrait = trim((string) ($s['poster_portrait'] ?? ''));
+        if ($portrait === '') {
+            $portrait = WebStories::cardImage($s);
+        }
+        return [
+            'portrait'  => WebStories::url($portrait),
+            'square'    => WebStories::url((string) ($s['poster_square'] ?? '')),
+            'landscape' => WebStories::url((string) ($s['poster_landscape'] ?? '')),
+        ];
+    }
+
+    /** Text with line breaks kept, nothing else: no HTML ever reaches a story page. */
+    private static function text(string $s): string
+    {
+        return nl2br(e($s), false);
+    }
+
+    private static function safeLink(string $u): string
+    {
+        return safe_http_url($u);
+    }
+
+    /**
+     * @param array<string,mixed> $s     story row from WebStories::findBySlug()
+     * @param array{preview?:bool,others?:list<array>} $o
+     */
+    public static function render(array $s, array $o = []): string
+    {
+        $preview  = !empty($o['preview']);
+        $pages    = $preview ? WebStories::pages($s) : WebStories::visiblePages($s);
+        $url      = Seo::canonical('web-story/' . rawurlencode((string) $s['slug']));
+        $posters  = self::posters($s);
+        $tpl      = WebStories::TEMPLATES[(string) ($s['template'] ?? '')] ?? WebStories::TEMPLATES[WebStories::settings()['default_template']];
+        $accent   = $tpl[1];
+        $kicker   = $tpl[2];
+        $site     = Seo::siteName();
+        $lang     = trim((string) ($s['language'] ?? '')) ?: Seo::lang();
+        $live     = ($s['live_mode'] ?? 'off') !== 'off';
+        $ended    = ($s['live_mode'] ?? '') === 'ended';
+        $audio    = trim((string) ($s['background_audio'] ?? ''));
+        $hasVideo = false;
+        $colors   = [];
+        $body     = '';
+        $n        = count($pages);
+
+        foreach ($pages as $i => $p) {
+            $pid = $p['id'];
+            $attrs = ' id="' . e($pid) . '"';
+            if ($p['advance'] > 0) {
+                $attrs .= ' auto-advance-after="' . (int) $p['advance'] . 's"';
+            }
+            if ($p['audio'] !== '') {
+                $attrs .= ' background-audio="' . e(WebStories::url($p['audio'])) . '"';
+            }
+            if ($live) {
+                // Pages without their own time keep document order: published time plus the page number.
+                $attrs .= ' data-sort-time="' . (int) ($p['at'] !== '' ? strtotime($p['at']) : strtotime((string) ($s['published_at'] ?? 'now')) + $i) . '"';
+            }
+            $h = '<amp-story-page' . $attrs . '>';
+            // background layer
+            $h .= '<amp-story-grid-layer template="fill">';
+            if ($p['bg_type'] === 'video' && $p['bg'] !== '') {
+                $hasVideo = true;
+                $vt = str_ends_with(strtolower($p['bg']), '.webm') ? 'video/webm' : 'video/mp4';
+                $h .= '<amp-video autoplay loop layout="fill" poster="' . e(WebStories::url($p['bg_poster'])) . '" aria-label="' . e($p['bg_alt'] ?: 'Video') . '">'
+                    . '<source src="' . e(WebStories::url($p['bg'])) . '" type="' . $vt . '">'
+                    . ($p['captions'] !== '' ? '<track kind="captions" srclang="' . e(substr($lang, 0, 2)) . '" label="Captions" src="' . e(WebStories::url($p['captions'])) . '" default>' : '')
+                    . '</amp-video>';
+            } elseif ($p['bg_type'] === 'image' && $p['bg'] !== '') {
+                $h .= '<amp-img src="' . e(WebStories::url($p['bg'])) . '" alt="' . e($p['bg_alt']) . '" layout="fill" object-fit="cover"></amp-img>';
+            } else {
+                $key = ltrim($p['bg_color'], '#');
+                $colors[$key] = true;
+                $h .= '<div class="bgc bgc-' . e($key) . '"></div>';
+            }
+            $h .= '</amp-story-grid-layer>';
+
+            // text layer
+            $hasText = $p['heading'] !== '' || $p['body'] !== '' || $p['image'] !== '' || ($i === 0 && $kicker !== '');
+            if ($p['layout'] !== 'photo' && $hasText) {
+                $anim = $p['anim'] !== '' ? ' animate-in="' . e($p['anim']) . '"' : '';
+                $h .= '<amp-story-grid-layer template="vertical" class="lay lay-' . e($p['layout']) . '"><div class="panel panel-' . e($p['layout']) . '"' . $anim . '>';
+                if ($i === 0 && $kicker !== '') {
+                    $h .= '<p class="kicker">' . e($kicker) . '</p>';
+                }
+                if ($p['heading'] !== '') {
+                    $h .= ($i === 0 ? '<h1 class="hd">' : '<h2 class="hd">') . self::text($p['heading']) . ($i === 0 ? '</h1>' : '</h2>');
+                }
+                if ($p['image'] !== '') {
+                    $h .= '<div class="fg"><amp-img src="' . e(WebStories::url($p['image'])) . '" alt="' . e($p['image_alt']) . '" layout="fill" object-fit="cover"></amp-img></div>';
+                    if ($p['caption'] !== '') {
+                        $h .= '<p class="cap">' . self::text($p['caption']) . '</p>';
+                    }
+                }
+                if ($p['body'] !== '') {
+                    $h .= '<p class="tx' . ($p['layout'] === 'quote' ? ' tx-quote' : '') . '">' . self::text($p['body']) . '</p>';
+                }
+                if ($p['source'] !== '') {
+                    $h .= '<p class="src">' . self::text($p['source']) . '</p>';
+                }
+                $h .= '</div></amp-story-grid-layer>';
+            } elseif ($p['source'] !== '' || ($p['image'] === '' && $p['caption'] !== '')) {
+                $h .= '<amp-story-grid-layer template="vertical" class="lay lay-bottom"><div class="panel panel-bottom"><p class="src">' . self::text($p['source'] ?: $p['caption']) . '</p></div></amp-story-grid-layer>';
+            }
+            $link = self::safeLink($p['cta_url']);
+            if ($link !== '' && $p['cta_label'] !== '') {
+                $h .= '<amp-story-page-outlink layout="nodisplay" cta-image="' . e(self::logo($s)) . '"><a href="' . e($link) . '">' . e($p['cta_label']) . '</a></amp-story-page-outlink>';
+            }
+            $body .= $h . '</amp-story-page>';
+        }
+
+        // Closing page with a way out. A live story that is still running has none, so new pages append cleanly.
+        $endPage = '';
+        if (!$live || $ended) {
+            $more = base_url('web-stories/');
+            $endPage = '<amp-story-page id="end-of-story">'
+                . '<amp-story-grid-layer template="fill"><div class="bgc bgc-' . ltrim($accent, '#') . '"></div></amp-story-grid-layer>'
+                . '<amp-story-grid-layer template="vertical" class="lay lay-center"><div class="panel panel-center end">'
+                . '<amp-img class="end-logo" src="' . e(self::logo($s)) . '" width="96" height="96" layout="fixed" alt="' . e($site) . '"></amp-img>'
+                . '<h2 class="hd">More from ' . e($site) . '</h2><p class="tx">Read the latest news and watch more web stories.</p></div></amp-story-grid-layer>'
+                . '<amp-story-page-outlink layout="nodisplay"><a href="' . e($more) . '">More web stories</a></amp-story-page-outlink>'
+                . '</amp-story-page>';
+            $colors[ltrim($accent, '#')] = true;
+        }
+
+        $css = self::css($accent, $colors);
+        $meta = Seo::forStory($s, $posters['portrait'], $n, $preview);
+        $ga = (string) setting('ga_measurement_id', '');
+        $ga = WebStories::settings()['analytics'] && preg_match('/^G-[A-Z0-9]{4,}$/', $ga) ? $ga : '';
+
+        $d  = '<!doctype html>' . "\n" . '<html amp lang="' . e($lang) . '">' . "\n<head>\n<meta charset=\"utf-8\">\n";
+        $d .= '<meta name="viewport" content="width=device-width,minimum-scale=1,initial-scale=1">' . "\n";
+        $d .= Seo::head($meta);
+        $d .= '<link rel="icon" href="' . e(WebStories::url(brand_asset('brand_favicon', 'img/favicon-192.png'))) . '">' . "\n";
+        $d .= '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' . "\n";
+        $d .= '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&amp;display=swap">' . "\n";
+        $d .= '<meta name="amp-story-generator-name" content="Ridhu CMS">' . "\n";
+        $d .= self::BOILERPLATE . "\n";
+        $d .= '<script async src="https://cdn.ampproject.org/v0.js"></script>' . "\n";
+        $d .= '<script async custom-element="amp-story" src="https://cdn.ampproject.org/v0/amp-story-1.0.js"></script>' . "\n";
+        if ($hasVideo) {
+            $d .= '<script async custom-element="amp-video" src="https://cdn.ampproject.org/v0/amp-video-0.1.js"></script>' . "\n";
+        }
+        if ($ga !== '') {
+            $d .= '<script async custom-element="amp-analytics" src="https://cdn.ampproject.org/v0/amp-analytics-0.1.js"></script>' . "\n";
+        }
+        $d .= '<style amp-custom>' . $css . "</style>\n</head>\n<body>\n";
+        $d .= '<amp-story standalone id="story" title="' . e((string) $s['title']) . '" publisher="' . e($site) . '" publisher-logo-src="' . e(self::logo($s)) . '"'
+            . ' poster-portrait-src="' . e($posters['portrait']) . '"'
+            . ($posters['square'] !== '' ? ' poster-square-src="' . e($posters['square']) . '"' : '')
+            . ($posters['landscape'] !== '' ? ' poster-landscape-src="' . e($posters['landscape']) . '"' : '')
+            . ($audio !== '' ? ' background-audio="' . e(WebStories::url($audio)) . '"' : '')
+            . ' supports-landscape'
+            . ($live ? ' live-story data-poll-interval="' . max(15, (int) ($s['live_poll'] ?? 30)) * 1000 . '"' . ($ended ? ' live-story-disabled' : '') : '')
+            . '>' . "\n" . $body . $endPage . "\n";
+        if ($ga !== '') {
+            $d .= '<amp-analytics type="gtag" data-credentials="include"><script type="application/json">' . json_encode([
+                'vars' => ['gtag_id' => $ga, 'config' => [$ga => ['groups' => 'default']]],
+                'triggers' => ['storyPage' => ['on' => 'story-page-visible', 'vars' => ['event_name' => 'custom', 'event_action' => 'story_page_view', 'event_category' => 'web_story', 'event_label' => '${storyPageId}']]],
+            ], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) . '</script></amp-analytics>' . "\n";
+        }
+        return $d . "</amp-story>\n</body>\n</html>\n";
+    }
+
+    private static function css(string $accent, array $colors): string
+    {
+        $c = 'amp-story{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Devanagari",sans-serif;color:#fff}'
+           . 'amp-story-page{background-color:#111}'
+           . '.bgc{width:100%;height:100%}'
+           . '.lay{padding:0 0 0 0}.lay-bottom{align-content:end}.lay-center{align-content:center}.lay-top{align-content:start}.lay-quote{align-content:center}'
+           . '.panel{margin:0 16px;padding:16px 16px 18px;background-color:rgba(0,0,0,.78);color:#fff}'
+           . '.panel-bottom{margin-bottom:52px}.panel-top{margin-top:56px}.panel-center,.panel-quote{margin-top:0}'
+           . '.panel-quote{border-left:4px solid ' . $accent . ';background-color:rgba(0,0,0,.82)}'
+           . '.kicker{margin:0 0 8px;display:inline-block;padding:2px 8px;background-color:' . $accent . ';color:#fff;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;line-height:1.5}'
+           . '.hd{margin:0 0 8px;font-size:26px;font-weight:700;line-height:1.2;color:#fff}'
+           . '.tx{margin:0;font-size:17px;line-height:1.45;color:#fff}.tx-quote{font-size:22px;font-weight:600;line-height:1.35}'
+           . '.src{margin:8px 0 0;font-size:12px;line-height:1.4;color:#d4d4d4}.cap{margin:6px 0 10px;font-size:13px;line-height:1.4;color:#e5e5e5}'
+           . '.fg{position:relative;width:100%;aspect-ratio:4/3;margin:4px 0 8px;background-color:#222}'
+           . '.end{text-align:center}.end-logo{margin:0 auto 12px;background-color:#fff}';
+        foreach (array_keys($colors) as $k) {
+            if (preg_match('/^[0-9a-f]{6}$/', $k)) {
+                $c .= '.bgc-' . $k . '{background-color:#' . $k . '}';
+            }
+        }
+        return $c;
+    }
+
+    /**
+     * Checks the editor can do without the AMP validator: poster sizes, logo, alt text, ids, text length.
+     * @return list<array{level:string,text:string}> level: ok | warning | error | unknown
+     */
+    public static function quality(array $s): array
+    {
+        $out = [];
+        $pages = WebStories::pages($s);
+        $out[] = count($pages) >= 4 ? ['level' => 'ok', 'text' => count($pages) . ' pages.'] : ['level' => 'warning', 'text' => 'Only ' . count($pages) . ' page(s). Google recommends stories of at least 4 pages.'];
+        $posterUrl = trim((string) ($s['poster_portrait'] ?? '')) ?: WebStories::cardImage($s);
+        $out[] = trim((string) ($s['poster_portrait'] ?? '')) === ''
+            ? ['level' => 'warning', 'text' => 'No portrait poster chosen; the first photo is used. Choose one 3:4 image (640 x 853 px or larger).']
+            : WebStories::checkImage($posterUrl, 'portrait', 'Portrait poster');
+        foreach (['poster_square' => ['square', 'Square poster'], 'poster_landscape' => ['landscape', 'Landscape poster']] as $k => [$rule, $label]) {
+            if (trim((string) ($s[$k] ?? '')) !== '') {
+                $out[] = WebStories::checkImage((string) $s[$k], $rule, $label);
+            }
+        }
+        $logo = trim((string) ($s['publisher_logo'] ?? '')) ?: trim((string) (Settings::raw('stories_logo') ?? ''));
+        $out[] = $logo !== '' ? WebStories::checkImage($logo, 'logo', 'Publisher logo') : ['level' => 'warning', 'text' => 'Publisher logo: the site icon is used. A square logo of at least 96 x 96 px is required; set one in Story Settings.'];
+        $noAlt = $noCap = 0;
+        foreach ($pages as $p) {
+            if (($p['bg_type'] === 'image' && $p['bg'] !== '' && $p['bg_alt'] === '') || ($p['image'] !== '' && $p['image_alt'] === '')) { $noAlt++; }
+            if ($p['bg_type'] === 'video' && $p['captions'] === '') { $noCap++; }
+        }
+        $out[] = $noAlt === 0 ? ['level' => 'ok', 'text' => 'Every photo has alternative text.'] : ['level' => 'error', 'text' => $noAlt . ' photo(s) have no alternative text.'];
+        if ($noCap > 0) {
+            $out[] = ['level' => 'warning', 'text' => $noCap . ' video page(s) have no captions.'];
+        }
+        $d = trim((string) ($s['meta_desc'] ?? ''));
+        $out[] = $d === '' ? ['level' => 'warning', 'text' => 'No description; the subtitle or title is used.'] : (mb_strlen($d) > 155 ? ['level' => 'warning', 'text' => 'The description is ' . mb_strlen($d) . ' characters (155 or fewer is best).'] : ['level' => 'ok', 'text' => 'Description is ' . mb_strlen($d) . ' characters.']);
+        $ids = array_column($pages, 'id');
+        $out[] = count($ids) === count(array_unique($ids)) ? ['level' => 'ok', 'text' => 'Every page has a unique id.'] : ['level' => 'error', 'text' => 'Duplicate page ids.'];
+        if (empty($s['category_id'])) {
+            $out[] = ['level' => 'warning', 'text' => 'No category: the story will not appear on a category page.'];
+        }
+        return $out;
+    }
+}

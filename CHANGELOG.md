@@ -4,6 +4,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (web stories)
+
+- **Web Stories as real AMP stories** (`docs/WEB-STORIES.md`): each story is a valid `<amp-story>` page at `/web-story/{slug}` (checked with the official AMP validator), with portrait/square/landscape posters, publisher logo, photo/video/colour pages, animations, buttons, auto-advance, sound, live-story support, `NewsArticle` structured data, its own Content-Security-Policy, and a closing page. The 9 existing stories keep their content and now validate as AMP.
+  - Admin → Web Stories: visual editor (page list, preview, per-page fields, reorder, duplicate), workflow with review/schedule/publish/archive, `web_stories_publish` permission, poster and logo size checks, AMP validator integration, story categories, analytics, settings.
+  - `/web-stories/` discovery page (featured, latest, categories, pagination); posters on the home, article and category pages open in the official `amp-story-player`; 301 from `/web-story` and `/web-stories.php`.
+  - Sitemap `lastmod` for stories now follows editorial changes (page views used to change it).
+  - CI validates a seeded story and checks the structured data of a story and a live blog.
+
 ### Added (live blogs)
 
 - **Live Coverage** (`docs/LIVE.md`): live blogs with their own updates (heading, text, photo with alt text, video, source link, type, important, pinned), a composer with preview, drafts, approval, scheduling, correction that keeps the original time, pin/unpin, unpublish and delete; coverage times and state; automatic refresh for readers (revision based, backoff, pause when hidden); newest/oldest views; `LiveBlogPosting` structured data from published updates only; structured data preview; `tools/a11y/schema-check.mjs` vocabulary checker; permissions `live` and `live_publish`.

@@ -144,6 +144,15 @@ jobs:
         run: php tools/cron.php --quiet
       - name: Error pages answer with the right HTTP status and headers
         run: php tools/http-status-check.php http://127.0.0.1:8099
+      - name: Seed a live blog and a web story
+        run: php tools/ci-seed.php --yes
+      - name: Web story is valid AMP (official validator) and its structured data matches schema.org
+        run: |
+          cd tools/amp && npm ci --no-audit --no-fund
+          node validate.mjs http://127.0.0.1:8099/web-story/ci-web-story
+          cd ../a11y && npm ci --no-audit --no-fund
+          node schema-check.mjs http://127.0.0.1:8099/web-story/ci-web-story --expect=NewsArticle
+          node schema-check.mjs http://127.0.0.1:8099/article/ci-live-blog --expect=LiveBlogPosting
       - name: Accessibility audit (axe-core, public pages) and keyboard checks
         run: |
           export PUPPETEER_EXECUTABLE_PATH=$(command -v google-chrome || command -v chromium || command -v chromium-browser)

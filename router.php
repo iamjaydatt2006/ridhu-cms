@@ -57,7 +57,10 @@ if (preg_match('#^/api/v1(?:/(.*))?$#', $uri, $m)) {
 } elseif (preg_match('#^/web-story/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
     $_GET['slug'] = $_REQUEST['slug'] = $m[1];
     require __DIR__ . '/web-story.php';
-} elseif (preg_match('#^/web-stor(?:y|ies)/?$#', $uri)) {
+} elseif (preg_match('#^/web-story/?$#', $uri) || $uri === '/web-stories') {
+    header('Location: /web-stories/', true, 301);
+    exit;
+} elseif ($uri === '/web-stories/') {
     require __DIR__ . '/web-stories.php';
 } elseif (preg_match('#^/tag/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
     $_GET['slug'] = $_REQUEST['slug'] = $m[1];

@@ -144,7 +144,7 @@ $ftCols    = App\Appearance::on('ap_ft_show');
     <li><a href="<?= e(category_url($cat['slug'])) ?>"><?= e($cat['name']) ?></a></li>
     <?php endforeach; ?>
     <?php if (App\WebStories::latestPublished() !== null): ?>
-    <li><a href="<?= e(base_url('web-story')) ?>">Web Stories</a></li>
+    <li><a href="<?= e(base_url('web-stories/')) ?>">Web Stories</a></li>
     <?php endif; ?>
   </ul>
 </aside>
@@ -156,7 +156,7 @@ $ftCols    = App\Appearance::on('ap_ft_show');
   <ul class="bottom-nav-list">
     <li><a href="<?= e(base_url()) ?>"<?= $bnAt('', '/index.php') ?>><?= icon('home') ?><span>Home</span></a></li>
     <li><a href="<?= e(base_url('about-us.php')) ?>"<?= $bnAt('/about-us.php', '/about-us') ?>><?= icon('info') ?><span>About</span></a></li>
-    <li><a href="<?= e(base_url('web-stories.php')) ?>"<?= $bnAt('/web-stories.php', '/web-story') ?>><?= icon('stories') ?><span>Stories</span></a></li>
+    <li><a href="<?= e(base_url('web-stories/')) ?>"<?= $bnAt('/web-stories/', '/web-story') ?>><?= icon('stories') ?><span>Stories</span></a></li>
     <li><a href="<?= e(base_url('contact-us.php')) ?>"<?= $bnAt('/contact-us.php', '/contact-us') ?>><?= icon('phone') ?><span>Contact</span></a></li>
     <li><a href="#drawer" id="bnMenu" aria-controls="drawer"><?= icon('menu') ?><span>Menu</span></a></li>
   </ul>

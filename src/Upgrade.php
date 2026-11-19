@@ -13,6 +13,10 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('stories_v2') === null) {
+                self::storiesV2();
+                Settings::set('stories_v2', date('c'));
+            }
             if (Settings::get('live_v1') === null) {
                 Database::execute(
                     "CREATE TABLE IF NOT EXISTS live_blogs (
@@ -640,6 +644,50 @@ final class Upgrade
                 KEY idx_cl_time (created_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
         );
+    }
+
+    /**
+     * Web Stories as real AMP stories: more fields (poster formats, category, author, workflow states,
+     * live mode, validation result). Existing stories and their slides are kept; slides in the old
+     * shape (img / heading / body) are still read by App\WebStories::pages().
+     */
+    private static function storiesV2(): void
+    {
+        Database::execute("ALTER TABLE web_stories MODIFY status ENUM('draft','pending','scheduled','published','archived') NOT NULL DEFAULT 'draft'");
+        $add = [
+            'category_id'      => 'BIGINT UNSIGNED NULL',
+            'author_id'        => 'BIGINT UNSIGNED NULL',
+            'language'         => 'VARCHAR(12) NULL',
+            'poster_portrait'  => 'VARCHAR(255) NULL',
+            'poster_square'    => 'VARCHAR(255) NULL',
+            'poster_landscape' => 'VARCHAR(255) NULL',
+            'publisher_logo'   => 'VARCHAR(255) NULL',
+            'template'         => 'VARCHAR(30) NULL',
+            'background_audio' => 'VARCHAR(255) NULL',
+            'robots'           => 'VARCHAR(40) NULL',
+            'canonical_url'    => 'VARCHAR(255) NULL',
+            'modified_at'      => 'DATETIME NULL',
+            'live_mode'        => "ENUM('off','live','ended') NOT NULL DEFAULT 'off'",
+            'live_poll'        => 'SMALLINT UNSIGNED NOT NULL DEFAULT 30',
+            'amp_status'       => 'VARCHAR(12) NULL',
+            'amp_checked_at'   => 'DATETIME NULL',
+            'amp_report'       => 'MEDIUMTEXT NULL',
+            'amp_hash'         => 'CHAR(40) NULL',
+        ];
+        foreach ($add as $col => $def) {
+            if (!self::hasColumn('web_stories', $col)) {
+                Database::execute("ALTER TABLE web_stories ADD COLUMN `$col` $def");
+            }
+        }
+        // Editorial change time. Views used to bump updated_at, so it cannot be trusted: start from the publication time.
+        Database::execute('UPDATE web_stories SET modified_at = COALESCE(published_at, created_at) WHERE modified_at IS NULL');
+        Database::execute('UPDATE web_stories SET author_id = (SELECT id FROM users WHERE role = \'admin\' ORDER BY id LIMIT 1) WHERE author_id IS NULL');
+        $idx = array_column(Database::select("SELECT DISTINCT INDEX_NAME AS n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'web_stories'"), 'n');
+        foreach (['idx_ws_cat' => '(category_id, status, published_at)', 'idx_ws_pub' => '(status, published_at)'] as $name => $cols) {
+            if (!in_array($name, $idx, true)) {
+                Database::execute("ALTER TABLE web_stories ADD INDEX `$name` $cols");
+            }
+        }
     }
 
     private static function hasColumn(string $table, string $column): bool

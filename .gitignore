@@ -72,3 +72,4 @@ desktop.ini
 *.swo
 *~
 storage/backups/
+tools/amp/validator_wasm.js

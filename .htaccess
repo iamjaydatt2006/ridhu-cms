@@ -91,7 +91,10 @@ ErrorDocument 504 /errors/504.html
   RewriteRule ^article/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ article.php?slug=$1 [L,QSA]
 
   # /web-story (index grid), /web-stories (alias), and /web-story/{slug} (viewer)
-  RewriteRule ^web-stor(y|ies)/?$ web-stories.php [L,QSA]
+  # one address for the discovery page: /web-stories/ (the older /web-story and /web-stories answer a 301)
+  RewriteRule ^web-story/?$ /web-stories/ [R=301,L]
+  RewriteRule ^web-stories$ /web-stories/ [R=301,L]
+  RewriteRule ^web-stories/$ web-stories.php [L,QSA]
   RewriteRule ^web-story/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-story.php?slug=$1 [L,QSA]
 
   # App REST API: /api/v1/… -> api/index.php

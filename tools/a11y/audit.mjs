@@ -36,6 +36,9 @@ const ADMIN = (args.admin || [
 /** Checks that run in the page. */
 function pageChecks() {
   const out = [];
+  // An AMP Web Story is a full-screen player: no page landmarks, skip link or heading outline apply, and the
+  // AMP runtime sets the viewport itself. Its text and images are still checked by axe; it is validated as AMP separately.
+  if (document.querySelector('amp-story')) { return out; }
   const vis = el => { const r = el.getBoundingClientRect(), cs = getComputedStyle(el); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
   const mains = document.querySelectorAll('main, [role=main]');
   if (mains.length !== 1) out.push(`expected exactly one <main>, found ${mains.length}`);
@@ -82,7 +85,7 @@ async function axe(page) {
   await page.evaluate(axeSource);
   return page.evaluate(async () => {
     const r = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] },
-      rules: { region: { enabled: true }, 'color-contrast': { enabled: true } } });
+      rules: { region: { enabled: true }, 'color-contrast': { enabled: true }, 'meta-viewport': { enabled: !document.querySelector('amp-story') } } });
     return r.violations.map(v => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 5).map(n => n.target.join(' ') + (n.failureSummary ? ' :: ' + n.failureSummary.split('\n').slice(1, 2).join('').trim() : '')), count: v.nodes.length }));
   });
 }

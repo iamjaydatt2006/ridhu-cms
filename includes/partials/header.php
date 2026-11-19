@@ -128,7 +128,7 @@ foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
     <div class="wrap util-inner">
       <ul class="util-list">
         <li class="util-date"><time datetime="<?= e(date('Y-m-d')) ?>"><?= e(date('D, M j, Y')) ?></time><?php if ($bvTicker['updated'] !== ''): ?><span class="util-upd" aria-hidden="true">|</span><span class="util-upd">Updated <?= e(date('h:i A', (int) strtotime($bvTicker['updated']))) ?> IST</span><?php endif; ?></li>
-        <li class="util-hide-sm"><a href="<?= e(base_url('web-stories.php')) ?>"<?= ($seo['active'] === 'web-stories') ? ' aria-current="page"' : '' ?>>Web Stories</a></li>
+        <li class="util-hide-sm"><a href="<?= e(base_url('web-stories/')) ?>"<?= ($seo['active'] === 'web-stories') ? ' aria-current="page"' : '' ?>>Web Stories</a></li>
         <li class="util-hide-sm"><a href="<?= e(base_url('feed.xml')) ?>">RSS</a></li>
         <li class="util-hide-sm util-follow" aria-label="Follow us"><?= follow_icons('sm') ?></li>
       </ul>

@@ -305,7 +305,7 @@ final class Sitemap
             'news'     => ($ids = array_map('intval', array_column(self::newsRows(), 'id'))) === [] ? null
                 : Database::scalar('SELECT MAX(COALESCE(a.modified_at, a.published_at)) FROM articles a WHERE a.id IN (' . implode(',', $ids) . ')'),
             'page'     => max((string) Database::scalar('SELECT MAX(updated_at) FROM pages'), (string) Database::scalar("SELECT MAX(COALESCE(a.modified_at, a.published_at)) FROM articles a WHERE $e")),
-            'story'    => Database::scalar("SELECT MAX(COALESCE(updated_at, published_at)) FROM web_stories WHERE status = 'published'"),
+            'story'    => Database::scalar("SELECT MAX(COALESCE(modified_at, published_at)) FROM web_stories WHERE status = 'published'"),
             default    => Database::scalar("SELECT MAX(COALESCE(a.modified_at, a.published_at)) FROM articles a WHERE $e"),
         };
         return Seo::iso($v ? (string) $v : null);
@@ -491,7 +491,7 @@ final class Sitemap
                 break;
 
             case 'story':
-                foreach (Database::select("SELECT id, slug, COALESCE(updated_at, published_at) AS lm FROM web_stories
+                foreach (Database::select("SELECT id, slug, COALESCE(modified_at, published_at) AS lm FROM web_stories
                         WHERE status = 'published' AND (published_at IS NULL OR published_at <= NOW()) AND slug <> '' ORDER BY id ASC LIMIT $per OFFSET $offset") as $r) {
                     if ($url(Seo::canonical('web-story/' . rawurlencode((string) $r['slug'])), Seo::iso((string) $r['lm']))) { $w->endElement(); }
                 }
@@ -523,7 +523,7 @@ final class Sitemap
             }
         }
         if (Database::scalar("SELECT 1 FROM web_stories WHERE status = 'published' LIMIT 1")) {
-            $rows[] = [Seo::canonical('web-story'), Seo::iso((string) Database::scalar("SELECT MAX(COALESCE(updated_at, published_at)) FROM web_stories WHERE status = 'published'") ?: null)];
+            $rows[] = [Seo::canonical('web-stories/'), Seo::iso((string) Database::scalar("SELECT MAX(COALESCE(modified_at, published_at)) FROM web_stories WHERE status = 'published'") ?: null)];
         }
         return $rows;
     }

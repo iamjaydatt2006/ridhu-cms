@@ -92,6 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg = $r['pass'] . ' passed, ' . $r['fail'] . ' failed, ' . $r['skip'] . ' not tested.';
             break;
     }
+    App\SeoLog::add('info', 'error_pages', $action . ($msg !== '' ? ': ' . mb_substr($msg, 0, 120) : ''), ['code' => (int) ($_POST['code'] ?? 0)]);
     $_SESSION['_admin_flash'] = $msg;
     redirect($back((string) ($_POST['tab'] ?? $tab), array_filter(['code' => $_POST['code'] ?? null])));
 }

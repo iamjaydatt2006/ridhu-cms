@@ -11,22 +11,23 @@
 $items = isset($items) && is_array($items) ? $items : [];
 $ws    = class_exists(\App\WebStories::class) ? \App\WebStories::published(12) : [];
 
-$cards = $ws !== []
-    ? array_map(static fn (array $s): array => [
-        'url' => base_url('web-story/' . rawurlencode((string) $s['slug'])), 'img' => (string) ($s['cover_image'] ?? ''), 'title' => (string) $s['title'],
-      ], $ws)
-    : array_map(static fn (array $a): array => [
-        'url' => article_url($a['slug']), 'img' => article_image($a, '360/640'), 'title' => (string) $a['title'],
-      ], $items);
-
+if ($ws !== []) {
+    $stripStories = $ws;
+    $stripTitle   = 'Web Stories';
+    $stripId      = 'sec-web-stories';
+    require __DIR__ . '/../story-strip.php';
+    return;
+}
+// No web story published yet: show the latest news pictures so the section is never empty.
+$cards = array_map(static fn (array $a): array => [
+    'url' => article_url($a['slug']), 'img' => article_image($a, '360/640'), 'title' => (string) $a['title'],
+], $items);
 if ($cards === []) {
     return;
 }
 ?>
 <section class="hm-sec vstories" aria-labelledby="sec-web-stories">
-  <header class="sec-head">
-    <h2 class="sec-title" id="sec-web-stories"><a href="<?= e(base_url('web-story')) ?>"><?= $ws !== [] ? 'Web Stories' : 'Visual Stories' ?><?= icon('chevron-right') ?></a></h2>
-  </header>
+  <header class="sec-head"><h2 class="sec-title" id="sec-web-stories">Visual Stories</h2></header>
   <div class="vs-rail">
 <?php foreach ($cards as $c): ?>
     <a class="vs-card" href="<?= e($c['url']) ?>">

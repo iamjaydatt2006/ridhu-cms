@@ -642,37 +642,59 @@ final class Seo
         ]);
     }
 
-    public static function forStories(array $urls): array
+    /** @param array{page?:int,pages?:int,filtered?:bool} $o */
+    public static function forStories(array $urls, array $o = []): array
     {
-        $url = self::canonical('web-story');
-        return self::base([
+        $base = self::canonical('web-stories/');
+        $page = (int) ($o['page'] ?? 1);
+        $url  = $page > 1 ? $base . '?page=' . $page : $base;
+        $idx  = WebStories::settings()['index'] && SeoConfig::indexStories();
+        return self::paginated([
             'type' => 'stories', 'title' => 'Web Stories', 'description' => self::description(self::siteName() . ' Web Stories — the news in pictures and quick highlights.'),
-            'canonical' => $url, 'robots' => SeoConfig::indexStories() ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'webpage_type' => 'CollectionPage', 'active' => 'web-stories',
-            'breadcrumbs' => [['Home', self::origin() . '/'], ['Web Stories', $url]],
+            'canonical' => !empty($o['filtered']) ? $base : $url, 'robots' => !$idx ? self::ROBOTS_NOINDEX : (!empty($o['filtered']) ? 'noindex, follow' : self::ROBOTS_INDEX), 'webpage_type' => 'CollectionPage', 'active' => 'web-stories',
+            'breadcrumbs' => [['Home', self::origin() . '/'], ['Web Stories', $base]],
             'graph' => $urls !== [] ? [self::itemList($urls, $url)] : [], 'webpage_extra' => ['mainEntity' => $urls !== [] ? ['@id' => $url . '#itemlist'] : null],
-        ]);
+        ], $base, $page, (int) ($o['pages'] ?? 1));
     }
 
-    /** One web story (photo story). $s = web_stories row; $images = slide image URLs. */
-    public static function forStory(array $s, array $images): array
+    /**
+     * One AMP web story. $s = WebStories::findBySlug() row, $poster = absolute portrait poster URL.
+     * The page prints one NewsArticle (with the story's real author) inside the site's shared graph.
+     */
+    public static function forStory(array $s, string $poster, int $pageCount = 0, bool $preview = false): array
     {
         $url  = self::canonical('web-story/' . rawurlencode((string) $s['slug']));
-        $desc = self::description((string) ($s['meta_desc'] ?? ''), (string) ($s['sub'] ?? ''));
-        $img  = self::image((string) ($s['cover_image'] ?? '') ?: ($images[0] ?? ''), (string) $s['title']);
+        $own  = $url;
+        $cu   = trim((string) ($s['canonical_url'] ?? ''));
+        $canon = $cu !== '' && preg_match('#^https://#i', $cu) && !self::isLocalHost((string) parse_url($cu, PHP_URL_HOST)) ? self::canonical($cu) : $url;
+        $desc = self::description((string) ($s['meta_desc'] ?? ''), (string) ($s['sub'] ?? ''), $pageCount > 0 ? (string) $s['title'] : '');
+        $img  = self::image($poster, (string) $s['title']);
         $pub  = self::iso((string) ($s['published_at'] ?? ''));
-        $mod  = self::iso((string) ($s['updated_at'] ?? '')) ?? $pub;
-        $gallery = array_filter([
-            '@type' => 'Article', '@id' => $url . '#article', 'headline' => self::trim((string) $s['title'], self::HEADLINE_MAX),
-            'description' => $desc, 'url' => $url, 'mainEntityOfPage' => ['@id' => $url . '#webpage'], 'isPartOf' => ['@id' => $url . '#webpage'],
-            'image' => array_values(array_map([self::class, 'abs'], array_slice($images, 0, 10))) ?: null,
-            'datePublished' => $pub, 'dateModified' => $mod, 'author' => ['@id' => self::orgId()], 'publisher' => ['@id' => self::orgId()],
-            'inLanguage' => self::inLanguage(),
-        ]);
+        $mod  = self::iso((string) ($s['modified_at'] ?? '')) ?? $pub;
+        if ($pub !== null && $mod !== null && strtotime($mod) < strtotime($pub)) {
+            $mod = $pub;
+        }
+        $graph = [];
+        $author = ['@id' => self::orgId()];
+        if (!empty($s['author_name'])) {
+            $person = self::person(['name' => $s['author_name'], 'username' => $s['author_username'] ?? '', 'avatar' => '', 'designation' => '', 'bio' => '', 'social_twitter' => '', 'social_fb' => '']);
+            $graph[] = $person;
+            $author = ['@id' => $person['@id']];
+        }
+        $graph[] = array_filter([
+            '@type' => 'NewsArticle', '@id' => $own . '#article', 'headline' => self::trim((string) $s['title'], self::HEADLINE_MAX),
+            'description' => $desc, 'url' => $canon, 'mainEntityOfPage' => ['@id' => $own . '#webpage'], 'isPartOf' => ['@id' => $own . '#webpage'],
+            'image' => $img !== null ? [$img['url']] : null, 'datePublished' => $pub, 'dateModified' => $mod, 'author' => [$author], 'publisher' => ['@id' => self::orgId()],
+            'articleSection' => (string) ($s['category_name'] ?? '') ?: null, 'inLanguage' => (string) ($s['language'] ?? '') ?: self::inLanguage(), 'isAccessibleForFree' => true,
+        ], static fn ($v): bool => $v !== null);
+        $robots = $preview ? self::ROBOTS_PRIVATE : (($s['robots'] ?? '') === 'noindex' || !WebStories::settings()['index'] ? self::ROBOTS_NOINDEX : self::ROBOTS_INDEX);
         return self::base([
-            'type' => 'story', 'title' => (string) (($s['meta_title'] ?? '') ?: $s['title']), 'description' => $desc, 'canonical' => $url,
-            'robots' => SeoConfig::indexStories() ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX,
-            'image' => $img, 'og_type' => 'article', 'article' => ['published' => $pub, 'modified' => $mod, 'section' => 'Web Stories', 'tags' => [], 'author' => ''],
-            'graph' => [$gallery],   // no BreadcrumbList: the full-screen player shows no visible breadcrumb
+            'type' => 'story', 'title' => (string) (($s['meta_title'] ?? '') ?: $s['title']), 'description' => $desc, 'canonical' => $canon, 'self' => $own,
+            'robots' => $robots, 'image' => $img, 'og_type' => 'article',
+            'article' => ['published' => $pub, 'modified' => $mod, 'section' => (string) ($s['category_name'] ?? '') ?: 'Web Stories', 'tags' => [], 'author' => !empty($s['author_username']) ? self::canonical(author_url((string) $s['author_username'])) : ''],
+            'author' => (string) ($s['author_name'] ?? '') ?: null,
+            'graph' => $graph, 'webpage_extra' => array_filter(['datePublished' => $pub, 'dateModified' => $mod]), 'active' => 'web-stories',
+            // no BreadcrumbList: a full-screen story shows no visible breadcrumb, and markup must match what is visible
         ]);
     }
 

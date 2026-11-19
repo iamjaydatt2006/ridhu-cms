@@ -1,0 +1,7 @@
+{
+  "name": "ridhu-amp-validate",
+  "private": true,
+  "type": "module",
+  "description": "AMP validator for Web Stories. See docs/WEB-STORIES.md.",
+  "dependencies": { "amphtml-validator": "1.0.38" }
+}

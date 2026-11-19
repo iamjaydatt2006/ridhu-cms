@@ -111,13 +111,13 @@ if (!headers_sent()) {
     header(
         "Content-Security-Policy: "
         . "default-src 'self'; "
-        . "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://platform.twitter.com https://www.instagram.com https://www.tiktok.com https://connect.facebook.net https://embed.redditmedia.com https://telegram.org; "
-        . "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        . "script-src 'self' 'unsafe-inline' https://cdn.ampproject.org https://static.cloudflareinsights.com https://www.googletagmanager.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://platform.twitter.com https://www.instagram.com https://www.tiktok.com https://connect.facebook.net https://embed.redditmedia.com https://telegram.org; "
+        . "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.ampproject.org; "
         . "font-src 'self' https://fonts.gstatic.com data:; "
         . "img-src 'self' data: blob: https:; "
         // article embeds (must mirror App\Html's provider allow-list)
         . "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://td.doubleclick.net https://player.vimeo.com https://www.dailymotion.com https://geo.dailymotion.com https://platform.twitter.com https://www.instagram.com https://www.facebook.com https://open.spotify.com https://www.tiktok.com https://embed.redditmedia.com; "
-        . "connect-src 'self' https://cloudflareinsights.com https://ad.doubleclick.net https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://www.google.com https://cdn.syndication.twimg.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+        . "connect-src 'self' https://cdn.ampproject.org https://cloudflareinsights.com https://ad.doubleclick.net https://www.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://www.google.com https://cdn.syndication.twimg.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
     );
     // HSTS only over HTTPS (ignored on plain-HTTP dev, enforced in production).
     if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {

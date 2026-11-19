@@ -249,6 +249,12 @@ require __DIR__ . '/includes/partials/header.php';
         </div>
       </div>
 
+      <?php
+        $stripStories = App\WebStories::published(6, (int) $article['category_id']);
+        if (count($stripStories) < 3) { $stripStories = array_slice(array_merge($stripStories, App\WebStories::published(8)), 0, 6); $stripStories = array_values(array_intersect_key($stripStories, array_unique(array_column($stripStories, 'id')))); }
+        $stripTitle = 'Web Stories'; $stripId = 'sec-art-stories';
+        if (!$isPreview) { require __DIR__ . '/includes/partials/story-strip.php'; }
+      ?>
       <?php $moreCards = array_slice($related, 0, 3); ?>
       <?php if ($moreCards !== []): ?>
       <section class="bv-related" aria-labelledby="read-also">

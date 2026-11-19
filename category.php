@@ -53,6 +53,7 @@ require __DIR__ . '/includes/partials/header.php';
   </nav>
   <?php endif; ?>
 
+  <?php if ($page === 1): $stripStories = App\WebStories::published(8, $catId); $stripTitle = $category['name'] . ' Web Stories'; $stripId = 'sec-cat-stories'; require __DIR__ . '/includes/partials/story-strip.php'; endif; ?>
   <div class="dyn-layout">
     <!-- Main column -->
     <div class="dyn-main">
