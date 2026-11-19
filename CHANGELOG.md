@@ -4,6 +4,15 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (deployment)
+
+- cPanel Git Version Control deployment: `.cpanel.yml` runs `tools/deploy/cpanel-deploy.sh`, which copies only
+  changed files into the document root (atomic writes, backup of every replaced file, log and manifest in
+  `~/.ridhu-deploy/`), never deletes anything, never writes `config/config.php`, `config/config.local.php` or the
+  install lock, never overwrites uploads, storage or `config/brand.php`, deploys `install.php` and
+  `database/install.sql` only until the site is installed, deploys `database/admin/` as `admin/`, and merges
+  `.htaccess` (cPanel PHP handler blocks kept, canonical `https://www.` host). See `DEPLOYMENT.md`.
+
 ### Added (website icon)
 
 - Settings → Branding → Website icon: one square image generates favicon.ico (16/32/48), PNG favicons, the Apple

@@ -1,0 +1,11 @@
+---
+# cPanel Git Version Control deployment (cPanel » Git Version Control » Manage » Pull or Deploy » Deploy HEAD Commit).
+# cPanel runs these tasks from the repository checkout (/home/fcfuxnab/repositories/ridhu-cms).
+# All logic is in tools/deploy/cpanel-deploy.sh: it copies only changed files, never deletes anything, never
+# writes config/config.php, config/config.local.php or config/install.lock, never overwrites assets/uploads/ or
+# storage/, and deploys install.php only until the site is installed. See DEPLOYMENT.md.
+deployment:
+  tasks:
+    - export DEPLOYPATH=/home/fcfuxnab/public_html/
+    - export CANONICAL_HOST=www.theridhutimes.com
+    - /bin/bash tools/deploy/cpanel-deploy.sh "$DEPLOYPATH" "$CANONICAL_HOST"

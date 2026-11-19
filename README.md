@@ -203,6 +203,10 @@ PHP dependencies (HTML Purifier) are committed in `lib/vendor/` so shared hosts 
 
 ## Deployment
 
+**cPanel Git Version Control:** the repository includes `.cpanel.yml`; see [DEPLOYMENT.md](DEPLOYMENT.md) for cloning, the first release, updates, backups and rollback. Deployments copy only changed files and never touch configuration, uploads or storage.
+
+Manual upload:
+
 1. Upload the project to the web root, **without** `config/config.php` from your machine.
 2. Make the admin available at `/admin/`: upload `database/admin/` to `admin/` in the web root, or create a symlink there.
 3. Create `config/config.php` on the server with production credentials, and `app.debug => false`.
