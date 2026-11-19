@@ -80,6 +80,7 @@ require __DIR__ . '/includes/head.php';
   <?php foreach (['health' => ['System Health', 'fa-heart-pulse'], 'cache' => ['Cache Management', 'fa-database'], 'logs' => ['Activity Logs', 'fa-clock-rotate-left']] as $k => [$l, $ic]): ?>
   <a href="system.php<?= $k !== 'health' ? '?tab=' . $k : '' ?>"<?= $tab === $k ? ' class="on" aria-current="page"' : '' ?>><i class="fa-solid <?= $ic ?>" aria-hidden="true"></i><?= $l ?></a>
   <?php endforeach; ?>
+  <a href="backups.php"><i class="fa-solid fa-box-archive" aria-hidden="true"></i>Backup &amp; Restore</a>
 </nav>
 <?php if ($flash): ?><div class="alert alert-success" role="status"><?= e((string) $flash) ?></div><?php endif; ?>
 

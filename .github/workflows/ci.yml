@@ -207,6 +207,16 @@ jobs:
           cd tools/a11y && npm ci --no-audit --no-fund
           node audit.mjs http://127.0.0.1:8099 --only=public --skip-missing --chrome="$PUPPETEER_EXECUTABLE_PATH"
           node keyboard.mjs http://127.0.0.1:8099
+      - name: Backup & Restore end to end (backup, restore, rollback at every stage, interrupted jobs, malicious archives, access control)
+        run: |
+          cp -r database/admin admin
+          cat > /tmp/ci-admin.php <<'PHP'
+          <?php
+          require 'includes/bootstrap.php';
+          App\Database::execute("INSERT INTO users (name, email, username, password_hash, role, status, created_at) VALUES ('CI Backup', 'ci-backup@test.invalid', 'ci-backup', :h, 'admin', 'active', NOW())", [':h' => password_hash('CI-Backup-1!', PASSWORD_DEFAULT)]);
+          PHP
+          php /tmp/ci-admin.php
+          php tools/backup-test.php --yes --any-db --large --base=http://127.0.0.1:8099 --user=ci-backup --pass='CI-Backup-1!'
       - name: PHP log
         if: always()
         run: grep -iE "fatal|warning|error" /tmp/php.log || echo "clean"

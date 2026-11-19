@@ -45,6 +45,9 @@ final class MediaJobs
      */
     public static function run(int $max = 10, float $seconds = 20.0, ?string $batch = null): array
     {
+        if (Backup\Lock::active()) {
+            return [];   // paused while a backup or restore runs (files must not change under it)
+        }
         $start = microtime(true);
         $done = [];
         Database::execute("UPDATE media_jobs SET status = IF(attempts >= max_attempts, 'failed', 'pending'), error = COALESCE(error, 'The worker stopped while running this job.'), available_at = NOW()

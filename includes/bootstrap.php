@@ -75,8 +75,33 @@ require APP_ROOT . '/includes/helpers.php';
 
 /* ---- 5. Database -------------------------------------------------------- */
 App\Database::connect($config['db']);
-App\Upgrade::run();
-App\Workflow::tick();   // publish scheduled stories that are due (at most once a minute)
+/* Backup & Restore maintenance window: while a restore swaps the database and files (or a crashed restore still has
+   to be rolled back) the site answers 503. Only the backup page, its API and the restore's own check get through. */
+if (is_file(APP_ROOT . '/storage/backups/lock.json') && App\Backup\Lock::maintenance()) {
+    if (!App\Backup\Lock::active()) {
+        try { App\Backup\Restore::recover(); } catch (Throwable $e) { error_log('[backup] recovery: ' . $e->getMessage()); }
+    }
+    $bkPath = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
+    $bkToken = (string) ($_SERVER['HTTP_X_RIDHU_RESTORE_CHECK'] ?? '');
+    if (PHP_SAPI !== 'cli' && App\Backup\Lock::maintenance()
+        && !preg_match('#/admin/(backups|backups-api|login)\.php$#', $bkPath)
+        && !($bkToken !== '' && hash_equals(App\Backup\Lock::token(), $bkToken))) {
+        http_response_code(503);
+        header('Retry-After: 120');
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: no-store');
+        if (is_file(APP_ROOT . '/errors/503.html')) {
+            readfile(APP_ROOT . '/errors/503.html');
+        } else {
+            echo '<!doctype html><meta charset="utf-8"><title>Maintenance</title><p>The site is briefly unavailable for maintenance. Please try again in a few minutes.</p>';
+        }
+        exit;
+    }
+}
+if (!App\Backup\Lock::maintenance()) {        // never write to the database while a restore swaps it
+    App\Upgrade::run();
+    App\Workflow::tick();   // publish scheduled stories that are due (at most once a minute)
+}
 App\SeoConfig::enforce();   // optional 301 to the canonical host / https (Admin → SEO → Canonical URL settings)
 
 /* ---- 6. Hardened session ------------------------------------------------ */

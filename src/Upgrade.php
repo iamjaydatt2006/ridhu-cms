@@ -23,6 +23,59 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('backup_v1') === null) {
+                // Backup & Restore: backup history and restore jobs (these two tables are never part of a backup)
+                Database::execute("CREATE TABLE IF NOT EXISTS backups (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    uid CHAR(16) NOT NULL,
+                    name VARCHAR(120) NOT NULL,
+                    type VARCHAR(20) NOT NULL,
+                    status VARCHAR(20) NOT NULL,
+                    stage VARCHAR(20) NOT NULL DEFAULT 'queued',
+                    progress TINYINT UNSIGNED NOT NULL DEFAULT 0,
+                    message VARCHAR(255) NULL,
+                    error TEXT NULL,
+                    file CHAR(36) NULL,
+                    bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                    db_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                    files_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                    files_count INT UNSIGNED NOT NULL DEFAULT 0,
+                    tables_count INT UNSIGNED NOT NULL DEFAULT 0,
+                    rows_count BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                    encrypted TINYINT(1) NOT NULL DEFAULT 0,
+                    verify_status VARCHAR(12) NOT NULL DEFAULT 'unverified',
+                    verified_at DATETIME NULL,
+                    manifest MEDIUMTEXT NULL,
+                    created_by BIGINT UNSIGNED NULL,
+                    created_at DATETIME NOT NULL,
+                    started_at DATETIME NULL,
+                    finished_at DATETIME NULL,
+                    heartbeat_at DATETIME NULL,
+                    UNIQUE KEY uq_backup_uid (uid),
+                    KEY idx_backup_status (status, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                Database::execute("CREATE TABLE IF NOT EXISTS backup_restores (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    backup_id INT UNSIGNED NULL,
+                    backup_name VARCHAR(120) NOT NULL,
+                    status VARCHAR(20) NOT NULL,
+                    stage VARCHAR(20) NOT NULL DEFAULT 'queued',
+                    progress TINYINT UNSIGNED NOT NULL DEFAULT 0,
+                    message VARCHAR(255) NULL,
+                    error TEXT NULL,
+                    log MEDIUMTEXT NULL,
+                    snapshot_id INT UNSIGNED NULL,
+                    created_by BIGINT UNSIGNED NULL,
+                    created_at DATETIME NOT NULL,
+                    finished_at DATETIME NULL,
+                    heartbeat_at DATETIME NULL,
+                    KEY idx_restore_status (status, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                Settings::set('backup_v1', date('c'));
+            }
+            if (PHP_SAPI === 'cli' || !Backup\Lock::active()) {
+                Backup\Scheduler::beforeUpdate();   // a full backup before a new CMS version migrates the database
+            }
             if (!is_file(APP_ROOT . '/errors/500.html')) {
                 ErrorPages::writeStatic();   // generated from this site's identity (not shipped in the repository)
             }

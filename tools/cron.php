@@ -48,6 +48,12 @@ $ws = App\WebStories::publishDue();
 $log('live updates published: ' . $lu . ', web stories published: ' . $ws);
 
 // Error log retention (Admin → Error Pages → Options), at most once an hour.
+// Backup & Restore: roll back a crashed restore, discard interrupted backups, clean temporary files,
+// run a due scheduled backup and apply retention (App\Backup\Scheduler)
+$bk = App\Backup\Scheduler::tick();
+if (($bk['backup'] ?? null) !== null) { $log('backup #' . $bk['backup']['id'] . ': ' . ($bk['backup']['ok'] ? 'created' : 'failed: ' . $bk['backup']['error'])); }
+if ($bk['pruned'] > 0) { $log('backups removed by retention: ' . $bk['pruned']); }
+
 if ((int) (App\Settings::raw('error_log_pruned') ?? 0) < time() - 3600) {
     $n = App\ErrorPages::prune();
     App\Settings::set('error_log_pruned', (string) time());

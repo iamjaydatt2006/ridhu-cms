@@ -1,0 +1,564 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Backup;
+
+use App\Database;
+use App\SeoLog;
+use App\Settings;
+use ZipArchive;
+
+/**
+ * Staged restore with rollback.
+ *
+ *   1 Preflight     Validator::inspect (structure, manifest, version, every checksum, password, space, extensions)
+ *   2 Snapshot      a full, verified recovery backup of the current site; no snapshot = no restore
+ *   3 Staging       database into _rs_* tables (no foreign keys yet), files unpacked into a private staging folder
+ *                   on the same disk, checksums checked while unpacking, row and file counts compared with the manifest
+ *   4 Restoration   maintenance mode (503); live foreign keys dropped (names are unique per database); one atomic
+ *                   RENAME TABLE moves live tables to _old_* and staged ones in; the backup's foreign keys are added with
+ *                   their original names; folders are swapped with rename(); migrations bring an older backup up to date
+ *   5 Verification  row counts, every restored file's SHA-256, site identity, database queries, a request to the home page
+ *   6 Completion    old tables and folders removed, maintenance off, history and activity log updated
+ *
+ * Every change to the live site is written to a journal (storage/backups/journal/) before it is made. On any failure
+ * rollback() undoes exactly what the journal lists, in reverse; an interrupted restore (process killed) is rolled back
+ * the same way by recover() on the next request, cron run or from the admin page.
+ */
+final class Restore
+{
+    public const STAGES = ['queued' => 'Waiting to start', 'preflight' => '1/6 Preflight checks', 'snapshot' => '2/6 Recovery snapshot',
+        'staging' => '3/6 Staging', 'restore' => '4/6 Restoring', 'verify' => '5/6 Verifying', 'done' => '6/6 Completed',
+        'rollback' => 'Rolling back', 'failed' => 'Failed', 'rolled_back' => 'Rolled back'];
+
+    /** Test hook (CLI tests only): throw at a named step to prove the rollback. */
+    public static ?string $failAt = null;
+
+    private static array $journal = [];
+    private static string $journalFile = '';
+    private static int $rid = 0;
+
+    public static function find(int $id): ?array
+    {
+        return Database::selectOne('SELECT * FROM backup_restores WHERE id = :id', [':id' => $id]);
+    }
+
+    public static function start(int $backupId, ?int $by): int
+    {
+        $b = Manager::find($backupId);
+        if ($b === null || $b['status'] !== 'completed' || $b['file'] === null) {
+            throw new BackupException('Only a completed backup can be restored.');
+        }
+        Database::execute("INSERT INTO backup_restores (backup_id, backup_name, status, stage, created_by, created_at, heartbeat_at) VALUES (:b, :n, 'queued', 'queued', :by, NOW(), NOW())",
+            [':b' => $backupId, ':n' => $b['name'], ':by' => $by]);
+        return Database::lastInsertId();
+    }
+
+    private static function step(string $stage, int $pct, string $msg): void
+    {
+        Database::execute('UPDATE backup_restores SET stage = :s, progress = :p, message = :m, heartbeat_at = NOW(), log = CONCAT(COALESCE(log, \'\'), :l) WHERE id = :id',
+            [':s' => $stage, ':p' => $pct, ':m' => mb_substr($msg, 0, 255), ':l' => date('H:i:s') . ' ' . $msg . "\n", ':id' => self::$rid]);
+    }
+
+    private static function fail(string $at): void
+    {
+        TestHook::pause($at);
+        if (self::$failAt === $at && PHP_SAPI === 'cli') {
+            throw new BackupException("Simulated failure at “{$at}” (test).");
+        }
+    }
+
+    private static function journal(string $key, mixed $value): void
+    {
+        self::$journal[$key] = $value;
+        self::$journal['updated'] = time();
+        $tmp = self::$journalFile . '.tmp';
+        if (file_put_contents($tmp, json_encode(self::$journal, JSON_UNESCAPED_SLASHES), LOCK_EX) === false || !rename($tmp, self::$journalFile)) {
+            throw new BackupException('The restore journal could not be written; nothing further is changed.');
+        }
+    }
+
+    /** @return array{ok:bool,error:string,warnings:list<string>,rolled_back:bool} */
+    public static function run(int $rid, ?string $password = null): array
+    {
+        $r = self::find($rid);
+        if ($r === null || $r['status'] !== 'queued') {
+            return ['ok' => false, 'error' => 'This restore is not waiting to start.', 'warnings' => [], 'rolled_back' => false];
+        }
+        @set_time_limit(0);
+        @ignore_user_abort(true);
+        self::$rid = $rid;
+        $warnings = [];
+        $b = Manager::find((int) $r['backup_id']);
+        try {
+            Lock::acquire('restore', $rid, false);
+        } catch (BackupException $e) {
+            Database::execute("UPDATE backup_restores SET status = 'failed', stage = 'failed', error = :e, finished_at = NOW() WHERE id = :id", [':e' => $e->getMessage(), ':id' => $rid]);
+            return ['ok' => false, 'error' => $e->getMessage(), 'warnings' => [], 'rolled_back' => false];
+        }
+        self::$journalFile = Paths::dir('journal') . '/restore-' . $rid . '.json';
+        self::$journal = [];
+        Database::execute("UPDATE backup_restores SET status = 'running' WHERE id = :id", [':id' => $rid]);
+        try {
+            self::journal('restore_id', $rid);
+            self::journal('state', 'preflight');
+            // ---------------------------------------------------------------- 1 preflight
+            self::step('preflight', 3, 'Checking the backup: structure, manifest, version, every checksum');
+            $path = Paths::archive((string) ($b['file'] ?? ''));
+            if ($b === null || !is_file($path)) {
+                throw new BackupException('The backup archive is missing.');
+            }
+            $pre = Validator::inspect($path, $password, true);
+            if (!$pre['ok']) {
+                throw new BackupException('Preflight failed: ' . implode(' ', array_slice($pre['errors'], 0, 4)));
+            }
+            if ($pre['encrypted'] && $pre['password_ok'] !== true) {
+                throw new BackupException('Preflight failed: the backup is encrypted and needs its password.');
+            }
+            if ($pre['checksums'] === []) {
+                throw new BackupException('Preflight failed: the checksums could not be verified.');
+            }
+            $warnings = $pre['warnings'];
+            $m = $pre['manifest'];
+            self::fail('preflight');
+
+            // ---------------------------------------------------------------- 2 recovery snapshot
+            self::step('snapshot', 10, 'Creating a recovery snapshot of the current site');
+            $snap = Manager::create('pre-restore', 'Before restoring “' . mb_substr((string) $b['name'], 0, 70) . '”', $r['created_by'] !== null ? (int) $r['created_by'] : null);
+            $sr = Manager::run($snap, null, true);
+            $sb = Manager::find($snap);
+            if (!$sr['ok'] || $sb === null || $sb['status'] !== 'completed' || $sb['verify_status'] !== 'ok') {
+                throw new BackupException('The recovery snapshot could not be created, so nothing was changed: ' . $sr['error']);
+            }
+            Database::execute('UPDATE backup_restores SET snapshot_id = :s WHERE id = :id', [':s' => $snap, ':id' => $rid]);
+            self::journal('snapshot_id', $snap);
+            self::fail('snapshot');
+
+            // ---------------------------------------------------------------- 3 staging
+            self::step('staging', 30, 'Unpacking the backup into a private staging area');
+            $work = Paths::dir('work') . '/r' . $rid . '-' . bin2hex(random_bytes(4));
+            if (!@mkdir($work, 0700)) {
+                throw new BackupException('The staging folder could not be created.');
+            }
+            self::journal('work', $work);
+            $z = new ZipArchive();
+            if ($z->open($path, ZipArchive::RDONLY) !== true) {
+                throw new BackupException('The archive could not be opened.');
+            }
+            if ($password !== null && $password !== '') { $z->setPassword($password); }
+            $sums = $pre['checksums'];
+            // the database dump
+            Archive::extract($z, 'database/database.sql', $work . '/database.sql', $sums['database/database.sql'], (int) ($m['database']['bytes'] ?? 0) + 1);
+            // files: each component into a staging folder on the same disk as its target (so the swap is a rename)
+            $targets = self::targets();
+            $staged = [];
+            foreach ($targets as $prefix => $t) {
+                $staged[$prefix] = self::stagingDir($t['path'], $work, $prefix);
+                self::journal('staging_dirs', array_values($staged));
+            }
+            $count = 0;
+            $total = (int) ($m['files']['count'] ?? 0);
+            foreach ($sums as $entry => $sha) {
+                if (!str_starts_with($entry, 'files/')) { continue; }
+                if (Validator::badName($entry) !== null) {
+                    throw new BackupException('Refused an unsafe entry while unpacking.');
+                }
+                $prefix = (string) preg_replace('#^(files/[^/]+/).*#', '$1', $entry);
+                if (!isset($staged[$prefix])) {
+                    throw new BackupException('The backup contains files for an unknown area: ' . $prefix);
+                }
+                $rel = substr($entry, strlen($prefix));
+                $dest = $staged[$prefix] . '/' . $rel;
+                $st = $z->statName($entry);
+                Archive::extract($z, $entry, $dest, $sha, (int) ($st['size'] ?? 0));
+                // never executable, never world-writable; the owner can always read
+                @chmod($dest, 0644);
+                $real = realpath($dest);
+                if ($real === false || !str_starts_with($real, realpath($staged[$prefix]) . '/')) {
+                    throw new BackupException('Refused a file that would land outside its folder.');
+                }
+                if (++$count % 100 === 0) { self::step('staging', 30 + (int) (20 * $count / max(1, $total)), 'Unpacked ' . number_format($count) . ' of ' . number_format($total) . ' files'); }
+            }
+            $brandPhp = null;                                    // website defaults: data in the backup, PHP written by the CMS
+            if (isset($sums['configuration/brand.json'])) {
+                Archive::extract($z, 'configuration/brand.json', $work . '/brand.json', $sums['configuration/brand.json'], 1048576);
+                $brandPhp = self::brandPhp((string) file_get_contents($work . '/brand.json'));
+                $currentBrand = Manager::brandDefaults();
+                if ($currentBrand !== null && json_decode($currentBrand, true) === json_decode((string) file_get_contents($work . '/brand.json'), true)) {
+                    $brandPhp = null;                            // same values: keep the current file (and its comments) untouched
+                }
+            }
+            $z->close();
+            if ($count !== $total) {
+                throw new BackupException("Unpacked $count files, the manifest lists $total.");
+            }
+            self::fail('staging-files');
+            self::step('staging', 52, 'Loading the database into staging tables');
+            $expected = array_keys((array) $m['database']['tables']);
+            self::journal('staging_tables', true);
+            $imp = DatabaseDump::importToStaging($work . '/database.sql', $expected, static function (string $t, int $i) use ($expected): void {
+                if ($i % 5 === 0) { self::step('staging', 52 + (int) (14 * $i / max(1, count($expected))), 'Loaded table ' . $t); }
+            });
+            foreach ((array) $m['database']['tables'] as $t => $rows) {
+                if (($imp['rows'][$t] ?? -1) !== (int) $rows) {
+                    throw new BackupException("Table $t: " . ($imp['rows'][$t] ?? 0) . " rows staged, the backup has $rows.");
+                }
+            }
+            self::fail('staging-db');
+
+            // ---------------------------------------------------------------- 4 restoration (maintenance window)
+            self::step('restore', 68, 'Maintenance mode on: replacing the database and files');
+            Lock::setMaintenance(true);
+            self::journal('state', 'swapping');
+            if (PHP_SAPI !== 'cli') { sleep(2); }                    // let requests that started before maintenance finish
+            $live = Catalog::tables();
+            $liveFks = [];
+            foreach ($live as $t) { $liveFks[$t] = DatabaseDump::foreignKeys($t); }
+            self::journal('live_tables', $live);
+            self::journal('live_fks', $liveFks);
+            $pdo = Database::pdo();
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+            $dropped = [];
+            foreach ($liveFks as $t => $fks) {
+                foreach ($fks as $fk) {
+                    $pdo->exec('ALTER TABLE `' . $t . '` DROP FOREIGN KEY `' . str_replace('`', '``', $fk['name']) . '`');
+                    $dropped[] = [$t, $fk['name']];
+                    self::journal('live_fks_dropped', $dropped);
+                }
+            }
+            self::fail('fks-dropped');
+            DatabaseDump::dropPrefixed(DatabaseDump::OLD);
+            $pairs = [];
+            foreach ($live as $t) { $pairs[] = '`' . $t . '` TO `' . DatabaseDump::OLD . $t . '`'; }
+            foreach ($expected as $t) { $pairs[] = '`' . DatabaseDump::STAGE . $t . '` TO `' . $t . '`'; }
+            self::journal('swap', ['old' => $live, 'new' => $expected, 'state' => 'pending']);
+            $pdo->exec('RENAME TABLE ' . implode(', ', $pairs));     // atomic: every table at once, or none
+            self::journal('swap', ['old' => $live, 'new' => $expected, 'state' => 'done']);
+            self::fail('tables-swapped');
+            $added = [];
+            foreach ($imp['fks'] as $t => $list) {
+                foreach ($list as $sql) {
+                    $pdo->exec('ALTER TABLE `' . $t . '` ADD ' . $sql);
+                    preg_match('/CONSTRAINT `([^`]+)`/', $sql, $mm);
+                    $added[] = [$t, $mm[1] ?? ''];
+                    self::journal('fks_added', $added);
+                }
+            }
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+            self::step('restore', 76, 'Database replaced; replacing files');
+            $swapped = [];
+            foreach ($targets as $prefix => $t) {
+                $old = $staged[$prefix] . '.old';
+                $existed = is_dir($t['path']);
+                $swapped[] = ['prefix' => $prefix, 'dir' => $t['path'], 'old' => $existed ? $old : null, 'staged' => $staged[$prefix], 'state' => 'pending'];
+                self::journal('files_swapped', $swapped);
+                if ($existed && !@rename($t['path'], $old)) { throw new BackupException('The current folder ' . $t['label'] . ' could not be moved aside.'); }
+                $swapped[count($swapped) - 1]['state'] = 'moved';
+                self::journal('files_swapped', $swapped);
+                if (!@rename($staged[$prefix], $t['path'])) { throw new BackupException('The restored folder ' . $t['label'] . ' could not be put in place.'); }
+                $swapped[count($swapped) - 1]['state'] = 'done';
+                self::journal('files_swapped', $swapped);
+                // the CMS's own protection files stay (never taken from a backup)
+                if ($existed) {
+                    foreach (Catalog::CONTROL_FILES as $cf) {
+                        if (is_file($old . '/' . $cf)) { @copy($old . '/' . $cf, $t['path'] . '/' . $cf); }
+                    }
+                }
+                self::fail('files-' . trim($prefix, '/'));
+            }
+            if ($brandPhp !== null) {                            // config/brand.php, regenerated from the backup's data
+                $dst = APP_ROOT . '/config/brand.php';
+                $saved = $work . '/brand.php.saved';
+                if (is_file($dst) && !@copy($dst, $saved)) { throw new BackupException('The current config/brand.php could not be saved for rollback.'); }
+                $swapped[] = ['prefix' => 'configuration/brand.json', 'file' => $dst, 'saved' => is_file($dst) ? $saved : null];
+                self::journal('files_swapped', $swapped);
+                $tmp = $dst . '.' . bin2hex(random_bytes(4)) . '.tmp';
+                if (@file_put_contents($tmp, $brandPhp, LOCK_EX) === false || !@rename($tmp, $dst)) {
+                    @unlink($tmp);
+                    throw new BackupException('config/brand.php could not be written.');
+                }
+                if (function_exists('opcache_invalidate')) { @opcache_invalidate($dst, true); }
+            }
+            self::fail('files-swapped');
+            Settings::flush();
+            // ---------------------------------------------------------------- 5 verification
+            self::step('verify', 82, 'Verifying row counts');
+            foreach ((array) $m['database']['tables'] as $t => $rows) {
+                $got = (int) Database::scalar('SELECT COUNT(*) FROM `' . $t . '`');
+                if ($got !== (int) $rows) { throw new BackupException("Verification: table $t has $got rows, the backup has $rows."); }
+            }
+            self::step('verify', 85, 'Verifying every restored file (SHA-256)');
+            $n = 0;
+            foreach ($sums as $entry => $sha) {
+                if (!str_starts_with($entry, 'files/')) { continue; }
+                $prefix = (string) preg_replace('#^(files/[^/]+/).*#', '$1', $entry);
+                $t = $targets[$prefix];
+                $file = $t['path'] . '/' . substr($entry, strlen($prefix));
+                if (!is_file($file) || !hash_equals($sha, (string) hash_file('sha256', $file))) {
+                    throw new BackupException('Verification: a restored file is missing or different: ' . $entry);
+                }
+                $n++;
+            }
+            foreach ($targets as $prefix => $t) {               // nothing extra beyond the backup (and the CMS's own control files)
+                if (!is_dir($t['path'])) { continue; }
+                $listed = (int) (($m['components'][$prefix]['files'] ?? 0));
+                $found = 0;
+                foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($t['path'], \FilesystemIterator::SKIP_DOTS)) as $f) {
+                    if ($f->isFile() && !in_array($f->getFilename(), Catalog::CONTROL_FILES, true)) { $found++; }
+                }
+                if ($found !== $listed) { throw new BackupException("Verification: {$t['label']} has $found files, the backup has $listed."); }
+            }
+            self::fail('verify');
+            self::step('verify', 90, 'Applying database migrations and checking the site');
+            \App\Upgrade::run();                                   // an older backup is brought up to this version
+            Settings::flush();
+            self::journal('migrated', true);
+            if (Settings::get('site_name', '') !== (string) ($m['site']['name'] ?? Settings::get('site_name', ''))) {
+                $warnings[] = 'The restored site name (' . Settings::get('site_name', '') . ') differs from the name recorded in the backup.';
+            }
+            Database::scalar('SELECT COUNT(*) FROM articles');
+            Database::scalar('SELECT COUNT(*) FROM users');
+            $http = self::homeCheck();
+            if ($http === 'fail') { throw new BackupException('Verification: the home page answers with a server error after the restore.'); }
+            if ($http === 'skip') { $warnings[] = 'The home page could not be requested from the server itself; open the site to check it.'; }
+            self::fail('final');
+
+            // ---------------------------------------------------------------- 6 completion
+            self::journal('state', 'completed');
+            Lock::setMaintenance(false);
+            self::cleanup(true);
+            self::clearCaches();
+            Database::execute("UPDATE backup_restores SET status = 'completed', stage = 'done', progress = 100, message = 'Restore completed and verified', finished_at = NOW() WHERE id = :id", [':id' => $rid]);
+            self::step('done', 100, 'Restore completed: ' . count($expected) . ' tables, ' . number_format($n) . ' files verified');
+            SeoLog::add('success', 'backup', 'Backup “' . $b['name'] . '” restored (restore #' . $rid . ', recovery snapshot #' . $snap . ')');
+            Lock::release();
+            @unlink(self::$journalFile);
+            return ['ok' => true, 'error' => '', 'warnings' => $warnings, 'rolled_back' => false];
+        } catch (\Throwable $e) {
+            $msg = $e instanceof BackupException ? $e->getMessage() : 'Unexpected error: ' . mb_substr($e->getMessage(), 0, 240);
+            $rb = self::rollback();
+            try {
+                Database::execute("UPDATE backup_restores SET status = :s, stage = :st, error = :e, finished_at = NOW() WHERE id = :id",
+                    [':s' => $rb === '' ? 'rolled_back' : 'failed', ':st' => $rb === '' ? 'rolled_back' : 'failed', ':e' => $msg . ($rb === '' ? ' The site was returned to its state before the restore.' : ' ROLLBACK INCOMPLETE: ' . $rb), ':id' => $rid]);
+                SeoLog::add('error', 'backup', 'Restore #' . $rid . ' failed: ' . $msg . ($rb === '' ? ' (rolled back)' : ' (rollback incomplete: ' . $rb . ')'));
+            } catch (\Throwable) {
+                // the history could not be updated; the rollback result below still decides the lock
+            }
+            if ($rb === '') {
+                Lock::release();
+                @unlink(self::$journalFile);
+            }
+            return ['ok' => false, 'error' => $msg, 'warnings' => $warnings, 'rolled_back' => $rb === ''];
+        }
+    }
+
+    /** Undo what the journal lists, newest first. Returns '' on success, else what could not be undone. */
+    public static function rollback(): string
+    {
+        $j = self::$journal;
+        $problems = [];
+        try { self::step('rollback', 0, 'Rolling back'); } catch (\Throwable) {}
+        $pdo = Database::pdo();
+        try { $pdo->exec('SET FOREIGN_KEY_CHECKS = 0'); } catch (\Throwable) {}
+        // files, in reverse
+        foreach (array_reverse((array) ($j['files_swapped'] ?? [])) as $f) {
+            try {
+                if (isset($f['file'])) {
+                    if ($f['saved'] !== null && is_file($f['saved'])) {
+                        if (!@copy($f['saved'], $f['file'])) { $problems[] = 'could not put back ' . basename($f['file']); }
+                        elseif (function_exists('opcache_invalidate')) { @opcache_invalidate($f['file'], true); }
+                    } elseif ($f['saved'] === null && is_file($f['file'])) {
+                        @unlink($f['file']);
+                    }
+                    continue;
+                }
+                $state = $f['state'] ?? 'pending';
+                if ($state === 'done' && is_dir($f['dir'])) { @rename($f['dir'], $f['staged'] . '.discard'); }
+                if (in_array($state, ['moved', 'done'], true) && $f['old'] !== null && is_dir($f['old'])) {
+                    if (is_dir($f['dir'])) { @rename($f['dir'], $f['staged'] . '.discard2'); }
+                    if (!@rename($f['old'], $f['dir'])) { $problems[] = 'could not put back the folder ' . $f['dir']; }
+                }
+            } catch (\Throwable $e) { $problems[] = $e->getMessage(); }
+        }
+        // foreign keys the restore added
+        foreach (array_reverse((array) ($j['fks_added'] ?? [])) as [$t, $name]) {
+            try { if (self::fkExists($t, $name)) { $pdo->exec('ALTER TABLE `' . $t . '` DROP FOREIGN KEY `' . $name . '`'); } } catch (\Throwable $e) { $problems[] = 'drop key ' . $name; }
+        }
+        // tables: everything now under a live name goes back to staging, then the old tables return
+        $swap = $j['swap'] ?? null;
+        if (is_array($swap)) {
+            try {
+                $now = array_map('strval', $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()")->fetchAll(\PDO::FETCH_COLUMN));
+                $exists = array_fill_keys($now, true);
+                $out = [];
+                foreach (array_unique(array_merge($swap['old'], $swap['new'])) as $t) {
+                    if (isset($exists[$t]) && isset($exists[DatabaseDump::OLD . $t])) { $out[] = "`$t` TO `" . DatabaseDump::STAGE . 'x' . $t . '`'; }
+                    elseif (isset($exists[$t]) && !in_array($t, $swap['old'], true)) { $out[] = "`$t` TO `" . DatabaseDump::STAGE . 'x' . $t . '`'; }
+                }
+                foreach ($swap['old'] as $t) {
+                    if (isset($exists[DatabaseDump::OLD . $t])) { $out[] = '`' . DatabaseDump::OLD . $t . "` TO `$t`"; }
+                }
+                if ($out !== []) { $pdo->exec('RENAME TABLE ' . implode(', ', $out)); }
+                DatabaseDump::dropPrefixed(DatabaseDump::STAGE . 'x', $pdo);
+            } catch (\Throwable $e) { $problems[] = 'tables: ' . $e->getMessage(); }
+        }
+        // the live foreign keys that were dropped
+        // every foreign key the live tables had before (the full list recorded before anything was dropped)
+        foreach ((array) ($j['live_fks'] ?? []) as $t => $fks) {
+            foreach ($fks as $fk) {
+                try {
+                    if (!self::fkExists($t, $fk['name'])) { $pdo->exec('ALTER TABLE `' . $t . '` ADD ' . $fk['sql']); }
+                } catch (\Throwable $e) { $problems[] = 'restore key ' . $fk['name'] . ': ' . $e->getMessage(); }
+            }
+        }
+        try { $pdo->exec('SET FOREIGN_KEY_CHECKS = 1'); } catch (\Throwable) {}
+        if ($problems === []) {
+            self::cleanup(false);
+            Lock::setMaintenance(false);
+            Settings::flush();
+            self::clearCaches();
+        }
+        try { self::step('rolled_back', 0, $problems === [] ? 'Rolled back: the site is as it was before the restore' : 'Rollback incomplete: ' . implode('; ', $problems)); } catch (\Throwable) {}
+        return implode('; ', $problems);
+    }
+
+    /** Roll back a restore whose process died (journal left behind, nobody holds the lock). */
+    public static function recover(): array
+    {
+        if (Lock::active()) {
+            return ['ok' => true, 'message' => 'A backup or restore is running; nothing to recover.'];
+        }
+        $s = Lock::state();
+        if ($s !== null && ($s['kind'] ?? '') === 'restore') {
+            $rid = (int) ($s['id'] ?? 0);
+        } else {
+            // a journal without a lock state (should not happen, but a journal always means changes to undo)
+            $orphans = glob(Paths::root() . '/journal/restore-*.json') ?: [];
+            if ($orphans === []) {
+                Database::execute("UPDATE backup_restores SET status = 'failed', stage = 'failed', error = 'The restore was interrupted before it changed anything.', finished_at = NOW()
+                                   WHERE status IN ('queued','running') AND heartbeat_at < NOW() - INTERVAL 10 MINUTE");
+                return ['ok' => true, 'message' => 'Nothing to recover.'];
+            }
+            sort($orphans);
+            $rid = (int) preg_replace('/\D/', '', basename($orphans[0]));
+        }
+        $file = Paths::root() . '/journal/restore-' . $rid . '.json';
+        if ((int) ($s['attempts'] ?? 0) >= 3) {
+            return ['ok' => false, 'message' => 'Automatic rollback failed 3 times. The site stays in maintenance mode: restore the recovery snapshot with tools/backup.php, then remove storage/backups/lock.json.'];
+        }
+        Lock::acquire('restore-recover', $rid, true);
+        self::$rid = $rid;
+        self::$journalFile = $file;
+        self::$journal = is_file($file) ? (array) json_decode((string) file_get_contents($file), true) : [];
+        if ((self::$journal['state'] ?? '') === 'completed') {
+            self::cleanup(true);                                  // finished, only the cleanup was cut short
+            Lock::setMaintenance(false);
+            Database::execute("UPDATE backup_restores SET status = 'completed', stage = 'done', progress = 100, finished_at = COALESCE(finished_at, NOW()) WHERE id = :id AND status <> 'completed'", [':id' => $rid]);
+            Lock::release();
+            @unlink($file);
+            return ['ok' => true, 'message' => 'The restore had finished; its cleanup was completed.'];
+        }
+        $rb = self::rollback();
+        Database::execute("UPDATE backup_restores SET status = :s, stage = :st, error = :e, finished_at = NOW() WHERE id = :id",
+            [':s' => $rb === '' ? 'rolled_back' : 'failed', ':st' => $rb === '' ? 'rolled_back' : 'failed', ':e' => 'The restore was interrupted.' . ($rb === '' ? ' It was rolled back; the site is as it was before.' : ' ROLLBACK INCOMPLETE: ' . $rb), ':id' => $rid]);
+        SeoLog::add($rb === '' ? 'warning' : 'error', 'backup', 'Interrupted restore #' . $rid . ($rb === '' ? ' rolled back' : ' could not be rolled back completely: ' . $rb));
+        if ($rb === '') {
+            Lock::release();
+            @unlink($file);
+        }
+        return ['ok' => $rb === '', 'message' => $rb === '' ? 'The interrupted restore was rolled back.' : 'Rollback incomplete: ' . $rb . '. Restore the recovery snapshot manually.'];
+    }
+
+    /** Folders and files a restore writes. prefix => path, label, file (single file) */
+    private static function targets(): array
+    {
+        $out = [];
+        foreach (Catalog::components() as $prefix => $def) {
+            $out[$prefix] = ['path' => $def[0], 'label' => substr($def[0], strlen(APP_ROOT) + 1)];
+        }
+        return $out;
+    }
+
+    /**
+     * PHP source for config/brand.php from the backup's JSON. Only string keys and scalar values are accepted; values
+     * are written with var_export, so nothing from the backup is ever executed.
+     */
+    public static function brandPhp(string $json): string
+    {
+        $b = json_decode($json, true);
+        if (!is_array($b) || count($b) > 500) {
+            throw new BackupException('configuration/brand.json is not valid.');
+        }
+        $lines = '';
+        foreach ($b as $k => $v) {
+            if (!is_string($k) || !preg_match('/^[a-z][a-z0-9_]{0,63}$/', $k) || !(is_scalar($v) || $v === null) || (is_string($v) && strlen($v) > 10000)) {
+                throw new BackupException('configuration/brand.json contains an invalid value.');
+            }
+            $lines .= '    ' . var_export($k, true) . ' => ' . var_export($v, true) . ",\n";
+        }
+        return "<?php\n\ndeclare(strict_types=1);\n\n/**\n * Default identity of the website (see Admin → Settings). Written by Backup & Restore from a backup.\n */\nreturn [\n" . $lines . "];\n";
+    }
+
+    /** A staging folder on the same disk as $target (rename() is atomic only within one file system), never public. */
+    private static function stagingDir(string $target, string $work, string $prefix): string
+    {
+        $parent = dirname($target);
+        $name = 'stage-' . trim(str_replace('/', '-', $prefix), '-');
+        $same = @stat($parent) && @stat($work) && stat($parent)['dev'] === stat($work)['dev'];
+        // a dot folder next to the target: blocked by .htaccess (dot paths) and router.php; random name
+        $dir = $same ? $work . '/' . $name : $parent . '/.restore-' . self::$rid . '-' . bin2hex(random_bytes(6)) . '-' . $name;
+        if (!@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            throw new BackupException('A staging folder could not be created.');
+        }
+        return $dir;
+    }
+
+    private static function fkExists(string $table, string $name): bool
+    {
+        return (int) Database::scalar("SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = :t AND CONSTRAINT_NAME = :n AND CONSTRAINT_TYPE = 'FOREIGN KEY'", [':t' => $table, ':n' => $name]) > 0;
+    }
+
+    /** Remove staging tables/folders; $success also removes the old tables and folders kept for rollback. */
+    private static function cleanup(bool $success): void
+    {
+        $j = self::$journal;
+        try { DatabaseDump::dropPrefixed(DatabaseDump::STAGE); } catch (\Throwable) {}
+        if ($success) {
+            try { DatabaseDump::dropPrefixed(DatabaseDump::OLD); } catch (\Throwable) {}
+        }
+        foreach ((array) ($j['files_swapped'] ?? []) as $f) {
+            foreach (['old', 'saved'] as $k) {
+                if ($success && !empty($f[$k])) { is_dir($f[$k]) ? Paths::rmTree($f[$k]) : @unlink($f[$k]); }
+            }
+            foreach (['.discard', '.discard2'] as $suffix) {
+                if (!empty($f['staged']) && is_dir($f['staged'] . $suffix)) { Paths::rmTree($f['staged'] . $suffix); }
+            }
+        }
+        foreach ((array) ($j['staging_dirs'] ?? []) as $d) {
+            if (is_dir($d)) { Paths::rmTree($d); }
+        }
+        if (!empty($j['work']) && is_dir($j['work'])) { Paths::rmTree($j['work']); }
+    }
+
+    private static function clearCaches(): void
+    {
+        foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) { @unlink($f); }
+        try { \App\SitemapStore::dirtyAll(); } catch (\Throwable) {}
+        try { \App\ErrorPages::writeStatic(); } catch (\Throwable) {}
+    }
+
+    /** 'ok', 'fail' (5xx) or 'skip' (the server cannot reach itself). */
+    private static function homeCheck(): string
+    {
+        if (!function_exists('curl_init')) {
+            return 'skip';
+        }
+        $c = curl_init(base_url());
+        curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_SSL_VERIFYPEER => false, CURLOPT_HTTPHEADER => ['X-Ridhu-Restore-Check: ' . Lock::token()]]);   // passes maintenance mode
+        curl_exec($c);
+        $code = (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE);
+        return $code === 0 ? 'skip' : ($code >= 500 ? 'fail' : 'ok');
+    }
+}

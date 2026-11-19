@@ -255,6 +255,9 @@ final class MediaTrash
     public static function cleanup(int $max = 100): array
     {
         $out = ['purged' => 0, 'kept' => 0];
+        if (Backup\Lock::active()) {
+            return $out;   // paused while a backup or restore runs
+        }
         foreach (Database::select("SELECT id FROM media_trash WHERE status = 'trashed' AND expires_at <= NOW() ORDER BY expires_at LIMIT " . max(1, $max)) as $r) {
             try {
                 $res = self::purge((int) $r['id'], null, true);

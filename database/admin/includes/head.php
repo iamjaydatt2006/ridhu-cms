@@ -82,6 +82,7 @@ $nav = [
         ['error-pages.php',         'error-pages',    'Error Pages',      'fa-triangle-exclamation', $isAdmin, 0],
         ['system.php?tab=cache',    'system-cache',   'Cache Management', 'fa-database',             $isAdmin, 0],
         ['system.php',              'system-health',  'System Health',    'fa-heart-pulse',          $isAdmin, 0],
+        ['backups.php',             'backups',        'Backup & Restore', 'fa-box-archive',          $isAdmin, 0],
         ['system.php?tab=logs',     'system-logs',    'Activity Logs',    'fa-clock-rotate-left',    $isAdmin, 0],
     ]],
 ];

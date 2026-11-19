@@ -4,6 +4,16 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (Backup & Restore)
+
+- *Admin → System → Backup & Restore*: full backups (database snapshot, uploaded media, Media Trash, website defaults) as a
+  verified ZIP with a manifest and SHA-256 for every entry; optional AES-256 encryption; download, import (chunked upload,
+  every check before it is listed), verify, details, delete, search and filters. Restores run in six stages: preflight,
+  recovery snapshot, staging, an atomic table and folder swap under maintenance mode, verification and completion. Any
+  failure, including a killed process, is rolled back from a journal. Scheduled backups with retention, a backup before CMS
+  updates, `tools/backup.php` (CLI) and `tools/backup-test.php` (end-to-end tests, also in CI). See `docs/BACKUPS.md`.
+- `App\Cms::VERSION` (1.1.0): the CMS version recorded in backups.
+
 ### Fixed (sitemap presentation)
 
 - XML sitemap stylesheet and the /sitemap/ HTML view share one stylesheet and header (`sitemap_css()`, `sitemap_brand()`):

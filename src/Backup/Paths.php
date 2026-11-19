@@ -1,0 +1,114 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Backup;
+
+/**
+ * Where the backup system keeps its files: storage/backups/ (outside the public part of the site: the PHP router,
+ * .htaccess and the folder's own deny file all refuse web access). Archive names are random; the readable name only
+ * appears in the download header.
+ *
+ *   archives/   finished, verified backups      <random>.zip
+ *   incoming/   chunked uploads in progress     <token>.part
+ *   work/       temporary build / restore space (cleaned up; stale entries removed after 24 h)
+ *   journal/    restore journals (what was changed, so an interrupted restore can be rolled back)
+ */
+final class Paths
+{
+    public static function root(): string
+    {
+        return APP_ROOT . '/storage/backups';
+    }
+
+    public static function dir(string $sub): string
+    {
+        $d = self::root() . '/' . $sub;
+        if (!is_dir($d) && !@mkdir($d, 0700, true) && !is_dir($d)) {
+            throw new BackupException('The backup folder storage/backups/' . $sub . ' cannot be created. Make storage/ writable.');
+        }
+        self::protect();
+        return $d;
+    }
+
+    /** Deny files for web servers that would otherwise serve storage/ (Apache; nginx is covered by docs/BACKUPS.md). */
+    public static function protect(): void
+    {
+        $r = self::root();
+        if (!is_dir($r)) {
+            @mkdir($r, 0700, true);
+        }
+        if (!is_file($r . '/.htaccess')) {
+            @file_put_contents($r . '/.htaccess', "Require all denied\nDeny from all\n");
+        }
+        if (!is_file($r . '/index.html')) {
+            @file_put_contents($r . '/index.html', '');
+        }
+    }
+
+    public static function archive(string $file): string
+    {
+        if (!preg_match('/^[a-f0-9]{32}\.zip$/', $file)) {
+            throw new BackupException('Invalid backup file name.');
+        }
+        return self::dir('archives') . '/' . $file;
+    }
+
+    public static function randomName(string $ext = 'zip'): string
+    {
+        return bin2hex(random_bytes(16)) . '.' . $ext;
+    }
+
+    /** Test hook (CLI tests only): pretend the disk has this many free bytes. */
+    public static ?int $freeOverride = null;
+
+    /** Free bytes on the disk that holds $path (null when unknown). */
+    public static function free(string $path): ?int
+    {
+        if (self::$freeOverride !== null && PHP_SAPI === 'cli') {
+            return self::$freeOverride;
+        }
+        $f = @disk_free_space(is_dir($path) ? $path : dirname($path));
+        return $f === false ? null : (int) $f;
+    }
+
+    /** Recursively delete a directory that lies inside storage/backups/ or is a restore staging folder. */
+    public static function rmTree(string $dir): void
+    {
+        $real = realpath($dir);
+        if ($real === false || !is_dir($real)) {
+            return;
+        }
+        $allowed = [realpath(self::root()), realpath(APP_ROOT . '/assets'), realpath(APP_ROOT . '/storage')];
+        $ok = false;
+        foreach ($allowed as $a) {
+            if ($a !== false && str_starts_with($real, $a . '/')) { $ok = true; }
+        }
+        if (!$ok) {
+            throw new BackupException('Refusing to delete a folder outside the backup areas.');
+        }
+        $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($real, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);
+        foreach ($it as $f) {
+            $f->isDir() && !$f->isLink() ? @rmdir($f->getPathname()) : @unlink($f->getPathname());
+        }
+        @rmdir($real);
+    }
+
+    /** Remove abandoned temporary files (older than $hours) from work/ and incoming/. */
+    public static function cleanupStale(int $hours = 24): int
+    {
+        $n = 0;
+        foreach (['work', 'incoming'] as $sub) {
+            $d = self::root() . '/' . $sub;
+            foreach (is_dir($d) ? (scandir($d) ?: []) : [] as $e) {
+                if ($e === '.' || $e === '..') { continue; }
+                $p = $d . '/' . $e;
+                if (@filemtime($p) < time() - $hours * 3600 && !Lock::active()) {
+                    is_dir($p) ? self::rmTree($p) : @unlink($p);
+                    $n++;
+                }
+            }
+        }
+        return $n;
+    }
+}
