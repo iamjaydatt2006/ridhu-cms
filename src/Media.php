@@ -332,7 +332,7 @@ final class Media
             $jobOpt = array_filter(['ratio' => $opt['ratio'] ?? null, 'max_w' => $opt['max_w'] ?? null], static fn ($v): bool => $v !== null);
             if (($opt['sync'] ?? true) === true) {
                 $r = self::process($id, $jobOpt);
-                $status = $r['ok'] ? 'optimized' : 'failed';
+                $status = !empty($r['skipped']) ? 'stored' : ($r['ok'] ? 'optimized' : 'failed');
                 $message = $r['message'];
                 if ($r['ok']) {
                     MediaJobs::enqueue('usage', $id);
@@ -435,7 +435,16 @@ final class Media
             $set(['optimize_status' => 'failed', 'optimize_error' => 'The file could not be read as an image.']);
             return ['ok' => false, 'message' => 'The file could not be read as an image.'];
         }
-        $target = MediaSettings::on('media_auto_webp') || !ImageEngine::canWrite($probe['format']) ? 'webp' : $probe['format'];
+        // the best output this server can really produce: WebP when wanted and possible, else the original format
+        $fmt = (string) $probe['format'];
+        $toWebp = ImageEngine::engineFor($fmt, 'webp') !== '';
+        $target = (MediaSettings::on('media_auto_webp') && $toWebp) ? 'webp' : (ImageEngine::engineFor($fmt, $fmt) !== '' ? $fmt : ($toWebp ? 'webp' : ''));
+        if ($target === '') {
+            $why = 'No image library on this server can process ' . strtoupper($fmt) . ' files (' . ImageEngine::describe() . '). The original is stored and delivered as uploaded.';
+            $set(['optimize_status' => 'skipped', 'optimize_error' => $why]);
+            self::log($id, 'optimize', $why, [], 'warning');
+            return ['ok' => true, 'skipped' => true, 'message' => $why];
+        }
         $ops = ['max_width' => min((int) ($opt['max_w'] ?? PHP_INT_MAX), MediaSettings::int('media_max_width'))];
         [$dw, $dh] = ImageEngine::plan($probe['width'], $probe['height'], $probe['orientation'], []);
         if (!empty($opt['ratio']) && (float) $opt['ratio'] > 0) {             // centre crop (featured images)
@@ -542,7 +551,12 @@ final class Media
             return $out;
         }
         $fullW = $delivered !== null ? (int) ((ImageEngine::probe($delivered)['width'] ?? 0)) : (int) $m['width'];
-        $fmt = ImageEngine::canWrite('webp') ? 'webp' : (string) $m['format'];
+        // an engine must be able to read this source and write the size format (WebP first, else the source's own format)
+        $fmt = ImageEngine::engineFor($p['format'], 'webp') !== '' ? 'webp' : (ImageEngine::engineFor($p['format'], $p['format']) !== '' ? $p['format'] : '');
+        if ($fmt === '') {
+            $out['errors'][] = 'No image library on this server can make responsive sizes of ' . strtoupper($p['format']) . ' files; the full-size image is used.';
+            return $out;
+        }
         $stem = (string) preg_replace('/\.[a-z0-9]+$/i', '', basename($delivered ?? (string) $m['url']));
         $stem = (string) preg_replace('/\.opt$/', '', $stem);
         $dirRel = dirname((string) $m['url']);
@@ -668,7 +682,11 @@ final class Media
                 $ops['crop'] = array_map(static fn ($v): int => (int) round((int) $v * $f), $ops['crop']);
             }
         }
-        $fmt = ImageEngine::canWrite('webp') ? 'webp' : (string) $m['format'];
+        $inFmt = (string) ($p['format'] ?? $m['format']);
+        $fmt = ImageEngine::engineFor($inFmt, 'webp') !== '' ? 'webp' : (ImageEngine::engineFor($inFmt, $inFmt) !== '' ? $inFmt : '');
+        if ($fmt === '') {
+            return ['ok' => false, 'message' => 'No image library on this server can edit ' . strtoupper($inFmt) . ' files (' . ImageEngine::describe() . ').'];
+        }
         $tmpDir = APP_ROOT . '/storage/cache';
         $tmp = $tmpDir . '/edit-' . bin2hex(random_bytes(6)) . '.' . $fmt;
         $r = ImageEngine::render($src, $tmp, $fmt, $ops, MediaSettings::int('media_webp_quality'));

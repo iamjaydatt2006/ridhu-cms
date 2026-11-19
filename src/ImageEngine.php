@@ -31,6 +31,15 @@ final class ImageEngine
 
     private static ?array $caps = null;
 
+    /** Back ends to treat as missing (tests only, e.g. ['imagick', 'gd']); call reset() after changing it. @var list<string> */
+    public static array $disabled = [];
+
+    /** Forget the detected capabilities (after installing a library, or in tests). */
+    public static function reset(): void
+    {
+        self::$caps = null;
+    }
+
     // ------------------------------------------------------------------ capabilities
 
     public static function bin(string $name): string
@@ -54,7 +63,8 @@ final class ImageEngine
         }
         $c = ['imagick' => ['read' => [], 'write' => []], 'gd' => ['read' => [], 'write' => []],
               'ffmpeg' => ['read' => [], 'write' => [], 'path' => ''], 'exif' => function_exists('exif_read_data')];
-        if (extension_loaded('imagick') && class_exists('\Imagick')) {
+        $off = static fn (string $e): bool => in_array($e, self::$disabled, true);
+        if (!$off('imagick') && extension_loaded('imagick') && class_exists('\Imagick')) {
             foreach (['jpg' => 'JPEG', 'png' => 'PNG', 'gif' => 'GIF', 'webp' => 'WEBP', 'avif' => 'AVIF'] as $f => $name) {
                 if (\Imagick::queryFormats($name) !== []) {
                     $c['imagick']['read'][] = $f;
@@ -62,7 +72,7 @@ final class ImageEngine
                 }
             }
         }
-        if (function_exists('gd_info')) {
+        if (!$off('gd') && function_exists('gd_info')) {
             $g = gd_info();
             $map = ['jpg' => ['JPEG Support', 'imagecreatefromjpeg', 'imagejpeg'], 'png' => ['PNG Support', 'imagecreatefrompng', 'imagepng'],
                     'gif' => ['GIF Read Support', 'imagecreatefromgif', 'imagegif'], 'webp' => ['WebP Support', 'imagecreatefromwebp', 'imagewebp'],
@@ -76,7 +86,7 @@ final class ImageEngine
                 }
             }
         }
-        $ff = self::bin('ffmpeg');
+        $ff = $off('ffmpeg') ? '' : self::bin('ffmpeg');
         if ($ff !== '' && function_exists('proc_open')) {
             $cacheFile = APP_ROOT . '/storage/cache/media-ffmpeg-caps.json';
             $cached = is_file($cacheFile) ? json_decode((string) file_get_contents($cacheFile), true) : null;
@@ -133,6 +143,72 @@ final class ImageEngine
         return $out !== [] ? implode('; ', $out) : 'none: images are stored as uploaded';
     }
 
+    /**
+     * What the PHP that is running this request can really do with images, for the diagnostics pages.
+     * Read from the live process (not from a PHP binary on the PATH), so the web server's own runtime is reported.
+     * @return array<string,mixed>
+     */
+    public static function environment(): array
+    {
+        $c = self::caps();
+        $extDir = (string) ini_get('extension_dir');
+        $static = !is_dir($extDir);   // no extension folder (e.g. a static PHP build): extensions such as Imagick cannot be loaded
+        $imagickExt = !in_array('imagick', self::$disabled, true) && extension_loaded('imagick') && class_exists('\Imagick');
+        $imVersion = '';
+        if ($imagickExt) {
+            $v = \Imagick::getVersion();
+            $imVersion = (string) preg_replace('/^ImageMagick\s+(\S+).*/', '$1', (string) ($v['versionString'] ?? ''));
+        }
+        $magickBin = self::bin('magick') ?: self::bin('convert');
+        $gd = !in_array('gd', self::$disabled, true) && function_exists('gd_info') ? gd_info() : null;
+        $writes = static fn (string $f): string => self::engineFor('jpg', $f) ?: self::engineFor('png', $f);
+        $photo = self::engineFor('jpg', 'webp') ?: self::engineFor('jpg', 'jpg');   // the engine that processes uploaded photos
+        $any = $c['imagick']['write'] !== [] || $c['gd']['write'] !== [] || $c['ffmpeg']['write'] !== [];
+        $active = $photo !== '' ? $photo : ($c['imagick']['write'] !== [] ? 'imagick' : ($c['gd']['write'] !== [] ? 'gd' : ($c['ffmpeg']['write'] !== [] ? 'ffmpeg' : '')));
+        $os = is_readable('/etc/os-release') ? (parse_ini_file('/etc/os-release') ?: []) : [];
+        $family = match (true) {
+            in_array($os['ID'] ?? '', ['ubuntu', 'debian'], true) || str_contains((string) ($os['ID_LIKE'] ?? ''), 'debian') => 'debian',
+            in_array($os['ID'] ?? '', ['rhel', 'centos', 'rocky', 'almalinux', 'fedora'], true) || str_contains((string) ($os['ID_LIKE'] ?? ''), 'rhel') => 'rhel',
+            PHP_OS_FAMILY === 'Darwin' => 'mac',
+            default => 'other',
+        };
+        $sapi = PHP_SAPI;
+        $restart = match (true) {
+            $sapi === 'fpm-fcgi' => 'sudo systemctl restart php' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . '-fpm',
+            str_starts_with($sapi, 'apache') => 'sudo systemctl restart apache2',
+            $sapi === 'cli-server' => 'Stop and start the PHP built-in server (php -S).',
+            default => 'Restart the web server or PHP service that runs this site.',
+        };
+        $ver = PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION;
+        $install = match ($family) {
+            'debian' => ['imagick' => "sudo apt update\nsudo apt install imagemagick php-imagick    # or php{$ver}-imagick for PHP {$ver} specifically", 'gd' => "sudo apt install php-gd    # or php{$ver}-gd", 'ffmpeg' => 'sudo apt install ffmpeg'],
+            'rhel'   => ['imagick' => "sudo dnf install ImageMagick php-pecl-imagick", 'gd' => 'sudo dnf install php-gd', 'ffmpeg' => 'sudo dnf install ffmpeg'],
+            'mac'    => ['imagick' => "brew install imagemagick\npecl install imagick", 'gd' => 'brew reinstall php (GD is included)', 'ffmpeg' => 'brew install ffmpeg'],
+            default  => ['imagick' => 'Install ImageMagick and the PHP imagick extension with your system package manager.', 'gd' => 'Install the PHP gd extension.', 'ffmpeg' => 'Install ffmpeg.'],
+        };
+        $recommend = [];
+        if (!$imagickExt) {
+            $recommend[] = $static
+                ? 'The PHP running this site (' . PHP_BINARY . ') has no extension folder (' . $extDir . '), so it cannot load extensions and Imagick cannot be added to it. To use Imagick, run the site on a PHP build that loads extensions (for example PHP-FPM from your system packages, with the imagick extension installed for it). Until then the fallback engine is used.'
+                : 'Install the Imagick extension for the PHP that runs this site (PHP ' . PHP_VERSION . ', ' . $sapi . '), then restart it.';
+        }
+        if ($gd !== null && (empty($gd['JPEG Support']) || empty($gd['WebP Support']))) {
+            $recommend[] = 'GD on this server has no ' . implode(' / ', array_keys(array_filter(['JPEG' => empty($gd['JPEG Support']), 'WebP' => empty($gd['WebP Support'])]))) . ' support, so it cannot process photos in those formats on its own.';
+        }
+        if (!$any) {
+            $recommend[] = 'No image library can process images: uploads are stored and served as uploaded, without resizing or WebP copies.';
+        }
+        return [
+            'php' => PHP_VERSION, 'sapi' => $sapi, 'binary' => PHP_BINARY, 'ini' => (string) (php_ini_loaded_file() ?: ''),
+            'loadable' => !$static, 'extension_dir' => $extDir, 'os' => (string) ($os['PRETTY_NAME'] ?? PHP_OS), 'family' => $family,
+            'imagick' => $imagickExt, 'imagick_version' => $imVersion, 'imagemagick' => $imagickExt ? ($imVersion !== '' ? 'library ' . $imVersion : 'library') : ($magickBin !== '' ? 'command line only (' . $magickBin . ')' : ''),
+            'gd' => $gd !== null, 'gd_version' => (string) ($gd['GD Version'] ?? ''), 'gd_formats' => $c['gd'],
+            'ffmpeg' => $c['ffmpeg']['path'], 'active' => $active, 'photo_engine' => $photo,
+            'webp' => $writes('webp'), 'avif' => $writes('avif'), 'any' => $any,
+            'restart' => $restart, 'install' => $install, 'recommend' => $recommend,
+        ];
+    }
+
     // ------------------------------------------------------------------ inspection
 
     /**
@@ -165,6 +241,11 @@ final class ImageEngine
             $fmt = 'avif';
         }
         if ($fmt === '' || !in_array($fmt, self::RASTER, true)) {
+            return null;
+        }
+        // PNG: the header chunk must be intact (length 13 and a matching CRC), so random bytes behind a PNG signature are refused
+        if ($fmt === 'png' && (substr($head, 8, 8) !== "\0\0\0\x0DIHDR" || strlen($head) < 33
+                || unpack('N', substr($head, 29, 4))[1] !== crc32(substr($head, 12, 17)))) {
             return null;
         }
         if (($w < 1 || $h < 1) && ($p = self::bin('ffprobe')) !== '') {
@@ -462,7 +543,13 @@ final class ImageEngine
 
     private static function viaImagick(string $src, string $tmp, string $format, array $p, array $ops, int $ew, int $eh, int $q): string
     {
-        $im = new \Imagick($src);
+        foreach ([\Imagick::RESOURCETYPE_MEMORY => 256 * 1024 * 1024, \Imagick::RESOURCETYPE_MAP => 512 * 1024 * 1024,
+                  \Imagick::RESOURCETYPE_AREA => MediaSettings::int('media_max_megapixels') * 1_000_000] as $type => $limit) {
+            \Imagick::setResourceLimit($type, $limit);   // a decoding job cannot take the server's memory
+        }
+        $im = new \Imagick();
+        // the decoder is chosen from the verified format, so a file cannot pick another ImageMagick coder (MVG, MSL, …)
+        $im->readImage(['jpg' => 'jpeg', 'png' => 'png', 'gif' => 'gif', 'webp' => 'webp', 'avif' => 'avif'][$p['format']] . ':' . $src);
         $im->setIteratorIndex(0);
         $profiles = $im->getImageProfiles('icc', true);
         if (isset($profiles['icc']) && $p['color_profile'] !== null && !str_contains(strtolower((string) $p['color_profile']), 'srgb')

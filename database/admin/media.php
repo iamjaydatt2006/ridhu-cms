@@ -154,7 +154,7 @@ require __DIR__ . '/includes/head.php';
   <input type="hidden" name="back" value="<?= e(query_url('media.php')) ?>">
   <div class="panel-head ml-toolbar">
     <div class="ml-sel">
-      <label class="ml-all"><input type="checkbox" id="mlAll" aria-controls="mlItems"> <span>Select all on this page</span></label>
+      <label class="ml-all"><input type="checkbox" id="mlAll"<?= $rows !== [] ? ' aria-controls="mlItems"' : ' disabled' ?>> <span>Select all on this page</span></label>
       <span class="ml-count" id="mlCount" aria-live="polite">0 selected</span>
     </div>
     <div class="ml-bulk" id="mlBulkBar">

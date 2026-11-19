@@ -1259,6 +1259,9 @@ a.db-stat:hover{background:var(--fill)}
 .sw{display:inline-block;width:10px;height:10px;margin-right:var(--sp-2);vertical-align:-1px}
 .sys-list .tx{white-space:normal}
 .sys-list .tx small{overflow-wrap:anywhere}
+.sys-rec{margin:0;padding-left:1.25em;display:grid;gap:var(--sp-2)}
+.sys-rec li{list-style:disc}
+.sys-cmd{margin:0;white-space:pre}
 .sys-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:var(--sp-6);align-items:start}
 
 /* media: tabs, notes, upload */
@@ -1268,6 +1271,9 @@ a.db-stat:hover{background:var(--fill)}
 .ml-drop > .fa-solid{font-size:28px;color:var(--muted)}
 .ml-drop.drag{border-color:var(--brand);background:var(--fill)}
 .ml-pick{color:var(--brand);font-weight:var(--fw-sb);text-decoration:underline;cursor:pointer}
+/* the file input is visually hidden but focusable: show its focus on the visible "choose files" text */
+.ml-drop:has(#mlFiles:focus-visible) .ml-pick{outline:2px solid var(--focus);outline-offset:2px}
+@supports not selector(:has(*)){.ml-drop:focus-within{outline:2px solid var(--focus);outline-offset:2px}}
 .ml-pick:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .ml-up-opts{display:flex;align-items:center;gap:var(--sp-2);margin-top:var(--sp-2)}
 .ml-up-opts select{width:auto;min-width:180px}

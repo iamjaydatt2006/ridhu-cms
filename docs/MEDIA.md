@@ -22,6 +22,34 @@ Code: `src/Media.php`, `src/ImageEngine.php`, `src/MediaTrash.php`, `src/MediaJo
 
 Editors (featured image, CKEditor, error pages, web stories) use the same path synchronously, so the URL they receive is final.
 
+## Image engines and diagnostics
+
+`App\ImageEngine` is the only code that decodes or encodes images. Engines, in order of preference: **Imagick**, then
+**GD**, then **ffmpeg** (command line, no shell). For every job the first engine that can really read the source format
+and write the target format is used; formats are checked before converting, and an output is renamed into place only
+after its bytes were verified to be the expected format and size. The upload pipeline picks the output from these
+capabilities: WebP when wanted and possible, otherwise the original format, otherwise the file is stored and delivered as
+uploaded (status *skipped*, with the reason). Uploads never stop working because an engine is missing.
+
+**Admin → System → Health → Image processing** reports the PHP that serves the request (version, SAPI, binary, whether it
+can load extensions), the Imagick extension, ImageMagick, GD (with the formats it reads and writes), ffmpeg, the active
+engine, and WebP / AVIF output. Missing Imagick is a warning when another engine works and an error only when nothing can
+process images. Install commands for the detected system are shown, never run. *Media Settings* shows the same summary.
+
+Common findings:
+
+- **Imagick “Not available” on a static PHP build.** If PHP has no extension folder (shown as “cannot load extensions”),
+  no extension can be added to that binary; use a packaged PHP (e.g. PHP-FPM) with `php-imagick`, or rely on the fallback.
+- **GD without JPEG / WebP.** Some GD builds read and write only PNG and GIF. Photos are then processed by ffmpeg when it is
+  installed; otherwise they are stored as uploaded.
+- After installing a library, restart PHP and press *System → Cache → Detect again*.
+
+Safety: the type is read from the bytes (`getimagesize` + `finfo` must agree; PNG header CRC checked), size and megapixel
+limits are applied from the header before anything is decoded (decompression bombs are refused), Imagick runs with memory,
+map and pixel-area limits and with the decoder fixed to the verified format, and temporary files are removed on failure.
+
+`php tools/image-test.php` runs real conversions with engines switched off one by one (CI runs it with Imagick installed).
+
 ## Trash and retention
 
 `storage/media-trash/` (not web-accessible). Two kinds: replaced originals and deleted library files. Default retention

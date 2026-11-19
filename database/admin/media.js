@@ -12,7 +12,7 @@
   if (toggle && panel) {
     toggle.addEventListener('click', function(){
       var open = panel.hidden; panel.hidden = !open; toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-      if (open) { var p = $('.ml-pick', panel); if (p) p.focus(); }
+      if (open) { var p = $('#mlFiles', panel); if (p) p.focus(); }   /* the real (visually hidden) file input */
     });
   }
   var drop = $('#mlDrop'), input = $('#mlFiles'), list = $('#mlQueue');
@@ -22,9 +22,6 @@
     var batch = 'up-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     var items = [], active = 0, PARALLEL = 2, running = false;
     var head = $('#mlQueueHead'), sum = $('#mlQueueSum'), reload = $('#mlReload');
-    var pick = $('.ml-pick', drop);
-    if (pick) { pick.setAttribute('tabindex', '0'); pick.setAttribute('role', 'button');
-      pick.addEventListener('keydown', function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } }); }
 
     ['dragenter', 'dragover'].forEach(function(ev){ drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.add('drag'); }); });
     ['dragleave', 'drop'].forEach(function(ev){ drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.remove('drag'); }); });

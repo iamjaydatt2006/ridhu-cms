@@ -4,6 +4,18 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (image processing)
+
+- Diagnostics report the image engines of the PHP that serves the site: Imagick, ImageMagick, GD with its real formats,
+  ffmpeg, the active engine and WebP / AVIF output, with install commands for the detected system. A missing Imagick is a
+  warning when GD or ffmpeg works, not a failure; a PHP that cannot load extensions is identified as such.
+- The optimiser, responsive sizes and the image editor choose an output format an engine can really produce (WebP, else the
+  original format); with no usable engine the upload is kept as is and marked *skipped* instead of *failed*.
+- The installer accepts Imagick or GD (GD was required).
+- Imagick runs with resource limits and a decoder fixed to the verified format; PNG uploads with a corrupt header are refused;
+  brand images in Settings must pass a content check and a 4096 px limit.
+- `tools/image-test.php`: real conversions per engine combination, run in CI with Imagick and ffmpeg.
+
 ### Fixed (site audit)
 
 - Admin tables: sortable column headers no longer break the column layout (a `.th-sort` class clash with the media

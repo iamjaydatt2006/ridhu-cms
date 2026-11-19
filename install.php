@@ -31,7 +31,7 @@ function requirements(): array {
     return [
         ['PHP 8.1 or newer', version_compare(PHP_VERSION, '8.1.0', '>='), 'You have ' . PHP_VERSION],
         ['PDO MySQL extension', extension_loaded('pdo_mysql'), 'pdo_mysql'],
-        ['GD extension (images)', extension_loaded('gd'), 'gd'],
+        ['Image library: Imagick (preferred) or GD', extension_loaded('imagick') || extension_loaded('gd'), extension_loaded('imagick') ? 'imagick' : (extension_loaded('gd') ? 'gd' : 'install php-imagick or php-gd')],
         ['mbstring extension', extension_loaded('mbstring'), 'mbstring'],
         ['config/ folder writable', is_writable(__DIR__ . '/config'), __DIR__ . '/config'],
         ['assets/uploads writable', is_dir(__DIR__ . '/assets/uploads') && is_writable(__DIR__ . '/assets/uploads'), 'assets/uploads'],

@@ -18,7 +18,7 @@ if ($m === null || $m['status'] !== 'active' || $m['type'] !== 'image' || $m['fo
 }
 $uses = MediaUsage::scan($m);
 $canReplace = $uses === [];
-$engineOk = App\ImageEngine::engineFor((string) $m['format'], App\ImageEngine::canWrite('webp') ? 'webp' : (string) $m['format']) !== '';
+$engineOk = App\ImageEngine::engineFor((string) $m['format'], 'webp') !== '' || App\ImageEngine::engineFor((string) $m['format'], (string) $m['format']) !== '';   // same choice as Media::saveEdit
 $fileLabel = (string) ($m['filename'] ?: basename((string) $m['url']));
 
 $adminTitle  = 'Edit image';

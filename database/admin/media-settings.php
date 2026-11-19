@@ -92,6 +92,9 @@ require __DIR__ . '/includes/head.php';
       <?php foreach (['imagick' => 'Imagick', 'gd' => 'GD', 'ffmpeg' => 'ffmpeg'] as $k => $l): $c = $caps[$k]; ?>
       <dt><?= $l ?></dt><dd><?php if ($c['read'] === [] && $c['write'] === []): ?><span class="pill p-draft">Not available</span><?php else: ?>reads <?= e(strtoupper(implode(', ', $c['read'])) ?: 'nothing') ?> · writes <?= e(strtoupper(implode(', ', $c['write'])) ?: 'nothing') ?><?php endif; ?></dd>
       <?php endforeach; ?>
+      <?php $env = ImageEngine::environment(); ?>
+      <dt>ImageMagick</dt><dd><?= $env['imagemagick'] !== '' ? e($env['imagemagick']) : '<span class="pill p-draft">Not available</span>' ?></dd>
+      <dt>Active engine</dt><dd><?= $env['active'] !== '' ? e(['imagick' => 'Imagick', 'gd' => 'GD', 'ffmpeg' => 'ffmpeg'][$env['active']]) . ($env['photo_engine'] === '' ? ' (cannot process JPEG photos)' : '') : '<span class="pill p-rej">None</span> Uploads are stored as uploaded.' ?><?php if (!$env['imagick'] && $env['any']): ?> · Imagick is not available; <a href="system.php">System</a> explains how to add it.<?php endif; ?></dd>
       <dt>WebP output</dt><dd><?= ImageEngine::canWrite('webp') ? '<span class="pill p-pub">Available</span> using ' . e(ImageEngine::engineFor('jpg', 'webp') ?: ImageEngine::engineFor('png', 'webp')) : '<span class="pill p-rej">Not available</span> Uploads are stored and delivered as uploaded.' ?></dd>
       <dt>AVIF output</dt><dd><?= ImageEngine::canWrite('avif') ? '<span class="pill p-pub">Available</span>' : '<span class="pill p-draft">Not available</span>' ?></dd>
       <dt>EXIF reading</dt><dd><?= $caps['exif'] ? 'Available (orientation, camera and copyright fields)' : 'Not available: the PHP exif extension is missing' ?></dd>

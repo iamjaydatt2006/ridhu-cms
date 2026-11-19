@@ -93,11 +93,23 @@ require __DIR__ . '/includes/head.php';
     $add('Server', 'Error display', ini_get('display_errors') && !in_array(strtolower((string) ini_get('display_errors')), ['0', 'off', 'stderr'], true) ? 'warn' : 'ok', ini_get('display_errors') ? 'display_errors is on: switch it off on the live site' : 'Errors are not shown to visitors');
     $free = @disk_free_space(APP_ROOT);
     $add('Server', 'Free disk space', $free !== false && $free < 1073741824 ? 'warn' : 'ok', $free !== false ? Media::humanBytes((int) $free) : 'Unknown');
-    foreach (['pdo_mysql' => 'Database driver', 'mbstring' => 'Unicode text', 'fileinfo' => 'File type detection (uploads)', 'exif' => 'Photo orientation and camera data', 'zip' => 'ZIP downloads', 'curl' => 'Outgoing HTTP checks', 'gd' => 'GD image library', 'imagick' => 'Imagick image library'] as $ext => $why) {
+    foreach (['pdo_mysql' => 'Database driver', 'mbstring' => 'Unicode text', 'fileinfo' => 'File type detection (uploads)', 'exif' => 'Photo orientation and camera data', 'zip' => 'ZIP downloads', 'curl' => 'Outgoing HTTP checks'] as $ext => $why) {
         $req = in_array($ext, ['pdo_mysql', 'mbstring', 'fileinfo'], true);
         $add('PHP extensions', $ext, extension_loaded($ext) ? 'ok' : ($req ? 'bad' : 'info'), (extension_loaded($ext) ? 'Installed' : 'Not installed') . ' · ' . $why);
     }
-    $add('Media', 'WebP encoding', ImageEngine::canWrite('webp') ? 'ok' : 'warn', ImageEngine::describe());
+    // Image processing: read from the PHP process serving this page (the web server's runtime, not the CLI)
+    $img = ImageEngine::environment();
+    $names = ['imagick' => 'Imagick', 'gd' => 'GD', 'ffmpeg' => 'ffmpeg', '' => 'None'];
+    $fmts = static fn (array $l): string => $l === [] ? 'none' : strtoupper(implode(', ', $l));
+    $G = 'Image processing';
+    $add($G, 'PHP version', 'info', $img['php'] . ' · ' . $img['sapi'] . ' · ' . $img['binary'] . ($img['loadable'] ? '' : ' (cannot load extensions)'));
+    $add($G, 'Imagick extension', $img['imagick'] ? 'ok' : ($img['any'] ? 'warn' : 'bad'), $img['imagick'] ? 'Available' . ($img['imagick_version'] !== '' ? ' · ImageMagick ' . $img['imagick_version'] : '') : 'Not available' . ($img['any'] ? ' · images are processed with the fallback engine' : ''));
+    $add($G, 'ImageMagick', $img['imagemagick'] !== '' ? ($img['imagick'] ? 'ok' : 'info') : 'info', $img['imagemagick'] !== '' ? 'Available: ' . $img['imagemagick'] : 'Not available');
+    $add($G, 'GD extension', $img['gd'] ? ($img['gd_formats']['write'] !== [] && in_array('jpg', $img['gd_formats']['read'], true) ? 'ok' : 'warn') : 'info', $img['gd'] ? 'Available ' . $img['gd_version'] . ' · reads ' . $fmts($img['gd_formats']['read']) . ' · writes ' . $fmts($img['gd_formats']['write']) : 'Not available');
+    $add($G, 'ffmpeg', 'info', $img['ffmpeg'] !== '' ? 'Available: ' . $img['ffmpeg'] . ' · reads ' . $fmts(ImageEngine::caps()['ffmpeg']['read']) . ' · writes ' . $fmts(ImageEngine::caps()['ffmpeg']['write']) : 'Not available');
+    $add($G, 'Active image engine', $img['active'] !== '' ? 'ok' : 'bad', $img['active'] !== '' ? $names[$img['active']] . ($img['photo_engine'] !== '' ? ' (processes JPEG photos)' : ' (cannot process JPEG photos)') : 'None: uploads are stored as uploaded, without resizing or WebP copies');
+    $add($G, 'WebP support', $img['webp'] !== '' ? 'ok' : 'warn', $img['webp'] !== '' ? 'Available via ' . $names[$img['webp']] : 'Not available: images are delivered in their uploaded format');
+    $add($G, 'AVIF support', $img['avif'] !== '' ? 'ok' : 'info', $img['avif'] !== '' ? 'Available via ' . $names[$img['avif']] : 'Not available');
     $add('Media', 'Upload limit', 'info', Media::humanBytes(App\MediaSettings::maxBytes()) . ' per file');
     foreach (['assets/uploads' => 'Uploads', 'storage/cache' => 'Cache', Media::TRASH => 'Media Trash'] as $dir => $l) {
         $abs = APP_ROOT . '/' . $dir;
@@ -124,6 +136,19 @@ require __DIR__ . '/includes/head.php';
   </section>
   <?php endforeach; ?>
 </div>
+<?php if ($img['recommend'] !== []): ?>
+<section class="panel" aria-labelledby="hImgRec">
+  <div class="panel-head"><h2 class="panel-title" id="hImgRec">Image processing: recommendations</h2></div>
+  <div class="panel-body form-stack">
+    <ul class="sys-rec"><?php foreach ($img['recommend'] as $r): ?><li><?= e($r) ?></li><?php endforeach; ?></ul>
+    <p class="hint">Run these on the server as an administrator (the CMS never runs them). Detected system: <?= e($img['os']) ?>.</p>
+    <?php foreach (array_filter(['imagick' => !$img['imagick'] ? 'Imagick (preferred)' : '', 'gd' => !$img['gd'] || $img['gd_formats']['write'] === [] || !in_array('jpg', $img['gd_formats']['read'], true) ? 'GD (fallback)' : '']) as $k => $label): ?>
+    <div><h3 class="sub-h"><?= e($label) ?></h3><pre class="sys-cmd" tabindex="0"><?= e($img['install'][$k]) ?></pre></div>
+    <?php endforeach; ?>
+    <p>Then: <?= e($img['restart']) ?> Open <a href="system.php?tab=cache">Cache</a> and press <b>Detect again</b>.</p>
+  </div>
+</section>
+<?php endif; ?>
 
 <?php elseif ($tab === 'cache'):
     [$dn, $db] = $sizeOf($cacheDir, '*.cache');

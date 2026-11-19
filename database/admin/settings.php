@@ -11,8 +11,8 @@ Auth::requireRole('admin');
 
 /**
  * Validate and store an uploaded brand image (logo / favicon / share image).
- * Accepts PNG/JPG/WebP/GIF (via getimagesize), ICO (magic bytes) and SVG
- * (sanitised so a served file can't run script). Saves into assets/uploads.
+ * Accepts PNG/JPG/WebP/GIF (type from the file header, confirmed by finfo, at most 4096 px a side) and ICO
+ * (magic bytes). SVG is refused. Saves into assets/uploads under a random name.
  *
  * @return array{ok:bool,url:?string,error?:string}  url is null when no file was
  *         submitted — callers then leave the existing setting untouched.
@@ -30,21 +30,26 @@ function store_brand_image(string $field, int $maxKb = 1024): array
         return ['ok' => false, 'url' => null, 'error' => "image too large (max {$maxKb} KB)."];
     }
 
+    // The type comes from the bytes (header read only, nothing is decoded); SVG is not accepted because it can carry script.
     $map   = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_GIF => 'gif', IMAGETYPE_WEBP => 'webp', IMAGETYPE_ICO => 'ico'];
     $info  = @getimagesize($f['tmp_name']);
     $ext   = null;
-    $isSvg = false;
     if ($info !== false && isset($map[$info[2]])) {
         $ext = $map[$info[2]];
-    } else {
-        $head = (string) @file_get_contents($f['tmp_name'], false, null, 0, 512);
-        if (str_starts_with($head, "\x00\x00\x01\x00")) {
-            $ext = 'ico';
-        }
-        // SVG is not accepted: it can carry script, and regex cleaning is not reliable.
+    } elseif (str_starts_with((string) @file_get_contents($f['tmp_name'], false, null, 0, 4), "\x00\x00\x01\x00")) {
+        $ext = 'ico';
     }
     if ($ext === null) {
         return ['ok' => false, 'url' => null, 'error' => 'unsupported type (use PNG, JPG, WebP, GIF or ICO — SVG is not allowed for security).'];
+    }
+    // the content sniffer must agree (a file with an image header but other content is refused)
+    $mime = function_exists('finfo_open') ? (string) finfo_file(finfo_open(FILEINFO_MIME_TYPE), $f['tmp_name']) : '';
+    $want = ['jpg' => ['image/jpeg'], 'png' => ['image/png'], 'gif' => ['image/gif'], 'webp' => ['image/webp'], 'ico' => ['image/vnd.microsoft.icon', 'image/x-icon']][$ext];
+    if ($mime !== '' && $mime !== 'application/octet-stream' && !in_array($mime, $want, true)) {
+        return ['ok' => false, 'url' => null, 'error' => 'the file content does not match its image type.'];
+    }
+    if ($info !== false && ((int) $info[0] < 1 || (int) $info[1] < 1 || (int) $info[0] > 4096 || (int) $info[1] > 4096)) {
+        return ['ok' => false, 'url' => null, 'error' => 'image dimensions must be between 1 and 4096 pixels.'];
     }
 
     $dir = APP_ROOT . '/assets/uploads';
@@ -54,19 +59,7 @@ function store_brand_image(string $field, int $maxKb = 1024): array
     $name = 'brand_' . bin2hex(random_bytes(8)) . '.' . $ext;
     $dest = $dir . '/' . $name;
 
-    if ($isSvg) {
-        $svg = (string) file_get_contents($f['tmp_name']);
-        if (stripos($svg, '<svg') === false) {
-            return ['ok' => false, 'url' => null, 'error' => 'not a valid SVG.'];
-        }
-        $svg = preg_replace('#<script\b[^>]*>.*?</script>#is', '', $svg) ?? $svg;
-        $svg = preg_replace('#<foreignObject\b.*?</foreignObject>#is', '', $svg) ?? $svg;
-        $svg = preg_replace('#\son\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)#i', '', $svg) ?? $svg;
-        $svg = preg_replace('#(?:href|xlink:href)\s*=\s*("|\')?\s*javascript:[^\s"\'>]*#i', '', $svg) ?? $svg;
-        if (@file_put_contents($dest, $svg) === false) {
-            return ['ok' => false, 'url' => null, 'error' => 'could not save the image.'];
-        }
-    } elseif (!@move_uploaded_file($f['tmp_name'], $dest)) {
+    if (!@move_uploaded_file($f['tmp_name'], $dest)) {
         return ['ok' => false, 'url' => null, 'error' => 'could not save the image.'];
     }
 
