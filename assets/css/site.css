@@ -607,7 +607,7 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 .dyn-main { min-width: 0; }
 .result-count { margin-bottom: var(--sp-4); font-size: var(--fs-sm); color: var(--muted); }
 .search-form { display: flex; gap: var(--sp-2); max-width: 640px; margin-bottom: var(--sp-6); }
-.search-form .input { flex: 1; }
+.search-form .input { flex: 1 1 auto; min-width: 0; }   /* basis auto: in the stacked phone layout a 0 basis collapsed the field */
 
 /* story row */
 .dyn-grid { display: block; }
@@ -684,6 +684,8 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 .ad-inline { margin-block: var(--sp-6); padding-block: var(--sp-3); border-block: var(--bw) solid var(--line); text-align: center; }
 .dyn-figure { margin-top: var(--sp-6); }
 .dyn-figure img { width: 100%; }
+/* lead image without known dimensions (remote file): hold a 16:9 box until it loads, then use its real ratio */
+.dyn-figure img:not([height]) { aspect-ratio: auto 16 / 9; height: auto; }
 .dyn-video-link { margin-top: var(--sp-4); }
 .dyn-figure .credit { color: var(--faint); white-space: nowrap; }
 .dyn-toc { margin-top: var(--sp-6); padding: var(--sp-4) var(--sp-5); border: var(--bw) solid var(--line); border-left: var(--bw-3) solid var(--ink); max-width: var(--prose-w); }
@@ -1210,7 +1212,7 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
 .err-actions .btn .icon { margin-right: var(--sp-1); }
 .err-search { display: grid; gap: var(--sp-2); margin-top: var(--sp-7); padding-top: var(--sp-6); border-top: var(--bw) solid var(--line); }
 .err-search-row { display: flex; gap: var(--sp-2); }
-.err-search-row .input { flex: 1; min-width: 0; }
+.err-search-row .input { flex: 1 1 auto; min-width: 0; }   /* basis auto: a 0 basis collapsed the field in the stacked phone layout */
 .err-links ul { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin: var(--sp-6) 0 0; padding: 0; list-style: none; }
 .err-links a { font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--brand); text-decoration: underline; text-underline-offset: 0.2em; }
 .err-more { display: grid; gap: var(--sp-7); }
@@ -1461,3 +1463,21 @@ html.sp-lock { overflow: hidden; }
 .dyn-toc ol ol { margin-top: var(--sp-1); padding-left: 1.25em; list-style: lower-alpha; font-size: var(--fs-sm); }
 .art-source { max-width: var(--prose-w); margin-top: var(--sp-6); padding-top: var(--sp-3); border-top: var(--bw) solid var(--line); font-size: var(--fs-sm); color: var(--muted); }
 .art-source-l { margin-right: var(--sp-2); font-size: var(--fs-2xs); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: var(--ls-caps); color: var(--faint); }
+
+/* ---- Touch screens: 44 px targets and no input zoom ------------------------------------------------
+   Mouse layouts are unchanged. Controls grow through the size tokens; one-line text links keep their
+   look and get a transparent 44 px tall hit area instead. Form text is 16 px so iOS Safari does not
+   zoom the page when a field is focused. */
+@media (pointer: coarse) {
+  :root { --ctl-h: 44px; --ctl-h-sm: 44px; --tap: 44px; }
+  :root :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="submit"], [type="button"], [type="color"]), select, textarea) { font-size: max(16px, 1rem); }
+  .skip-link, .ft-links a, .ft-legal a, .arc-related a, .bv-br-set a, .sub-nav-list a { display: inline-flex; align-items: center; min-height: 44px; }
+  .bv-breaking { padding-block: 0; }
+  .bv-br-pause { width: 44px; height: 44px; }
+  .dyn-follow.sm .fl { width: 44px; height: 44px; }
+  .ft-logo { display: inline-flex; align-items: center; min-height: 44px; }
+  :is(.dyn-breadcrumb a, .sec-title a, .util-signin, .ac-meta a, .ac-cat, .sec-more, .author-more, .cm-time, .arc-related-all, .dyn-author a, .tp-brand) { position: relative; }
+  :is(.dyn-breadcrumb a, .sec-title a, .util-signin, .ac-meta a, .ac-cat, .sec-more, .author-more, .cm-time, .arc-related-all, .dyn-author a, .tp-brand)::before {
+    content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; min-width: 44px; transform: translateY(-50%);
+  }
+}

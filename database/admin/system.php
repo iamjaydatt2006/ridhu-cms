@@ -165,7 +165,7 @@ require __DIR__ . '/includes/head.php';
 </form>
 <div class="panel">
   <?php if ($rows === []): ?><div class="empty"><p>No events.</p></div><?php else: ?>
-  <div class="tbl-wrap"><table class="tbl-cards" data-nosort><thead><tr><th scope="col">When</th><th scope="col">Source</th><th scope="col">Level</th><th scope="col">Event</th><th scope="col">Message</th><th scope="col">User</th></tr></thead><tbody>
+  <div class="tbl-wrap"><table class="tbl-cards" data-nosort aria-label="Activity log"><thead><tr><th scope="col">When</th><th scope="col">Source</th><th scope="col">Level</th><th scope="col">Event</th><th scope="col">Message</th><th scope="col">User</th></tr></thead><tbody>
   <?php foreach ($rows as $r): ?>
     <tr><td><?= e(fmt_date((string) $r['created_at'], 'j M Y, H:i')) ?></td><td><?= $r['src'] === 'media' ? 'Media' : 'SEO' ?></td>
       <td><span class="pill <?= ['error' => 'p-rej', 'warning' => 'p-pend', 'success' => 'p-pub'][$r['level']] ?? 'p-draft' ?>"><?= e(ucfirst((string) $r['level'])) ?></span></td>

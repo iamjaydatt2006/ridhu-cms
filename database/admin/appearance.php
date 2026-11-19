@@ -159,9 +159,9 @@ require __DIR__ . '/includes/head.php';
     <section class="panel ae-sec" aria-labelledby="hNav">
       <h2 class="panel-title" id="hNav"><i class="fa-solid fa-bars" aria-hidden="true"></i>Menus</h2>
       <p class="hint">Menu changes are live as soon as you save them. An empty menu shows the built-in default.</p>
-      <div class="seg" role="tablist" aria-label="Menu">
-        <?php foreach (Nav::MENUS as $mk => $ml): ?><a role="tab" aria-selected="<?= $mk === $menu ? 'true' : 'false' ?>" href="appearance.php?tab=nav&amp;menu=<?= e($mk) ?>"><?= e($ml) ?></a><?php endforeach; ?>
-      </div>
+      <nav class="seg" aria-label="Menu">
+        <?php foreach (Nav::MENUS as $mk => $ml): ?><a<?= $mk === $menu ? ' aria-current="page"' : '' ?> href="appearance.php?tab=nav&amp;menu=<?= e($mk) ?>"><?= e($ml) ?></a><?php endforeach; ?>
+      </nav>
       <?php if ($items === []): ?>
       <div class="empty-box">
         <p>This menu has no items yet, so the site shows its default <?= $menu === 'header' || $menu === 'footer' ? 'category list' : 'links' ?>.</p>

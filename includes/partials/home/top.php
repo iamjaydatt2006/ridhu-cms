@@ -44,7 +44,7 @@ $justIn = array_slice($pool, 12, 10);
   </div>
 
 <?php if ($left !== []): ?>
-  <div class="hm-left" aria-label="More headlines">
+  <div class="hm-left" role="group" aria-label="More headlines">
 <?php foreach ($left as $i => $a): ?>
     <article class="brief">
       <a class="kicker" href="<?= e(category_url($a['category_slug'])) ?>"><?= e($a['category_name']) ?></a>

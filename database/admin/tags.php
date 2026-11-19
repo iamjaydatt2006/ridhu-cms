@@ -72,7 +72,7 @@ $qs  = static fn (array $p): string => 'tags.php?' . http_build_query(array_filt
 <div class="rep-grid">
   <div class="panel">
     <div class="panel-body tbl-wrap">
-      <table>
+      <table aria-label="Tags">
         <thead><tr><th scope="col">Tag</th><th scope="col">Stories</th><th scope="col">Action</th></tr></thead>
         <tbody>
         <?php if ($rows === []): ?>

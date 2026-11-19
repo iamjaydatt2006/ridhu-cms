@@ -131,7 +131,7 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
     </script>
   </div>
   <div class="panel-body tbl-wrap">
-    <table class="tbl-cards">
+    <table class="tbl-cards" aria-label="News articles">
       <thead><tr><th scope="col" style="width:44px">#</th><th scope="col"><?= $sortTh('title', 'Title') ?></th><th scope="col">Category</th><th scope="col">Author</th><th scope="col"><?= $sortTh('status', 'Status') ?></th><th scope="col"><?= $sortTh('views', 'Views') ?></th><th scope="col"><?= $sortTh('likes', 'Likes') ?></th><th scope="col"><?= $sortTh('shares', 'Shares') ?></th><th scope="col"><?= $sortTh('comments', 'Comments') ?></th><th scope="col"><?= $sortTh('created_at', 'Date') ?></th><th scope="col">Action</th></tr></thead>
       <tbody>
       <?php if ($rows === []): ?>
@@ -140,7 +140,7 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
         <tr>
           <td style="color:var(--muted);font-size:var(--fs-sm)"><?= $sn ?></td>
           <td class="cell-main"><div class="t-title" style="display:flex;align-items:center;gap:12px">
-            <img src="<?= e(article_image($a)) ?>" alt="" loading="lazy" style="flex:0 0 auto;width:54px;height:38px;object-fit:cover;border-radius:0;background:#e9ecef">
+            <img src="<?= e(article_image($a)) ?>" alt="" width="54" height="38" loading="lazy" decoding="async" style="flex:0 0 auto;width:54px;height:38px;object-fit:cover;border-radius:0;background:#e9ecef">
             <a href="article-edit.php?id=<?= (int) $a['id'] ?>" style="color:inherit"><?= e($a['title']) ?></a>
           </div></td>
           <td><?php

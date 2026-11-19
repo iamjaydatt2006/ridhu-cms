@@ -88,7 +88,7 @@ require __DIR__ . '/includes/head.php';
   </section>
   <section class="panel" aria-labelledby="scEntH">
     <div class="panel-head"><h2 class="panel-title" id="scEntH">Entities <span class="count"><?= count($graph) ?></span></h2></div>
-    <div class="tbl-wrap"><table data-nosort><thead><tr><th scope="col">Type</th><th scope="col">@id</th><th scope="col">Properties</th></tr></thead><tbody>
+    <div class="tbl-wrap"><table data-nosort aria-labelledby="scEntH"><thead><tr><th scope="col">Type</th><th scope="col">@id</th><th scope="col">Properties</th></tr></thead><tbody>
       <?php foreach ($graph as $n): ?><tr><td><?= e((string) ($n['@type'] ?? '')) ?></td><td class="ls-title"><code><?= e((string) ($n['@id'] ?? '—')) ?></code></td><td><?= count($n) - 2 ?></td></tr><?php endforeach; ?>
     </tbody></table></div>
     <div class="panel-body"><dl class="ml-dl"><dt>Title</dt><dd><?= e($res['title']) ?></dd><dt>Description</dt><dd><?= e($res['description']) ?: '<span class="ml-unknown">none</span>' ?></dd><dt>Canonical</dt><dd><?= e($res['canonical']) ?: '—' ?></dd><dt>Robots</dt><dd><?= $res['noindex'] ? 'noindex' : 'index' ?></dd></dl></div>

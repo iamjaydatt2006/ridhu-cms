@@ -80,9 +80,9 @@ $card = static fn (string $label, string $value, string $state, string $href = '
 <div class="db-stats">
   <?= $card('Indexable URLs in sitemaps', number_format(App\Sitemap::totalUrls()), 'ok', 'seo.php?tab=sitemaps', 'excludes noindex and redirected pages') ?>
   <?= $card('Published articles', number_format((int) ($stat['pub'] ?? 0)), 'ok', 'articles.php?status=published', (int) ($stat['noindex'] ?? 0) . ' noindex · ' . (int) ($stat['ext'] ?? 0) . ' canonical elsewhere') ?>
-  <?= $card('No meta description or summary', number_format((int) ($stat['nodesc'] ?? 0)), (int) ($stat['nodesc'] ?? 0) > 0 ? 'bad' : 'ok', '#content', 'the opening text is used instead') ?>
+  <?= $card('No meta description or summary', number_format((int) ($stat['nodesc'] ?? 0)), (int) ($stat['nodesc'] ?? 0) > 0 ? 'bad' : 'ok', '#sec-content', 'the opening text is used instead') ?>
   <?= $card('Duplicate titles', number_format(count($dupTitles)), $dupTitles ? 'bad' : 'ok', '#dups') ?>
-  <?= $card('Lead images without alt text', number_format((int) ($stat['noalt'] ?? 0) - (int) ($stat['noimg'] ?? 0)), ((int) ($stat['noalt'] ?? 0) - (int) ($stat['noimg'] ?? 0)) > 0 ? 'bad' : 'ok', '#content', (int) ($stat['noimg'] ?? 0) . ' articles have no lead image') ?>
+  <?= $card('Lead images without alt text', number_format((int) ($stat['noalt'] ?? 0) - (int) ($stat['noimg'] ?? 0)), ((int) ($stat['noalt'] ?? 0) - (int) ($stat['noimg'] ?? 0)) > 0 ? 'bad' : 'ok', '#sec-content', (int) ($stat['noimg'] ?? 0) . ' articles have no lead image') ?>
   <?= $card('Broken internal links', $crawl ? (string) count(array_filter((array) $crawl['problems'], static fn ($p) => str_starts_with((string) $p[0], 'status-'))) : '—', $crawl && array_filter((array) $crawl['problems'], static fn ($p) => str_starts_with((string) $p[0], 'status-')) ? 'bad' : 'ok', '#crawl', $crawl ? 'crawl of ' . fmt_date((string) $crawl['at'], 'j M, H:i') : 'run a crawl') ?>
   <?= $card('Invalid structured data', $crawl ? (string) count(array_filter((array) $crawl['problems'], static fn ($p) => $p[0] === 'seo-error')) : '—', $crawl && array_filter((array) $crawl['problems'], static fn ($p) => $p[0] === 'seo-error') ? 'bad' : 'ok', '#crawl', 'metadata and JSON-LD errors') ?>
   <?= $card('Sitemaps', $smFailed === [] ? 'OK' : count($smFailed) . ' failed', $smFailed === [] ? 'ok' : 'bad', 'seo.php?tab=sitemaps', $val ? 'validated ' . fmt_date((string) $val['at'], 'j M, H:i') : 'not validated yet') ?>
@@ -93,11 +93,11 @@ $card = static fn (string $label, string $value, string $state, string $href = '
 </div>
 </section>
 
-<section class="panel" id="content" aria-labelledby="ctH">
+<section class="panel" id="sec-content" aria-labelledby="ctH">
   <div class="panel-head"><h2 class="panel-title" id="ctH">Content audit <span class="count"><?= count($byArticle) ?> article(s)</span></h2>
     <span class="hint"><?= (int) $counts['error'] ?> critical · <?= (int) $counts['warn'] ?> warnings · <?= (int) $counts['info'] ?> recommendations</span></div>
   <?php if ($byArticle === []): ?><div class="empty-s">No findings on published articles.</div><?php else: ?>
-  <div class="tbl-wrap"><table class="tbl-cards" data-nosort><thead><tr><th scope="col">Article</th><th scope="col">Findings</th><th scope="col">Action</th></tr></thead><tbody>
+  <div class="tbl-wrap"><table class="tbl-cards" data-nosort aria-labelledby="ctH"><thead><tr><th scope="col">Article</th><th scope="col">Findings</th><th scope="col">Action</th></tr></thead><tbody>
     <?php uasort($byArticle, static fn ($x, $y) => (count(array_filter($y['f'], static fn ($i) => $i['level'] === 'error')) <=> count(array_filter($x['f'], static fn ($i) => $i['level'] === 'error'))) ?: (count($y['f']) <=> count($x['f'])));
     foreach (array_slice($byArticle, 0, 200, true) as $id => ['a' => $a, 'f' => $f]): ?>
     <tr><td class="ls-title"><a href="<?= e(article_url((string) $a['slug'])) ?>" target="_blank" rel="noopener"><?= e(mb_strimwidth((string) $a['title'], 0, 80, '…')) ?><span class="sr-only"> (opens in a new tab)</span></a><br><small class="hint"><?= e((string) $a['category_name']) ?> · <?= e(fmt_date((string) $a['published_at'], 'j M Y')) ?></small></td>

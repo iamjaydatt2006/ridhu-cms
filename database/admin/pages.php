@@ -83,7 +83,7 @@ require __DIR__ . '/includes/head.php';
 <?php else: ?>
   <div class="panel">
     <div class="panel-body tbl-wrap">
-      <table>
+      <table aria-label="Pages">
         <thead><tr><th scope="col">Page</th><th scope="col">URL</th><th scope="col">Updated</th><th scope="col">Action</th></tr></thead>
         <tbody>
         <?php if ($pages === []): ?>

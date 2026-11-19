@@ -92,7 +92,7 @@ require __DIR__ . '/includes/head.php';
 <div class="rep-grid">
   <div class="panel">
     <div class="panel-body tbl-wrap">
-      <table>
+      <table aria-label="Categories">
         <thead><tr><th scope="col">Category</th><th scope="col">Pos</th><th scope="col">In menu</th><th scope="col">Active</th><th scope="col">Articles</th><th scope="col">Action</th></tr></thead>
         <tbody>
         <?php foreach ($cats as $c): ?>

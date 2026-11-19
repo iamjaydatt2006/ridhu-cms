@@ -1129,7 +1129,7 @@ function share_buttons(array $a): string
         ['cs-tg', 'https://t.me/share/url?url=' . $eu . '&text=' . $etxt, 'Telegram', 'telegram'],
         ['cs-in', 'https://www.linkedin.com/sharing/share-offsite/?url=' . $eu, 'LinkedIn', 'linkedin'],
     ];
-    $out = '<span class="card-share" data-id="' . (int) ($a['id'] ?? 0) . '" aria-label="Share">';
+    $out = '<span class="card-share" data-id="' . (int) ($a['id'] ?? 0) . '" role="group" aria-label="Share">';
     foreach ($links as [$cls, $href, $label, $ic]) {
         $out .= '<a class="cs ' . $cls . '" target="_blank" rel="noopener nofollow" href="' . e($href) . '" title="Share on ' . $label . '" aria-label="Share on ' . $label . ' (opens in a new tab)">' . icon($ic) . '</a>';
     }
@@ -1180,8 +1180,10 @@ function ad_images(array $ad): array
 /** One ad <img>, optionally wrapped in the ad's target link. */
 function ad_img_link(string $src, string $url, string $alt): string
 {
-    $img = '<img loading="lazy" src="' . e(local_asset_version($src)) . '" alt="' . e($alt)
-         . '" title="' . e($alt) . '" style="max-width:100%;display:block;margin:0 auto">';
+    $dims = seo_img_dims($src);   // real size of local files, so the slot keeps its space while loading (no layout shift)
+    $img = '<img loading="lazy" decoding="async" src="' . e(local_asset_version($src)) . '"'
+         . ($dims ? ' width="' . $dims[0] . '" height="' . $dims[1] . '"' : '') . ' alt="' . e($alt)
+         . '" title="' . e($alt) . '" style="max-width:100%;height:auto;display:block;margin:0 auto">';
     return $url !== ''
         ? '<a href="' . e($url) . '" target="_blank" rel="noopener sponsored">' . $img . '</a>'
         : $img;

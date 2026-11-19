@@ -83,7 +83,7 @@ require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
   <div><h1>My Profile</h1><p>Update your name, photo and public author details</p></div>
-  <?php if (!empty($me['username'])): ?><a class="btn ghost" href="<?= e(author_url((string) $me['username'])) ?>" target="_blank"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>View public profile</a><?php endif; ?>
+  <?php if (!empty($me['username'])): ?><a class="btn ghost" href="<?= e(author_url((string) $me['username'])) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>View public profile</a><?php endif; ?>
 </div>
 
 <?php if ($flash !== null): ?><div class="alert alert-success"><?= e((string) $flash) ?></div><?php endif; ?>

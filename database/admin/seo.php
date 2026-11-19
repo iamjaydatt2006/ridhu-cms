@@ -352,7 +352,7 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
   <section class="panel">
     <div class="panel-head"><h2 class="panel-title">Feeds</h2></div>
     <div class="panel-body tbl-wrap">
-      <table class="tbl-cards" data-nosort>
+      <table class="tbl-cards" data-nosort aria-label="Feeds">
         <thead><tr><th scope="col">Feed</th><th scope="col">Status</th><th scope="col">Entries</th><th scope="col">Updated</th><th scope="col">Action</th></tr></thead>
         <tbody>
         <?php foreach (['rss' => 'RSS 2.0', 'atom' => 'Atom 1.0', 'json' => 'JSON Feed 1.1'] as $fmt => $fl): $fi = $feedInfo($fmt); $where = basename((string) parse_url(Feed::url($fmt), PHP_URL_PATH)); $iss = $issuesFor($where); ?>
@@ -398,7 +398,7 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
   <div class="panel-head"><h2 class="panel-title">Sitemap files</h2>
     <form method="post" data-confirm="Delete all cached sitemap and feed files? They are rebuilt on the next request."><?= csrf_field() ?><input type="hidden" name="action" value="clear"><button class="btn ghost sm" type="submit"><i class="fa-solid fa-broom" aria-hidden="true"></i>Clear cache</button></form></div>
   <div class="panel-body tbl-wrap">
-    <table class="tbl-cards" data-nosort>
+    <table class="tbl-cards" data-nosort aria-label="Sitemap files">
       <thead><tr><th scope="col">File</th><th scope="col">Contents</th><th scope="col">URLs</th><th scope="col">Size</th><th scope="col">Generated</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
       <tbody>
       <?php $rowsOut = array_merge([['name' => 'sitemap.xml', 'section' => 'index', 'count' => count($plan)]], $plan);
@@ -568,7 +568,7 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
   <section class="panel">
     <div class="panel-head"><h2 class="panel-title">Current entries <small>(<?= number_format($newsLive) ?> in the window)</small></h2></div>
     <div class="panel-body tbl-wrap">
-      <table class="tbl-cards" data-nosort>
+      <table class="tbl-cards" data-nosort aria-label="Current news sitemap entries">
         <thead><tr><th scope="col">Story</th><th scope="col">Published</th></tr></thead>
         <tbody>
         <?php foreach (array_slice($newsRows, 0, 50) as $n): ?>
@@ -752,7 +752,7 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
     </form>
   </div>
   <div class="panel-body tbl-wrap">
-    <table class="tbl-cards" data-nosort>
+    <table class="tbl-cards" data-nosort aria-label="SEO activity log">
       <thead><tr><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Event</th><th scope="col">Message</th><th scope="col">By</th></tr></thead>
       <tbody>
       <?php if ($logRows === []): ?><tr><td colspan="5" class="tbl-empty">No activity recorded yet.</td></tr><?php endif; ?>

@@ -34,12 +34,12 @@ $pageUrl    = static fn (int $p): string => author_url($author['username']) . ($
 $renderRows = static function (array $items): void {
     foreach ($items as $a): ?>
     <a class="author-row" href="<?= e(article_url($a['slug'])) ?>">
-      <span class="author-row-img"><img loading="lazy" src="<?= e(article_image($a, '300/200')) ?>" alt=""></span>
-      <span class="author-row-body">
+      <div class="author-row-img"><img loading="lazy" decoding="async" src="<?= e(article_image($a, '300/200')) ?>" width="480" height="270" alt=""></div>
+      <div class="author-row-body">
         <h3><?= e($a['title']) ?></h3>
         <?php if (!empty($a['subtitle'])): ?><p><?= e(excerpt((string) $a['subtitle'], 22)) ?></p><?php endif; ?>
         <span class="author-row-meta"><?= e((string) ($a['category_name'] ?? '')) ?><?php if (!empty($a['published_at'])): ?> &middot; <?= e(date('M j, Y', strtotime((string) $a['published_at']))) ?><?php endif; ?></span>
-      </span>
+      </div>
     </a>
 <?php endforeach;
 };

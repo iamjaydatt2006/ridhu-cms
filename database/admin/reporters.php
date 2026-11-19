@@ -68,7 +68,7 @@ require __DIR__ . '/includes/head.php';
     </form>
   </div>
   <div class="panel-body tbl-wrap">
-    <table class="tbl-cards">
+    <table class="tbl-cards" aria-label="People and reporters">
       <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Articles</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
       <tbody>
       <?php if ($users === []): ?>

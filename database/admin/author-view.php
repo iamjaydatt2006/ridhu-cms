@@ -57,7 +57,7 @@ require __DIR__ . '/includes/head.php';
       <?php if (!empty($u['bio'])): ?>
       <p style="text-align:left;font-size:var(--fs-md);line-height:1.6;color:var(--ink);margin-top:12px"><?= e($u['bio']) ?></p>
       <?php endif; ?>
-      <a class="btn ghost" style="margin-top:16px;width:100%;justify-content:center" href="<?= e(author_url((string) $u['username'])) ?>" target="_blank">View public profile <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+      <a class="btn ghost" style="margin-top:16px;width:100%;justify-content:center" href="<?= e(author_url((string) $u['username'])) ?>" target="_blank" rel="noopener">View public profile <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
     </div>
   </div>
 

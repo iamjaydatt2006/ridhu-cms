@@ -194,7 +194,7 @@
       inline: ['a','abbr','b','code','em','i','s','small','span','strong','sub','sup','u','br','img'], content_unformatted: ['pre'] });
   }
   function words(text){ var m = String(text || '').trim().match(/\S+/g); return m ? m.length : 0; }
-  function plainOf(html){ var d = document.createElement('div'); d.innerHTML = html; return d.textContent || ''; }
+  function plainOf(html){ var t = document.createElement('template'); t.innerHTML = html; return t.content.textContent || ''; }   // <template> is inert: no image loads or event handlers run
 
   function el(tag, attrs, html){
     var n = document.createElement(tag);

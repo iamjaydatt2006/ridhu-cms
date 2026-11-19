@@ -75,10 +75,10 @@ $snippet = static function (string $t, int $n = 90): string {
       <label class="search-field"><span class="sr-only">Search messages</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
         <input type="search" id="mSearch" placeholder="Search name, email, subject…" autocomplete="off"></label>
     </div>
-    <div class="inbox-tabs" role="tablist" aria-label="Filter messages">
-      <button type="button" role="tab" aria-selected="true" data-f="all">All <span class="count" id="tabAll"><?= $total ?></span></button>
-      <button type="button" role="tab" aria-selected="false" data-f="unread">Unread <span class="count" id="tabUnread"><?= $unread ?></span></button>
-      <button type="button" role="tab" aria-selected="false" data-f="read">Read <span class="count" id="tabRead"><?= $readN ?></span></button>
+    <div class="inbox-tabs" role="group" aria-label="Filter messages">
+      <button type="button" aria-pressed="true" data-f="all">All <span class="count" id="tabAll"><?= $total ?></span></button>
+      <button type="button" aria-pressed="false" data-f="unread">Unread <span class="count" id="tabUnread"><?= $unread ?></span></button>
+      <button type="button" aria-pressed="false" data-f="read">Read <span class="count" id="tabRead"><?= $readN ?></span></button>
     </div>
     <ul class="inbox-items" id="mList" aria-label="Messages">
       <?php foreach ($rows as $m):
@@ -135,7 +135,7 @@ $snippet = static function (string $t, int $n = 90): string {
   var inbox = document.getElementById('inbox'), list = document.getElementById('mList'),
       detail = document.getElementById('mDetail'), ph = document.getElementById('mPlaceholder'),
       search = document.getElementById('mSearch'), none = document.getElementById('mNone');
-  var tabs = Array.prototype.slice.call(document.querySelectorAll('.inbox-tabs [role=tab]'));
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.inbox-tabs [data-f]'));
   var filter = 'all', cur = null, narrow = window.matchMedia('(max-width:860px)');
   function items(){ return Array.prototype.slice.call(list.querySelectorAll('.im')); }
   function post(action, id){
@@ -213,7 +213,7 @@ $snippet = static function (string $t, int $n = 90): string {
   document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && inbox.classList.contains('open') && narrow.matches) showList(); });
   tabs.forEach(function(b){
     b.addEventListener('click', function(){
-      tabs.forEach(function(x){ x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
+      tabs.forEach(function(x){ x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
       filter = b.dataset.f; apply();
     });
   });

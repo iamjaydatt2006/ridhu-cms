@@ -525,15 +525,14 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
 
       <section class="panel ae-sec" id="sec-cat" aria-labelledby="h-cat">
         <h2 class="panel-title side-title" id="h-cat">Category &amp; tags</h2>
-        <div style="margin-bottom:12px"><label class="f-label-above">Category * <span style="font-weight:400;color:var(--muted)">&mdash; जितनी चाहें चुनें</span></label>
+        <div style="margin-bottom:12px"><span class="f-label-above" id="catLbl">Category * <span style="font-weight:400;color:var(--muted)">&mdash; जितनी चाहें चुनें</span></span>
           <input type="hidden" name="category_id" id="catMain" value="<?= (int) $form['category_id'] ?>">
-          <div class="cat-pick" id="catPick">
+          <div class="cat-pick" id="catPick" role="group" aria-labelledby="catLbl">
             <?php foreach ($categories as $c): $cid = (int) $c['id']; $on = $cid === (int) $form['category_id'] || in_array($cid, $extraCats, true); ?>
-            <label class="cat-chip<?= $on ? ' on' : '' ?><?= $cid === (int) $form['category_id'] ? ' main' : '' ?>" data-id="<?= $cid ?>">
-              <input type="checkbox" name="categories[]" value="<?= $cid ?>"<?= $on ? ' checked' : '' ?>>
-              <span><?= e(($c['parent_id'] ? '— ' : '') . $c['name']) ?></span>
-              <button type="button" class="cat-star" title="मुख्य श्रेणी बनाएँ" aria-label="Make main category"><i class="fa-solid fa-star" aria-hidden="true"></i></button>
-            </label>
+            <span class="cat-chip<?= $on ? ' on' : '' ?><?= $cid === (int) $form['category_id'] ? ' main' : '' ?>" data-id="<?= $cid ?>">
+              <label><input type="checkbox" name="categories[]" value="<?= $cid ?>"<?= $on ? ' checked' : '' ?>><span class="cat-name"><?= e(($c['parent_id'] ? '— ' : '') . $c['name']) ?></span></label>
+              <button type="button" class="cat-star" title="मुख्य श्रेणी बनाएँ" aria-label="<?= e('Main category: ' . $c['name']) ?>" aria-pressed="<?= $cid === (int) $form['category_id'] ? 'true' : 'false' ?>"><i class="fa-solid fa-star" aria-hidden="true"></i></button>
+            </span>
             <?php endforeach; ?>
           </div>
           <small style="display:block;margin-top:8px;color:var(--muted);font-size:var(--fs-xs)">पहली चुनी गई श्रेणी <b><i class="fa-solid fa-star" aria-hidden="true"></i> मुख्य</b> होती है (URL और बैज इसी से)। किसी और को मुख्य बनाना हो तो उसके <i class="fa-solid fa-star" aria-hidden="true"></i> पर क्लिक करें। बाकी चुनी गई श्रेणियों के पेज पर भी खबर दिखेगी।</small>
@@ -550,7 +549,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
       <section class="panel ae-sec" id="sec-author" aria-labelledby="h-author">
         <h2 class="panel-title side-title" id="h-author">Author</h2>
         <div style="margin-bottom:12px"><label class="f-label-above" for="f-author-id">Byline <span class="req" aria-hidden="true">*</span></label>
-          <select id="f-author-id" name="author_id" required<?= $isReporter ? ' disabled' : '' ?>>
+          <select id="f-author-id" name="author_id" aria-required="true"<?= $isReporter ? ' disabled' : '' ?>>
             <?php foreach ($authors as $au): ?>
             <option value="<?= (int) $au['id'] ?>"<?= $form['author_id'] === (int) $au['id'] ? ' selected' : '' ?>><?= e($au['name']) ?> (<?= e($au['role']) ?>)</option>
             <?php endforeach; ?>
@@ -608,20 +607,22 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
       var on = c.querySelector('input').checked;
       c.classList.toggle('on', on);
       c.classList.toggle('main', on && c.dataset.id === main.value);
+      c.querySelector('.cat-star').setAttribute('aria-pressed', on && c.dataset.id === main.value ? 'true' : 'false');
     });
   }
   function firstOn(){ var c = chips.filter(function(c){ return c.querySelector('input').checked; })[0]; return c ? c.dataset.id : ''; }
+  // the checkbox toggles natively (click on the chip text, or Space when focused); the star sets the main category
+  box.addEventListener('change', function(e){
+    var cb = e.target, chip = cb.closest && cb.closest('.cat-chip');
+    if(!chip || cb.type !== 'checkbox') return;
+    if(cb.checked && !box.querySelector('.cat-chip.main')) main.value = chip.dataset.id;
+    if(!cb.checked && main.value === chip.dataset.id) main.value = firstOn();
+    paint();
+  });
   box.addEventListener('click', function(e){
-    var star = e.target.closest('.cat-star'), chip = e.target.closest('.cat-chip');
+    var star = e.target.closest('.cat-star'), chip = star && star.closest('.cat-chip');
     if(!chip) return;
-    e.preventDefault();
-    var cb = chip.querySelector('input');
-    if(star){ cb.checked = true; main.value = chip.dataset.id; }
-    else {
-      cb.checked = !cb.checked;
-      if(cb.checked && !box.querySelector('.cat-chip.main')) main.value = chip.dataset.id;
-      if(!cb.checked && main.value === chip.dataset.id) main.value = firstOn();
-    }
+    chip.querySelector('input').checked = true; main.value = chip.dataset.id;
     paint();
   });
   var form = box.closest('form');

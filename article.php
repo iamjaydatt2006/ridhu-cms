@@ -190,7 +190,7 @@ require __DIR__ . '/includes/partials/header.php';
               </p>
             </div>
           </div>
-          <div class="art-share-top" aria-label="Share this story"><?= share_buttons($article) ?></div>
+          <div class="art-share-top" role="group" aria-label="Share this story"><?= share_buttons($article) ?></div>
         </div>
       </header>
 

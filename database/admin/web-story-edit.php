@@ -182,7 +182,7 @@ $img = static function (string $id, string $name, string $val, string $label, st
         <div class="se-canvas-wrap"><div class="se-canvas" id="se-canvas" tabindex="-1" role="application" aria-label="Story page canvas. Tab moves between elements, arrow keys move the selected element, Delete removes it."></div></div>
         <p class="hint" id="se-warn" role="status"></p>
       </div>
-      <div class="se-right" id="se-props" aria-label="Properties"></div>
+      <div class="se-right" id="se-props" role="region" aria-label="Properties"></div>
     </div>
   </section>
 

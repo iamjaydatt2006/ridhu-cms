@@ -79,13 +79,19 @@
     ths.forEach(function(th, ci){
       if(/action/i.test(th.textContent)) return;
       if(th.querySelector('a')) return; /* server-side sorted column (has a link) — don't double-bind */
+      if(!th.textContent.trim() || th.querySelector('input,button,select')) return; /* checkbox / empty header columns */
       th.classList.add('th-sort');
-      th.addEventListener('click', function(){
+      var btn = document.createElement('button');   /* keyboard-operable; the cell itself stays a table cell */
+      btn.type = 'button'; btn.className = 'th-btn';
+      while(th.firstChild) btn.appendChild(th.firstChild);
+      th.appendChild(btn);
+      btn.addEventListener('click', function(){
         var tbody = table.querySelector('tbody'); if(!tbody) return;
-        var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr'));
-        var asc = !th.classList.contains('sorted-asc');
-        ths.forEach(function(t){ t.classList.remove('sorted-asc','sorted-desc'); });
-        th.classList.add(asc ? 'sorted-asc' : 'sorted-desc');
+        var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr')).filter(function(r){ return r.children.length > 1; });   /* skip "no results" rows */
+        if(rows.length < 2) return;
+        var asc = th.getAttribute('aria-sort') !== 'ascending';
+        ths.forEach(function(t){ t.removeAttribute('aria-sort'); });
+        th.setAttribute('aria-sort', asc ? 'ascending' : 'descending');
         rows.sort(function(a,b){
           var ta = cellText(a.children[ci]), tb = cellText(b.children[ci]);
           var na = parseFloat(ta.replace(/,/g,'').replace(/[^0-9.\-]/g,'')),

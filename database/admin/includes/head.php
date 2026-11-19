@@ -112,7 +112,7 @@ foreach ($nav as $k => [, $items]) {
   if(p.rail)d.setAttribute('data-sb','rail'); if(p.density==='compact')d.setAttribute('data-density','compact'); if(p.width==='fixed')d.setAttribute('data-width','fixed');}catch(e){}})(document.documentElement);
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
 <?php $faV = (string) @filemtime(APP_ROOT . '/assets/vendor/fontawesome/css/solid.min.css'); ?>
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/fontawesome.min.css')) ?>?v=<?= $faV ?>">
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/solid.min.css')) ?>?v=<?= $faV ?>">
@@ -192,9 +192,9 @@ foreach ($nav as $k => [, $items]) {
         <a role="menuitem" href="<?= e(base_url()) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>View site</a>
         <div class="dd-sep" role="separator"></div>
         <div class="dd-label">Display</div>
-        <label class="dd-check" role="menuitemcheckbox"><input type="checkbox" data-pref="rail"> Collapse sidebar</label>
-        <label class="dd-check" role="menuitemcheckbox"><input type="checkbox" data-pref="density" data-on="compact"> Compact tables</label>
-        <label class="dd-check" role="menuitemcheckbox"><input type="checkbox" data-pref="width" data-on="fixed"> Fixed content width</label>
+        <label class="dd-check"><input type="checkbox" role="menuitemcheckbox" data-pref="rail"> Collapse sidebar</label>
+        <label class="dd-check"><input type="checkbox" role="menuitemcheckbox" data-pref="density" data-on="compact"> Compact tables</label>
+        <label class="dd-check"><input type="checkbox" role="menuitemcheckbox" data-pref="width" data-on="fixed"> Fixed content width</label>
         <div class="dd-sep" role="separator"></div>
         <form method="post" action="logout.php"><?= csrf_field() ?><button type="submit" role="menuitem" class="dd-danger"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>Logout</button></form>
       </div>

@@ -76,8 +76,13 @@
     on(thumb, 'click', () => {
       const id = card.getAttribute('data-yt');
       if (!id || thumb.querySelector('iframe')) return;
-      thumb.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + id +
-        '?autoplay=1&rel=0" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>';
+      if (!/^[A-Za-z0-9_-]{6,20}$/.test(id)) return;   // a YouTube video id only; never markup
+      const f = document.createElement('iframe');
+      f.src = 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0';
+      f.title = 'YouTube video player';
+      f.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+      f.allowFullscreen = true;
+      thumb.replaceChildren(f);
     });
   });
 

@@ -54,7 +54,7 @@ require __DIR__ . '/includes/head.php';
         <canvas id="ieCanvas" tabindex="0" role="img" aria-label="Image with crop area. Drag to draw or move the crop area; arrow keys move it, Shift + arrow keys resize it." aria-describedby="ieCropInfo"></canvas>
         <p class="ie-loading" id="ieLoading" role="status">Loading image…</p>
       </div>
-      <div class="ie-crop-fields" aria-label="Crop area in pixels">
+      <div class="ie-crop-fields" role="group" aria-label="Crop area in pixels">
         <div class="field"><label for="cX">Left</label><input id="cX" type="number" min="0" step="1"></div>
         <div class="field"><label for="cY">Top</label><input id="cY" type="number" min="0" step="1"></div>
         <div class="field"><label for="cW">Crop width</label><input id="cW" type="number" min="1" step="1"></div>

@@ -4,6 +4,23 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (site audit)
+
+- Admin tables: sortable column headers no longer break the column layout (a `.th-sort` class clash with the media
+  library turned every sortable `<th>` into a flex box). Sorting now uses a real button in each header, works with the
+  keyboard and reports `aria-sort`; the media list's sort links use `.th-sort-link`. Every admin table has an accessible name.
+- Category picker in the editor can be used with the keyboard (the checkboxes were `display:none`); the main-category star
+  is named per category and no longer sits inside the checkbox label.
+- Touch screens: 44 px targets for buttons, icon buttons, pagination, chips, footer, sub-nav and ticker links
+  (one-line text links get a transparent 44 px hit area); form text is 16 px so iOS does not zoom on focus.
+- Phone search fields on the search and 404 pages no longer collapse to 22 px.
+- Markup errors from the W3C checker: `aria-label` on plain `span`/`div`, block elements inside `<span>` (author list,
+  comment menu, media settings), fake tab widgets (messages filter, menu switcher), a label wrapping several controls
+  (settings logos), a duplicate `id="content"` that broke the skip link on SEO Audit, a required select without a placeholder.
+- Layout shift: ad images get their real size; a remote lead image holds a 16:9 box until it loads; `100dvh` fallbacks.
+- YouTube click-to-play builds the iframe from a validated video id; the editor's word count parses HTML inertly.
+- Footer "Web Stories" link points at `/web-stories/` instead of a redirect; `rel="noopener"` on two admin links.
+
 ### Added (SEO Analyzer)
 
 - **SEO Analyzer** (Admin → SEO & Distribution, `docs/SEO.md`): on-page SEO and AI-readiness checks for a published URL

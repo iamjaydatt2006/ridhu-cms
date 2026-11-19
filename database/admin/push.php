@@ -196,7 +196,7 @@ $siteHost  = (string) parse_url(base_url(), PHP_URL_HOST);
 <section class="panel" aria-labelledby="recentTitle">
   <div class="panel-head"><h2 class="panel-title" id="recentTitle">Push one of the latest stories</h2></div>
   <div class="panel-body tbl-wrap">
-    <table data-nosort>
+    <table data-nosort aria-labelledby="recentTitle">
       <thead><tr><th scope="col">Story</th><th scope="col">Published</th><th scope="col">Push status</th><th scope="col" class="num"><span class="sr-only">Action</span></th></tr></thead>
       <tbody>
       <?php if ($recent === []): ?><tr><td colspan="4" class="empty">No published stories yet.</td></tr><?php endif; ?>

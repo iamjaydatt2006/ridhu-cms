@@ -65,7 +65,7 @@ $sortLink = static function (string $label, string $desc, string $asc) use ($sor
     $on = $sort === $desc || $sort === $asc;
     $next = $sort === $desc ? $asc : $desc;
     $dir = $sort === $desc ? 'descending' : ($sort === $asc ? 'ascending' : 'none');
-    return '<a href="' . e(query_url('media.php', ['sort' => $next, 'page' => null])) . '" class="th-sort' . ($on ? ' on' : '') . '" aria-label="Sort by ' . e(strtolower($label)) . '">' . e($label)
+    return '<a href="' . e(query_url('media.php', ['sort' => $next, 'page' => null])) . '" class="th-sort-link' . ($on ? ' on' : '') . '" aria-label="Sort by ' . e(strtolower($label)) . '">' . e($label)
         . ($on ? ' <i class="fa-solid fa-arrow-' . ($dir === 'ascending' ? 'up' : 'down') . '-short" aria-hidden="true"></i>' : '') . '</a>';
 };
 $ariaSort = static fn (string $desc, string $asc): string => $sort === $desc ? ' aria-sort="descending"' : ($sort === $asc ? ' aria-sort="ascending"' : '');

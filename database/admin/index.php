@@ -125,7 +125,7 @@ require __DIR__ . '/includes/head.php';
     <div class="panel-head"><h2 class="panel-title" id="dbArtH">Recent articles</h2><a href="articles.php">All articles</a></div>
     <?php if ($recent === []): ?><div class="empty-s">No articles yet. <a href="article-edit.php">Write the first one</a>.</div><?php else: ?>
     <div class="panel-body tbl-wrap">
-      <table data-nosort class="tbl-cards">
+      <table data-nosort class="tbl-cards" aria-labelledby="dbArtH">
         <thead><tr><th scope="col">Article</th><th scope="col">Category</th><th scope="col">Status</th><th scope="col">Views</th></tr></thead>
         <tbody>
         <?php foreach ($recent as $a): ?>

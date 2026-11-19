@@ -110,7 +110,7 @@ require __DIR__ . '/includes/head.php';
 <div class="rep-grid">
   <div class="panel">
     <div class="panel-body tbl-wrap">
-      <table class="tbl-cards">
+      <table class="tbl-cards" aria-label="Ads">
         <thead><tr><th scope="col">Ad</th><th scope="col">Placement</th><th scope="col">Schedule</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
         <tbody>
         <?php if ($ads === []): ?>

@@ -49,7 +49,7 @@ require __DIR__ . '/includes/head.php';
 
 <div class="panel">
   <div class="panel-body tbl-wrap">
-    <table class="tbl-cards">
+    <table class="tbl-cards" aria-label="Stories waiting for verification">
       <thead><tr><th scope="col">Title</th><th scope="col">Category</th><th scope="col">Reporter</th><th scope="col">Submitted</th><th scope="col">Action</th></tr></thead>
       <tbody>
       <?php if ($rows === []): ?>

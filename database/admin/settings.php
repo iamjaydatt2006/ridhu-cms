@@ -318,14 +318,14 @@ require __DIR__ . '/includes/head.php';
         <?php if ($type === 'checkbox'): ?>
         <label class="set-full" style="display:flex;gap:8px;align-items:center;font-size:var(--fs-md);font-weight:600"><input type="checkbox" name="<?= e($key) ?>"<?= $val === '1' ? ' checked' : '' ?>> <?= e($label) ?></label>
         <?php elseif ($type === 'image'): ?>
-        <label class="f-label set-full"><?= e($label) ?>
+        <div class="f-label set-full"><label for="set-<?= e($key) ?>"><?= e($label) ?></label>
           <span class="bimg" data-key="<?= e($key) ?>" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:2px">
             <img class="bimg-prev" src="<?= e(brand_asset($key, $imageDefaults[$key] ?? 'img/logo.webp')) ?>" alt="<?= e($label) ?>" title="<?= e($label) ?>" onerror="this.src='<?= e(asset($imageDefaults[$key] ?? 'img/logo.webp')) ?>'" style="max-height:46px;max-width:150px;background:<?= $key === 'brand_logo_light' ? 'var(--ink)' : '#f6f8fb' ?>;border:1px solid var(--bd,#e6e8ec);border-radius:0;padding:4px;object-fit:contain">
-            <input type="file" name="<?= e($key) ?>" accept="image/png,image/jpeg,image/webp,image/gif,.ico" style="font:inherit;font-size:var(--fs-sm);font-weight:500">
+            <input type="file" id="set-<?= e($key) ?>" name="<?= e($key) ?>" accept="image/png,image/jpeg,image/webp,image/gif,.ico" style="font:inherit;font-size:var(--fs-sm);font-weight:500">
             <button type="button" class="bimg-remove btn btn-ghost" style="<?= $val === '' ? 'display:none' : '' ?>"><i class="fa-solid fa-xmark" aria-hidden="true"></i>Remove (use default)</button>
-            <span class="bimg-msg" style="font-size:var(--fs-xs);font-weight:600"><?= $val === '' ? '<span style="color:var(--muted);font-weight:500">default image</span>' : '' ?></span>
+            <span class="bimg-msg" role="status" style="font-size:var(--fs-xs);font-weight:600"><?= $val === '' ? '<span style="color:var(--muted);font-weight:500">default image</span>' : '' ?></span>
           </span>
-        </label>
+        </div>
         <?php elseif ($type === 'color'): $colorDefault = in_array($key, ['button_color', 'icon_color'], true) ? ((string) setting('brand_color', '') ?: '#e00000') : (brand($key) ?: '#e00000'); $colorNote = $val !== '' ? $val : $colorDefault . (in_array($key, ['button_color', 'icon_color'], true) ? ' (brand)' : ' (default)'); ?>
         <label class="f-label"><?= e($label) ?><span style="display:flex;gap:12px;align-items:center"><input type="color" name="<?= e($key) ?>" value="<?= e($val !== '' ? $val : $colorDefault) ?>" style="width:52px;height:36px;padding:2px;border:1px solid var(--line);border-radius:0;background:none;cursor:pointer"><span style="color:var(--muted);font-weight:500"><?= e($colorNote) ?></span></span></label>
         <?php elseif (str_starts_with($type, 'select:')): ?>

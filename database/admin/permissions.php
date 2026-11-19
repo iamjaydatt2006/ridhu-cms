@@ -41,7 +41,7 @@ require __DIR__ . '/includes/head.php';
 <form method="post" class="panel">
   <?= csrf_field() ?>
   <div class="panel-body tbl-wrap">
-    <table data-nosort>
+    <table data-nosort aria-label="Permissions by role">
       <thead>
         <tr>
           <th scope="col">Permission</th>

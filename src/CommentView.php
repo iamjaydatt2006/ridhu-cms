@@ -94,7 +94,7 @@ final class CommentView
             if ($cfg['reports'] && !$own && $n['status'] === 'approved') {
                 $h .= '<button type="button" class="cm-act cm-report" data-act="report" aria-haspopup="dialog" aria-label="' . e('Report comment by ' . $author) . '">' . self::ic('flag') . '<span class="cm-lbl">Report</span></button>';
             }
-            $h .= '<span class="cm-menu-wrap"><button type="button" class="cm-act cm-more" data-act="more" aria-expanded="false" aria-controls="cm-menu-' . $id . '" aria-label="' . e('More actions for comment by ' . $author) . '">' . self::ic('ellipsis') . '</button>';
+            $h .= '<div class="cm-menu-wrap"><button type="button" class="cm-act cm-more" data-act="more" aria-expanded="false" aria-controls="cm-menu-' . $id . '" aria-label="' . e('More actions for comment by ' . $author) . '">' . self::ic('ellipsis') . '</button>';
             $h .= '<ul class="cm-menu" id="cm-menu-' . $id . '" hidden>';
             $h .= '<li><button type="button" data-act="copy">' . self::ic('link') . 'Copy link</button></li>';
             if ($canEdit) {
@@ -103,7 +103,7 @@ final class CommentView
             if ($canDelete) {
                 $h .= '<li><button type="button" data-act="delete">' . self::ic('trash') . 'Delete</button></li>';
             }
-            $h .= '</ul></span>';
+            $h .= '</ul></div>';
             $h .= '</div>';
             $h .= '<div class="cm-slot" id="cm-slot-' . $id . '"></div>';
         }

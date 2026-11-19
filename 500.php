@@ -12,7 +12,7 @@ if (!headers_sent()) {
 <meta name="robots" content="noindex">
 <title>Something Went Wrong — Blue Tick News</title>
 <style>
-  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff;color:#111;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff;color:#111;display:flex;min-height:100vh;min-height:100dvh;align-items:center;justify-content:center;text-align:center}
   .box{max-width:460px;padding:40px 24px;border-top:2px solid #111}
   .code{font-size:56px;font-weight:700;line-height:1;letter-spacing:-.02em}
   h1{font-size:22px;margin:14px 0 8px}

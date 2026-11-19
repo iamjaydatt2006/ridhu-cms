@@ -136,10 +136,10 @@ require __DIR__ . '/includes/head.php';
 
 <section class="panel" aria-labelledby="hJobs">
   <div class="panel-head"><h2 class="panel-title" id="hJobs">Background jobs</h2>
-    <span class="btn-group">
+    <div class="btn-group">
       <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="run"><button class="btn sm" type="submit"<?= $jobs['pending'] === 0 ? ' disabled' : '' ?>><i class="fa-solid fa-play" aria-hidden="true"></i>Run queued jobs now</button></form>
       <?php if ($jobs['failed'] > 0): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="retry_all"><button class="btn sm ghost" type="submit">Retry all failed</button></form><?php endif; ?>
-    </span></div>
+    </div></div>
   <div class="panel-body">
     <nav class="ep-tabs" aria-label="Job status">
       <?php foreach (['' => 'All', 'pending' => 'Pending', 'processing' => 'Processing', 'completed' => 'Completed', 'failed' => 'Failed'] as $k => $l): ?>
