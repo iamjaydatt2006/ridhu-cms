@@ -69,6 +69,9 @@ $nav = [
         ['seo.php?tab=robots',    'seo-robots',    'Robots.txt',     'fa-robot',      $can('seo'), 0],
         ['seo.php?tab=feeds',     'seo-feeds',     'RSS Feeds',      'fa-rss',        $can('seo'), 0],
         ['seo.php?tab=canonical', 'seo-canonical', 'Canonical URLs', 'fa-link',       $can('seo'), 0],
+        ['seo-redirects.php',     'seo-redirects', 'Redirects',       'fa-diamond-turn-right', $can('seo'), 0],
+        ['seo-schema.php',        'seo-schema',    'Structured Data', 'fa-code',               $can('seo'), 0],
+        ['seo-audit.php',         'seo-audit',     'SEO Audit',       'fa-list-check',         $can('seo'), 0],
     ]],
     'system' => ['System', [
         ['settings.php',            'settings',       'Site Settings',    'fa-gear',                 $isAdmin, 0],

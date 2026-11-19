@@ -1458,3 +1458,6 @@ html.sp-lock { overflow: hidden; }
   .arc-head h1 { font-size: var(--fs-h2); }
 }
 @media (max-width: 400px) { .arc-selects { grid-template-columns: minmax(0, 1fr); } .arc-actions .btn { flex: 1 1 auto; } }
+.dyn-toc ol ol { margin-top: var(--sp-1); padding-left: 1.25em; list-style: lower-alpha; font-size: var(--fs-sm); }
+.art-source { max-width: var(--prose-w); margin-top: var(--sp-6); padding-top: var(--sp-3); border-top: var(--bw) solid var(--line); font-size: var(--fs-sm); color: var(--muted); }
+.art-source-l { margin-right: var(--sp-2); font-size: var(--fs-2xs); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: var(--ls-caps); color: var(--faint); }

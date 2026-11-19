@@ -102,3 +102,21 @@ The validator checks:
 - **Duplicates:** the same title or description used on several pages.
 
 CI runs it against a fresh install on every push. External tools still need to be run on the public site: the Rich Results Test, the Schema.org validator, Search Console URL Inspection and PageSpeed Insights.
+
+## Additions (SEO round 3)
+
+- **Per-article structured-data type** (editor → Search & social → Advanced): NewsArticle (default), OpinionNewsArticle,
+  AnalysisNewsArticle, ReportageNewsArticle, Article, BlogPosting (`articles.schema_type`). Live blogs stay LiveBlogPosting.
+- **copyrightHolder / copyrightYear** are added only for own reporting: no outside source and no canonical elsewhere.
+- **Author authority**: expertise (→ `knowsAbout`), website, LinkedIn, Instagram, YouTube (→ `sameAs`), shown on the author page with `rel="me"`.
+- **Redirect manager** (`src/Redirects.php`, Admin → SEO & Distribution → Redirects): used only when an address would be a 404;
+  refuses loops, admin/API paths and working pages; collapses chains; counts hits; checks targets.
+- **Structured Data** (Admin): JSON-LD of any page with the built-in checks and links to Google's Rich Results Test and the Schema.org validator.
+- **SEO Audit** (Admin): overview, per-article findings (`SeoAudit`), duplicate titles/descriptions, crawl diagnostics
+  (`SiteCrawler` + `PageAudit`, also run daily by cron and by `tools/site-crawl.php --audit`).
+- **robots.txt crawler policies**: search, AI search, user fetchers and training crawlers listed separately; each can follow the
+  `*` rules, be allowed or be blocked. Allow groups repeat the `*` Disallow lines.
+- **Breaking news feed**: `/feed/breaking.xml`, `.atom`, `.json` (advertised in every page head).
+- Table of contents includes H3 sub-sections; the article source is shown under the story.
+- Tags and the source line are no longer generated automatically (headline words had produced tags such as `as`, `on`, `to`).
+- `tools/seo-validate.php` now uses `App\PageAudit`, the same checks the admin uses.

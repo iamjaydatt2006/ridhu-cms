@@ -30,7 +30,7 @@ if (isset($_GET['legacy']) || isset($_GET['category'])) {
 
 $format = (string) ($_GET['format'] ?? (['xml' => 'rss', 'atom' => 'atom', 'json' => 'json'][(string) ($_GET['ext'] ?? 'xml')] ?? ''));   // ext: nginx rules
 $type   = (string) ($_GET['type'] ?? '');
-if (!isset(Feed::FORMATS[$format]) || !in_array($type, ['', 'category', 'author', 'tag', 'web-stories'], true)) {
+if (!isset(Feed::FORMATS[$format]) || !in_array($type, ['', 'category', 'author', 'tag', 'web-stories', 'breaking'], true)) {
     $plain(404, 'Feed not found');
 }
 $src = Feed::source($type, (string) ($_GET['key'] ?? ''));

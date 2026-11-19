@@ -98,6 +98,19 @@ if (isset($opts['validate']) || $last === null || strtotime((string) $last['at']
     $log('validation: ' . ($r['ok'] ? 'passed' : $r['errors'] . ' error(s)') . ", {$r['warnings']} warning(s), {$r['checked']} files");
 }
 
+// Daily site crawl (Admin → SEO → SEO Audit): broken links, redirect chains, canonical and structured-data errors.
+$crawlLast = json_decode((string) (App\Settings::raw('seo_crawl_last') ?? ''), true);
+if (!is_array($crawlLast) || strtotime((string) ($crawlLast['at'] ?? '')) < time() - 86400) {
+    try {
+        $cr = App\SiteCrawler::run(App\Seo::origin(), ['max' => 5000, 'audit' => true]);
+        App\Settings::set('seo_crawl_last', (string) json_encode(['at' => date('c'), 'pages' => count($cr['pages']), 'codes' => array_count_values($cr['pages']), 'complete' => $cr['complete'],
+            'seconds' => $cr['seconds'], 'audited' => $cr['audited'], 'assets' => $cr['assets'], 'problems' => array_slice($cr['problems'], 0, 300), 'problem_count' => count($cr['problems'])], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        $log('site crawl: ' . count($cr['pages']) . ' pages, ' . count($cr['problems']) . ' problem(s)');
+    } catch (Throwable $e) {
+        $log('site crawl FAILED: ' . $e->getMessage());
+    }
+}
+
 if (isset($opts['check-links'])) {
     $want = max(1, min(500, (int) ($opts['check-links'] ?: 25)));
     $urls = [];

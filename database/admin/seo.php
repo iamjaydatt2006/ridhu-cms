@@ -217,6 +217,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 RobotsTxt::save($text === RobotsTxt::defaultText() ? null : $text, (string) ($_POST['note'] ?? ''));
                 $msg = 'robots.txt saved. The previous version is in the history.';
                 break;
+            case 'robots_crawlers':
+                if (!$isAdmin) {
+                    throw new RuntimeException('Only administrators can change robots.txt.');
+                }
+                RobotsTxt::saveCrawlerPolicies((array) ($_POST['crawler'] ?? []));
+                $check = RobotsTxt::validate(RobotsTxt::render());
+                $msg = 'Crawler policies saved.' . ($check['errors'] !== [] ? ' The served file now has problems: ' . implode(' ', $check['errors']) : '');
+                break;
             case 'robots_reset':
                 if (!$isAdmin) {
                     throw new RuntimeException('Only administrators can change robots.txt.');
@@ -470,6 +478,22 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
     <section class="panel ae-sec">
       <h2 class="panel-title"><i class="fa-solid fa-eye" aria-hidden="true"></i>Preview <small>(as served on <?= e((string) parse_url($origin, PHP_URL_HOST)) ?>)</small></h2>
       <pre class="robots-preview" id="robotsPreview"><?= e(RobotsTxt::render($robotsText)) ?></pre>
+    </section>
+    <section class="panel ae-sec" aria-labelledby="crawlH">
+      <h2 class="panel-title" id="crawlH"><i class="fa-solid fa-robot" aria-hidden="true"></i>Crawler policies</h2>
+      <p class="hint">Each crawler has its own purpose. “Follow the rules above” uses the <code>User-agent: *</code> group; “Allow” and “Block” add a group for that crawler (Allow keeps the areas closed by the * group closed). A crawler that already has a group in the editor is controlled by that group. robots.txt is a request, not access control: private areas are protected by sign-in.</p>
+      <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="robots_crawlers">
+        <?php $pol = RobotsTxt::crawlerPolicies(); $manual = RobotsTxt::groupsIn(RobotsTxt::source()); foreach (RobotsTxt::PURPOSES as $pk => $pl): ?>
+        <fieldset class="crawl-set"><legend><?= e($pl) ?></legend>
+          <?php foreach (RobotsTxt::CRAWLERS as $tok => [$cl, $cp, $op]): if ($cp !== $pk) { continue; } $cid = 'cr-' . preg_replace('/[^a-z0-9]/i', '', $tok); ?>
+          <div class="crawl-row"><label for="<?= e($cid) ?>"><b><?= e($cl) ?></b> <small><?= e($op) ?></small></label>
+            <?php if (in_array(strtolower($tok), $manual, true)): ?><span class="pill">Set in the editor</span>
+            <?php else: ?><select id="<?= e($cid) ?>" name="crawler[<?= e($tok) ?>]"<?= $isAdmin ? '' : ' disabled' ?>><?php foreach (['default' => 'Follow the rules above', 'allow' => 'Allow', 'block' => 'Block'] as $v => $vl): ?><option value="<?= $v ?>"<?= $pol[$tok] === $v ? ' selected' : '' ?>><?= $vl ?></option><?php endforeach; ?></select><?php endif; ?></div>
+          <?php endforeach; ?>
+        </fieldset>
+        <?php endforeach; ?>
+        <?php if ($isAdmin): ?><button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save crawler policies</button><?php endif; ?>
+      </form>
     </section>
     <section class="panel ae-sec">
       <h2 class="panel-title"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>History</h2>

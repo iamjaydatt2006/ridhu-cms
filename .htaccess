@@ -110,6 +110,7 @@ ErrorDocument 504 /errors/504.html
   RewriteRule ^web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-story.php?slug=$1&canonical=1 [L,QSA]
   # old story address: web-story.php answers a 301 to /web-stories/{slug}
   RewriteRule ^web-story/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-story.php?slug=$1 [L,QSA]
+  RewriteRule ^feed/breaking\.(xml|atom|json)$ feed.php?type=breaking&key=all&ext=$1 [L]
   RewriteRule ^feed/web-stories\.(xml|atom|json)$ feed.php?type=web-stories&key=all&ext=$1 [L]
   RewriteRule ^feed/web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)\.(xml|atom|json)$ feed.php?type=web-stories&key=$1&ext=$2 [L]
 

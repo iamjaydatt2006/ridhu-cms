@@ -14,6 +14,8 @@ declare(strict_types=1);
  * This complements — it does not replace — Google's Rich Results Test and Search Console.
  */
 
+require dirname(__DIR__) . '/src/PageAudit.php';
+
 $base = rtrim((string) ($argv[1] ?? ''), '/');
 if ($base === '' || !preg_match('#^https?://#', $base)) {
     fwrite(STDERR, "Usage: php tools/seo-validate.php <base-url> [--host=example.com] [--max=60]\n");
@@ -122,8 +124,6 @@ foreach ($byType as $t => $list) {              // a spread of every page type, 
 foreach ($fixed as $f) { $sample[] = $siteUrl . $f; }
 $sample = array_slice(array_values(array_unique($sample)), 0, $max + count($fixed));
 
-$KNOWN = ['NewsMediaOrganization', 'Organization', 'WebSite', 'WebPage', 'CollectionPage', 'ProfilePage', 'AboutPage', 'ContactPage',
-          'SearchResultsPage', 'BreadcrumbList', 'NewsArticle', 'Article', 'Person', 'ImageObject', 'VideoObject', 'ItemList'];
 $titles = []; $descs = [];
 
 foreach ($sample as $url) {
@@ -132,126 +132,12 @@ foreach ($sample as $url) {
     $is404 = str_contains($path, 'no-such-page');
     if ($is404 ? $code !== 404 : $code !== 200) { $report('ERROR', $path, "HTTP $code"); continue; }
     $checked++;
-    $doc = new DOMDocument();
-    @$doc->loadHTML('<?xml encoding="utf-8"?>' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
-    $xp = new DOMXPath($doc);
-    $one = static fn (string $q): array => iterator_to_array($xp->query($q));
-    $meta = static function (string $attr, string $name) use ($xp): array {
-        $out = [];
-        foreach ($xp->query("//head/meta[@$attr='$name']") as $n) { $out[] = (string) $n->getAttribute('content'); }
-        return $out;
-    };
-
-    // ---- head: single-valued tags
-    $t = $one('//head/title');
-    if (count($t) !== 1) { $report('ERROR', $path, count($t) . ' <title> tags'); }
-    $title = trim((string) ($t[0]->textContent ?? ''));
-    foreach ([['name', 'description'], ['name', 'robots'], ['property', 'og:title'], ['property', 'og:type'], ['property', 'og:description'],
-              ['name', 'twitter:card'], ['name', 'twitter:title']] as [$a, $n]) {
-        $c = count($meta($a, $n));
-        if ($c !== 1) { $report('ERROR', $path, "$c × $n"); }
-    }
-    foreach ([['property', 'og:url'], ['property', 'og:image'], ['name', 'twitter:image'], ['property', 'article:published_time'], ['property', 'article:modified_time']] as [$a, $n]) {
-        if (count($meta($a, $n)) > 1) { $report('ERROR', $path, "duplicate $n"); }
-    }
-    $desc   = $meta('name', 'description')[0] ?? '';
-    $robots = $meta('name', 'robots')[0] ?? '';
-    $canon  = $one("//head/link[@rel='canonical']");
-    if (count($canon) > 1) { $report('ERROR', $path, count($canon) . ' canonical links'); }
-    $canonUrl = isset($canon[0]) ? $canon[0]->getAttribute('href') : '';
-    $noindex = str_contains($robots, 'noindex');
-    if (!$noindex && !$is404 && $canonUrl === '') { $report('ERROR', $path, 'indexable page without canonical'); }
-    if ($canonUrl !== '' && !$absOk($canonUrl)) { $report('ERROR', $path, "canonical not public/absolute: $canonUrl"); }
-    if ($canonUrl !== '' && $production && !str_starts_with($canonUrl, 'https://')) { $report('ERROR', $path, 'canonical is not https'); }
-    if (preg_match('/[?&](utm_|fbclid|gclid)/', $canonUrl)) { $report('ERROR', $path, 'tracking parameter in canonical'); }
-    $ogUrl = $meta('property', 'og:url')[0] ?? '';
-    if ($ogUrl !== '' && $canonUrl !== '' && $ogUrl !== $canonUrl) { $report('ERROR', $path, 'og:url differs from canonical'); }
-    foreach (array_merge($meta('property', 'og:image'), $meta('name', 'twitter:image')) as $img) {
-        if (!$absOk($img)) { $report('ERROR', $path, "image URL not absolute/public: $img"); }
-    }
-    if (str_starts_with($path, '/search') && !$noindex) { $report('ERROR', $path, 'internal search page is indexable'); }
-    if ($is404 && !$noindex) { $report('ERROR', $path, '404 page is indexable'); }
-    if (count($one('//h1')) !== 1 && !(str_starts_with($path, '/web-stories/') && $path !== '/web-stories/' && !str_starts_with($path, '/web-stories/category/') && !str_starts_with($path, '/web-stories/tag/'))) { $report('WARN', $path, count($one('//h1')) . ' <h1> elements'); }
-    if (!$noindex && !$is404) {
-        $titles[$title][] = $path;
-        if ($desc !== '') { $descs[$desc][] = $path; }
-    }
-    foreach ($one('//img[not(@alt)]') as $img) { $report('WARN', $path, 'img without alt: ' . substr((string) $img->getAttribute('src'), 0, 60)); }
-
-    // ---- JSON-LD
-    $ld = $one("//script[@type='application/ld+json']");
-    if (count($ld) !== 1) { $report('ERROR', $path, count($ld) . ' JSON-LD blocks (expected one @graph)'); }
-    if ($ld === []) { continue; }
-    $data = json_decode((string) $ld[0]->textContent, true);
-    if (!is_array($data) || !isset($data['@graph'])) { $report('ERROR', $path, 'JSON-LD invalid or without @graph: ' . json_last_error_msg()); continue; }
-    if (($data['@context'] ?? '') !== 'https://schema.org') { $report('ERROR', $path, '@context is not https://schema.org'); }
-    $nodes = []; $types = [];
-    foreach ($data['@graph'] as $n) {
-        $id = $n['@id'] ?? null;
-        if ($id !== null && isset($nodes[$id])) { $report('ERROR', $path, "duplicate entity $id"); }
-        if ($id !== null) { $nodes[$id] = $n; }
-        $ty = (string) ($n['@type'] ?? '');
-        if (!in_array($ty, $KNOWN, true)) { $report('ERROR', $path, "unexpected @type '$ty'"); }
-        $types[$ty] = ($types[$ty] ?? 0) + 1;
-    }
-    foreach (['NewsArticle', 'BreadcrumbList', 'WebSite', 'NewsMediaOrganization'] as $single) {
-        if (($types[$single] ?? 0) > 1) { $report('ERROR', $path, "$single appears {$types[$single]} times"); }
-    }
-    array_walk_recursive($data, static function ($v, $k) use ($path, $report, $isoOk): void {
-        if (in_array($k, ['datePublished', 'dateModified', 'uploadDate'], true) && !$isoOk((string) $v)) { $report('ERROR', $path, "$k '$v' is not ISO 8601"); }
-    });
-    $refs = [];
-    $walk = static function ($v) use (&$walk, &$refs): void {
-        if (!is_array($v)) { return; }
-        if (count($v) === 1 && isset($v['@id'])) { $refs[] = $v['@id']; return; }
-        foreach ($v as $x) { $walk($x); }
-    };
-    foreach ($data['@graph'] as $n) { foreach ($n as $k => $v) { if ($k !== '@id') { $walk($v); } } }
-    $defs = [];                                     // nested definitions ({"@id": …, other props}) are valid too
-    $collect = static function ($v) use (&$collect, &$defs): void {
-        if (!is_array($v)) { return; }
-        if (isset($v['@id']) && count($v) > 1) { $defs[$v['@id']] = true; }
-        foreach ($v as $x) { $collect($x); }
-    };
-    $collect($data['@graph']);
-    foreach (array_unique($refs) as $r) { if (!isset($nodes[$r]) && !isset($defs[$r])) { $report('ERROR', $path, "dangling @id reference $r"); } }
-    foreach ($nodes as $id => $n) { if (!$absOk((string) $id)) { $report('ERROR', $path, "entity @id not public/absolute: $id"); } }
-
-    if (isset($types['NewsArticle'])) {
-        $art = array_values(array_filter($data['@graph'], static fn ($n): bool => ($n['@type'] ?? '') === 'NewsArticle'))[0];
-        foreach (['headline', 'datePublished', 'dateModified', 'author', 'publisher', 'image', 'mainEntityOfPage'] as $req) {
-            if (empty($art[$req])) { $report($req === 'image' ? 'WARN' : 'ERROR', $path, "NewsArticle without $req"); }
-        }
-        if (mb_strlen((string) ($art['headline'] ?? '')) > 110) { $report('ERROR', $path, 'headline longer than 110 characters'); }
-        if (!empty($art['datePublished']) && !empty($art['dateModified']) && strtotime($art['dateModified']) < strtotime($art['datePublished'])) {
-            $report('ERROR', $path, 'dateModified is before datePublished');
-        }
-        if (($meta('property', 'article:published_time')[0] ?? '') !== ($art['datePublished'] ?? '')) { $report('ERROR', $path, 'article:published_time ≠ datePublished'); }
-        if (($meta('property', 'article:modified_time')[0] ?? '') !== ($art['dateModified'] ?? '')) { $report('ERROR', $path, 'article:modified_time ≠ dateModified'); }
-        if (($meta('property', 'og:type')[0] ?? '') !== 'article') { $report('ERROR', $path, 'og:type is not article'); }
-        foreach ((array) ($art['author'] ?? []) as $au) {
-            $an = $nodes[$au['@id'] ?? ''] ?? null;
-            if (!$an || empty($an['name'])) { $report('ERROR', $path, 'author reference has no named entity'); }
-        }
-        $pub = $nodes[$art['publisher']['@id'] ?? ''] ?? null;
-        if (!$pub || empty($pub['logo'])) { $report('ERROR', $path, 'publisher without logo'); }
-        $vis = array_map(static fn ($t) => trim($t), $meta('property', 'og:title'));
-        if ($vis === []) { $report('ERROR', $path, 'no og:title'); }
-    }
-    // ---- visible breadcrumb ↔ BreadcrumbList
-    $bl = array_values(array_filter($data['@graph'], static fn ($n): bool => ($n['@type'] ?? '') === 'BreadcrumbList'))[0] ?? null;
-    $vis = array_map(static fn ($li) => trim((string) $li->textContent), $one("//nav[@aria-label='Breadcrumb']//li"));
-    if ($bl !== null) {
-        $names = array_column($bl['itemListElement'], 'name');
-        foreach ($bl['itemListElement'] as $i => $it) {
-            if (($it['position'] ?? 0) !== $i + 1) { $report('ERROR', $path, 'breadcrumb positions not sequential'); break; }
-            if (!$absOk((string) ($it['item'] ?? ''))) { $report('ERROR', $path, 'breadcrumb item URL not absolute'); }
-        }
-        if ($vis === []) {
-            $report('ERROR', $path, 'BreadcrumbList without a visible breadcrumb');
-        } elseif (count($vis) !== count($names) || array_slice($vis, 0, -1) !== array_slice($names, 0, -1)) {
-            $report('ERROR', $path, 'visible breadcrumb (' . implode(' > ', $vis) . ') ≠ BreadcrumbList (' . implode(' > ', $names) . ')');
-        }
+    // every per-page check lives in App\PageAudit (shared with Admin → SEO → Structured Data and SEO Audit)
+    $res = App\PageAudit::inspect($html, $path, $production, $is404);
+    foreach ($res['findings'] as [$lvl, $msg]) { $report($lvl, $path, $msg); }
+    if (!$res['noindex'] && !$is404) {
+        $titles[$res['title']][] = $path;
+        if ($res['description'] !== '') { $descs[$res['description']][] = $path; }
     }
 }
 foreach ($titles as $t => $paths) { if (count($paths) > 1) { $report('WARN', implode(', ', array_slice($paths, 0, 3)), "same <title> on " . count($paths) . " pages: $t"); } }

@@ -1278,15 +1278,17 @@ function article_toc(string $html, int $minHeadings = 3, int $minWords = 600): a
     }
     $toc  = [];
     $used = [];
-    $html = (string) preg_replace_callback('#<h2(\s[^>]*)?>(.*?)</h2>#is', static function (array $m) use (&$toc, &$used): string {
-        $text = App\Seo::plain($m[2]);
+    // H2 sections with their H3 sub-sections; every heading gets a unique id (existing ids are kept)
+    $html = (string) preg_replace_callback('#<h([23])(\s[^>]*)?>(.*?)</h\1>#is', static function (array $m) use (&$toc, &$used): string {
+        $text = App\Seo::plain($m[3]);
         if ($text === '') {
             return $m[0];
         }
-        $attrs = $m[1] ?? '';
-        if (preg_match('/\bid\s*=\s*"([^"]+)"/i', $attrs, $idm)) {
+        $attrs = $m[2] ?? '';
+        if (preg_match('/\bid\s*=\s*"([^"]+)"/i', $attrs, $idm) && !isset($used[$idm[1]])) {
             $id = $idm[1];
         } else {
+            $attrs = (string) preg_replace('/\s\bid\s*=\s*"[^"]*"/i', '', $attrs);
             $id = slugify($text) ?: 'section';
             $base = $id;
             $n = 2;
@@ -1294,8 +1296,12 @@ function article_toc(string $html, int $minHeadings = 3, int $minWords = 600): a
             $attrs .= ' id="' . e($id) . '"';
         }
         $used[$id] = true;
-        $toc[] = ['id' => $id, 'text' => $text];
-        return '<h2' . $attrs . '>' . $m[2] . '</h2>';
+        if ($m[1] === '2') {
+            $toc[] = ['id' => $id, 'text' => $text, 'sub' => []];
+        } elseif ($toc !== []) {
+            $toc[count($toc) - 1]['sub'][] = ['id' => $id, 'text' => $text];
+        }
+        return '<h' . $m[1] . $attrs . '>' . $m[3] . '</h' . $m[1] . '>';
     }, $html);
     return ['html' => $html, 'toc' => count($toc) >= $minHeadings ? $toc : []];
 }

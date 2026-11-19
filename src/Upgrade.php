@@ -13,6 +13,33 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('seo_v2') === null) {
+                // author authority fields (Person schema knowsAbout / sameAs, public profile) and the redirect manager
+                foreach (['expertise' => 'VARCHAR(255) NULL', 'website' => 'VARCHAR(255) NULL', 'social_linkedin' => 'VARCHAR(255) NULL',
+                          'social_instagram' => 'VARCHAR(255) NULL', 'social_youtube' => 'VARCHAR(255) NULL'] as $col => $def) {
+                    if (!self::hasColumn('users', $col)) {
+                        Database::execute("ALTER TABLE users ADD COLUMN `$col` $def");
+                    }
+                }
+                if (!self::hasColumn('articles', 'schema_type')) {
+                    Database::execute("ALTER TABLE articles ADD COLUMN schema_type VARCHAR(30) NULL");   // NULL = NewsArticle
+                }
+                Database::execute("CREATE TABLE IF NOT EXISTS redirects (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    from_path VARCHAR(255) NOT NULL,
+                    to_url VARCHAR(500) NOT NULL,
+                    code SMALLINT UNSIGNED NOT NULL DEFAULT 301,
+                    note VARCHAR(255) NULL,
+                    hits INT UNSIGNED NOT NULL DEFAULT 0,
+                    last_hit DATETIME NULL,
+                    is_active TINYINT(1) NOT NULL DEFAULT 1,
+                    created_by BIGINT UNSIGNED NULL,
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NULL,
+                    UNIQUE KEY uq_redirect_from (from_path)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                Settings::set('seo_v2', date('c'));
+            }
             if (Settings::get('taxonomy_v1') === null) {
                 // old category / tag addresses → the current one (renames and tag merges answer 301)
                 Database::execute("CREATE TABLE IF NOT EXISTS taxonomy_redirects (

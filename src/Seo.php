@@ -378,9 +378,15 @@ final class Seo
         if (($bio = self::plain((string) ($u['bio'] ?? ''))) !== '') {
             $p['description'] = self::trim($bio, 300);
         }
-        $same = array_values(array_filter([safe_http_url((string) ($u['social_twitter'] ?? '')), safe_http_url((string) ($u['social_fb'] ?? ''))]));
+        // only profiles the author (or an admin) entered; nothing is looked up or guessed
+        $same = array_values(array_unique(array_filter(array_map(static fn (string $k): string => safe_http_url((string) ($u[$k] ?? '')),
+            ['social_twitter', 'social_fb', 'social_linkedin', 'social_instagram', 'social_youtube', 'website']))));
         if ($same !== []) {
             $p['sameAs'] = $same;
+        }
+        $topics = array_values(array_filter(array_map(static fn (string $t): string => self::plain(trim($t)), explode(',', (string) ($u['expertise'] ?? ''))), static fn (string $t): bool => $t !== ''));
+        if (!$desk && $topics !== []) {
+            $p['knowsAbout'] = array_slice($topics, 0, 12);
         }
         if ($desk) {
             $p['parentOrganization'] = ['@id' => self::orgId()];
@@ -477,12 +483,14 @@ final class Seo
             'name' => $a['author_name'] ?? '', 'username' => $a['author_username'] ?? '', 'avatar' => $a['author_avatar'] ?? '',
             'designation' => $a['author_designation'] ?? '', 'bio' => $a['author_bio'] ?? '',
             'social_twitter' => $a['author_twitter'] ?? '', 'social_fb' => $a['author_fb'] ?? '',
+            'expertise' => $a['author_expertise'] ?? '', 'website' => $a['author_website'] ?? '', 'social_linkedin' => $a['author_linkedin'] ?? '',
+            'social_instagram' => $a['author_instagram'] ?? '', 'social_youtube' => $a['author_youtube'] ?? '',
         ];
         $person = self::person($author);
 
         $graph = [$person];
         $article = [
-            '@type'            => 'NewsArticle',
+            '@type'            => isset(Articles::SCHEMA_TYPES[(string) ($a['schema_type'] ?? '')]) ? (string) $a['schema_type'] : 'NewsArticle',
             '@id'              => $own . '#article',
             'isPartOf'         => ['@id' => $own . '#webpage'],
             'mainEntityOfPage' => ['@id' => $own . '#webpage'],
@@ -504,6 +512,12 @@ final class Seo
         }
         if ($tags !== []) {
             $article['keywords'] = array_values($tags);
+        }
+        // Own reporting only: a story with a named outside source or a canonical elsewhere is not claimed as ours.
+        $ownCanon = trim((string) ($a['canonical_url'] ?? ''));
+        if (trim((string) ($a['source'] ?? '')) === '' && ($ownCanon === '' || self::canonical($ownCanon) === $canon) && $published !== null) {
+            $article['copyrightHolder'] = ['@id' => self::orgId()];
+            $article['copyrightYear'] = (int) substr($published, 0, 4);
         }
         if ($live !== null) {
             // A live blog is one LiveBlogPosting with its published updates as BlogPosting items.

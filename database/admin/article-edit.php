@@ -55,6 +55,7 @@ $form = [
     'image_credit'  => $article['image_credit']   ?? '',
     'focus_keyword' => $article['focus_keyword']  ?? '',
     'robots'        => $article['robots']         ?? '',
+    'schema_type'   => (string) ($article['schema_type'] ?? '') ?: 'NewsArticle',
     'canonical_url' => $article['canonical_url']  ?? '',
     'og_title'      => $article['og_title']       ?? '',
     'og_desc'       => $article['og_desc']        ?? '',
@@ -151,6 +152,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
     }
     $form['robots'] = $form['robots'] === 'noindex' ? 'noindex' : '';
+    $form['schema_type'] = isset(App\Articles::SCHEMA_TYPES[(string) ($_POST['schema_type'] ?? '')]) ? (string) $_POST['schema_type'] : 'NewsArticle';
     // A second story with the same headline or text is usually a double submission — ask first.
     if (!$editing && $errors === [] && empty($_POST['confirm_duplicate'])) {
         foreach (Articles::duplicates((string) $form['title'], (string) $form['content']) as $dup) {
@@ -208,14 +210,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if ($form['subtitle'] === '')      { $form['subtitle']   = text_trim_words($plain, 200); }
         // SEO title / description / social fields stay empty unless an editor sets them: App\Seo generates
         // them from the headline and summary at render time, so they never drift out of sync.
-        if ($form['meta_keywords'] === '') {
-            $catName = '';
-            foreach ($categories as $c) {
-                if ((int) $c['id'] === (int) $form['category_id']) { $catName = (string) $c['name']; break; }
-            }
-            $form['meta_keywords'] = seo_keywords((string) $form['title'], $catName);
-        }
-        if ($form['source'] === '')        { $form['source']        = auto_dateline((string) $form['title'], (string) $form['content']); }
+        // Tags and the source line are left as the editor wrote them. They used to be filled in automatically
+        // (headline words became tags, a guessed city or the site name became the "source"), which created
+        // thin tag pages such as /tag/as and attributed stories to sources nobody entered.
+
         if ($editing) {
             Articles::update($id, $form);
         } else {
@@ -223,6 +221,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             App\Workflow::log((int) $id, 'create', 'draft', 'draft');
         }
         Articles::setCategories((int) $id, $extraCats, (int) $form['category_id']);
+        Articles::setSchemaType((int) $id, (string) $form['schema_type']);
         if ($form['type'] === 'live_blog' && is_array($_POST['live'] ?? null)) {
             $liveErrs = App\LiveBlogs::saveMeta((int) $id, $_POST['live']);
             if ($liveErrs !== []) {
@@ -438,6 +437,9 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
               <option value=""<?= $form['robots'] !== 'noindex' ? ' selected' : '' ?>>Index this story (default)</option>
               <option value="noindex"<?= $form['robots'] === 'noindex' ? ' selected' : '' ?>>Do not index (noindex) — also removed from sitemaps</option>
             </select></div>
+          <div class="field"><label for="f-schema">Structured data type</label>
+            <select id="f-schema" name="schema_type" aria-describedby="schemaHelp"><?php foreach (App\Articles::SCHEMA_TYPES as $k => $l): ?><option value="<?= e($k) ?>"<?= $form['schema_type'] === $k ? ' selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?></select>
+            <p class="hint" id="schemaHelp">Choose what the story really is. Live blogs always use LiveBlogPosting.<?php if ($editing && ($form['status'] ?? '') === 'published'): ?> <a href="seo-schema.php?url=<?= e(rawurlencode('/article/' . (string) $form['slug'])) ?>">Preview and validate its structured data</a>.<?php endif; ?></p></div>
           <div class="field"><label for="f-canonical">Canonical URL <small>(only for republished / syndicated stories)</small></label>
             <input id="f-canonical" type="url" name="canonical_url" maxlength="255" value="<?= e($form['canonical_url']) ?>" placeholder="<?= e($seoUrl) ?>" aria-describedby="canonHelp">
             <p class="hint" id="canonHelp">Blank = this page is canonical: <code><?= e($seoUrl) ?></code></p></div>
@@ -461,7 +463,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
             <?php endforeach; ?>
           </select>
         </div>
-        <div class="field"><label class="f-label-above" for="f-source">Dateline / Source</label><input id="f-source" type="text" name="source" maxlength="120" value="<?= e($form['source']) ?>" placeholder="New Delhi"></div>
+        <div class="field"><label class="f-label-above" for="f-source">Source <small>(agency or outlet the facts come from; shown under the story)</small></label><input id="f-source" type="text" name="source" maxlength="120" value="<?= e($form['source']) ?>" placeholder="e.g. PTI, Reuters, staff reporting"></div>
         </div>
         <div style="margin-bottom:12px" data-type="video"><label class="f-label-above" for="f-video-url">Video URL</label><input id="f-video-url" type="url" name="video_url" maxlength="255" value="<?= e($form['video_url']) ?>" placeholder="https://youtube.com/watch?v=…"></div>
       </section>

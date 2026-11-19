@@ -98,6 +98,7 @@ header('Cache-Control: public, max-age=300');
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, follow">
 <title><?= e($title) ?> — <?= e($site) ?></title>
+<meta name="description" content="<?= e($isIndex ? 'Every sitemap of ' . Seo::siteName() . ' with its number of addresses and last update.' : 'Addresses listed in the ' . $title . ' of ' . Seo::siteName() . '.') ?>">
 <link rel="canonical" href="<?= e(Seo::origin() . '/sitemap/' . ($isIndex ? '' : '?file=' . rawurlencode($file))) ?>">
 <style>
 *{box-sizing:border-box}

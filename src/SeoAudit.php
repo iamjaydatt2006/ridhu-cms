@@ -66,7 +66,7 @@ final class SeoAudit
             if ($dims !== null && $dims[0] < 1200) {
                 $add('info', 'featured_image', 'Featured image is ' . $dims[0] . 'px wide. Google Discover recommends at least 1200px.');
             }
-            if (trim((string) ($a['image_alt'] ?? '')) === '') {
+            if (trim((string) ($a['image_alt'] ?? '')) === '' && trim((string) (Media::forUrl((string) ($a['featured_image'] ?? ''))['alt'] ?? '')) === '') {   // the library's alt text counts
                 $add('warn', 'image_alt', 'No alt text for the featured image — the caption or headline is used. Describe what the photo shows.');
             }
             if (trim((string) ($a['image_credit'] ?? '')) === '') {

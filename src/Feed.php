@@ -40,6 +40,9 @@ final class Feed
         if ($type === '') {
             return $o . ['rss' => '/feed.xml', 'atom' => '/atom.xml', 'json' => '/feed.json'][$format];
         }
+        if ($type === 'breaking') {
+            return $o . '/feed/breaking.' . self::FORMATS[$format][1];
+        }
         if ($type === 'web-stories') {
             return $o . '/feed/web-stories' . ($key === 'all' || $key === '' ? '' : '/' . rawurlencode($key)) . '.' . self::FORMATS[$format][1];
         }
@@ -62,6 +65,9 @@ final class Feed
             return null;
         }
         switch ($type) {
+            case 'breaking':
+                return $key !== 'all' ? null : ['type' => 'breaking', 'key' => 'all', 'title' => $site . ' — Breaking News', 'description' => 'Stories marked as breaking news on ' . $site,
+                    'home' => Seo::canonical(articles_archive_url(['show' => 'breaking'])), 'where' => ' AND a.is_breaking = 1', 'params' => []];
             case 'web-stories':
                 if ($key === 'all') {
                     return ['type' => 'web-stories', 'key' => 'all', 'title' => $site . ' — Web Stories', 'description' => 'Web stories from ' . $site, 'home' => Seo::canonical('web-stories/'), 'where' => '', 'params' => []];
@@ -444,7 +450,8 @@ final class Feed
         $site = htmlspecialchars(Seo::siteName(), ENT_QUOTES);
         $out  = '<link rel="alternate" type="application/rss+xml" title="' . $site . ' — RSS" href="' . htmlspecialchars(self::url('rss'), ENT_QUOTES) . '">' . "\n"
               . '<link rel="alternate" type="application/atom+xml" title="' . $site . ' — Atom" href="' . htmlspecialchars(self::url('atom'), ENT_QUOTES) . '">' . "\n"
-              . '<link rel="alternate" type="application/feed+json" title="' . $site . ' — JSON Feed" href="' . htmlspecialchars(self::url('json'), ENT_QUOTES) . '">' . "\n";
+              . '<link rel="alternate" type="application/feed+json" title="' . $site . ' — JSON Feed" href="' . htmlspecialchars(self::url('json'), ENT_QUOTES) . '">' . "\n"
+              . '<link rel="alternate" type="application/rss+xml" title="' . $site . ' — Breaking News RSS" href="' . htmlspecialchars(self::url('rss', 'breaking', 'all'), ENT_QUOTES) . '">' . "\n";
         if ($type !== '' && $key !== '') {
             $out .= '<link rel="alternate" type="application/rss+xml" title="' . $site . ' — ' . htmlspecialchars($label, ENT_QUOTES) . ' RSS" href="' . htmlspecialchars(self::url('rss', $type, $key), ENT_QUOTES) . '">' . "\n";
         }

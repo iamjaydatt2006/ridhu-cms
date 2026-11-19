@@ -21,6 +21,11 @@ $form = [
     'avatar'         => (string) ($me['avatar'] ?? ''),
     'social_twitter' => (string) ($me['social_twitter'] ?? ''),
     'social_fb'      => (string) ($me['social_fb'] ?? ''),
+    'expertise'        => (string) ($me['expertise'] ?? ''),
+    'website'          => (string) ($me['website'] ?? ''),
+    'social_linkedin'  => (string) ($me['social_linkedin'] ?? ''),
+    'social_instagram' => (string) ($me['social_instagram'] ?? ''),
+    'social_youtube'   => (string) ($me['social_youtube'] ?? ''),
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -32,6 +37,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'avatar'         => trim((string) ($_POST['avatar'] ?? '')),
         'social_twitter' => safe_http_url((string) ($_POST['social_twitter'] ?? '')),
         'social_fb'      => safe_http_url((string) ($_POST['social_fb'] ?? '')),
+        'expertise'        => mb_substr(trim(strip_tags((string) ($_POST['expertise'] ?? ''))), 0, 255),
+        'website'          => safe_http_url((string) ($_POST['website'] ?? '')),
+        'social_linkedin'  => safe_http_url((string) ($_POST['social_linkedin'] ?? '')),
+        'social_instagram' => safe_http_url((string) ($_POST['social_instagram'] ?? '')),
+        'social_youtube'   => safe_http_url((string) ($_POST['social_youtube'] ?? '')),
     ];
     $pw = (string) ($_POST['password'] ?? '');
 
@@ -51,6 +61,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'avatar'         => $form['avatar'],
             'social_twitter' => $form['social_twitter'],
             'social_fb'      => $form['social_fb'],
+            'expertise'      => $form['expertise'], 'website' => $form['website'], 'social_linkedin' => $form['social_linkedin'],
+            'social_instagram' => $form['social_instagram'], 'social_youtube' => $form['social_youtube'],
         ];
         if ($pw !== '') {
             $upd['password'] = $pw;
@@ -103,6 +115,15 @@ require __DIR__ . '/includes/head.php';
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px">
         <label class="f-label">X / Twitter URL<input name="social_twitter" value="<?= e($form['social_twitter']) ?>" placeholder="https://x.com/…"></label>
         <label class="f-label">Facebook URL<input name="social_fb" value="<?= e($form['social_fb']) ?>" placeholder="https://facebook.com/…"></label>
+      </div>
+      <div class="row">
+        <label class="f-label">Areas of expertise <small>(comma-separated, e.g. Courts, Elections; used as knowsAbout in structured data)</small><input name="expertise" maxlength="255" value="<?= e($form['expertise']) ?>"></label>
+        <label class="f-label">Personal website<input name="website" type="url" value="<?= e($form['website']) ?>" placeholder="https://"></label>
+      </div>
+      <div class="row">
+        <label class="f-label">LinkedIn URL<input name="social_linkedin" type="url" value="<?= e($form['social_linkedin']) ?>" placeholder="https://linkedin.com/in/…"></label>
+        <label class="f-label">Instagram URL<input name="social_instagram" type="url" value="<?= e($form['social_instagram']) ?>" placeholder="https://instagram.com/…"></label>
+        <label class="f-label">YouTube URL<input name="social_youtube" type="url" value="<?= e($form['social_youtube']) ?>" placeholder="https://youtube.com/@…"></label>
       </div>
 
       <label class="f-label">New password<input type="password" name="password" placeholder="leave blank to keep current" autocomplete="new-password"></label>

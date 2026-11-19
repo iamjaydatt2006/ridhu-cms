@@ -57,11 +57,102 @@ final class RobotsTxt
         return self::isCustom() ? (string) Settings::raw('robots_txt') : self::defaultText();
     }
 
+    /**
+     * Known crawlers, grouped by what they do with the pages. Search crawlers index pages for results;
+     * "AI search" crawlers fetch pages to cite them in AI answers; "user fetchers" load a page when a person
+     * asks an assistant about it; "training" crawlers collect text to train models. Each has its own token,
+     * so blocking training does not block search or citations.
+     * token => [label, purpose, operator]
+     */
+    public const CRAWLERS = [
+        'Googlebot'          => ['Googlebot', 'search', 'Google Search'],
+        'Bingbot'            => ['Bingbot', 'search', 'Microsoft Bing'],
+        'Applebot'           => ['Applebot', 'search', 'Apple (Siri, Spotlight)'],
+        'OAI-SearchBot'      => ['OAI-SearchBot', 'ai-search', 'OpenAI (ChatGPT search results)'],
+        'PerplexityBot'      => ['PerplexityBot', 'ai-search', 'Perplexity (search answers)'],
+        'Claude-SearchBot'   => ['Claude-SearchBot', 'ai-search', 'Anthropic (Claude search)'],
+        'ChatGPT-User'       => ['ChatGPT-User', 'ai-user', 'OpenAI (page opened for a user)'],
+        'Claude-User'        => ['Claude-User', 'ai-user', 'Anthropic (page opened for a user)'],
+        'Perplexity-User'    => ['Perplexity-User', 'ai-user', 'Perplexity (page opened for a user)'],
+        'GPTBot'             => ['GPTBot', 'training', 'OpenAI (model training)'],
+        'ClaudeBot'          => ['ClaudeBot', 'training', 'Anthropic (model training)'],
+        'Google-Extended'    => ['Google-Extended', 'training', 'Google (Gemini training; not Search)'],
+        'Applebot-Extended'  => ['Applebot-Extended', 'training', 'Apple (model training; not search)'],
+        'CCBot'              => ['CCBot', 'training', 'Common Crawl (open dataset used for training)'],
+        'meta-externalagent' => ['Meta-ExternalAgent', 'training', 'Meta (AI training)'],
+        'Bytespider'         => ['Bytespider', 'training', 'ByteDance (AI training)'],
+    ];
+    public const PURPOSES = ['search' => 'Search engines', 'ai-search' => 'AI search and citations', 'ai-user' => 'Fetches for a user\'s question', 'training' => 'Model training'];
+
+    /** @return array<string,string> token => default|allow|block */
+    public static function crawlerPolicies(): array
+    {
+        $saved = json_decode((string) (Settings::raw('robots_crawlers') ?? ''), true);
+        $out = [];
+        foreach (self::CRAWLERS as $tok => $c) {
+            $v = is_array($saved) ? (string) ($saved[$tok] ?? 'default') : 'default';
+            $out[$tok] = in_array($v, ['default', 'allow', 'block'], true) ? $v : 'default';
+        }
+        return $out;
+    }
+
+    public static function saveCrawlerPolicies(array $in): void
+    {
+        $out = [];
+        foreach (self::CRAWLERS as $tok => $c) {
+            $v = (string) ($in[$tok] ?? 'default');
+            if (in_array($v, ['allow', 'block'], true)) {
+                $out[$tok] = $v;
+            }
+        }
+        Settings::set('robots_crawlers', json_encode($out));
+        SeoLog::add('info', 'robots', 'Crawler policies saved', $out);
+    }
+
+    /** User-agent tokens that already have their own group in the text (the admin's own rules win). */
+    public static function groupsIn(string $text): array
+    {
+        preg_match_all('/^\s*user-agent\s*:\s*(\S+)/im', $text, $m);
+        return array_map('strtolower', $m[1]);
+    }
+
+    /**
+     * Groups for crawlers set to allow or block. A crawler that matches its own group ignores the "*" group,
+     * so "allow" repeats the "*" Disallow lines (admin, API…) to keep those areas closed.
+     */
+    public static function crawlerBlock(string $text): string
+    {
+        $have = self::groupsIn($text);
+        $disallow = [];
+        $inStar = false;
+        foreach (preg_split('/\r?\n/', $text) ?: [] as $line) {
+            $l = trim((string) preg_replace('/#.*/', '', $line));
+            if (preg_match('/^user-agent\s*:\s*(\S+)/i', $l, $m)) { $inStar = $m[1] === '*'; continue; }
+            if ($inStar && preg_match('/^disallow\s*:\s*(\S+)/i', $l, $m)) { $disallow[] = 'Disallow: ' . $m[1]; }
+        }
+        $lines = [];
+        foreach (self::crawlerPolicies() as $tok => $policy) {
+            if ($policy === 'default' || in_array(strtolower($tok), $have, true)) {
+                continue;
+            }
+            $lines[] = 'User-agent: ' . self::CRAWLERS[$tok][0];
+            if ($policy === 'block') {
+                $lines[] = 'Disallow: /';
+            } else {
+                $lines[] = 'Allow: /';
+                array_push($lines, ...$disallow);
+            }
+            $lines[] = '';
+        }
+        return $lines === [] ? '' : "\n# Crawler policies (Admin → SEO → Robots.txt Manager)\n" . implode("\n", $lines);
+    }
+
     /** The text robots.php serves on the production host. */
     public static function render(?string $text = null): string
     {
         $o = Seo::origin();
-        return strtr($text ?? self::source(), ['{{origin}}' => $o, '{{sitemap}}' => $o . '/sitemap.xml']);
+        $text ??= self::source();
+        return strtr(rtrim($text) . "\n" . self::crawlerBlock($text), ['{{origin}}' => $o, '{{sitemap}}' => $o . '/sitemap.xml']);
     }
 
     /**

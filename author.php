@@ -64,12 +64,15 @@ require __DIR__ . '/includes/partials/header.php';
         <?php if ($desig !== '' && $desig !== $author['name']): ?><p class="author-desig"><?= e($desig) ?></p><?php endif; ?>
         <div class="author-meta-row">
           <span><strong><?= (int) $total ?></strong> Articles</span>
-          <?php if (!empty($author['social_twitter'])): ?><a href="<?= e(safe_http_url((string) $author['social_twitter']) ?: '#') ?>" target="_blank" rel="noopener">𝕏 (Twitter)</a><?php endif; ?>
-          <?php if (!empty($author['social_fb'])): ?><a href="<?= e(safe_http_url((string) $author['social_fb']) ?: '#') ?>" target="_blank" rel="noopener">Facebook</a><?php endif; ?>
+          <?php if (!empty($author['social_twitter'])): ?><a href="<?= e(safe_http_url((string) $author['social_twitter']) ?: '#') ?>" target="_blank" rel="noopener me">𝕏 (Twitter)<span class="sr-only"> (opens in a new tab)</span></a><?php endif; ?>
+<?php foreach (['social_fb' => 'Facebook', 'social_linkedin' => 'LinkedIn', 'social_instagram' => 'Instagram', 'social_youtube' => 'YouTube', 'website' => 'Website'] as $sk => $sl): $su = safe_http_url((string) ($author[$sk] ?? '')); if ($su === '') { continue; } ?>
+          <a href="<?= e($su) ?>" target="_blank" rel="noopener me"><?= $sl ?><span class="sr-only"> (opens in a new tab)</span></a>
+          <?php endforeach; ?>
         </div>
       </div>
     </div>
     <?php if (!empty($author['bio'])): ?><p class="author-card-bio"><?= e($author['bio']) ?></p><?php endif; ?>
+    <?php if (trim((string) ($author['expertise'] ?? '')) !== ''): ?><p class="author-card-bio"><strong>Covers:</strong> <?= e(implode(', ', array_filter(array_map('trim', explode(',', (string) $author['expertise']))))) ?></p><?php endif; ?>
   </div>
 
   <h2 class="author-articles-head">Articles by <?= e($author['name']) ?></h2>

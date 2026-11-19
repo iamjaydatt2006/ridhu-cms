@@ -209,7 +209,7 @@ require __DIR__ . '/includes/partials/header.php';
       <?php if ($body['toc'] !== []): ?>
       <nav class="dyn-toc" aria-labelledby="tocTitle">
         <h2 class="dyn-toc-title" id="tocTitle">In this article</h2>
-        <ol><?php foreach ($body['toc'] as $t): ?><li><a href="#<?= e($t['id']) ?>"><?= e($t['text']) ?></a></li><?php endforeach; ?></ol>
+        <ol><?php foreach ($body['toc'] as $t): ?><li><a href="#<?= e($t['id']) ?>"><?= e($t['text']) ?></a><?php if (!empty($t['sub'])): ?><ol><?php foreach ($t['sub'] as $st): ?><li><a href="#<?= e($st['id']) ?>"><?= e($st['text']) ?></a></li><?php endforeach; ?></ol><?php endif; ?></li><?php endforeach; ?></ol>
       </nav>
       <?php endif; ?>
       <?php $adMid = ad_slot('in_article', '728x90'); $bodyHtml = $body['html'];
@@ -220,6 +220,9 @@ require __DIR__ . '/includes/partials/header.php';
       <div class="dyn-article-body" data-article-body>
         <?= $bodyHtml ?>
       </div>
+      <?php if (trim((string) ($article['source'] ?? '')) !== ''): ?>
+      <p class="art-source"><span class="art-source-l">Source</span> <?= e(trim((string) $article['source'])) ?></p>
+      <?php endif; ?>
       <?php if ($isLive) { require __DIR__ . '/includes/partials/live-feed.php'; } ?>
 
       <?php $tags = array_values(array_filter(array_map('trim', explode(',', (string) ($article['meta_keywords'] ?? ''))))); ?>

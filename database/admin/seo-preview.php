@@ -30,8 +30,8 @@ $subtitle = text_trim_words($plain, 200);
 echo json_encode([
     'meta_title'    => $title !== '' ? text_trim_words($title, 60) : '',
     'meta_desc'     => text_trim_words($subtitle !== '' ? $subtitle : $title, 155),
-    'meta_keywords' => $title !== '' ? seo_keywords($title, $catName) : '',
+    'meta_keywords' => '',   // tags are chosen by the editor (headline words made thin tag pages)
     'subtitle'      => $subtitle,
     'image_caption' => $title !== '' ? text_trim_words($title, 150) : '',
-    'source'        => auto_dateline($title, $content),
+    'source'        => '',   // never guessed: attribution is entered by the editor
 ], JSON_UNESCAPED_UNICODE);

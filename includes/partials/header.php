@@ -55,6 +55,7 @@ $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#ffffff">
 <meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="application-name" content="<?= e((string) setting('site_name', 'Blue Tick News')) ?>">
 <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
 <meta name="like-url" content="<?= e(base_url('like.php')) ?>">
 <meta name="share-url" content="<?= e(base_url('share.php')) ?>">

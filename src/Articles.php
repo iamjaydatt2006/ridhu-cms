@@ -225,7 +225,8 @@ final class Articles
                     c.name AS category_name, c.slug AS category_slug, c.color AS category_color,
                     u.name AS author_name, u.avatar AS author_avatar, u.username AS author_username,
                     u.designation AS author_designation, u.bio AS author_bio,
-                    u.social_twitter AS author_twitter, u.social_fb AS author_fb
+                    u.social_twitter AS author_twitter, u.social_fb AS author_fb, u.expertise AS author_expertise, u.website AS author_website,
+                    u.social_linkedin AS author_linkedin, u.social_instagram AS author_instagram, u.social_youtube AS author_youtube
                FROM articles a
                JOIN categories c ON c.id = a.category_id
                JOIN users u      ON u.id = a.author_id
@@ -269,7 +270,8 @@ final class Articles
                     c.name AS category_name, c.slug AS category_slug, c.color AS category_color,
                     u.name AS author_name, u.avatar AS author_avatar, u.username AS author_username,
                     u.designation AS author_designation, u.bio AS author_bio,
-                    u.social_twitter AS author_twitter, u.social_fb AS author_fb
+                    u.social_twitter AS author_twitter, u.social_fb AS author_fb, u.expertise AS author_expertise, u.website AS author_website,
+                    u.social_linkedin AS author_linkedin, u.social_instagram AS author_instagram, u.social_youtube AS author_youtube
                FROM articles a
                JOIN categories c ON c.id = a.category_id
                JOIN users u      ON u.id = a.author_id
@@ -690,6 +692,16 @@ final class Articles
             ':twitter_image'  => self::nul($d, 'twitter_image'),
             ':content_hash'   => Seo::contentHash((string) $d['content']),
         ];
+    }
+
+    /** Structured-data type of a story (NULL = NewsArticle). Kept out of EDITORIAL_FIELDS: it is not a content change. */
+    public const SCHEMA_TYPES = ['NewsArticle' => 'NewsArticle (news reporting, default)', 'OpinionNewsArticle' => 'OpinionNewsArticle (opinion, column, editorial)',
+                                 'AnalysisNewsArticle' => 'AnalysisNewsArticle (analysis, explainer)', 'ReportageNewsArticle' => 'ReportageNewsArticle (original on-the-ground reporting)',
+                                 'Article' => 'Article (not news, e.g. evergreen guide)', 'BlogPosting' => 'BlogPosting (blog post)'];
+
+    public static function setSchemaType(int $id, string $type): void
+    {
+        Database::execute('UPDATE articles SET schema_type = :t WHERE id = :id', [':t' => isset(self::SCHEMA_TYPES[$type]) && $type !== 'NewsArticle' ? $type : null, ':id' => $id]);
     }
 
     private static function nul(array $d, string $k): ?string

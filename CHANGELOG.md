@@ -4,6 +4,17 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (SEO round 3)
+
+- Redirect manager, Structured Data inspector and SEO Audit pages (admin); daily site crawl with metadata and JSON-LD checks.
+- Configurable robots.txt policies for search, AI search, user-fetch and training crawlers.
+- Per-article schema type, author expertise and profiles in Person schema, copyright only for own reporting.
+- Breaking news RSS/Atom/JSON feeds; H3 entries in the table of contents; article source shown on the page.
+
+### Changed
+
+- Tags and the source line are no longer generated from the headline; existing records are unchanged.
+
 ### Added (archives)
 
 - `/article/`, `/category/` and `/tag/` directories (`docs/ARCHIVES.md`): database-driven, searchable and filterable, crawlable numbered pages with Load More on top, CollectionPage/ItemList structured data, listed in the page sitemap and linked from the footer and mobile menu.

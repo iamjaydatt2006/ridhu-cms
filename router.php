@@ -99,6 +99,9 @@ if ($uri === '/article/') {
     $_GET['slug'] = $_REQUEST['slug'] = $m[1];
     $_GET['canonical'] = '1';
     require __DIR__ . '/web-story.php';
+} elseif (preg_match('#^/feed/breaking\.(xml|atom|json)$#', $uri, $m)) {
+    $_GET += ['type' => 'breaking', 'key' => 'all', 'ext' => $m[1]];
+    require __DIR__ . '/feed.php';
 } elseif (preg_match('#^/feed/web-stories\.(xml|atom|json)$#', $uri, $m)) {
     $_GET += ['type' => 'web-stories', 'key' => 'all', 'ext' => $m[1]];
     require __DIR__ . '/feed.php';

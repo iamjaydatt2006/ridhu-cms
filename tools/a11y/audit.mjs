@@ -33,7 +33,7 @@ const ADMIN = (args.admin || [
   'seo.php', 'seo.php?tab=sitemaps', 'seo.php?tab=robots', 'seo.php?tab=feeds', 'seo.php?tab=canonical', 'seo.php?tab=validation', 'seo.php?tab=logs',
   'help-google-analytics.php', 'help-youtube-api.php',
   'media.php?view=list', 'media-trash.php', 'media-galleries.php', 'media-galleries.php?new=1', 'media-settings.php',
-  'system.php', 'system.php?tab=cache', 'system.php?tab=logs',
+  'system.php', 'system.php?tab=cache', 'system.php?tab=logs', 'seo-audit.php', 'seo-redirects.php', 'seo-schema.php', 'seo-schema.php?url=%2F',
 ].join(',')).split(',');
 
 /** Checks that run in the page. */

@@ -15,6 +15,7 @@ $form = [
     'id' => 0, 'name' => '', 'email' => '', 'username' => '', 'role' => 'reporter',
     'designation' => '', 'status' => 'active', 'password' => '',
     'bio' => '', 'avatar' => '', 'social_twitter' => '', 'social_fb' => '',
+    'expertise' => '', 'website' => '', 'social_linkedin' => '', 'social_instagram' => '', 'social_youtube' => '',
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -32,6 +33,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'avatar'         => trim((string) ($_POST['avatar'] ?? '')),
         'social_twitter' => safe_http_url((string) ($_POST['social_twitter'] ?? '')),
         'social_fb'      => safe_http_url((string) ($_POST['social_fb'] ?? '')),
+        'expertise'        => mb_substr(trim(strip_tags((string) ($_POST['expertise'] ?? ''))), 0, 255),
+        'website'          => safe_http_url((string) ($_POST['website'] ?? '')),
+        'social_linkedin'  => safe_http_url((string) ($_POST['social_linkedin'] ?? '')),
+        'social_instagram' => safe_http_url((string) ($_POST['social_instagram'] ?? '')),
+        'social_youtube'   => safe_http_url((string) ($_POST['social_youtube'] ?? '')),
     ];
     if ($form['username'] === '' && $form['email'] !== '') {
         $form['username'] = strtolower((string) preg_replace('/[^a-z0-9]+/i', '', (string) (explode('@', $form['email'])[0] ?? 'user')));
@@ -52,7 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($errors === []) {
         if ($form['id'] > 0) { Users::update($form['id'], $form); $_SESSION['_admin_flash'] = 'User updated.'; }
-        else                 { Users::create($form);             $_SESSION['_admin_flash'] = 'User created.'; }
+        else                 { $nid = Users::create($form); Users::update($nid, ['password' => ''] + $form); $_SESSION['_admin_flash'] = 'User created.'; }   // update() stores the profile fields create() does not know
         redirect(base_url('admin/reporters.php'));
     }
     $id = $form['id'];
@@ -62,6 +68,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'role' => $u['role'], 'designation' => (string) ($u['designation'] ?? ''), 'status' => $u['status'], 'password' => '',
         'bio' => (string) ($u['bio'] ?? ''), 'avatar' => (string) ($u['avatar'] ?? ''),
         'social_twitter' => (string) ($u['social_twitter'] ?? ''), 'social_fb' => (string) ($u['social_fb'] ?? ''),
+        'expertise' => (string) ($u['expertise'] ?? ''), 'website' => (string) ($u['website'] ?? ''), 'social_linkedin' => (string) ($u['social_linkedin'] ?? ''),
+        'social_instagram' => (string) ($u['social_instagram'] ?? ''), 'social_youtube' => (string) ($u['social_youtube'] ?? ''),
     ];
 }
 
@@ -120,6 +128,15 @@ require __DIR__ . '/includes/head.php';
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px">
         <label class="f-label">X / Twitter URL<input name="social_twitter" value="<?= e($form['social_twitter']) ?>" placeholder="https://x.com/..."></label>
         <label class="f-label">Facebook URL<input name="social_fb" value="<?= e($form['social_fb']) ?>" placeholder="https://facebook.com/..."></label>
+      </div>
+      <div class="row">
+        <label class="f-label">Areas of expertise <small>(comma-separated, e.g. Courts, Elections; used as knowsAbout in structured data)</small><input name="expertise" maxlength="255" value="<?= e($form['expertise']) ?>"></label>
+        <label class="f-label">Personal website<input name="website" type="url" value="<?= e($form['website']) ?>" placeholder="https://"></label>
+      </div>
+      <div class="row">
+        <label class="f-label">LinkedIn URL<input name="social_linkedin" type="url" value="<?= e($form['social_linkedin']) ?>" placeholder="https://linkedin.com/in/…"></label>
+        <label class="f-label">Instagram URL<input name="social_instagram" type="url" value="<?= e($form['social_instagram']) ?>" placeholder="https://instagram.com/…"></label>
+        <label class="f-label">YouTube URL<input name="social_youtube" type="url" value="<?= e($form['social_youtube']) ?>" placeholder="https://youtube.com/@…"></label>
       </div>
 
       <div style="display:flex;gap:12px;align-items:center;margin-top:4px">

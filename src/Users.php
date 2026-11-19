@@ -88,7 +88,7 @@ final class Users
     public static function byUsername(string $username): ?array
     {
         return Database::selectOne(
-            "SELECT id, name, username, avatar, bio, designation, social_twitter, social_fb, role
+            "SELECT id, name, username, avatar, bio, designation, social_twitter, social_fb, role, expertise, website, social_linkedin, social_instagram, social_youtube
                FROM users WHERE username = :u AND status = 'active'",
             [':u' => $username]
         );
@@ -135,7 +135,8 @@ final class Users
             ':name' => $d['name'], ':email' => $d['email'], ':username' => $d['username'],
             ':role' => $d['role'], ':desig' => $d['designation'] ?? '', ':status' => $d['status'] ?? 'active', ':id' => $id,
         ];
-        foreach (['bio' => 'bio', 'avatar' => 'avatar', 'social_twitter' => 'social_twitter', 'social_fb' => 'social_fb'] as $key => $col) {
+        foreach (['bio' => 'bio', 'avatar' => 'avatar', 'social_twitter' => 'social_twitter', 'social_fb' => 'social_fb', 'expertise' => 'expertise',
+                  'website' => 'website', 'social_linkedin' => 'social_linkedin', 'social_instagram' => 'social_instagram', 'social_youtube' => 'social_youtube'] as $key => $col) {
             if (array_key_exists($key, $d)) {
                 $sql .= ", $col = :$col";
                 $params[":$col"] = (string) $d[$key];
