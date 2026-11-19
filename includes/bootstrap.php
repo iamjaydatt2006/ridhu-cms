@@ -33,22 +33,26 @@ date_default_timezone_set((string) ($config['app']['timezone'] ?? 'UTC'));
 
 // In production (debug off), render a friendly 500 page instead of a raw stack trace.
 if (!$debug) {
+    // App\ErrorPages logs the details privately and shows a page without internals.
     set_exception_handler(static function (\Throwable $e): void {
-        error_log('[TOP] Uncaught ' . get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
-        if (!headers_sent()) {
+        if (class_exists(App\ErrorPages::class)) {
+            App\ErrorPages::fatal($e);
+        } else {
+            error_log('[TOP] Uncaught ' . get_class($e) . ': ' . $e->getMessage());
             http_response_code(500);
+            require APP_ROOT . '/500.php';
         }
-        require APP_ROOT . '/500.php';
         exit;
     });
     register_shutdown_function(static function (): void {
         $e = error_get_last();
         if ($e !== null && in_array($e['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
-            error_log('[TOP] Fatal: ' . $e['message'] . ' @ ' . $e['file'] . ':' . $e['line']);
-            if (!headers_sent()) {
+            if (class_exists(App\ErrorPages::class)) {
+                App\ErrorPages::fatal($e);
+            } else {
                 http_response_code(500);
+                require APP_ROOT . '/500.php';
             }
-            require APP_ROOT . '/500.php';
         }
     });
 }
@@ -89,6 +93,11 @@ if (session_status() !== PHP_SESSION_ACTIVE && !defined('NO_SESSION')) {   // th
     ]);
     session_name('topsid');
     session_start();
+}
+
+/* ---- 6b. Requests the site can never serve (unknown method, huge URL, bad encoding, oversized POST) ---- */
+if (PHP_SAPI !== 'cli') {
+    App\ErrorPages::guardRequest();
 }
 
 /* ---- 7. Baseline security headers --------------------------------------- */

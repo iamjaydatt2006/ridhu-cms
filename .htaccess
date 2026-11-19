@@ -28,8 +28,26 @@ Options -Indexes
   </IfModule>
 </FilesMatch>
 
-# ---- Custom error page ----
+# ---- Error pages (App\ErrorPages) ----
+# Errors Apache raises itself go to the themed page; error.php keeps the original status code.
+ErrorDocument 400 /error.php
+ErrorDocument 401 /error.php
+ErrorDocument 403 /error.php
 ErrorDocument 404 /404.php
+ErrorDocument 405 /error.php
+ErrorDocument 408 /error.php
+ErrorDocument 410 /error.php
+ErrorDocument 413 /error.php
+ErrorDocument 414 /error.php
+ErrorDocument 415 /error.php
+ErrorDocument 429 /error.php
+ErrorDocument 501 /error.php
+# 5xx: PHP or the database may be what failed, so these are plain files that need neither.
+# (Admin → Error Pages → "Publish fallback pages" rewrites them with your texts.)
+ErrorDocument 500 /errors/500.html
+ErrorDocument 502 /errors/502.html
+ErrorDocument 503 /errors/503.html
+ErrorDocument 504 /errors/504.html
 
 # ---- Clean URLs ----
 <IfModule mod_rewrite.c>

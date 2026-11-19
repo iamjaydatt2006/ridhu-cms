@@ -56,6 +56,9 @@ try {
 
 function api_dispatch(string $method, array $p): void
 {
+    if ($method === 'POST') {
+        api_input();   // checks the body type first (415), before any rate limit or lookup
+    }
     $r0 = $p[0] ?? '';
     $r1 = $p[1] ?? null;
     $r2 = $p[2] ?? null;
@@ -179,6 +182,7 @@ function api_rate_limit(string $action, int $max, int $seconds): void
     $now = time();
     $hits = array_values(array_filter((array) (App\Cache::get($key) ?? []), static fn ($t): bool => $t > $now - $seconds));
     if (count($hits) >= $max) {
+        header('Retry-After: ' . max(1, $seconds - ($now - (int) min($hits))));
         api_error(429, 'rate_limited', 'Too many requests — please slow down.');
     }
     $hits[] = $now;
@@ -188,6 +192,10 @@ function api_rate_limit(string $action, int $max, int $seconds): void
 /** POST body as an array (JSON body or form fields). */
 function api_input(): array
 {
+    $type = strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))[0]));
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $type !== '' && !in_array($type, ['application/json', 'application/x-www-form-urlencoded', 'multipart/form-data'], true)) {
+        api_error(415, 'unsupported_media_type', 'Send JSON (application/json) or form data.');
+    }
     $raw = (string) file_get_contents('php://input');
     $j = $raw !== '' ? json_decode($raw, true) : null;
     return is_array($j) ? $j : $_POST;

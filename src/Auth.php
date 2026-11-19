@@ -101,7 +101,10 @@ final class Auth
     public static function requireLogin(): void
     {
         if (!self::check()) {
-            redirect(base_url('admin/login.php'));
+            if (ErrorPages::wantsJson() || ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+                ErrorPages::send(401, ['admin' => true, 'message' => 'Your session has ended. Please sign in again.']);
+            }
+            redirect(base_url('admin/login.php'));   // a page view: send the browser to the sign-in form
         }
     }
 
@@ -110,8 +113,7 @@ final class Auth
         self::requireLogin();
         $user = self::user();
         if ($user === null || !in_array($user['role'], $roles, true)) {
-            http_response_code(403);
-            exit('Forbidden — you do not have permission to access this page.');
+            ErrorPages::send(403, ['admin' => true, 'message' => 'You do not have permission to do this.']);
         }
     }
 
@@ -137,8 +139,7 @@ final class Auth
     {
         self::requireLogin();
         if (!self::can($perm)) {
-            http_response_code(403);
-            exit('Forbidden — you do not have permission to access this page.');
+            ErrorPages::send(403, ['admin' => true, 'message' => 'You do not have permission to do this.']);
         }
     }
 

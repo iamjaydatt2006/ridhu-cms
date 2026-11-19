@@ -13,9 +13,7 @@ $back = static function (): never {
 };
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-    http_response_code(405);
-    header('Allow: POST');
-    exit;
+    App\ErrorPages::send(405, ['allow' => 'POST']);
 }
 csrf_check();
 if (trim((string) ($_POST['website'] ?? '')) !== '') {          // honeypot: pretend success

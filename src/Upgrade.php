@@ -13,6 +13,38 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('errors_v1') === null) {
+                Database::execute(
+                    "CREATE TABLE IF NOT EXISTS error_log_entries (
+                        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                        code SMALLINT UNSIGNED NOT NULL,
+                        method VARCHAR(8) NOT NULL,
+                        url VARCHAR(500) NOT NULL,
+                        url_hash CHAR(40) NOT NULL,
+                        referrer VARCHAR(500) NULL,
+                        category VARCHAR(20) NOT NULL,
+                        occurrences INT UNSIGNED NOT NULL DEFAULT 1,
+                        first_seen DATETIME NOT NULL,
+                        last_seen DATETIME NOT NULL,
+                        PRIMARY KEY (id),
+                        UNIQUE KEY uq_err (url_hash),
+                        KEY idx_err_code (code, last_seen),
+                        KEY idx_err_seen (last_seen)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+                );
+                Database::execute(
+                    "CREATE TABLE IF NOT EXISTS gone_urls (
+                        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                        path VARCHAR(500) NOT NULL,
+                        path_hash CHAR(40) NOT NULL,
+                        reason VARCHAR(120) NULL,
+                        created_at DATETIME NOT NULL,
+                        PRIMARY KEY (id),
+                        UNIQUE KEY uq_gone (path_hash)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+                );
+                Settings::set('errors_v1', date('c'));
+            }
             if (Settings::get('comments_v2') === null) {
                 self::commentsV2();
                 Settings::set('comments_v2', date('c'));

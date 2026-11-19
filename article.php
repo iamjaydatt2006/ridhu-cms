@@ -37,7 +37,7 @@ if ($isPreview) {
 }
 
 if ($article === null) {
-    http_response_code(404);
+    http_response_code(App\Gone::has('/article/' . $slug) ? 410 : 404);
     require __DIR__ . '/404.php';
     exit;
 }

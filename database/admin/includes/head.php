@@ -70,6 +70,7 @@ $nav = [
         ['appearance.php',   'appearance',  'Appearance',    'fa-palette',    $can('appearance'), 0],
         ['live-tv.php',      'livetv',      'Live TV',       'fa-tower-broadcast', $can('live_tv'), 0],
         ['pages.php',        'pages',       'Pages',         'fa-file-lines', $can('pages'), 0],
+        ['error-pages.php',  'error-pages', 'Error Pages',   'fa-triangle-exclamation', $isAdmin, 0],
     ]],
 ];
 /* one icon per navigation group (sidebar rail tooltips, dashboard "All sections") */

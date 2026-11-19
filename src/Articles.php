@@ -645,8 +645,12 @@ final class Articles
     {
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
         Cache::forget('home_data_v1');
+        $slug = (string) Database::scalar("SELECT slug FROM articles WHERE id = :id AND status IN ('published','archived')", [':id' => $id]);
         Database::execute('DELETE FROM article_category WHERE article_id = :id', [':id' => $id]);
         Database::execute('DELETE FROM articles WHERE id = :id', [':id' => $id]);
+        if ($slug !== '') {
+            Gone::add('/article/' . $slug, 'article deleted');   // it was public: answer 410 from now on
+        }
     }
 
     /** @return array<string,mixed> */

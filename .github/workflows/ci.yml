@@ -142,6 +142,8 @@ jobs:
           ! curl -s -H 'Host: blueticknews.com' http://127.0.0.1:8099/post-sitemap-1.xml | grep -q '127.0.0.1'
       - name: Scheduler runs (publishes due stories)
         run: php tools/cron.php --quiet
+      - name: Error pages answer with the right HTTP status and headers
+        run: php tools/http-status-check.php http://127.0.0.1:8099
       - name: Accessibility audit (axe-core, public pages) and keyboard checks
         run: |
           export PUPPETEER_EXECUTABLE_PATH=$(command -v google-chrome || command -v chromium || command -v chromium-browser)

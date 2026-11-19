@@ -49,8 +49,11 @@ final class Database
         } catch (PDOException $e) {
             // Never leak credentials/SQL to the visitor.
             error_log('[TOP] DB connection failed: ' . $e->getMessage());
-            http_response_code(503);
-            exit('Service temporarily unavailable. Please try again shortly.');
+            if (PHP_SAPI === 'cli') {
+                fwrite(STDERR, "Database connection failed.\n");
+                exit(1);
+            }
+            ErrorPages::unavailable();   // 503 + Retry-After, served without the database
         }
 
         return self::$pdo;

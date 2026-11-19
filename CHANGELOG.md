@@ -4,6 +4,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (error handling)
+
+- **HTTP error system** (`docs/ERRORS.md`): pages for 400, 401, 403, 404, 405, 408, 410, 413, 414, 415, 422, 429, 500, 501, 502, 503 and 504, each sent with its real status code, `noindex`, no redirect, correct caching, `Retry-After` on 429/503 and `Allow` on 405. Themed page (search, popular and trending news, useful links) for not-found type errors; plain standalone page for server errors and the admin.
+  - Detection: unknown method → 501, address over 2,048 characters → 414, broken UTF-8 query → 400, oversized POST → 413, deleted published story → 410, admin data request without a session → 401, missing permission → 403, database down → 503 (served without the database), uncaught exception → 500 (details only in the server log).
+  - `/errors/500|502|503|504.html` fallback files for the web server, proxy or CDN; `.htaccess` `ErrorDocument` for every code; nginx/CDN instructions.
+  - Admin → Settings → Error Pages: edit headings and texts, illustration upload, useful links, recommendation toggles, preview, restore defaults, publish fallback pages, error log (filter, search, sort, pagination, counts, redacted addresses, retention and cleanup), live HTTP status checks. `tools/http-status-check.php` runs the same checks (also in CI).
+
 ### Fixed
 
 - **Comment delete and report dialogs showed on every article page**, stacked on top of each other over the footer, and Cancel did nothing. Cause: the CSS reset `dialog { display: block; }` overrode the browser rule that hides a closed `<dialog>`, so both closed dialogs rendered as page content; `.close()` on a dialog that was never opened does nothing, and their buttons sent requests with no comment selected. The reset no longer includes `dialog`, and the dialogs are rebuilt on one modal controller (states `closed`, `delete-confirmation`, `report-form`): opened only by a click, one at a time, fixed and centred with a backdrop, page scroll locked, Escape / Cancel / close button / backdrop click close it, focus kept inside and returned to the trigger, the selected comment quoted, one request per confirmation.

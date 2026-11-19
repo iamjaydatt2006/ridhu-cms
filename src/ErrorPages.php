@@ -1,0 +1,468 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+/**
+ * HTTP error responses: the right status code, headers, a page, and a log entry.
+ *
+ * Three ways a page is produced:
+ *  - send(): the themed page (site header, search, popular stories). Needs the database.
+ *  - standalone(): a self-contained page with inline CSS and no database access. Used for
+ *    5xx errors, admin errors and whenever the themed page cannot be built.
+ *  - writeStatic(): saves standalone pages to /errors/{code}.html so the web server, a
+ *    reverse proxy or a CDN can show them when PHP itself is down (502, 503, 504).
+ *
+ * Nothing internal (SQL, paths, stack traces) is ever shown.
+ */
+final class ErrorPages
+{
+    /** code => [heading, description, icon, category, show search/recommendations] */
+    public const CODES = [
+        400 => ['Bad Request', 'The request could not be understood. Please check the address and try again.', 'triangle-exclamation', 'client', true],
+        401 => ['Sign-in Required', 'You need to sign in to see this page.', 'lock', 'auth', false],
+        403 => ['Access Denied', 'You do not have permission to open this page.', 'ban', 'auth', true],
+        404 => ['Page Not Found', 'The news story you are looking for may have been moved, deleted or is temporarily unavailable.', 'file-circle-question', 'not_found', true],
+        405 => ['Method Not Allowed', 'This page cannot be used that way. Please go back and try again.', 'hand', 'client', true],
+        408 => ['Request Timeout', 'Your request took too long to arrive. Please check your connection and try again.', 'hourglass-half', 'client', true],
+        410 => ['Content Removed', 'This page has been permanently removed and will not come back.', 'box-archive', 'not_found', true],
+        413 => ['Content Too Large', 'What you sent is larger than this site accepts. Please send a smaller file or less text.', 'weight-hanging', 'client', false],
+        414 => ['Address Too Long', 'The web address is too long to process. Please use a shorter link.', 'link-slash', 'client', true],
+        415 => ['Unsupported Format', 'The format of what you sent is not supported here.', 'file-circle-xmark', 'client', false],
+        422 => ['Unprocessable Content', 'Some of the information sent could not be accepted. Please check it and try again.', 'circle-exclamation', 'client', false],
+        429 => ['Too Many Requests', 'You have made too many requests in a short time. Please wait a moment and try again.', 'gauge-high', 'rate_limit', false],
+        500 => ['Something Went Wrong', 'An unexpected error happened on our side. Please try again in a few minutes.', 'server', 'server', false],
+        501 => ['Not Supported', 'This site does not support that kind of request.', 'wrench', 'server', false],
+        502 => ['Bad Gateway', 'Our server received an invalid response. Please try again in a few minutes.', 'plug-circle-xmark', 'upstream', false],
+        503 => ['Temporarily Unavailable', 'The site is briefly unavailable, usually for maintenance. Please try again shortly.', 'screwdriver-wrench', 'server', false],
+        504 => ['Gateway Timeout', 'Our server took too long to respond. Please try again in a few minutes.', 'hourglass-end', 'upstream', false],
+    ];
+
+    /** Codes with a saved page in /errors/ for the web server and proxies. */
+    public const STATIC_CODES = [500, 502, 503, 504];
+
+    private const SETTING = 'error_pages';
+
+    /** @var array<string,mixed>|null */
+    private static ?array $cfg = null;
+
+    public static function known(int $code): bool
+    {
+        return isset(self::CODES[$code]);
+    }
+
+    /* ===================== configuration ===================== */
+
+    /** @return array<string,mixed> global options merged with defaults */
+    public static function config(): array
+    {
+        if (self::$cfg !== null) {
+            return self::$cfg;
+        }
+        $saved = [];
+        try {
+            $raw = Settings::raw(self::SETTING);
+            $saved = $raw ? (json_decode($raw, true) ?: []) : [];
+        } catch (\Throwable) {
+            $saved = [];
+        }
+        return self::$cfg = array_replace_recursive([
+            'links'          => [['Home', '/'], ['Latest news', '/search'], ['Web Stories', '/web-stories/'], ['Contact us', '/contact-us.php']],
+            'show_search'    => true,
+            'show_popular'   => true,
+            'show_trending'  => true,
+            'show_contact'   => true,
+            'log_enabled'    => true,
+            'log_404'        => true,
+            'retention_days' => 30,
+            'retry_after'    => ['429' => 60, '503' => 120],
+            'pages'          => [],          // code => [title, desc, image]
+        ], is_array($saved) ? $saved : []);
+    }
+
+    public static function save(array $cfg): void
+    {
+        Settings::set(self::SETTING, (string) json_encode($cfg, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        self::$cfg = null;
+    }
+
+    /** @return array{title:string,desc:string,icon:string,category:string,extras:bool,image:string} */
+    public static function page(int $code): array
+    {
+        $code = self::known($code) ? $code : 500;
+        [$t, $d, $i, $c, $x] = self::CODES[$code];
+        $o = self::config()['pages'][(string) $code] ?? [];
+        return [
+            'title'    => trim((string) ($o['title'] ?? '')) ?: $t,
+            'desc'     => trim((string) ($o['desc'] ?? '')) ?: $d,
+            'icon'     => $i,
+            'category' => $c,
+            'extras'   => $x,
+            'image'    => safe_http_url((string) ($o['image'] ?? '')) !== '' || str_starts_with((string) ($o['image'] ?? ''), '/') ? (string) ($o['image'] ?? '') : '',
+        ];
+    }
+
+    /* ===================== sending ===================== */
+
+    /**
+     * Status line and headers for an error response.
+     * @param array{retry?:int,allow?:string} $o
+     */
+    public static function headers(int $code, array $o = []): void
+    {
+        if (headers_sent()) {
+            return;
+        }
+        http_response_code($code);
+        header_remove('Location');
+        header('Content-Type: text/html; charset=utf-8');
+        header('X-Robots-Tag: noindex');   // same signal as the page's robots meta (noindex, links may be followed)
+        // 410 is permanent and may be cached; everything else must not be cached as if it were content.
+        header($code === 410 ? 'Cache-Control: public, max-age=3600' : ($code >= 500 || $code === 429 ? 'Cache-Control: no-store' : 'Cache-Control: no-cache, max-age=0'));
+        $retry = $o['retry'] ?? (int) (self::config()['retry_after'][(string) $code] ?? 0);
+        if (in_array($code, [429, 503], true) && $retry > 0) {
+            header('Retry-After: ' . $retry);
+        }
+        if ($code === 405 && !empty($o['allow'])) {
+            header('Allow: ' . $o['allow']);
+        }
+        if ($code === 401) {
+            header('WWW-Authenticate: Cookie realm="Ridhu CMS", form-action="/admin/login.php"');
+        }
+    }
+
+    /**
+     * Send the error and stop. Picks the themed page when possible, the standalone page otherwise.
+     * @param array{retry?:int,allow?:string,admin?:bool,log?:bool,message?:string} $o
+     */
+    public static function send(int $code, array $o = []): never
+    {
+        $code = self::known($code) ? $code : 500;
+        if (($o['log'] ?? true) === true) {
+            self::log($code);
+        }
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        self::headers($code, $o);
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') {
+            exit;
+        }
+        if (self::wantsJson()) {
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['ok' => false, 'error' => ['code' => $code, 'message' => $o['message'] ?? self::page($code)['desc']]]);
+            exit;
+        }
+        if ($code >= 500 || !empty($o['admin'])) {
+            echo self::standalone($code, $o);
+            exit;
+        }
+        try {
+            echo self::themed($code, $o);
+        } catch (\Throwable $e) {
+            error_log('[TOP] themed error page failed: ' . $e->getMessage());
+            echo self::standalone($code, $o);
+        }
+        exit;
+    }
+
+    /** Fetch/XHR and API clients get JSON instead of a page. */
+    public static function wantsJson(): bool
+    {
+        $accept = (string) ($_SERVER['HTTP_ACCEPT'] ?? '');
+        return ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== ''
+            || (str_contains($accept, 'application/json') && !str_contains($accept, 'text/html'));
+    }
+
+    /** The database is unreachable: answer 503 without touching it. */
+    public static function unavailable(): never
+    {
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        if (!headers_sent()) {
+            http_response_code(503);
+            header('Content-Type: text/html; charset=utf-8');
+            header('Retry-After: 120');
+            header('Cache-Control: no-store');
+            header('X-Robots-Tag: noindex, nofollow');
+        }
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+            $f = self::staticFile(503);
+            echo is_file($f) ? (string) file_get_contents($f) : self::standalone(503, ['nodb' => true]);
+        }
+        exit;
+    }
+
+    /** Uncaught exception or fatal error: log it privately, answer 500. */
+    public static function fatal(\Throwable|array $e): void
+    {
+        $msg = $e instanceof \Throwable ? get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()
+                                        : (string) ($e['message'] ?? '') . ' @ ' . ($e['file'] ?? '') . ':' . ($e['line'] ?? '');
+        error_log('[TOP] ' . $msg);
+        try {
+            self::log(500);
+        } catch (\Throwable) {
+        }
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        if (!headers_sent()) {
+            http_response_code(500);
+            header('Content-Type: text/html; charset=utf-8');
+            header('Cache-Control: no-store');
+            header('X-Robots-Tag: noindex, nofollow');
+        }
+        if (self::wantsJson()) {
+            echo '{"ok":false,"error":{"code":500,"message":"Something went wrong. Please try again."}}';
+            return;
+        }
+        $f = self::staticFile(500);
+        echo is_file($f) ? (string) file_get_contents($f) : self::standalone(500, ['nodb' => true]);
+    }
+
+    /* ===================== request checks (run from bootstrap) ===================== */
+
+    /** Reject requests the application can never serve, before any page code runs. */
+    public static function guardRequest(): void
+    {
+        $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        if (!in_array($method, ['GET', 'HEAD', 'POST', 'OPTIONS'], true)) {
+            self::send(501, ['log' => false]);
+        }
+        $uri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+        if (strlen($uri) > 2048) {
+            self::send(414, ['log' => false]);
+        }
+        $qs = (string) ($_SERVER['QUERY_STRING'] ?? '');
+        if ($qs !== '' && !mb_check_encoding(rawurldecode($qs), 'UTF-8')) {
+            self::send(400, ['log' => false]);
+        }
+        // PHP drops a POST body bigger than post_max_size and leaves $_POST empty: say so instead of failing silently.
+        $len = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+        if ($method === 'POST' && $len > 0 && $len > self::iniBytes((string) ini_get('post_max_size'))) {
+            self::send(413);
+        }
+    }
+
+    private static function iniBytes(string $v): int
+    {
+        $v = trim($v);
+        $n = (int) $v;
+        return match (strtolower(substr($v, -1))) {
+            'g' => $n * 1073741824, 'm' => $n * 1048576, 'k' => $n * 1024, default => $n ?: PHP_INT_MAX,
+        };
+    }
+
+    /* ===================== logging ===================== */
+
+    /** Strip anything secret from a request path before it is stored. */
+    public static function redactUrl(string $uri): string
+    {
+        $path = (string) parse_url($uri, PHP_URL_PATH);
+        $qs   = (string) parse_url($uri, PHP_URL_QUERY);
+        $path = (string) preg_replace('~[^\x20-\x7E]~', '', rawurldecode($path)) ?: '/';
+        if ($qs !== '') {
+            parse_str($qs, $q);
+            foreach ($q as $k => $v) {
+                if (preg_match('/pass|pwd|token|secret|key|auth|session|csrf|sig|code|email|otp|phone/i', (string) $k)) {
+                    $q[$k] = '[redacted]';
+                } elseif (!is_scalar($v)) {
+                    $q[$k] = '[…]';
+                } else {
+                    $q[$k] = mb_substr((string) $v, 0, 80);
+                    if (filter_var($q[$k], FILTER_VALIDATE_EMAIL)) {
+                        $q[$k] = '[redacted]';
+                    }
+                }
+            }
+            $qs = http_build_query($q);
+        }
+        return mb_substr($path . ($qs !== '' ? '?' . $qs : ''), 0, 500);
+    }
+
+    public static function log(int $code): void
+    {
+        $c = self::config();
+        if (!$c['log_enabled'] || ($code === 404 && !$c['log_404']) || PHP_SAPI === 'cli') {
+            return;
+        }
+        $url = self::redactUrl((string) ($_SERVER['REQUEST_URI'] ?? '/'));
+        $ref = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+        $ref = $ref !== '' ? self::redactUrl($ref) : '';
+        $refHost = (string) parse_url((string) ($_SERVER['HTTP_REFERER'] ?? ''), PHP_URL_HOST);
+        if ($refHost !== '') {
+            $ref = $refHost . $ref;
+        }
+        $method = substr(strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')), 0, 8);
+        try {
+            Database::execute(
+                'INSERT INTO error_log_entries (code, method, url, url_hash, referrer, category, occurrences, first_seen, last_seen)
+                 VALUES (:c, :m, :u, :h, :r, :cat, 1, NOW(), NOW())
+                 ON DUPLICATE KEY UPDATE occurrences = occurrences + 1, last_seen = NOW(), referrer = COALESCE(NULLIF(VALUES(referrer), \'\'), referrer)',
+                [':c' => $code, ':m' => $method, ':u' => $url, ':h' => sha1($code . '|' . $method . '|' . $url), ':r' => mb_substr($ref, 0, 500), ':cat' => self::page($code)['category']]
+            );
+        } catch (\Throwable) {
+            // logging must never break the error page
+        }
+    }
+
+    /** Delete entries not seen within the retention window. Returns rows removed. */
+    public static function prune(?int $days = null): int
+    {
+        $days = max(1, $days ?? (int) self::config()['retention_days']);
+        return Database::execute('DELETE FROM error_log_entries WHERE last_seen < (NOW() - INTERVAL ' . $days . ' DAY)');
+    }
+
+    /* ===================== rendering ===================== */
+
+    /** Same-site page the visitor came from (for "Go back"), or ''. */
+    private static function backUrl(): string
+    {
+        $ref = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+        $host = (string) parse_url(base_url(), PHP_URL_HOST);
+        return $ref !== '' && parse_url($ref, PHP_URL_HOST) === $host && $ref !== base_url(ltrim((string) ($_SERVER['REQUEST_URI'] ?? ''), '/')) ? $ref : '';
+    }
+
+    private static function linkUrl(string $u): string
+    {
+        $u = trim($u);
+        if (str_starts_with($u, '/') && !str_starts_with($u, '//')) {
+            return base_url(ltrim($u, '/'));
+        }
+        return safe_http_url($u);
+    }
+
+    /** Themed page inside the normal site layout. */
+    public static function themed(int $code, array $o = []): string
+    {
+        $p   = self::page($code);
+        $cfg = self::config();
+        $meta = Seo::forError($p['title']);
+        $back = self::backUrl();
+        $popular = $trending = [];
+        if ($p['extras'] && $cfg['show_popular']) {
+            $popular = Articles::mostRead(4);
+        }
+        if ($p['extras'] && $cfg['show_trending']) {
+            $trending = Articles::trending(5);
+        }
+        ob_start();
+        require APP_ROOT . '/includes/partials/header.php';
+        ?>
+<div class="wrap dyn err-wrap">
+  <section class="err" aria-labelledby="err-title">
+    <div class="err-main">
+      <?php if ($p['image'] !== ''): ?><img class="err-img" src="<?= e($p['image']) ?>" alt="" width="320" height="200" loading="eager"><?php else: ?><div class="err-ic" aria-hidden="true"><?= icon($p['icon']) ?></div><?php endif; ?>
+      <p class="err-code"><span class="visually-hidden">Error </span><?= $code ?></p>
+      <h1 id="err-title" class="err-title"><?= e($p['title']) ?></h1>
+      <p class="err-desc"><?= e($p['desc']) ?></p>
+      <div class="err-actions">
+        <a class="btn btn-primary" href="<?= e(base_url()) ?>"><?= icon('home') ?>Go to homepage</a>
+        <?php if ($back !== ''): ?><a class="btn btn-secondary" href="<?= e($back) ?>"><?= icon('arrow-left') ?>Go back</a><?php endif; ?>
+        <?php if ($code === 401): ?><a class="btn btn-secondary" href="<?= e(base_url('admin/login.php')) ?>"><?= icon('lock') ?>Sign in</a><?php endif; ?>
+        <?php if ($cfg['show_contact'] && in_array($code, [403, 410, 429, 500, 501, 502, 503, 504], true)): ?><a class="btn btn-secondary" href="<?= e(base_url('contact-us.php')) ?>"><?= icon('envelope') ?>Contact us</a><?php endif; ?>
+      </div>
+      <?php if ($p['extras'] && $cfg['show_search']): ?>
+      <form class="err-search" role="search" action="<?= e(base_url('search')) ?>" method="get">
+        <label for="err-q" class="field-label">Search the news</label>
+        <div class="err-search-row"><input class="input" id="err-q" type="search" name="q" maxlength="150" placeholder="Search stories, places, people">
+        <button class="btn btn-primary" type="submit"><?= icon('search') ?>Search news</button></div>
+      </form>
+      <?php endif; ?>
+      <?php $links = array_values(array_filter((array) $cfg['links'], static fn ($l): bool => is_array($l) && trim((string) ($l[0] ?? '')) !== '' && self::linkUrl((string) ($l[1] ?? '')) !== '')); ?>
+      <?php if ($links !== []): ?>
+      <nav class="err-links" aria-label="Useful links"><ul>
+        <?php foreach ($links as [$label, $url]): ?><li><a href="<?= e(self::linkUrl((string) $url)) ?>"><?= e((string) $label) ?></a></li><?php endforeach; ?>
+      </ul></nav>
+      <?php endif; ?>
+    </div>
+    <?php if ($popular !== [] || $trending !== []): ?>
+    <div class="err-more">
+      <?php if ($popular !== []): ?>
+      <section aria-labelledby="err-pop"><h2 id="err-pop" class="err-h2">Popular news</h2>
+        <ul class="err-list"><?php foreach ($popular as $a): ?><li><a href="<?= e(article_url((string) $a['slug'])) ?>"><?= e((string) $a['title']) ?></a></li><?php endforeach; ?></ul></section>
+      <?php endif; ?>
+      <?php if ($trending !== []): ?>
+      <section aria-labelledby="err-tr"><h2 id="err-tr" class="err-h2">Trending now</h2>
+        <ul class="err-list"><?php foreach ($trending as $a): ?><li><a href="<?= e(article_url((string) $a['slug'])) ?>"><?= e((string) $a['title']) ?></a></li><?php endforeach; ?></ul></section>
+      <?php endif; ?>
+    </div>
+    <?php endif; ?>
+  </section>
+</div>
+<?php
+        require APP_ROOT . '/includes/partials/footer.php';
+        return (string) ob_get_clean();
+    }
+
+    /**
+     * Self-contained page: inline CSS, the logo, no database, no scripts.
+     * @param array{nodb?:bool,admin?:bool} $o
+     */
+    public static function standalone(int $code, array $o = []): string
+    {
+        $nodb = !empty($o['nodb']);
+        if ($nodb) {
+            [$t, $d] = self::CODES[$code] ?? self::CODES[500];
+            $p = ['title' => $t, 'desc' => $d, 'icon' => (self::CODES[$code] ?? self::CODES[500])[2]];
+        } else {
+            $p = self::page($code);
+        }
+        $brand = Settings::brandAll();
+        $site  = (string) ($brand['site_name'] ?? 'Blue Tick News');
+        // Same logo as the site header; without the database, the default from config/brand.php.
+        try {
+            $logo = $nodb ? '/assets/' . ltrim((string) ($brand['logo'] ?? 'img/logo.png'), '/') : brand_asset('brand_logo', 'img/logo.webp');
+        } catch (\Throwable) {
+            $logo = '/assets/' . ltrim((string) ($brand['logo'] ?? 'img/logo.png'), '/');
+        }
+        // Root-relative, so the saved /errors/*.html files work on any host name.
+        $lp = parse_url($logo);
+        if (isset($lp['host']) && (string) parse_url(base_url(), PHP_URL_HOST) === $lp['host']) {
+            $logo = ($lp['path'] ?? '/') . (isset($lp['query']) ? '?' . $lp['query'] : '');
+        }
+        $home  = '/';
+        $admin = !empty($o['admin']);
+        $icon  = icon($p['icon']);
+        $h  = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
+        $h .= '<meta name="robots" content="noindex, nofollow"><title>' . e($code . ' ' . $p['title'] . ' | ' . $site) . '</title>';
+        $h .= '<style>*{box-sizing:border-box}body{margin:0;font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff;color:#111;display:flex;min-height:100vh;align-items:center;justify-content:center}'
+            . 'main{width:min(560px,100%);padding:40px 24px;text-align:center}.logo{display:block;margin:0 auto 32px;height:40px;width:auto;max-width:100%}'
+            . '.ic{width:40px;height:40px;margin:0 auto 12px;color:#636363}.ic svg{width:100%;height:100%;fill:currentColor}'
+            . '.code{margin:0;font-size:72px;font-weight:800;line-height:1;letter-spacing:-.03em;color:#1a3e8c}h1{margin:12px 0 8px;font-size:24px;line-height:1.25}'
+            . 'p.d{margin:0 auto 24px;max-width:44ch;color:#4d4d4d}.a{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}'
+            . '.a a{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border:1px solid #111;font-weight:600;text-decoration:none;color:#111}'
+            . '.a a.p{background:#111;color:#fff}.a a:hover{background:#1a3e8c;border-color:#1a3e8c;color:#fff}a:focus-visible{outline:2px solid #1a3e8c;outline-offset:2px}'
+            . 'hr{width:48px;margin:0 auto 24px;border:0;border-top:2px solid #111}</style></head><body><main>';
+        $h .= '<a href="' . $home . '"><img class="logo" src="' . $logo . '" alt="' . e($site) . '" height="40"></a><hr>';
+        $h .= '<div class="ic" aria-hidden="true">' . $icon . '</div>';
+        $h .= '<p class="code"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Error </span>' . $code . '</p>';
+        $h .= '<h1>' . e($p['title']) . '</h1><p class="d">' . e($p['desc']) . '</p><div class="a">';
+        $h .= $admin ? '<a class="p" href="/admin/">Back to dashboard</a><a href="' . $home . '">View website</a>'
+                     : '<a class="p" href="' . $home . '">Go to homepage</a>' . ($code >= 500 || $code === 429 ? '<a href="/contact-us.php">Contact us</a>' : '');
+        return $h . '</div></main></body></html>';
+    }
+
+    /* ===================== static files for the web server ===================== */
+
+    public static function staticFile(int $code): string
+    {
+        return APP_ROOT . '/errors/' . $code . '.html';
+    }
+
+    /** Write /errors/{500,502,503,504}.html from the current texts. @return array<int,bool> */
+    public static function writeStatic(): array
+    {
+        $dir = APP_ROOT . '/errors';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+        $out = [];
+        foreach (self::STATIC_CODES as $code) {
+            $out[$code] = @file_put_contents(self::staticFile($code), self::standalone($code)) !== false;
+        }
+        return $out;
+    }
+}

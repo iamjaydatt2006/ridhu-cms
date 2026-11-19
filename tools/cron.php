@@ -43,6 +43,13 @@ $ids = App\Workflow::publishDue();
 $log('published ' . count($ids) . ($ids ? ': ' . implode(', ', $ids) : ''));
 $summary['published'] = count($ids);
 
+// Error log retention (Admin → Error Pages → Options), at most once an hour.
+if ((int) (App\Settings::raw('error_log_pruned') ?? 0) < time() - 3600) {
+    $n = App\ErrorPages::prune();
+    App\Settings::set('error_log_pruned', (string) time());
+    $log('error log: removed ' . $n . ' old entries');
+}
+
 try {
     $n = 0;
     $rebuilt = [];
