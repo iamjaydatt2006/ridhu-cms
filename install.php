@@ -3,14 +3,14 @@
 declare(strict_types=1);
 
 /**
- * Blue Tick News — Web Installer  (WordPress-style one-page setup).
+ * Ridhu CMS — Web Installer  (one-page setup).
  *
  *   1. Upload & extract the whole folder to your hosting (public_html / web root).
  *   2. Create an empty MySQL database (or have the credentials of an existing one).
  *   3. Open  https://your-domain/install.php  in a browser and fill the form.
  *
- * It tests the DB, imports database/install.sql (schema + sample content),
- * creates your admin account, writes config/config.php, then locks itself.
+ * It tests the DB, imports database/install.sql (schema + neutral starter data), optionally the demo
+ * site (database/demo/demo.sql), creates your admin account, writes config/config.php, then locks itself.
  */
 
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE & ~E_WARNING);
@@ -20,6 +20,7 @@ $ROOT    = __DIR__;
 $CONFIG  = $ROOT . '/config/config.php';
 $LOCK    = $ROOT . '/config/install.lock';
 $SQLFILE = $ROOT . '/database/install.sql';
+$DEMOFILE = $ROOT . '/database/demo/demo.sql';   // optional demo site, separate from the real configuration
 
 // Fail closed: refuse to run if EITHER the lock or a real config exists, so
 // deleting install.lock alone can never re-open the installer on a live site.
@@ -39,6 +40,11 @@ function requirements(): array {
 }
 
 /** Split a SQL dump into statements, respecting quoted strings & escapes. */
+/**
+ * Split a SQL dump into statements on ";" outside strings and comments. "-- " and "#" line comments are dropped;
+ * /* ... *\/ blocks (including MySQL's executable /*! ... *\/) are kept verbatim, so quotes or semicolons inside
+ * comments can no longer cut a statement in two.
+ */
 function split_sql(string $sql): array {
     $out = []; $cur = ''; $len = strlen($sql); $inStr = false; $q = '';
     for ($i = 0; $i < $len; $i++) {
@@ -47,11 +53,26 @@ function split_sql(string $sql): array {
             $cur .= $ch;
             if ($ch === '\\') { $cur .= ($sql[$i + 1] ?? ''); $i++; continue; }
             if ($ch === $q) { $inStr = false; }
-        } else {
-            if ($ch === "'" || $ch === '"' || $ch === '`') { $inStr = true; $q = $ch; $cur .= $ch; }
-            elseif ($ch === ';') { $out[] = $cur; $cur = ''; }
-            else { $cur .= $ch; }
+            continue;
         }
+        $next = $sql[$i + 1] ?? '';
+        $lineStart = $i === 0 || $sql[$i - 1] === "\n" || trim(substr($cur, (int) strrpos("\n" . $cur, "\n"))) === '';
+        if (($ch === '-' && $next === '-' && in_array($sql[$i + 2] ?? "\n", [' ', "\t", "\n", "\r"], true)) || ($ch === '#' && $lineStart)) {
+            $e = strpos($sql, "\n", $i);                       // line comment: skip to the end of the line
+            $i = $e === false ? $len : $e;
+            $cur .= "\n";
+            continue;
+        }
+        if ($ch === '/' && $next === '*') {                      // block comment: copy as is
+            $e = strpos($sql, '*/', $i + 2);
+            $e = $e === false ? $len : $e + 2;
+            $cur .= substr($sql, $i, $e - $i);
+            $i = $e - 1;
+            continue;
+        }
+        if ($ch === "'" || $ch === '"' || $ch === '`') { $inStr = true; $q = $ch; $cur .= $ch; }
+        elseif ($ch === ';') { $out[] = $cur; $cur = ''; }
+        else { $cur .= $ch; }
     }
     if (trim($cur) !== '') { $out[] = $cur; }
     return $out;
@@ -71,9 +92,11 @@ function write_config(string $file, array $db, array $app): bool {
         . "        'name'     => " . var_export($app['name'], true) . ",\n"
         . "        'debug'    => false,\n"
         . "        'base_url' => " . var_export($app['base_url'], true) . ",\n"
-        . "        'timezone' => 'Asia/Kolkata',\n"
-        . "        'locale'   => 'en_IN',\n"
+        . "        'timezone' => " . var_export($app['timezone'], true) . ",\n"
+        . "        'locale'   => 'en',\n"
         . "    ],\n"
+        . "    // Product name shown in the admin, on the login page and here (white-label: change it freely)\n"
+        . "    'cms' => ['name' => 'Ridhu CMS'],\n"
         . "];\n";
     return file_put_contents($file, $php) !== false;
 }
@@ -86,7 +109,9 @@ $f = [
     'db_name'     => $_POST['db_name']     ?? '',
     'db_user'     => $_POST['db_user']     ?? '',
     'db_pass'     => $_POST['db_pass']     ?? '',
-    'site_name'   => $_POST['site_name']   ?? 'Blue Tick News',
+    'site_name'   => trim((string) ($_POST['site_name'] ?? '')),
+    'timezone'    => (string) ($_POST['timezone'] ?? (date_default_timezone_get() ?: 'UTC')),
+    'demo'        => !empty($_POST['demo']),
     'base_url'    => $_POST['base_url']    ?? ((($_SERVER['HTTPS'] ?? '') === 'on' || ($_SERVER['SERVER_PORT'] ?? '') == 443) ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost'),
     'admin_user'  => $_POST['admin_user']  ?? 'admin',
     'admin_email' => $_POST['admin_email'] ?? '',
@@ -99,6 +124,9 @@ if (!$installed && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (!filter_var($f['admin_email'], FILTER_VALIDATE_EMAIL))    { $errors[] = 'A valid admin email is required.'; }
     if (strlen($f['admin_pass']) < 8)                             { $errors[] = 'Admin password must be at least 8 characters.'; }
     if (!is_file($SQLFILE))                                       { $errors[] = 'database/install.sql is missing — re-upload the package.'; }
+    if ($f['site_name'] === '')                                   { $errors[] = 'Enter the name of your website.'; }
+    if (!in_array($f['timezone'], timezone_identifiers_list(), true)) { $errors[] = 'Choose a valid timezone (e.g. Europe/London).'; }
+    if ($f['demo'] && !is_file($DEMOFILE))                        { $errors[] = 'database/demo/demo.sql is missing, so the demo content cannot be installed.'; }
 
     $pdo = null;
     if (!$errors) {
@@ -122,12 +150,13 @@ if (!$installed && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
     if (!$errors && $pdo) {
         try {
-            $sql = (string) file_get_contents($SQLFILE);
             $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
-            foreach (split_sql($sql) as $stmt) {
-                $s = trim($stmt);
-                if ($s === '' || str_starts_with($s, '--')) { continue; }
-                $pdo->exec($s);
+            foreach ($f['demo'] ? [$SQLFILE, $DEMOFILE] : [$SQLFILE] as $file) {   // install.sql sets install_profile=clean, demo.sql =demo
+                foreach (split_sql((string) file_get_contents($file)) as $stmt) {
+                    $s = trim($stmt);
+                    if ($s === '' || str_starts_with($s, '--')) { continue; }
+                    $pdo->exec($s);
+                }
             }
             $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
 
@@ -140,7 +169,7 @@ if (!$installed && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
             if (!write_config($CONFIG,
                 ['host' => $f['db_host'], 'port' => $f['db_port'], 'name' => $f['db_name'], 'user' => $f['db_user'], 'pass' => $f['db_pass']],
-                ['name' => $f['site_name'], 'base_url' => rtrim($f['base_url'], '/')]
+                ['name' => $f['site_name'], 'base_url' => rtrim($f['base_url'], '/'), 'timezone' => $f['timezone']]
             )) {
                 $errors[] = 'Tables created, but config/config.php could not be written. Make the config/ folder writable (chmod 755) and try again.';
             } else {
@@ -159,7 +188,7 @@ $reqOk = !in_array(false, array_map(static fn ($r) => (bool) $r[1], $reqs), true
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Install — Blue Tick News</title>
+<title>Install Ridhu CMS</title>
 <style>
   *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#eef1f5;color:#1d2129;line-height:1.5}
   .wrap{max-width:620px;margin:40px auto;padding:0 16px}
@@ -168,6 +197,7 @@ $reqOk = !in_array(false, array_map(static fn ($r) => (bool) $r[1], $reqs), true
   .sub{text-align:center;color:#6b7280;margin:0 0 22px;font-size:14px}
   h2{font-size:16px;margin:0 0 14px} h3{font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:#8a929e;margin:22px 0 10px}
   label{display:block;font-size:13px;font-weight:600;margin:12px 0 5px}
+  label.chk{display:flex;gap:8px;align-items:flex-start;font-weight:400;line-height:1.5;margin-top:16px}label.chk input{width:auto;margin-top:4px}
   input{width:100%;padding:10px 12px;border:1px solid #e4e8ee;border-radius:8px;font:inherit;background:#f6f8fb}
   input:focus{outline:none;border-color:#e00000;background:#fff}
   .row{display:flex;gap:12px}.row>div{flex:1}
@@ -214,31 +244,35 @@ $reqOk = !in_array(false, array_map(static fn ($r) => (bool) $r[1], $reqs), true
       <form method="post">
         <h3>Database</h3>
         <div class="row">
-          <div><label>Host</label><input name="db_host" value="<?= h($f['db_host']) ?>"></div>
-          <div><label>Port</label><input name="db_port" value="<?= h($f['db_port']) ?>"></div>
+          <div><label for="i-db-host">Host</label><input id="i-db-host" name="db_host" value="<?= h($f['db_host']) ?>"></div>
+          <div><label for="i-db-port">Port</label><input id="i-db-port" name="db_port" value="<?= h($f['db_port']) ?>"></div>
         </div>
-        <label>Database name</label><input name="db_name" value="<?= h($f['db_name']) ?>" placeholder="blueticknews" required>
+        <label for="i-db-name">Database name</label><input id="i-db-name" name="db_name" value="<?= h($f['db_name']) ?>" placeholder="ridhu" required>
         <div class="row">
-          <div><label>DB username</label><input name="db_user" value="<?= h($f['db_user']) ?>" required></div>
-          <div><label>DB password</label><input name="db_pass" type="password" value="<?= h($f['db_pass']) ?>"></div>
+          <div><label for="i-db-user">DB username</label><input id="i-db-user" name="db_user" value="<?= h($f['db_user']) ?>" required></div>
+          <div><label for="i-db-pass">DB password</label><input id="i-db-pass" name="db_pass" type="password" value="<?= h($f['db_pass']) ?>"></div>
         </div>
         <p class="hint">The database is created automatically if it doesn’t exist (when your DB user has permission).</p>
 
-        <h3>Your site</h3>
-        <label>Site name</label><input name="site_name" value="<?= h($f['site_name']) ?>">
-        <label>Site URL</label><input name="base_url" value="<?= h($f['base_url']) ?>" placeholder="https://your-domain.com">
+        <h3>Your website</h3>
+        <label for="i-site-name">Website name</label><input id="i-site-name" name="site_name" value="<?= h($f['site_name']) ?>" placeholder="My Website" required>
+        <label for="i-base-url">Website URL</label><input id="i-base-url" name="base_url" value="<?= h($f['base_url']) ?>" placeholder="https://your-domain.com">
+        <label for="i-tz">Timezone</label><input id="i-tz" name="timezone" value="<?= h($f['timezone']) ?>" list="i-tz-list" placeholder="Europe/London">
+        <datalist id="i-tz-list"><?php foreach (timezone_identifiers_list() as $tz): ?><option value="<?= h($tz) ?>"><?php endforeach; ?></datalist>
+        <p class="hint">Logo, colours, contact details and everything else about your website are set later in Admin → Settings.</p>
+        <label class="chk" for="i-demo"><input id="i-demo" type="checkbox" name="demo" value="1"<?= $f['demo'] ? ' checked' : '' ?>> Install demo content (the sample news site “Blue Tick News” with stories, categories, ads and its branding). Leave unticked for an empty website.</label>
 
         <h3>Admin account</h3>
         <div class="row">
-          <div><label>Username</label><input name="admin_user" value="<?= h($f['admin_user']) ?>" required></div>
-          <div><label>Email</label><input name="admin_email" type="email" value="<?= h($f['admin_email']) ?>" required></div>
+          <div><label for="i-admin-user">Username</label><input id="i-admin-user" name="admin_user" value="<?= h($f['admin_user']) ?>" required></div>
+          <div><label for="i-admin-email">Email</label><input id="i-admin-email" name="admin_email" type="email" value="<?= h($f['admin_email']) ?>" required></div>
         </div>
-        <label>Password</label><input name="admin_pass" type="password" placeholder="min 8 characters" required>
+        <label for="i-admin-pass">Password</label><input id="i-admin-pass" name="admin_pass" type="password" autocomplete="new-password" placeholder="min 8 characters" required>
 
-        <button class="btn" type="submit"<?= $reqOk ? '' : ' disabled' ?>>Install Blue Tick News</button>
+        <button class="btn" type="submit"<?= $reqOk ? '' : ' disabled' ?>>Install</button>
       </form>
     <?php endif; ?>
   </div>
-  <p style="text-align:center;color:#8a929e;font-size:12px">Blue Tick News · self-hosted news CMS</p>
+  <p style="text-align:center;color:#6b7280;font-size:12px">Ridhu CMS · self-hosted content management</p>
 </div>
 </body></html>

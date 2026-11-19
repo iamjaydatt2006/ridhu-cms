@@ -13,8 +13,8 @@ config/install.lock
 
 # Database dumps (contain real users, password hashes, messages, IPs)
 *.sql
-!database/schema.sql
 !database/install.sql
+!database/demo/demo.sql
 *.sql.gz
 *.sql.zip
 *.bak
@@ -26,7 +26,7 @@ storage/sessions/
 storage/logs/
 *.log
 
-# Uploads: the bundled ad banners are sample content used by database/install.sql.
+# Uploads: the bundled ad banners (assets/uploads/ads/) are demo content used by database/demo/demo.sql.
 # Generated thumbnails and per-site upload folders are not committed.
 assets/uploads/thumbs/
 assets/uploads/news/
@@ -79,3 +79,6 @@ assets/uploads/stories/*-poster.jpg
 assets/uploads/stories/*.mp4
 assets/uploads/stories/*.webm
 assets/uploads/stories/*.vtt
+
+# Static 5xx pages: generated from this site's name and logo (ErrorPages::writeStatic), not shipped
+/errors/*.html

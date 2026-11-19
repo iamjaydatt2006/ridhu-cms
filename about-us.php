@@ -18,7 +18,7 @@ require __DIR__ . '/includes/partials/header.php';
 <?php if ($team !== []): ?>
 <section class="team-section wrap">
   <h2 class="team-head">Our Editorial Team</h2>
-  <p class="team-intro">The people behind <?= e(setting('site_name', 'Blue Tick News')) ?> &mdash; who report, edit, and shape our journalism every day.</p>
+  <p class="team-intro">The people behind <?= e(site_name()) ?> &mdash; who report, edit, and shape our journalism every day.</p>
   <div class="team-grid">
     <?php foreach ($team as $m): require __DIR__ . '/includes/partials/team-card.php'; endforeach; ?>
   </div>

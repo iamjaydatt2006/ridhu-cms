@@ -292,7 +292,7 @@ final class WebPush
     {
         $img = trim((string) ($a['featured_image'] ?? ''));
         return [
-            'title' => ((int) ($a['is_breaking'] ?? 0) === 1 ? 'BREAKING • ' : '') . (string) ($a['category_name'] ?? setting('site_name', 'Blue Tick News')),
+            'title' => ((int) ($a['is_breaking'] ?? 0) === 1 ? 'BREAKING • ' : '') . (string) ($a['category_name'] ?? site_name()),
             'body'  => mb_substr((string) $a['title'], 0, 180),
             'url'   => article_url((string) $a['slug']),
             'icon'  => $img !== '' ? (preg_match('#^https?://#i', $img) ? $img : base_url(ltrim($img, '/'))) : base_url('assets/img/favicon-192.png'),

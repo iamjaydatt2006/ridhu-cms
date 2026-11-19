@@ -43,8 +43,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $page = App\Pages::bySlug('contact-us');
 $meta = App\Seo::forStatic('contact-us', (string) ($page['title'] ?? 'Contact Us'), (string) (($page['meta_desc'] ?? '') ?: excerpt((string) ($page['body'] ?? ''), 30)), 'contact-us.php');
 
-$cEmail = setting('contact_email', 'blueticknewsnews@gmail.com');
-$cAds   = setting('contact_ads_email', 'blueticknewsnews@gmail.com');
+$cEmail = setting('contact_email', '');   // empty = not shown
+$cAds   = setting('contact_ads_email', '');
 $cPhone = trim((string) setting('contact_phone', ''));
 $cAddr  = trim((string) setting('contact_address', ''));
 
@@ -54,19 +54,25 @@ require __DIR__ . '/includes/partials/header.php';
       <?= breadcrumb_html($meta['breadcrumbs']) ?>
       <h1 class="page-h1"><?= e($page['title'] ?? 'Contact Us') ?></h1>
       <?= page_body($page['body'] ?? '<h2>Get in Touch</h2><p>We welcome your news tips, questions, suggestions, and partnership inquiries.</p>') ?>
-      <?php if ($cAds === $cEmail): ?>
+      <?php
+        // only addresses that are set and valid; one block when both are the same
+        $okMail = static fn ($m): bool => filter_var(trim((string) $m), FILTER_VALIDATE_EMAIL) !== false;
+        [$cEmail, $cAds] = [$okMail($cEmail) ? trim((string) $cEmail) : '', $okMail($cAds) ? trim((string) $cAds) : ''];
+        $news = App\SeoConfig::isNews();
+      ?>
+      <?php if ($cEmail !== '' && ($cAds === '' || $cAds === $cEmail)): ?>
       <h2>Email</h2>
-      <p><a href="mailto:<?= e($cEmail) ?>"><?= e($cEmail) ?></a> &mdash; for news tips, suggestions, advertising, and partnerships. Also see our <a href="advertise.php">Advertise</a> page.</p>
+      <p><a href="mailto:<?= e($cEmail) ?>"><?= e($cEmail) ?></a> &mdash; <?= $news ? 'for news tips, suggestions, advertising, and partnerships' : 'for questions, suggestions and partnerships' ?>.<?php if ($cAds !== ''): ?> Also see our <a href="advertise.php">Advertise</a> page.<?php endif; ?></p>
       <?php else: ?>
-      <h2>Editorial and News Tips</h2>
-      <p>Email: <a href="mailto:<?= e($cEmail) ?>"><?= e($cEmail) ?></a></p>
-      <h2>Advertising and Partnerships</h2>
-      <p>Email: <a href="mailto:<?= e($cAds) ?>"><?= e($cAds) ?></a> &mdash; or see our <a href="advertise.php">Advertise</a> page.</p>
+      <?php if ($cEmail !== ''): ?><h2><?= $news ? 'Editorial and News Tips' : 'Email' ?></h2>
+      <p>Email: <a href="mailto:<?= e($cEmail) ?>"><?= e($cEmail) ?></a></p><?php endif; ?>
+      <?php if ($cAds !== ''): ?><h2>Advertising and Partnerships</h2>
+      <p>Email: <a href="mailto:<?= e($cAds) ?>"><?= e($cAds) ?></a> &mdash; or see our <a href="advertise.php">Advertise</a> page.</p><?php endif; ?>
       <?php endif; ?>
       <?php if ($cPhone !== ''): ?><h2>Phone</h2>
       <p><?= phone_links($cPhone) ?></p><?php endif; ?>
       <?php if ($cAddr !== ''): ?><h2>Office Address</h2>
-      <p><?= e(setting('site_name', 'Blue Tick News')) ?>, <?= e($cAddr) ?></p><?php endif; ?>
+      <p><?= e(site_name()) ?>, <?= e($cAddr) ?></p><?php endif; ?>
       <?php if (($cTime = trim((string) setting('contact_timings', ''))) !== ''): ?><h2>Hours</h2><p>Hours: <?= e($cTime) ?></p><?php endif; ?>
       <?php if (($cEdit = trim((string) setting('editorial_email', ''))) !== ''): ?>
       <h2>Editorial</h2>

@@ -462,14 +462,14 @@ final class Media
             $outAbs = self::abs($outRel);
         }
         $q = MediaSettings::int('media_webp_quality');
-        $res = ImageEngine::render($src, $outAbs, $target, $ops, $q);
+        $res = ImageEngine::render($src, $outAbs, $target, $ops + ['watermark' => true], $q);
         if (!$res['ok']) {
             $set(['optimize_status' => 'failed', 'optimize_error' => mb_substr($res['error'], 0, 500), 'engine' => $res['engine'] ?: null]);
             self::log($id, 'optimize', 'Optimisation failed, the original is kept and delivered: ' . $res['error'], ['engine' => $res['engine']], 'error');
             return ['ok' => false, 'message' => 'Optimisation failed, the original is kept: ' . $res['error']];
         }
         $origBytes = (int) filesize($src);
-        $changed = isset($ops['crop']) || $res['width'] !== $dw || $probe['orientation'] !== 1;
+        $changed = isset($ops['crop']) || $res['width'] !== $dw || $probe['orientation'] !== 1 || !empty($res['watermarked']);   // a watermarked copy is never replaced by the original
         if (!$changed && $res['bytes'] >= $origBytes) {
             @unlink($outAbs);                                       // the original is already the smaller file
             $set(['optimize_status' => 'done', 'optimize_error' => 'The original (' . self::humanBytes($origBytes) . ') is smaller than the ' . strtoupper($target) . ' copy (' . self::humanBytes($res['bytes']) . '), so it is delivered as it is.',
@@ -565,7 +565,7 @@ final class Media
         $made = [];
         foreach ($wanted as $kind => $w) {
             $rel = $dirRel . '/' . $stem . '-' . $w . '.' . $fmt;
-            $r = ImageEngine::render($source, self::abs($rel), $fmt, ['width' => $w], MediaSettings::int('media_webp_quality'));
+            $r = ImageEngine::render($source, self::abs($rel), $fmt, ['width' => $w, 'watermark' => true], MediaSettings::int('media_webp_quality'));
             if (!$r['ok']) {
                 $out['failed']++;
                 $out['errors'][] = self::KIND_LABELS[$kind] . ': ' . $r['error'];
@@ -638,7 +638,7 @@ final class Media
         if (is_file(self::abs($rel))) {
             $rel = dirname((string) $m['url']) . '/' . $stem . '-' . $fmt . '.' . $fmt;
         }
-        $r = ImageEngine::render($src, self::abs($rel), $fmt, ['max_width' => MediaSettings::int('media_max_width')], MediaSettings::int('media_webp_quality'));
+        $r = ImageEngine::render($src, self::abs($rel), $fmt, ['max_width' => MediaSettings::int('media_max_width'), 'watermark' => true], MediaSettings::int('media_webp_quality'));
         if (!$r['ok']) {
             self::log($id, 'convert', 'Conversion to ' . strtoupper($fmt) . ' failed: ' . $r['error'], [], 'error');
             return ['ok' => false, 'message' => $r['error']];

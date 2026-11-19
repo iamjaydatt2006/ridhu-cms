@@ -47,8 +47,9 @@ final class Seo
     }
 
     /**
-     * Absolute origin for SEO output, e.g. https://blueticknews.com — never a development host in production:
-     * if the configured base URL points at localhost while a real domain is being served, the brand domain wins.
+     * Absolute origin for SEO output, e.g. https://example.com — never a development host in production:
+     * if the configured base URL points at localhost while a real domain is being served, the site's domain wins
+     * (Settings / config/brand.php, else the host of the current request).
      */
     public static function origin(): string
     {
@@ -59,7 +60,7 @@ final class Seo
         $base = rtrim(base_url(), '/');
         $host = (string) parse_url($base, PHP_URL_HOST);
         if (self::isLocalHost($host) && !self::isLocalHost()) {
-            $base = 'https://' . brand('domain', 'blueticknews.com');
+            $base = 'https://' . (site_domain() ?: strtolower(explode(':', (string) ($_SERVER['HTTP_HOST'] ?? 'localhost'))[0]));
         }
         // Preferred hostname and HTTPS from Admin → SEO → Canonical URL settings.
         return $origin = SeoConfig::normalize($base);
@@ -110,7 +111,7 @@ final class Seo
 
     public static function siteName(): string
     {
-        return (string) (setting('site_name', '') ?: config('app.name', 'Blue Tick News'));
+        return (string) site_name();
     }
 
     /** BCP 47 language of the site content, e.g. "en". */
@@ -299,7 +300,7 @@ final class Seo
     {
         $logo = self::image(SeoConfig::publisherLogo());
         $org  = [
-            '@type' => 'NewsMediaOrganization',
+            '@type' => SeoConfig::orgType(),
             '@id'   => self::orgId(),
             'name'  => SeoConfig::publisherName(),
             'url'   => self::origin() . '/',
@@ -624,8 +625,8 @@ final class Seo
         $url  = self::canonical($baseUrl . ($page > 1 ? '?page=' . $page : ''));
         $name = self::plain($name);
         return self::paginated(self::base([
-            'type' => 'tag', 'title' => $name . ' — Latest News & Updates',
-            'description' => self::description('Latest news, updates and reports on ' . $name . ' from ' . self::siteName() . '.'),
+            'type' => 'tag', 'title' => $name . (SeoConfig::isNews() ? ' — Latest News & Updates' : ''),
+            'description' => self::description((SeoConfig::isNews() ? 'Latest news, updates and reports on ' : 'Everything on ') . $name . ' from ' . self::siteName() . '.'),
             'canonical' => $url, 'robots' => $total >= SeoConfig::tagMin() ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX,
             'webpage_type' => 'CollectionPage', 'breadcrumbs' => [['Home', self::origin() . '/'], ['#' . $name, $baseUrl]],
             'graph' => $urls !== [] ? [self::itemList($urls, $url)] : [], 'webpage_extra' => ['mainEntity' => $urls !== [] ? ['@id' => $url . '#itemlist'] : null],

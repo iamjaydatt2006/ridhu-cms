@@ -411,13 +411,16 @@ final class ErrorPages
             $p = self::page($code);
         }
         $brand = Settings::brandAll();
-        $site  = (string) ($brand['site_name'] ?? 'Blue Tick News');
-        // Same logo as the site header; without the database, the default from config/brand.php.
+        // The site's own name and logo (Admin → Settings); without the database, the defaults. '' logo = text wordmark.
+        $fileLogo = (string) ($brand['logo'] ?? '');
+        $fileLogo = $fileLogo !== '' && is_file(APP_ROOT . '/assets/' . ltrim($fileLogo, '/')) ? '/assets/' . ltrim($fileLogo, '/') : '';
         try {
-            $logo = $nodb ? '/assets/' . ltrim((string) ($brand['logo'] ?? 'img/logo.png'), '/') : brand_asset('brand_logo', 'img/logo.webp');
+            $site = $nodb ? (string) ($brand['site_name'] ?? '') : site_name();
+            $logo = $nodb ? $fileLogo : site_logo();
         } catch (\Throwable) {
-            $logo = '/assets/' . ltrim((string) ($brand['logo'] ?? 'img/logo.png'), '/');
+            [$site, $logo] = [(string) ($brand['site_name'] ?? ''), $fileLogo];
         }
+        $site = $site !== '' ? $site : 'Website';
         // Root-relative, so the saved /errors/*.html files work on any host name.
         $lp = parse_url($logo);
         if (isset($lp['host']) && (string) parse_url(base_url(), PHP_URL_HOST) === $lp['host']) {
@@ -429,14 +432,14 @@ final class ErrorPages
         $h  = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
         $h .= '<meta name="robots" content="noindex, nofollow"><title>' . e($code . ' ' . $p['title'] . ' | ' . $site) . '</title>';
         $h .= '<style>*{box-sizing:border-box}body{margin:0;font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff;color:#111;display:flex;min-height:100vh;min-height:100dvh;align-items:center;justify-content:center}'
-            . 'main{width:min(560px,100%);padding:40px 24px;text-align:center}.logo{display:block;margin:0 auto 32px;height:40px;width:auto;max-width:100%}'
+            . 'main{width:min(560px,100%);padding:40px 24px;text-align:center}.logo{display:block;margin:0 auto 32px;height:40px;width:auto;max-width:100%}.wm{display:block;margin:0 0 32px;font-size:24px;font-weight:800;color:#111;text-decoration:none;overflow-wrap:anywhere}'
             . '.ic{width:40px;height:40px;margin:0 auto 12px;color:#636363}.ic svg{width:100%;height:100%;fill:currentColor}'
             . '.code{margin:0;font-size:72px;font-weight:800;line-height:1;letter-spacing:-.03em;color:#1a3e8c}h1{margin:12px 0 8px;font-size:24px;line-height:1.25}'
             . 'p.d{margin:0 auto 24px;max-width:44ch;color:#4d4d4d}.a{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}'
             . '.a a{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border:1px solid #111;font-weight:600;text-decoration:none;color:#111}'
             . '.a a.p{background:#111;color:#fff}.a a:hover{background:#1a3e8c;border-color:#1a3e8c;color:#fff}a:focus-visible{outline:2px solid #1a3e8c;outline-offset:2px}'
             . 'hr{width:48px;margin:0 auto 24px;border:0;border-top:2px solid #111}</style></head><body><main>';
-        $h .= '<a href="' . $home . '"><img class="logo" src="' . $logo . '" alt="' . e($site) . '" height="40"></a><hr>';
+        $h .= '<a href="' . $home . '">' . ($logo !== '' ? '<img class="logo" src="' . e($logo) . '" alt="' . e($site) . '" height="40">' : '<span class="wm">' . e($site) . '</span>') . '</a><hr>';
         $h .= '<div class="ic" aria-hidden="true">' . $icon . '</div>';
         $h .= '<p class="code"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Error </span>' . $code . '</p>';
         $h .= '<h1>' . e($p['title']) . '</h1><p class="d">' . e($p['desc']) . '</p><div class="a">';

@@ -1,9 +1,9 @@
-/* Blue Tick News — "Latest news alerts" (browser push). Polite: asks only after a couple of pages, never twice in a week. */
+/* Ridhu CMS — "Latest alerts" (browser push). Polite: asks only after a couple of pages, never twice in a week. */
 (function () {
   'use strict';
   var meta = function (n) { var m = document.querySelector('meta[name="' + n + '"]'); return m ? m.content : ''; };
-  var API = meta('push-api');            // e.g. https://blueticknews.com/api/v1/push
-  var SW = meta('push-sw');              // e.g. https://blueticknews.com/sw.js
+  var API = meta('push-api');            // e.g. https://example.com/api/v1/push
+  var SW = meta('push-sw');              // e.g. https://example.com/sw.js
   if (!API || !SW || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
   if (location.pathname.indexOf('/admin') === 0) return;
 

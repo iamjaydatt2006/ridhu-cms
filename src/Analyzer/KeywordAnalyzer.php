@@ -46,7 +46,7 @@ final class KeywordAnalyzer
         }
         $out = [];
         $title = (string) ($d->titles[0] ?? ($c->article['meta_title'] ?? '') ?: ($c->article['title'] ?? ''));
-        $site = (string) setting('site_name', 'Blue Tick News');
+        $site = site_name();
         $titleCore = trim((string) preg_replace('/\s+[—|–-]\s+' . preg_quote($site, '/') . '$/u', '', $title));
         $tpos = self::find($k, $titleCore);
         $tWords = max(1, Document::wordCount($titleCore));

@@ -31,7 +31,7 @@ $bvTicker = App\Cache::remember('breaking_ticker_v2', 60, static function (): ar
 });
 if ($bvTicker['items'] === []) {
     // no stories yet: keep the bar in place with a plain line (no link, not labelled as breaking)
-    $bvTicker = ['live' => false, 'updated' => '', 'items' => [['slug' => '', 'title' => 'Stay connected with ' . (setting('site_name', '') ?: 'Blue Tick News') . ' for the latest news']]];
+    $bvTicker = ['live' => false, 'updated' => '', 'items' => [['slug' => '', 'title' => (trim((string) setting('site_tagline', '')) ?: 'Latest updates from ' . site_name())]]];
 }
 // Cache-busting asset version = newest mtime of the CSS/JS bundle, so any edit
 // auto-busts the browser cache (no more manually bumping a hard-coded number).
@@ -41,11 +41,11 @@ $ver = (string) (@max(
 ) ?: '1');
 // Secondary navigation: trending topics (Admin → Settings → trending_tags).
 $hdTags = array_values(array_filter(array_map('trim', explode(',', (string) setting('trending_tags', '')))));
-$hdSite = (string) setting('site_name', 'Blue Tick News');
+$hdSite = site_name();
 // Admin → Appearance: header layout, visibility toggles, menu (nav_items), mobile logo.
 $hdLayout = App\Appearance::get('ap_header_layout');
 $hdMenu   = App\Nav::tree('header');
-$hdLogo   = brand_asset('brand_logo', 'img/logo.webp');
+$hdLogo   = site_logo();   // '' = no logo configured: the site name is shown as a text wordmark
 $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 ?>
 <!DOCTYPE html>
@@ -55,7 +55,7 @@ $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#ffffff">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta name="application-name" content="<?= e((string) setting('site_name', 'Blue Tick News')) ?>">
+<meta name="application-name" content="<?= e(site_name()) ?>">
 <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
 <meta name="like-url" content="<?= e(base_url('like.php')) ?>">
 <meta name="share-url" content="<?= e(base_url('share.php')) ?>">
@@ -144,9 +144,13 @@ foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
         <?= icon('menu') ?>
       </button>
       <a class="tp-brand" href="<?= e(base_url()) ?>" aria-label="<?= e($hdSite) ?> home">
-        <picture><?php if ($hdLogoSm !== ''): ?><source media="(max-width: 575px)" srcset="<?= e($hdLogoSm) ?>"><?php endif; ?><img class="brand-word" src="<?= e($hdLogo) ?>" width="1200" height="177" alt="<?= e($hdSite) ?>"
+        <?php if ($hdLogo !== ''): $hdDims = seo_img_dims((string) preg_replace('/\?.*$/', '', $hdLogo)); ?>
+        <picture><?php if ($hdLogoSm !== ''): ?><source media="(max-width: 575px)" srcset="<?= e($hdLogoSm) ?>"><?php endif; ?><img class="brand-word" src="<?= e($hdLogo) ?>"<?= $hdDims ? ' width="' . $hdDims[0] . '" height="' . $hdDims[1] . '"' : '' ?> alt="<?= e($hdSite) ?>"
              onerror="this.style.display='none';this.parentNode.nextElementSibling.style.display='block'"></picture>
         <span class="brand-fallback" hidden><?= e($hdSite) ?></span>
+        <?php else: ?>
+        <span class="brand-fallback"><?= e($hdSite) ?></span>
+        <?php endif; ?>
       </a>
       <a class="icon-btn mh-search" href="<?= e(base_url('search')) ?>" aria-label="Search" title="Search">
         <?= icon('search') ?>
@@ -158,7 +162,7 @@ foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
 <!-- ====================  PRIMARY NAV (dynamic categories)  ==================== -->
 <nav class="tp-nav" aria-label="Main menu">
   <div class="wrap tp-nav-inner">
-    <a class="tp-nav-logo" href="<?= e(base_url()) ?>" aria-label="<?= e($hdSite) ?> home" tabindex="-1"><img src="<?= e(brand_asset('brand_logo', 'img/logo.webp')) ?>" width="1200" height="177" alt=""></a>
+    <a class="tp-nav-logo" href="<?= e(base_url()) ?>" aria-label="<?= e($hdSite) ?> home" tabindex="-1"><?= $hdLogo !== '' ? '<img src="' . e($hdLogo) . '" alt="">' : '<span class="wordmark">' . e($hdSite) . '</span>' ?></a>
     <?php /* Every category sits in the bar; whatever doesn't fit moves into "More" (assets/js/main.js → fitMenu). */ ?>
     <ul class="tp-menu" id="tpMenu">
       <li><a href="<?= e(base_url()) ?>"<?= ($seo['active'] === 'home') ? ' class="active" aria-current="page"' : '' ?>>Home</a></li>

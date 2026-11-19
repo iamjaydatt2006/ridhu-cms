@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BLUE TICK NEWS — Front-end interactions (assets/js/main.js)
+   RIDHU CMS — Front-end interactions (assets/js/main.js)
    Vanilla JS, no dependencies. Progressive-enhancement friendly.
    ========================================================================== */
 (function () {

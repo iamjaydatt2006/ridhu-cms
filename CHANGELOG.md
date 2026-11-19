@@ -4,6 +4,33 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed (brand-independent CMS)
+
+- No website brand is built into the CMS. A fresh install is neutral: name, logo, colours, contact details, social links and
+  publisher type come from *Admin → Settings* / *SEO*; `config/brand.php` holds neutral defaults; with no logo the site name
+  is shown as a text wordmark. The CMS product name (`cms.name`, default “Ridhu CMS”) is separate and shown in the admin,
+  login page and installer. See `docs/BRANDING.md`.
+- The Blue Tick News demo moved to `database/demo/` (`demo.sql`, `identity.php`) and `assets/demo/`; `install.sql` is schema
+  plus neutral starter data. The installer offers *Install demo content* (off by default) and asks for the timezone.
+  Demo-history upgrade steps run only on demo installs; existing installations keep their look unchanged.
+- Structured data uses `Organization` unless the site is a news publisher; news wording in feed and tag titles follows it.
+- Static 5xx pages are generated from the site identity (no longer committed) and refreshed when Settings are saved.
+
+### Added
+
+- Optional watermark for images and web story videos (logo and/or text, position, opacity, size), off by default.
+- `tools/brand-check.php` and a CI job that installs through `install.php` and checks for any demo branding.
+
+### Fixed
+
+- The web installer could not import `install.sql` (a `;` inside a comment split a statement); comments are now skipped.
+- Error pages used the default site name instead of the one saved in Settings; the manifest short name was a leftover
+  “BV News”; the footer showed an empty Contact column without contact details.
+
+### Removed
+
+- `database/schema.sql` (outdated alternative schema with demo users) and the unused `site.webmanifest`.
+
 ### Fixed (image processing)
 
 - Diagnostics report the image engines of the PHP that serves the site: Imagick, ImageMagick, GD with its real formats,

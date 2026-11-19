@@ -56,9 +56,9 @@ final class Feed
     public static function source(string $type = '', string $key = ''): ?array
     {
         $site = Seo::siteName();
-        $desc = (string) (setting('default_meta_desc', '') ?: 'Latest news from ' . $site);
+        $desc = (string) (setting('default_meta_desc', '') ?: (SeoConfig::isNews() ? 'Latest news from ' : 'Latest from ') . $site);
         if ($type === '') {
-            return ['type' => '', 'key' => '', 'title' => $site . ' — Latest News', 'description' => $desc, 'home' => Seo::origin() . '/', 'where' => '', 'params' => []];
+            return ['type' => '', 'key' => '', 'title' => $site . (SeoConfig::isNews() ? ' — Latest News' : ''), 'description' => $desc, 'home' => Seo::origin() . '/', 'where' => '', 'params' => []];
         }
         $key = (string) preg_replace('/[^A-Za-z0-9_.-]/', '', $key);
         if ($key === '') {

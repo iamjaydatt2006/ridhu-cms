@@ -80,7 +80,7 @@ final class GeoAnalyzer
         $out[] = $C('g-render', 'Content in the server HTML', $c->mode !== 'url' ? 'na' : ($server >= 80 ? 'pass' : ($server > 0 ? 'warn' : 'fail')), 3, 'critical',
             $c->mode !== 'url' ? 'Checked on published pages.' : $server . ' words of article text are in the HTML the server sends.',
             'Crawlers, including most AI crawlers, read the HTML without running JavaScript; text added later by scripts may never be seen.',
-            'Render the story text on the server (Blue Tick News does).');
+            'Render the story text on the server (' . cms_name() . ' does).');
 
         // robots.txt for search and AI crawlers
         $txt = $c->robotsTxt;

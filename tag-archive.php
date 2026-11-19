@@ -34,7 +34,7 @@ feed_partial($page, $pages, static function () use ($tags, $renderTag): void { f
 $hl      = $query === [] && $page === 1 ? Archive::tagHighlights() : ['cloud' => [], 'trending' => [], 'recent' => []];
 $letters = Archive::tagLetters();
 $allTags = $query === [] ? $total : Archive::countTags(Archive::tagFilters([]));
-$site    = (string) setting('site_name', 'Blue Tick News');
+$site    = site_name();
 $meta = App\Seo::forArchive([
     'path' => $base, 'title' => 'Topics and Tags', 'crumb' => 'Tags', 'page' => $page, 'pages' => $pages, 'total' => $total, 'filtered' => $query !== [],
     'query' => $query, 'urls' => array_map(static fn (array $t): string => tag_slug_url((string) $t['slug']), $tags),

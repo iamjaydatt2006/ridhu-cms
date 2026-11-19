@@ -3,12 +3,15 @@
 declare(strict_types=1);
 
 /**
- * Blue Tick News — environment configuration (TEMPLATE).
+ * Ridhu CMS — environment configuration (TEMPLATE).
  *
  * SETUP:
- *   1. Copy this file to "config.php" in the same folder.
+ *   1. Copy this file to "config.php" in the same folder (install.php writes it for you).
  *   2. Fill in your real database credentials and production base URL.
  *   3. Never commit the real config.php — it holds secrets.
+ *
+ * The website's own identity (name, logo, colours, contact details) is not configured here:
+ * set it in Admin → Settings (defaults: config/brand.php).
  *
  * @return array<string,mixed>
  */
@@ -16,19 +19,24 @@ return [
     'db' => [
         'host'    => '127.0.0.1',
         'port'    => 3306,
-        'name'    => 'blueticknews',
+        'name'    => 'ridhu',
         'user'    => 'root',
         'pass'    => '',
         'charset' => 'utf8mb4',
     ],
 
     'app' => [
-        'name'     => 'Blue Tick News',
+        'name'     => '',            // optional; the website name comes from Admin → Settings
         // true ONLY on local/dev. MUST be false in production (hides error details).
         'debug'    => false,
         // Absolute site URL, no trailing slash. Leave '' to auto-detect from the request.
-        'base_url' => 'https://blueticknews.com',
-        'timezone' => 'Asia/Kolkata',
-        'locale'   => 'en_IN',
+        'base_url' => 'https://example.com',
+        'timezone' => 'UTC',
+        'locale'   => 'en',
+    ],
+
+    // Product name of the CMS in the admin, on the login page and in the installer (white-label).
+    'cms' => [
+        'name' => 'Ridhu CMS',
     ],
 ];

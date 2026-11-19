@@ -11,7 +11,7 @@ require __DIR__ . '/includes/bootstrap.php';
 header('Content-Type: application/manifest+json; charset=utf-8');
 header('Cache-Control: public, max-age=3600');
 
-$name  = (string) setting('site_name', (string) config('app.name', 'Blue Tick News'));
+$name  = site_name();
 $theme = trim((string) setting('brand_color', ''));
 if (!preg_match('/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $theme)) {
     $theme = '#e00000';
@@ -27,13 +27,13 @@ if ($fav !== '') {
     ];
 }
 // Bundled PNG sizes as installable fallbacks.
-$icons[] = ['src' => asset('img/favicon-512.png'),     'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any maskable'];
-$icons[] = ['src' => asset('img/apple-touch-icon.png'), 'sizes' => '180x180', 'type' => 'image/png'];
-$icons[] = ['src' => asset('img/favicon-32.png'),      'sizes' => '32x32',   'type' => 'image/png'];
+$icons[] = ['src' => brand_asset('brand_favicon', 'img/favicon-512.png'),     'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any maskable'];
+$icons[] = ['src' => brand_asset('brand_favicon', 'img/apple-touch-icon.png'), 'sizes' => '180x180', 'type' => 'image/png'];
+$icons[] = ['src' => brand_asset('brand_favicon', 'img/favicon-32.png'),      'sizes' => '32x32',   'type' => 'image/png'];
 
 echo json_encode([
     'name'             => $name,
-    'short_name'       => mb_strlen($name) > 12 ? 'BV News' : $name,
+    'short_name'       => (string) (brand('site_short_name') ?: (mb_strlen($name) > 12 ? rtrim(mb_substr($name, 0, 12)) : $name)),
     'description'      => (string) setting('default_meta_desc', ''),
     'start_url'        => '/',
     'display'          => 'standalone',

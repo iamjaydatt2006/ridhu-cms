@@ -1,4 +1,4 @@
-/* Blue Tick News — Admin panel interactions */
+/* Ridhu CMS — Admin panel interactions */
 (function(){
   'use strict';
   var $=function(s,c){return (c||document).querySelector(s);};

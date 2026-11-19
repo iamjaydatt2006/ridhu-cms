@@ -28,7 +28,7 @@ $items  = Articles::byAuthor($authorId, $perPage, $offset);
 $roleLb = ucfirst((string) $author['role']);
 $desig  = (string) ($author['designation'] ?: $roleLb);
 $avatar = (string) ($author['avatar'] ?? '');
-$site   = setting('site_name', 'Blue Tick News');
+$site   = site_name();
 
 $pageUrl    = static fn (int $p): string => author_url($author['username']) . ($p > 1 ? '?page=' . $p : '');
 $renderRows = static function (array $items): void {

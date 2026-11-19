@@ -124,7 +124,7 @@ final class PageAudit
             if (!in_array($ty, self::KNOWN, true)) { $add('ERROR', "unexpected @type '$ty'"); }
             $types[$ty] = ($types[$ty] ?? 0) + 1;
         }
-        foreach (['BreadcrumbList', 'WebSite', 'NewsMediaOrganization'] as $single) {
+        foreach (['BreadcrumbList', 'WebSite', 'NewsMediaOrganization', 'Organization'] as $single) {
             if (($types[$single] ?? 0) > 1) { $add('ERROR', "$single appears {$types[$single]} times"); }
         }
         $articles = array_values(array_filter($data['@graph'], static fn ($n): bool => in_array($n['@type'] ?? '', self::ARTICLE_TYPES, true)));

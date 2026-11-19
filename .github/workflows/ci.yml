@@ -71,16 +71,53 @@ jobs:
         run: |
           set -e
           bad=$(git ls-files | grep -E '^config/config(\.local)?\.php$|\.env$|\.pem$|\.key$' || true)
-          dumps=$(git ls-files '*.sql' | grep -vE '^database/(schema|install)\.sql$' || true)
+          dumps=$(git ls-files '*.sql' | grep -vE '^database/(install\.sql|demo/demo\.sql)$' || true)
           if [ -n "$bad$dumps" ]; then echo "::error::Sensitive files are tracked: $bad $dumps"; exit 1; fi
       - name: No live password hashes in install data
         run: |
-          if grep -nE "\\\$2[aby]\\\$[0-9]{2}\\\$" database/install.sql; then
-            echo "::error::database/install.sql contains bcrypt hashes"; exit 1
+          if grep -nE "\\\$2[aby]\\\$[0-9]{2}\\\$" database/install.sql database/demo/demo.sql; then
+            echo "::error::install or demo data contains bcrypt hashes"; exit 1
           fi
 
+  clean-install:
+    name: Fresh install through install.php has no demo branding
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -pci" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, mbstring, openssl, dom, libxml, gd, fileinfo, exif, curl
+          coverage: none
+      - name: Start the site with no configuration (as after an upload)
+        run: |
+          cp -r database/admin admin
+          php -S 127.0.0.1:8099 router.php > /tmp/php.log 2>&1 &
+          for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8099/install.php && break; sleep 1; done
+      - name: Install through the web installer, without demo content
+        run: |
+          curl -sf -o /tmp/install.html --data-urlencode db_host=127.0.0.1 -d db_port=3306 -d db_name=ridhu_clean -d db_user=root -d db_pass=ci \
+            --data-urlencode 'site_name=Example Studio' --data-urlencode base_url=http://127.0.0.1:8099 --data-urlencode timezone=UTC \
+            -d admin_user=owner --data-urlencode admin_email=owner@example.com --data-urlencode 'admin_pass=Clean-Install-1!' http://127.0.0.1:8099/install.php
+          if grep -q 'class="err"' /tmp/install.html; then grep -o '<div class="err">[^<]*' /tmp/install.html; exit 1; fi
+          test -f config/config.php
+          test "$(mysql -h127.0.0.1 -uroot -pci ridhu_clean -Nse "SELECT setting_value FROM settings WHERE setting_key='install_profile'")" = clean
+      - name: No trace of the demo identity on any public or admin page
+        run: php tools/brand-check.php http://127.0.0.1:8099 owner 'Clean-Install-1!'
+      - name: PHP log
+        if: always()
+        run: "! grep -E 'PHP (Fatal|Warning|Parse)' /tmp/php.log || (cat /tmp/php.log; exit 1)"
+
   seo:
-    name: SEO output (fresh install, production host)
+    name: SEO output (demo site, production host)
     runs-on: ubuntu-latest
     services:
       mysql:
@@ -98,8 +135,10 @@ jobs:
           php-version: '8.3'
           extensions: pdo_mysql, mbstring, openssl, dom, libxml, gd, fileinfo, exif, imagick
           coverage: none
-      - name: Import install data
-        run: mysql -h127.0.0.1 -uroot -pci ridhu < database/install.sql
+      - name: Import install data and the demo site (the SEO checks need its stories)
+        run: |
+          mysql -h127.0.0.1 -uroot -pci ridhu < database/install.sql
+          mysql -h127.0.0.1 -uroot -pci ridhu < database/demo/demo.sql
       - name: Local config
         run: |
           cat > config/config.local.php <<'CFG'

@@ -1,4 +1,4 @@
-/* Blue Tick News — service worker. Its only job is browser push notifications (no offline caching). */
+/* Ridhu CMS — service worker. Its only job is browser push notifications (no offline caching). */
 'use strict';
 
 self.addEventListener('install', () => self.skipWaiting());
@@ -8,7 +8,7 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (event) => {
   let d = {};
   try { d = event.data ? event.data.json() : {}; } catch (_) { d = {}; }
-  const title = d.title || 'Blue Tick News';
+  const title = d.title || self.location.hostname;   // the server always sends the site's own title
   const opts = {
     body: d.body || 'ताज़ा ख़बर पढ़ें',
     icon: d.icon || '/assets/img/favicon-192.png',

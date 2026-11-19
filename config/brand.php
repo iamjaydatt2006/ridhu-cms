@@ -3,64 +3,62 @@
 declare(strict_types=1);
 
 /**
- * ONE PLACE for everything about this portal's identity.
+ * Default identity of the website this CMS runs (neutral: no real brand ships with the CMS).
  *
- * Edit this file to change the portal's name, domain, contact details, editor / PRGI
- * information, colours, logo and favicon. Every page, the admin panel, the API, the
- * manifest, e-mail text, structured data (SEO) read from here.
+ * Every value can be set in Admin → Settings without touching code; a value saved there always wins.
+ * This file only supplies the starting point for a new site. Empty values are hidden on the site
+ * (contact details, social links) or derived (the domain comes from app.base_url in config/config.php).
+ * Image paths are relative to /assets/. With no logo the site name is shown as a text wordmark.
  *
- *   - Admin → Settings can still override a value for this site without touching code;
- *     leave a field blank there and the value below is used.
- *   - Image paths are relative to /assets/ . Replace the files in assets/img/ (same
- *     names) to change the logo / favicons, or upload new ones in Admin → Settings.
- *   - Social links stay empty until you add them — an empty value hides that icon.
- *
- * Static files that cannot run PHP (.htaccess canonical host, robots.txt sitemap URLs)
- * must be edited by hand if the domain ever changes.
+ * The product name of the CMS itself (admin, login, installer) is config('cms.name'), not part of this file.
  */
 return [
     // ---- Identity --------------------------------------------------------
-    'site_name'     => 'Blue Tick News',
-    'site_name_hi'  => 'ब्लू टिक न्यूज़',
-    'domain'        => 'blueticknews.com',             // no scheme, no www
-    'site_tagline'  => 'Independent Journalism | Trusted Information | Stronger Public Voice',
+    'site_name'     => 'My Website',
+    'site_name_hi'  => '',
+    'domain'        => '',               // no scheme, no www; empty = taken from app.base_url
+    'site_tagline'  => '',
     'site_lang'     => 'en',
-    'footer_about'  => '{{site_name}} is an independent digital news platform committed to delivering accurate, impartial, credible, and responsible journalism — covering national and international news, investigative journalism, current affairs, and public interest issues.',
-    'default_meta_desc' => 'BlueTick News — an independent digital news platform delivering accurate, impartial, credible, and responsible journalism from across India and around the world.',
+    'site_short_name' => '',            // app name on phones (12 characters or fewer); empty = shortened site name
+    'org_type'      => 'Organization',   // publisher in structured data: Organization, or NewsMediaOrganization for a news publisher
+    'footer_about'  => '',
+    'default_meta_desc' => '',
 
     // ---- Publisher / legal ----------------------------------------------
-    'editor_name'   => '',                 // chief editor's name goes here; empty = hidden on the site
-    'prgi_reg_no'   => '',                 // Blue Tick News's own number goes here; empty = hidden on the site
+    'editor_name'   => '',
+    'prgi_reg_no'   => '',
 
-    // ---- Contact ---------------------------------------------------------
-    'contact_email'         => 'blueticknewslive@gmail.com',   // editorial / news tips
-    'contact_ads_email'     => 'blueticknewslive@gmail.com',   // advertising
-    'contact_general_email' => 'blueticknewslive@gmail.com',   // general enquiries
-    'contact_phone'         => '+91 9837484584',   // empty = hidden everywhere (footer, contact page, schema, API)
-    'contact_address'       => '1/72, 7th Floor, Oshiwara, Andheri West, Mumbai – 400053, Maharashtra, India',   // empty = hidden everywhere
-    'contact_timings'       => '',   // empty = hidden on the contact page
-    'editorial_email'       => 'blueticknewslive@gmail.com',   // questions about site content
+    // ---- Contact (empty = hidden on the site, in structured data and in the API) ----
+    'contact_email'         => '',
+    'contact_ads_email'     => '',
+    'contact_general_email' => '',
+    'contact_phone'         => '',
+    'contact_address'       => '',
+    'contact_timings'       => '',
+    'editorial_email'       => '',
 
-    // ---- Colours (from the logo) ----------------------------------------
-    'brand_color'   => '#1a3e8c',   // logo navy blue — links, buttons, tags
-    'button_color'  => '#1a3e8c',
-    'icon_color'    => '#1a73e8',   // logo checkmark blue — icons, accents
-    'menu_bar_color' => '#1a3e8c',  // logo navy blue — main navigation strip
-    'footer_color'   => '#111316',  // near-black — footer background
-    'heading_color'  => '#111316',  // near-black — news titles & section headings (light theme)
+    // ---- Colours ---------------------------------------------------------
+    'brand_color'    => '#1f4b99',   // links, buttons, tags
+    'button_color'   => '#1f4b99',
+    'icon_color'     => '#1f4b99',
+    'menu_bar_color' => '#1f4b99',   // main navigation strip
+    'footer_color'   => '#111316',   // footer background
+    'heading_color'  => '#111316',   // headlines and section headings
 
     // ---- Logo & icons (paths under /assets/) ------------------------------
-    'logo'          => 'img/logo.png',           // header, menu, login (light background)
-    'logo_png'      => 'img/logo.png',           // structured data / e-mail
-    'logo_light'    => 'img/logo-light.png',     // footer / dark background
-    'favicon'       => 'img/favicon-192.png',    // browser tab + PWA icon
+    'logo'          => '',                        // empty = text wordmark of the site name
+    'logo_png'      => '',
+    'logo_light'    => '',
+    'favicon'       => 'img/favicon-192.png',     // neutral icon until one is uploaded
+    'favicon_32'    => 'img/favicon-32.png',
+    'favicon_512'   => 'img/favicon-512.png',
     'apple_touch'   => 'img/apple-touch-icon.png',
-    'og_image'      => 'img/og-cover.jpg',       // default share image (1200x630)
+    'og_image'      => 'img/og-cover.jpg',        // neutral share image until one is uploaded
 
-    // ---- Social (leave empty to hide) -----------------------------------
-    'social_facebook'  => 'https://www.facebook.com/share/p/19e6JbQdDg/',
-    'social_x'         => '',   // not provided — empty hides the icon rather than showing an unrelated account
-    'social_instagram' => '',   // not provided — empty hides the icon rather than showing an unrelated account
-    'social_youtube'   => 'https://www.youtube.com/@blueticknews',
-    'social_whatsapp'  => 'https://wa.me/919837484584',
+    // ---- Social (empty = icon hidden) -------------------------------------
+    'social_facebook'  => '',
+    'social_x'         => '',
+    'social_instagram' => '',
+    'social_youtube'   => '',
+    'social_whatsapp'  => '',
 ];

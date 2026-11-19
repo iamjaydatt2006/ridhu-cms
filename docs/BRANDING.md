@@ -1,0 +1,55 @@
+# Website identity, CMS branding and demo content
+
+Ridhu CMS has no brand of its own built into the code. Three things are kept apart:
+
+| What | Where it comes from | Who changes it |
+|---|---|---|
+| **The website** (name, tagline, description, logo, light logo, favicon, share image, colours, contact details, social links, publisher type, language) | *Admin → Settings* and *Admin → SEO*; defaults in `config/brand.php` (neutral) | the site's administrator, no code |
+| **The CMS product** (“Ridhu CMS” in the admin sidebar, page titles, admin footer, login page, installer) | `config('cms.name')` in `config/config.php` (white-label) | whoever deploys the CMS |
+| **The demo site** “Blue Tick News” (stories, categories, ads, users, branding) | `database/demo/` and `assets/demo/` only | loaded only when *Install demo content* is ticked |
+
+## How values resolve
+
+`setting($key)` returns, in order: the value saved in *Admin → Settings* → the default identity → the caller's fallback.
+The default identity is `config/brand.php`, overlaid by `database/demo/identity.php` **unless the install profile is
+`clean`** (`App\Settings::brandAll()`):
+
+- `install_profile = clean`: written by `database/install.sql`. A fresh install. The demo identity is never read, and the
+  demo-history steps in `App\Upgrade` (rebrands, seeded stories, house ads, menus, colours) never run.
+- `install_profile = demo`: written by `database/demo/demo.sql`.
+- no profile: installations made before profiles existed. They are treated like demo installs, so they keep looking
+  exactly as before; anything saved in Settings still wins.
+
+Helpers: `site_name()`, `site_domain()` (the configured domain, else the host of `app.base_url`), `site_logo()` / `site_logo_html()`
+(empty when no logo is set: the site name is shown as a text wordmark), `cms_name()`, `brand_asset()` for icons.
+`App\SeoConfig::orgType()` gives the publisher type for structured data (`Organization` by default,
+`NewsMediaOrganization` for a news publisher); news wording in titles (“Latest News”) follows it.
+
+## What a fresh install contains
+
+`install.sql`: the schema, one administrator (no usable password until the installer or you set one), one category
+“General”, seven starter pages (About, Privacy, Terms, Cookies, Disclaimer, Advertise, Contact) clearly marked as
+templates and using `{{site_name}}` / `{{contact_email}}` placeholders, and four settings. Neutral icons and a neutral share
+image are in `assets/img/`. CI installs through `install.php` on an empty database and runs `tools/brand-check.php`, which
+crawls the public site, feeds, sitemaps, manifest, API, error pages and every admin page for any trace of the demo.
+
+## Watermark
+
+*Admin → Assets → Media Settings → Watermark* (off by default): the site's own logo (normal or light) and/or a text, a
+position, opacity, size and a minimum image width. It is drawn on the optimised copy and the responsive sizes by whichever
+image engine renders them (Imagick, GD, ffmpeg); the original upload is never changed, so switching it off and
+re-optimising removes it. Text needs a text renderer and a font on the server (Media Settings shows whether it can be
+drawn). Web story videos can be watermarked too; that re-encodes them with ffmpeg and falls back to the plain video if it
+fails. Images edited in the image editor are saved without a watermark.
+
+## Remaining references to the demo brand (intentional)
+
+| Place | Why it stays |
+|---|---|
+| `database/demo/demo.sql`, `database/demo/identity.php`, `assets/demo/*`, `assets/uploads/ads/*` | the demo site itself |
+| `database/seed/*.json` | demo stories and pages; read only by demo-history upgrade steps |
+| `src/Upgrade.php` (steps gated by `demoSite()`, e.g. `rebrand_blueticknews_2026_11`) | history of the demo database; never runs on a clean install, keeps old demo installs upgradable |
+| `install.php`, `INSTALL.md`, `README.md`, this file | describe what the demo option installs |
+| `.github/workflows/ci.yml` (`--host=blueticknews.com`) | the SEO job runs against the demo data, whose domain that is |
+| `tools/brand-check.php` | the words it searches for |
+| `docs/screenshots/home.jpg` | screenshot of the demo site, labelled as such |

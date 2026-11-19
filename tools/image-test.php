@@ -248,6 +248,62 @@ $lib('GD only: PNG optimised in its own format', ['imagick', 'ffmpeg'], $f('alph
         $up['status'] . ', ' . $m['format'] . ', ' . count($d) . ' sizes');
 });
 
+// ---------------------------------------------------------------- 11. optional watermark (Media Settings), off by default
+$wmKeys = ['media_wm_enabled', 'media_wm_image', 'media_wm_text', 'media_wm_position', 'media_wm_opacity', 'media_wm_size', 'media_wm_min_width'];
+$wmSaved = [];
+foreach ($wmKeys as $k) { $wmSaved[$k] = App\Settings::raw($k); }
+$wmSet = static function (array $v) use ($wmKeys): void { foreach ($wmKeys as $k) { App\Settings::set($k, (string) ($v[$k] ?? '')); } App\Settings::flush(); };
+/** RGB of pixel (x, y) of a PNG written by the test. */
+$rgbAt = static function (string $png, int $x, int $y): array { $g = @imagecreatefrompng($png); if (!$g) return [-1, -1, -1]; $c = imagecolorat($g, $x, $y); return [($c >> 16) & 255, ($c >> 8) & 255, $c & 255]; };
+$diff = static fn (array $a, array $b): int => abs($a[0] - $b[0]) + abs($a[1] - $b[1]) + abs($a[2] - $b[2]);
+$use(['imagick']);
+$wmSet(['media_wm_enabled' => '0']);
+$r = $conv($f('photo.png'), 'png', ['watermark' => true]);
+$t('11 watermark is off by default: nothing drawn', $r['ok'] && empty($r['watermarked']));
+// a logo of our own (no brand): a solid red square, set as the site logo for the test only
+$logoRel = 'uploads/wm-test-' . bin2hex(random_bytes(3)) . '.png';
+$lg = imagecreatetruecolor(200, 200); imagefill($lg, 0, 0, imagecolorallocate($lg, 230, 20, 20)); imagepng($lg, APP_ROOT . '/assets/' . $logoRel);
+$savedLogo = App\Settings::raw('brand_logo');
+App\Settings::set('brand_logo', '/assets/' . $logoRel); App\Settings::flush();
+$wmSet(['media_wm_enabled' => '1', 'media_wm_image' => 'site_logo', 'media_wm_text' => '', 'media_wm_position' => 'bottom-right', 'media_wm_opacity' => '100', 'media_wm_size' => '20', 'media_wm_min_width' => '400']);
+$srcHash = sha1_file($f('photo.png'));
+foreach ([['imagick', ['gd', 'ffmpeg']], ['gd', ['imagick', 'ffmpeg']], ['ffmpeg', ['imagick', 'gd']]] as [$eng, $off]) {
+    if (($eng === 'ffmpeg' && !$hasFf) || ($eng === 'imagick' && !$hasImagick)) { continue; }   // Imagick: tested in CI
+    $use($off);
+    $plain = IE::render($f('photo.png'), $f("plain-$eng.png"), 'png', [], 80);
+    $r = $conv($f('photo.png'), 'png', ['watermark' => true]);
+    $lay = App\Watermark::layout(1600, 1000);
+    $cx = $lay['lx'] + intdiv($lay['lw'], 2); $cy = $lay['ly'] + intdiv($lay['lh'], 2);
+    $in = $r['ok'] ? $rgbAt($r['path'], $cx, $cy) : [-1, -1, -1];
+    $far = $r['ok'] ? $diff($rgbAt($r['path'], 100, 100), $rgbAt($f("plain-$eng.png"), 100, 100)) : 999;
+    $t("11 logo watermark drawn by $eng in the chosen corner, rest of the image unchanged", $r['ok'] && !empty($r['watermarked']) && $in[0] > 200 && $in[1] < 60 && $far < 6,
+        "logo box {$lay['lx']},{$lay['ly']} {$lay['lw']}×{$lay['lh']}; pixel there " . implode(',', $in) . "; elsewhere Δ$far");
+}
+$t('11 the source file is never modified', sha1_file($f('photo.png')) === $srcHash);
+$use(['imagick']);
+$r = $conv($f('alpha.png'), 'png', ['watermark' => true]);   // 800 px wide
+$wmSet(['media_wm_enabled' => '1', 'media_wm_image' => 'site_logo', 'media_wm_min_width' => '1000', 'media_wm_size' => '20', 'media_wm_opacity' => '60', 'media_wm_position' => 'bottom-right']);
+$r = $conv($f('alpha.png'), 'png', ['watermark' => true]);
+$t('11 images narrower than the minimum width stay clean', $r['ok'] && empty($r['watermarked']));
+foreach ([['ffmpeg', ['imagick', 'gd']], ['imagick', ['gd', 'ffmpeg']]] as [$eng, $off]) {
+  if (($eng === 'ffmpeg' && (!$hasFf || App\Watermark::font() === '')) || ($eng === 'imagick' && !$hasImagick)) { continue; }
+    $use($off);
+    $wmSet(['media_wm_enabled' => '1', 'media_wm_image' => 'none', 'media_wm_text' => "© Test 'quote': 100%", 'media_wm_position' => 'top-left', 'media_wm_opacity' => '100', 'media_wm_size' => '30', 'media_wm_min_width' => '400']);
+    IE::render($f('photo.png'), $f('plain-t.png'), 'png', [], 80);
+    $r = $conv($f('photo.png'), 'png', ['watermark' => true]);
+    $lay = App\Watermark::layout(1600, 1000);
+    $changed = 0;
+    if ($r['ok']) { for ($x = $lay['tm']; $x < $lay['tm'] + 300; $x += 3) { for ($y = $lay['ty']; $y < $lay['ty'] + $lay['fs']; $y += 3) { if ($diff($rgbAt($r['path'], $x, $y), $rgbAt($f('plain-t.png'), $x, $y)) > 60) { $changed++; } } } }
+    $t("11 text watermark (quotes, colon, percent in the text) drawn by $eng", $r['ok'] && $changed > 20, $changed . ' changed sample points in the text area');
+}
+if (!$hasImagick) { $na('11 watermark with Imagick', 'Imagick is not available here (CI runs it)'); }
+$wmSet($wmSaved + array_fill_keys($wmKeys, ''));
+foreach ($wmSaved as $k => $v) { if ($v === null) { Database::execute('DELETE FROM settings WHERE setting_key = :k', [':k' => $k]); } }
+$savedLogo === null ? Database::execute("DELETE FROM settings WHERE setting_key = 'brand_logo'") : App\Settings::set('brand_logo', $savedLogo);
+App\Settings::flush();
+@unlink(APP_ROOT . '/assets/' . $logoRel);
+$t('11 watermark settings restored', App\Settings::raw('brand_logo') === $savedLogo && !App\MediaSettings::on('media_wm_enabled') === ($wmSaved['media_wm_enabled'] !== '1'));
+
 // ---------------------------------------------------------------- cleanup
 $use([]);
 $ids = array_values(array_unique(array_merge($made, array_map('intval', array_column(Database::select('SELECT id FROM media WHERE id > :m AND original_name LIKE :n', [':m' => $maxId, ':n' => 'image-test %']), 'id')))));

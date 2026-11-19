@@ -12,7 +12,7 @@ $ver = (string) (@max(
     (int) @filemtime(APP_ROOT . '/assets/js/main.js'),
     (int) @filemtime(APP_ROOT . '/assets/js/push.js')
 ) ?: '1');
-$ftSite = (string) setting('site_name', 'Blue Tick News');
+$ftSite = site_name();
 ?>
 </main>
 
@@ -41,10 +41,12 @@ $ftLink    = static function (array $l): string {
         . ($ext ? icon('arrow-up-right-from-square', 'ft-ext') . '<span class="sr-only"> (opens in a new tab)</span>' : '') . '</a>';
 };
 $ftDefault = static fn (string $m): array => array_map(static fn (array $d): array => ['label' => $d[0], 'url' => base_url(ltrim($d[1], '/')), 'new_tab' => false], App\Nav::defaultLinks($m));
-$ftLogo    = trim((string) (App\Settings::raw('brand_logo_light') ?? '')) !== '' && trim((string) (App\Settings::raw('ap_footer_bg') ?? '')) !== ''
-    ? brand_asset('brand_logo_light', 'img/logo-light.webp') : brand_asset('brand_logo', 'img/logo.webp');
+// the light logo only when the footer has its own (dark) background; '' = text wordmark
+$ftLogo    = site_logo(trim((string) (App\Settings::raw('brand_logo_light') ?? '')) !== '' && trim((string) (App\Settings::raw('ap_footer_bg') ?? '')) !== '');
 $ftCopy    = strtr(App\Appearance::get('ap_ft_copyright'), ['{{year}}' => date('Y'), '{{site_name}}' => $ftSite]);
 $ftNews    = App\Appearance::on('ap_ft_newsletter');
+// the contact block appears only when there is something to show (a new site has no contact details yet)
+$ftContact = App\Appearance::on('ap_ft_contact') && (filter_var($fEmail, FILTER_VALIDATE_EMAIL) || ($fPhone !== '' && phone_list($fPhone) !== []) || $fAddr !== '' || trim((string) ($fEd ?? '')) !== '' || trim((string) ($fPrgi ?? '')) !== '');
 $ftNlFlash = $_SESSION['_nl_flash'] ?? null;
 unset($_SESSION['_nl_flash']);
 $ftFollow  = follow_icons('ft-social');
@@ -57,7 +59,7 @@ $ftCols    = App\Appearance::on('ap_ft_show');
     <div class="ft-grid">
       <?php if (App\Appearance::on('ap_ft_brand')): ?>
       <section class="ft-col ft-brand" aria-label="About <?= e($ftSite) ?>">
-        <a class="ft-logo" href="<?= e(base_url()) ?>" aria-label="<?= e($ftSite) ?> home"><img src="<?= e($ftLogo) ?>" width="1200" height="177" loading="lazy" alt="<?= e($ftSite) ?>"></a>
+        <a class="ft-logo" href="<?= e(base_url()) ?>" aria-label="<?= e($ftSite) ?> home"><?php if ($ftLogo !== ''): $ftDims = seo_img_dims((string) preg_replace('/\?.*$/', '', $ftLogo)); ?><img src="<?= e($ftLogo) ?>"<?= $ftDims ? ' width="' . $ftDims[0] . '" height="' . $ftDims[1] . '"' : '' ?> loading="lazy" alt="<?= e($ftSite) ?>"><?php else: ?><span class="wordmark"><?= e($ftSite) ?></span><?php endif; ?></a>
         <?php if ($fAbout !== ''): ?><p class="ft-about"><?= e(page_text($fAbout)) ?></p><?php endif; ?>
         <?php if ($fIdent !== ''): ?><p class="ft-ident"><?= icon('check', 'ft-ic') ?><span><?= e($fIdent) ?></span></p><?php endif; ?>
         <?php if (str_contains($ftFollow, '<a ')): ?>
@@ -85,9 +87,9 @@ $ftCols    = App\Appearance::on('ap_ft_show');
         </ul>
       </nav>
       <?php endif; ?>
-      <?php if (App\Appearance::on('ap_ft_contact') || $ftNews): ?>
-      <section class="ft-col ft-contact-col" aria-labelledby="ftCtH">
-        <?php if (App\Appearance::on('ap_ft_contact')): ?>
+      <?php if ($ftContact || $ftNews): ?>
+      <section class="ft-col ft-contact-col" aria-labelledby="<?= $ftContact ? 'ftCtH' : 'ftNewsH' ?>">
+        <?php if ($ftContact): ?>
         <h2 class="ft-h" id="ftCtH"><?= e(App\Appearance::get('ap_ft_t_contact')) ?></h2>
         <address class="ft-contact">
           <ul class="ft-links">
@@ -137,7 +139,7 @@ $ftCols    = App\Appearance::on('ap_ft_show');
 <div class="drawer-overlay" id="drawerOverlay"></div>
 <aside class="drawer" id="drawer" aria-label="All sections">
   <div class="drawer-head">
-    <img src="<?= e(brand_asset('brand_logo', 'img/logo.webp')) ?>" width="1200" height="177" alt="<?= e($ftSite) ?>">
+    <?= site_logo_html() ?>
     <button type="button" class="icon-btn drawer-close" id="drawerClose" aria-label="Close" title="Close"><?= icon('close') ?></button>
   </div>
   <ul class="drawer-nav">

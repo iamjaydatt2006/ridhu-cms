@@ -33,20 +33,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
-<title>Login | <?= e(setting('site_name', 'Blue Tick News')) ?> Admin</title>
+<title>Sign in | <?= e(site_name()) ?> · <?= e(cms_name()) ?></title>
 <link rel="icon" href="<?= e(brand_asset('brand_favicon', 'img/favicon-192.png')) ?>">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
 <link rel="stylesheet" href="admin.css?v=<?= filemtime(__DIR__ . '/admin.css') ?>">
 <?= brand_theme_css() /* login page follows the same Branding colour theme */ ?>
 </head>
 <body>
 <a class="skip-link" href="#main-content">Skip to sign-in form</a>
 <main class="login-wrap" id="main-content"><div class="login-card">
-  <img class="logo" src="<?= e(brand_asset('brand_logo', 'img/logo.webp')) ?>" width="1200" height="177" alt="<?= e(setting('site_name', 'Blue Tick News')) ?>" title="<?= e(setting('site_name', 'Blue Tick News')) ?>"><br>
-  <span class="badge">ADMIN PANEL</span>
+  <div class="login-brand"><?= site_logo_html('logo') ?></div>
+  <span class="badge"><?= e(cms_name()) ?></span>
   <h1>Welcome back</h1>
-  <div class="sub">Sign in to manage <?= e(setting('site_name', 'Blue Tick News')) ?></div>
+  <div class="sub">Sign in to manage <?= e(site_name()) ?></div>
 
   <?php if ($error !== null): ?>
   <div class="alert alert-danger"><?= e($error) ?></div>

@@ -15,7 +15,7 @@ use App\Seo;
 $x      = static fn (string $s): string => htmlspecialchars($s, ENT_XML1 | ENT_QUOTES, 'UTF-8');
 $site   = $x(Seo::siteName());
 $origin = $x(Seo::origin());
-$logo   = $x(Seo::abs(brand_asset('brand_logo', 'img/logo.webp')));
+$logo   = site_logo() !== '' ? $x(Seo::abs(site_logo())) : '';   // '' = name only
 $view   = $x(Seo::origin() . '/sitemap/');
 
 header('Content-Type: application/xslt+xml; charset=UTF-8');
@@ -132,7 +132,7 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
         <a class="skip" href="#main">Skip to main content</a>
         <header class="hd">
           <div class="wrap">
-            <a class="brand" href="{$origin}/"><img src="<?= $logo ?>" alt="" width="200" height="30"/><b><?= $site ?></b></a>
+            <a class="brand" href="{$origin}/"><?php if ($logo !== ''): ?><img src="<?= $logo ?>" alt="" height="30"/><?php endif; ?><b><?= $site ?></b></a>
           </div>
         </header>
         <main class="wrap" id="main" tabindex="-1">

@@ -82,7 +82,7 @@ Admin → SEO → **Canonical URL settings** (`SeoConfig`): production URL (the 
 | `/feed/category/{slug}.xml`, `/feed/author/{username}.xml`, `/feed/tag/{slug}.xml` | Section feeds; `.atom` and `.json` work too |
 
 - One query (`Feed::items`) for every format, the newest *Stories per feed* (default 30) eligible stories.
-- Item ids / guids are tag URIs from the article id and the brand domain, e.g. `tag:blueticknews.com,2026:article-7`: stable when a headline or URL changes, unique per story. (Earlier feeds used the URL as guid; readers see the items once as new after the switch.)
+- Item ids / guids are tag URIs from the article id and the brand domain, e.g. `tag:example.com,2026:article-7`: stable when a headline or URL changes, unique per story. (Earlier feeds used the URL as guid; readers see the items once as new after the switch.)
 - Dates: `pubDate` / `published` / `date_published` are the original publication time; `updated` / `date_modified` the editorial time.
 - Summary always; full sanitised text (`content:encoded`, Atom `content`, `content_html`) only when *Full story text* is on. Local lead images are RSS enclosures with their real size and type; all lead images are `media:content` / `image`.
 - Optional channel data: copyright (`{{year}}`, `{{site_name}}`), managingEditor and webMaster (`email (Name)`; these become public).

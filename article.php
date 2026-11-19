@@ -310,7 +310,7 @@ require __DIR__ . '/includes/partials/header.php';
 
       <?php if ($sideLatest !== []): ?>
       <div class="dyn-widget">
-        <h2 class="widget-title">Latest News</h2>
+        <h2 class="widget-title"><?= App\SeoConfig::isNews() ? 'Latest News' : 'Latest' ?></h2>
         <ul class="side-latest">
           <?php foreach (array_slice($sideLatest, 0, 5) as $a): ?>
           <li><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a><time datetime="<?= e(date('c', strtotime((string) $a['published_at']))) ?>"><?= e(time_ago($a['published_at'])) ?></time></li>

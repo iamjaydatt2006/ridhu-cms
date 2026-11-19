@@ -117,7 +117,7 @@ require __DIR__ . '/includes/partials/header.php';
       <?php if ($sbEmbed !== ''): ?>
       <div class="dyn-widget">
         <h2 class="widget-title">Live TV</h2>
-        <div class="yt-live"><iframe src="<?= e($sbEmbed) ?>" title="<?= e(setting('site_name', 'Blue Tick News')) ?> Live TV" loading="lazy" frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></div>
+        <div class="yt-live"><iframe src="<?= e($sbEmbed) ?>" title="<?= e(site_name()) ?> Live TV" loading="lazy" frameborder="0" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></div>
       </div>
       <?php endif; ?>
 

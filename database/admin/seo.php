@@ -41,7 +41,7 @@ $isAjax  = ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch';
 /** Settings each form may change: key => [type, default, min, max] */
 $settingForms = [
     'canonical' => ['site_url' => ['url', ''], 'seo_host_pref' => ['enum', 'asis', ['asis', 'www', 'bare']], 'seo_force_https' => ['bool', '1'],
-                    'seo_redirect_host' => ['bool', '0'], 'seo_publisher_name' => ['text', '', 0, 120], 'seo_publisher_logo' => ['image', ''],
+                    'seo_redirect_host' => ['bool', '0'], 'seo_publisher_name' => ['text', '', 0, 120], 'seo_org_type' => ['enum', '', ['', 'Organization', 'NewsMediaOrganization']], 'seo_publisher_logo' => ['image', ''],
                     'site_lang' => ['lang', 'en']],
     'sitemaps' => ['seo_sitemap_per_file' => ['int', '10000', 500, 50000], 'seo_regen_hours' => ['int', '6', 1, 48]],
     'images'   => ['seo_sm_image' => ['bool', '1']],
@@ -306,7 +306,7 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
 <?php if ($flash !== null): ?><div class="alert alert-success" role="status"><?= e((string) $flash) ?></div><?php endif; ?>
 <?php if ($flashErr !== null): ?><div class="alert alert-danger" role="alert"><?= e((string) $flashErr) ?></div><?php endif; ?>
 <?php if (Seo::isLocalHost()): ?>
-<div class="alert" role="note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> You are on a development address (<?= e((string) parse_url($origin, PHP_URL_HOST)) ?>). Sitemaps here use this address and robots.txt blocks everything; on the live domain they use <?= e('https://' . brand('domain', 'your domain')) ?>.</div>
+<div class="alert" role="note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> You are on a development address (<?= e((string) parse_url($origin, PHP_URL_HOST)) ?>). Sitemaps here use this address and robots.txt blocks everything; on the live domain they use <?= e('https://' . (site_domain() ?: 'your domain')) ?>.</div>
 <?php endif; ?>
 
 <nav class="ap-tabs" aria-label="SEO sections">
@@ -592,7 +592,7 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
     <h2 class="panel-title"><i class="fa-solid fa-sliders" aria-hidden="true"></i>Production SEO configuration</h2>
     <form method="post" class="form-stack" novalidate>
       <?= csrf_field() ?><input type="hidden" name="action" value="settings"><input type="hidden" name="form" value="canonical">
-      <div class="field"><label for="cUrl">Production website URL</label><input id="cUrl" type="url" name="site_url" value="<?= e($siteUrl) ?>" placeholder="https://<?= e(brand('domain', 'example.com')) ?>" maxlength="200">
+      <div class="field"><label for="cUrl">Production website URL</label><input id="cUrl" type="url" name="site_url" value="<?= e($siteUrl) ?>" placeholder="https://<?= e((site_domain() ?: 'example.com')) ?>" maxlength="200">
         <p class="hint">Used by every page, sitemap, feed and robots.txt. Blank = the URL in config/config.php (<?= e(rtrim((string) config('app.base_url', ''), '/') ?: 'not set') ?>).</p></div>
       <div class="field"><label for="cHost">Preferred hostname</label>
         <select id="cHost" name="seo_host_pref"><option value="asis"<?= $pref === 'asis' ? ' selected' : '' ?>>As entered above</option><option value="www"<?= $pref === 'www' ? ' selected' : '' ?>>With www (www.example.com)</option><option value="bare"<?= $pref === 'bare' ? ' selected' : '' ?>>Without www (example.com)</option></select></div>
@@ -601,6 +601,7 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
       <p class="hint">The redirect never applies to /admin/, /api/ or development hosts, and can only be switched on while you are on the production address. If the server sits behind a proxy, it must send <code>X-Forwarded-Proto</code>.</p>
       <div class="row">
         <div class="field"><label for="cPub">Publisher name</label><input id="cPub" name="seo_publisher_name" maxlength="120" value="<?= e(App\SeoConfig::get('seo_publisher_name')) ?>" placeholder="<?= e(Seo::siteName()) ?>"></div>
+        <div class="field"><label for="cOrg">Publisher type</label><select id="cOrg" name="seo_org_type"><?php foreach (['' => 'Site default (' . App\SeoConfig::orgType() . ')', 'Organization' => 'Organization (business, blog, institution)', 'NewsMediaOrganization' => 'News publisher (NewsMediaOrganization)'] as $ov => $ol): ?><option value="<?= e($ov) ?>"<?= App\SeoConfig::get('seo_org_type') === $ov ? ' selected' : '' ?>><?= e($ol) ?></option><?php endforeach; ?></select></div>
         <div class="field"><label for="cLang">Default language</label><input id="cLang" name="site_lang" maxlength="3" value="<?= e(Seo::lang()) ?>" placeholder="en" pattern="[a-z]{2,3}"></div>
       </div>
       <div class="field"><label for="cLogo">Publisher logo <small>(structured data; at least 112 px, ideally 600×60)</small></label>

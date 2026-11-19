@@ -1,5 +1,5 @@
 # ============================================================================
-#  Blue Tick News — Apache config: clean URLs, security headers, hardening.
+#  Ridhu CMS — Apache config: clean URLs, security headers, hardening.
 # ============================================================================
 
 # ---- Default document: PHP first ----
@@ -53,7 +53,7 @@ ErrorDocument 504 /errors/504.html
 <IfModule mod_rewrite.c>
   RewriteEngine On
 
-  # --- One canonical address: https://blueticknews.com (no www, no plain http) ---
+  # --- One canonical address for whatever domain the site runs on: https, no www ---
   # Skipped on localhost so local testing keeps working.
   RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
   RewriteRule ^ https://%1%{REQUEST_URI} [R=301,L,NE]

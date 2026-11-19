@@ -79,7 +79,7 @@ $meta = App\Seo::forHome();
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
-<h1 class="sr-only"><?= e(setting('site_name', 'Blue Tick News')) ?> — Latest News on India, World, Business, Sports & Entertainment</h1>
+<h1 class="sr-only"><?= e(site_name()) ?><?= trim((string) setting('site_tagline', '')) !== '' ? ' — ' . e((string) setting('site_tagline', '')) : '' ?></h1>
 
 <!-- TOP BAND: left headlines · lead story + rows · ad + "Just In" -->
 <?php if (App\Appearance::on('ap_home_top')): ?>

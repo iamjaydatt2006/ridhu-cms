@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BLUE TICK NEWS — public site design system (assets/css/site.css)
+   RIDHU CMS — public site design system (assets/css/site.css)
 
    Plain minimalism, editorial layout. White surfaces, ink type, hairline
    rules, whitespace. No shadows, gradients, blur or decorative radii.
@@ -444,7 +444,12 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 .ap-preview-bar a { color: #fff; text-decoration: underline; }
 .tp-brand { grid-column: 2; justify-self: center; display: block; }
 .tp-brand .brand-word { width: auto; height: 46px; }
-.brand-fallback { font-size: var(--fs-h1); font-weight: var(--fw-bold); letter-spacing: var(--ls-tight); color: var(--ink); }
+.brand-fallback { font-size: var(--fs-h1); font-weight: var(--fw-bold); letter-spacing: var(--ls-tight); line-height: 1.1; color: var(--ink); }
+/* text wordmark: the site name, used wherever no logo image is configured */
+.wordmark { display: inline-block; font-weight: var(--fw-bold); letter-spacing: var(--ls-tight); line-height: 1.1; color: inherit; overflow-wrap: anywhere; }
+.tp-nav-logo .wordmark { font-size: var(--fs-md); }
+.ft-logo .wordmark { font-size: var(--fs-h3); color: var(--ft-strong, #fff); }
+.drawer-head .wordmark { font-size: var(--fs-lg); }
 .tp-ham, .mh-search { visibility: hidden; }        /* desktop uses the nav-bar icons */
 .mh-search { justify-self: end; }
 

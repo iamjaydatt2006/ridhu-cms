@@ -2,9 +2,11 @@
 
 Ridhu CMS is a news and content management system written in plain PHP 8 and MySQL, with no framework and no build step. It runs a full editorial website (home page, sections, articles, web stories, search, feeds) and a newsroom admin panel with roles, a review workflow, media library, ads, comments, contact messages and browser push notifications. A JSON API serves the same content to mobile apps.
 
-The repository ships configured for **Blue Tick News** ([blueticknews.com](https://blueticknews.com)). The site name, logo, colours and contact details all come from one file, [`config/brand.php`](config/brand.php), and can be overridden in *Admin → Site Settings*, so the same code can run any publication.
+Ridhu CMS carries no website brand of its own. A fresh install is a neutral, empty site: its name, logo, colours, contact details and social links are set in *Admin → Settings* (defaults in [`config/brand.php`](config/brand.php)), and the CMS's own product name is separate (`config('cms.name')`). An optional demo site, the sample news portal "Blue Tick News", can be installed for evaluation; it lives entirely in `database/demo/` and `assets/demo/`. See [docs/BRANDING.md](docs/BRANDING.md).
 
-![Home page](docs/screenshots/home.jpg)
+![Home page of the demo site](docs/screenshots/home.jpg)
+
+*Screenshot: the optional demo content.*
 
 ## Contents
 
@@ -94,12 +96,12 @@ There is no Composer or npm dependency to install.
 │   ├── helpers.php                            Escaping, URLs, SEO, icons, pager, ads, share buttons
 │   └── partials/                              Header, footer, cards, comments, home sections
 ├── database/
-│   ├── schema.sql                             Minimal schema + demo users
-│   ├── install.sql                            Full schema + sample content (used by install.php)
-│   ├── seed/                                  Extra sample content (JSON)
+│   ├── install.sql                            Schema + neutral starter data (used by install.php)
+│   ├── demo/                                  Optional demo site: demo.sql, identity.php
+│   ├── seed/                                  Demo stories and pages (JSON), loaded only for demo installs
 │   └── admin/                                 Admin panel source; deploy it to /admin/
 ├── config/
-│   ├── brand.php                              Publication identity (name, logo, colours, contact)
+│   ├── brand.php                              Neutral default website identity (Admin → Settings overrides it)
 │   └── config.sample.php                      Template for config/config.php (not committed)
 ├── assets/
 │   ├── css/site.css                           Public design system
@@ -162,11 +164,12 @@ Ridhu CMS does not read environment variables or a `.env` file. Server-specific 
 | `app.debug` | `true` only for local development. It is ignored on non-local hosts anyway |
 | `app.base_url` | Absolute site URL without a trailing slash; `''` auto-detects |
 | `app.timezone` | PHP and MySQL session time zone, e.g. `Asia/Kolkata` |
-| `app.locale` | Open Graph locale, e.g. `en_IN` |
+| `app.locale` | Open Graph locale, e.g. `en` |
+| `cms.name` | Product name shown in the admin, on the login page and in the installer (default `Ridhu CMS`) |
 
 For local testing you can add `config/config.local.php` (also git-ignored). If it exists, it is loaded instead of `config.php`.
 
-**Publication identity** (name, domain, tagline, editor, contact details, brand colours, logos, social links) is set in [`config/brand.php`](config/brand.php). Any value can be overridden for a running site in *Admin → Site Settings*. Logos and favicons are in `assets/img/` or can be uploaded in Settings. `robots.txt` is served by `robots.php` (edit it in *Admin → SEO → Robots.txt*); its sitemap URLs follow the configured domain. Only `.htaccess` (canonical host redirect) needs a hand edit when the domain changes.
+**Website identity** (name, domain, tagline, editor, contact details, brand colours, logos, social links, publisher type) is set in *Admin → Settings* and *Admin → SEO*. [`config/brand.php`](config/brand.php) only holds the neutral defaults for a new site; with no logo, the site name is shown as a text wordmark. Details: [docs/BRANDING.md](docs/BRANDING.md).
 
 **Runtime settings** stored in the database and edited in the admin include analytics IDs, site verification codes, the YouTube API key and channel, push mode, trending tags and the IndexNow key. VAPID keys for web push are generated automatically on first use.
 
@@ -185,7 +188,9 @@ Checks that CI runs and you can run locally:
 ```bash
 git ls-files -z '*.php' | xargs -0 -n1 php -l > /dev/null && echo "PHP OK"
 git ls-files '*.js' ':!assets/vendor/**' | xargs -n1 node --check && echo "JS OK"
-php tools/seo-validate.php http://127.0.0.1:8099 --host=blueticknews.com   # SEO output (see docs/SEO.md)
+php tools/seo-validate.php http://127.0.0.1:8099 --host=example.com   # SEO output (see docs/SEO.md)
+php tools/brand-check.php http://127.0.0.1:8099 USER PASS   # a clean install shows no demo branding
+php tools/image-test.php                                       # image engines, fallbacks, watermark
 php tools/sanitizer-test.php                                                 # XSS payloads + allowed HTML
 php tools/sitemap-validate.php                                               # sitemaps (XSD) and feeds
 ```

@@ -27,10 +27,68 @@ function config(string $key, mixed $default = null): mixed
     return $cfg;
 }
 
-/** A value from config/brand.php - the one place that defines the portal's identity. */
+/** A default website-identity value (config/brand.php, plus the demo identity on demo installs); see App\Settings::brandAll(). */
 function brand(string $key, string $default = ''): string
 {
     return App\Settings::brand($key, $default);
+}
+
+/** The managed website's name (Admin → Settings), never the CMS product name. */
+function site_name(): string
+{
+    return (string) (setting('site_name', '') ?: brand('site_name', 'My Website'));
+}
+
+/** The CMS product name shown in the admin, on the login page and in the installer (config cms.name, white-label). */
+function cms_name(): string
+{
+    return (string) (config('cms.name', '') ?: 'Ridhu CMS');
+}
+
+/** The website's own host name without www: the configured domain, else the host of app.base_url. */
+function site_domain(): string
+{
+    $d = strtolower(trim(brand('domain', '')));
+    if ($d === '') {
+        $d = strtolower((string) parse_url((string) config('app.base_url', ''), PHP_URL_HOST));
+    }
+    return (string) preg_replace('/^www\./', '', $d);
+}
+
+/**
+ * URL of the site logo ('' when none is configured, so callers show the site name as a text wordmark).
+ * $light: the version for dark backgrounds (footer), falling back to the normal logo.
+ */
+function site_logo(bool $light = false): string
+{
+    foreach ($light ? [['brand_logo_light', 'logo_light'], ['brand_logo', 'logo']] : [['brand_logo', 'logo']] as [$setting, $key]) {
+        if (trim((string) (App\Settings::raw($setting) ?? '')) !== '') {
+            return brand_asset($setting, '');
+        }
+        $file = brand($key);
+        if ($file !== '' && is_file(APP_ROOT . '/assets/' . ltrim($file, '/'))) {
+            return brand_asset($setting, $file);
+        }
+    }
+    return '';
+}
+
+/**
+ * The logo as an <img> (with its real size), or the site name as a text wordmark when there is no logo.
+ * @param array<string,string> $attrs extra attributes for the <img>
+ */
+function site_logo_html(string $class = '', bool $light = false, array $attrs = []): string
+{
+    $url = site_logo($light);
+    $name = site_name();
+    if ($url === '') {
+        return '<span class="wordmark' . ($class !== '' ? ' ' . e($class) : '') . '">' . e($name) . '</span>';
+    }
+    $dims = seo_img_dims((string) preg_replace('/\?.*$/', '', $url));
+    $html = '<img' . ($class !== '' ? ' class="' . e($class) . '"' : '') . ' src="' . e($url) . '"'
+        . ($dims ? ' width="' . $dims[0] . '" height="' . $dims[1] . '"' : '') . ' alt="' . e($name) . '"';
+    foreach ($attrs as $k => $v) { $html .= ' ' . e($k) . '="' . e($v) . '"'; }
+    return $html . '>';
 }
 
 /** "98XXXXXXXX, 97XXXXXXXX" → [['98XXXXXXXX', '+9198XXXXXXXX'], …]: label + tel: number (10-digit numbers get +91). */
@@ -80,10 +138,12 @@ function base_url(string $path = ''): string
         $host   = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
         // Only trust the Host header if it's a known host — a forged Host must not poison
         // generated links / canonicals (Host-header injection).
-        $allowed = array_map('strtolower', (array) config('app.allowed_hosts', ['localhost', '127.0.0.1', brand('domain', 'blueticknews.com'), 'www.' . brand('domain', 'blueticknews.com')]));
+        $domain  = site_domain();   // the site's own domain (Settings / brand.php, else app.base_url); '' = not known
+        $allowed = array_map('strtolower', (array) config('app.allowed_hosts', array_filter(['localhost', '127.0.0.1', $domain, $domain !== '' ? 'www.' . $domain : ''])));
         $bare    = strtolower(explode(':', $host)[0]);
-        if (!in_array($bare, $allowed, true) && !str_starts_with($bare, '192.168.')) {
-            $host = (string) config('app.canonical_host', brand('domain', 'blueticknews.com'));
+        $canon   = (string) config('app.canonical_host', $domain);
+        if ($canon !== '' && !in_array($bare, $allowed, true) && !str_starts_with($bare, '192.168.')) {
+            $host = $canon;   // an unknown Host header never ends up in generated links
         }
         $base = $scheme . '://' . $host;
     }
@@ -107,8 +167,9 @@ function brand_asset(string $settingKey, string $fallbackAsset): string
     if ($v === '') {
         // Bundled default - the path comes from config/brand.php when it defines one.
         static $map = [
-            'img/logo.webp' => 'logo', 'img/logo.png' => 'logo_png', 'img/logo-light.webp' => 'logo_light',
-            'img/favicon-192.png' => 'favicon', 'img/apple-touch-icon.png' => 'apple_touch', 'img/og-cover.jpg' => 'og_image',
+            'img/logo.webp' => 'logo', 'img/logo.png' => 'logo_png', 'img/logo-light.webp' => 'logo_light', 'img/logo-light.png' => 'logo_light',
+            'img/favicon-192.png' => 'favicon', 'img/favicon-32.png' => 'favicon_32', 'img/favicon-512.png' => 'favicon_512',
+            'img/apple-touch-icon.png' => 'apple_touch', 'img/og-cover.jpg' => 'og_image',
         ];
         $b = isset($map[$fallbackAsset]) ? brand($map[$fallbackAsset]) : '';
         $path = $b !== '' ? $b : $fallbackAsset;
@@ -743,7 +804,7 @@ function auto_dateline(string $title, string $content = ''): string
             return $best === 'दिल्ली' ? 'नई दिल्ली' : $best;
         }
     }
-    return (string) setting('site_name', 'Blue Tick News');
+    return site_name();
 }
 
 function slugify(string $text): string
@@ -873,7 +934,7 @@ function page_body(?string $html): string
         return $html;
     }
     $map = [
-        '{{site_name}}'             => e((string) setting('site_name', (string) config('app.name', ''))),
+        '{{site_name}}'             => e(site_name()),
         '{{site_url}}'              => e(base_url()),
         '{{year}}'                  => date('Y'),
         '{{contact_email}}'         => e((string) setting('contact_email', '')),
@@ -903,7 +964,7 @@ function page_text(?string $s): string
         return $s;
     }
     $map = [
-        '{{site_name}}'             => (string) setting('site_name', (string) config('app.name', '')),
+        '{{site_name}}'             => site_name(),
         '{{site_url}}'              => base_url(),
         '{{year}}'                  => date('Y'),
         '{{contact_email}}'         => (string) setting('contact_email', ''),
@@ -1025,7 +1086,7 @@ function article_image(array $a, string $size = '600/400'): string
 /** Inline SVG placeholder (renders without any network request). */
 function placeholder_img(?string $label = null): string
 {
-    $label = $label ?? (string) setting('site_name', 'Blue Tick News');
+    $label = $label ?? site_name();
     $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="660" height="420" viewBox="0 0 660 420">'
          . '<rect width="660" height="420" fill="#16181d"/><rect width="660" height="6" fill="#e5050a"/>'
          . '<text x="330" y="216" font-family="Arial,Helvetica,sans-serif" font-size="30" font-weight="bold" fill="#ffffff" text-anchor="middle">' . e($label) . '</text></svg>';
@@ -1066,7 +1127,7 @@ function follow_icons(string $cls = ''): string
         ['fl-tg', setting('social_telegram', ''),  'Telegram',  'telegram'],
         ['fl-in', setting('social_linkedin', ''),  'LinkedIn',  'linkedin'],
     ];
-    $site = (string) setting('site_name', 'Blue Tick News');
+    $site = site_name();
     $out = '<span class="dyn-follow' . ($cls !== '' ? ' ' . $cls : '') . '">';
     foreach ($links as [$c, $url, $label, $ic]) {
         $url = safe_http_url((string) $url);

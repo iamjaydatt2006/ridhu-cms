@@ -10,9 +10,22 @@ namespace App;
  */
 final class Upgrade
 {
+    /**
+     * Steps that rebrand or fill the database with the bundled demo site (Blue Tick News and the earlier demo
+     * brands: seeded stories, house ads, menus, colours, categories) run only on demo / pre-existing installs.
+     * A clean install (install_profile = clean, set by install.sql) gets the schema steps and nothing else.
+     */
+    private static function demoSite(): bool
+    {
+        return Settings::raw('install_profile') !== 'clean';
+    }
+
     public static function run(): void
     {
         try {
+            if (!is_file(APP_ROOT . '/errors/500.html')) {
+                ErrorPages::writeStatic();   // generated from this site's identity (not shipped in the repository)
+            }
             if (Settings::get('analyzer_v1') === null) {
                 // SEO Analyzer reports: scores and findings only (no copy of the page)
                 Database::execute("CREATE TABLE IF NOT EXISTS seo_reports (
@@ -248,11 +261,11 @@ final class Upgrade
                 self::seoEngineV1();
                 Settings::set('seo_engine_v1', date('c'));
             }
-            if (Settings::get('upgrade_brand_contact_v1') === null) {
+            if (self::demoSite() && Settings::get('upgrade_brand_contact_v1') === null) {
                 self::applyContactDetails();
                 Settings::set('upgrade_brand_contact_v1', date('c'));
             }
-            if (Settings::get('upgrade_live_tv_v3') === null) {
+            if (self::demoSite() && Settings::get('upgrade_live_tv_v3') === null) {
                 // Live TV = our own channel. A manual live/video ID would override it, so clear the
                 // leftover third-party video (News18); set a new one in Admin → Live TV when going live.
                 Settings::set('youtube_channel_id', 'https://www.youtube.com/@mahekasansar');
@@ -262,7 +275,7 @@ final class Upgrade
                 }
                 Settings::set('upgrade_live_tv_v3', date('c'));
             }
-            if (Settings::get('logo_theme_2026_09') === null) {
+            if (self::demoSite() && Settings::get('logo_theme_2026_09') === null) {
                 // Black + red palette of the logo; category badges follow the brand colour.
                 Settings::setMany(['brand_color' => '#e00000', 'button_color' => '#e00000', 'icon_color' => '#e4121b']);
                 Database::execute("UPDATE categories SET color = '#e00000'");
@@ -277,23 +290,23 @@ final class Upgrade
                 }
                 Settings::set('logo_theme_2026_09', date('c'));
             }
-            if (Settings::get('hindi_content_2026_09') === null && is_file(APP_ROOT . '/database/seed/hindi-content-2026-09.json')) {
+            if (self::demoSite() && Settings::get('hindi_content_2026_09') === null && is_file(APP_ROOT . '/database/seed/hindi-content-2026-09.json')) {
                 self::applyHindiContent(APP_ROOT . '/database/seed/hindi-content-2026-09.json');
                 Settings::set('hindi_content_2026_09', date('c'));
             }
-            if (Settings::get('house_ads_2026_09') === null && is_file(APP_ROOT . '/assets/uploads/ads/mahekasansar-ad-box-v3.jpg')) {
+            if (self::demoSite() && Settings::get('house_ads_2026_09') === null && is_file(APP_ROOT . '/assets/uploads/ads/mahekasansar-ad-box-v3.jpg')) {
                 self::houseAds();
                 Settings::set('house_ads_2026_09', date('c'));
             }
-            if (Settings::get('seed_news_2026_09') === null && is_file(APP_ROOT . '/database/seed/news-2026-09.json')) {
+            if (self::demoSite() && Settings::get('seed_news_2026_09') === null && is_file(APP_ROOT . '/database/seed/news-2026-09.json')) {
                 self::seedArticles(APP_ROOT . '/database/seed/news-2026-09.json');
                 Settings::set('seed_news_2026_09', date('c'));
             }
-            if (Settings::get('seed_webstories_2026_09') === null && is_file(APP_ROOT . '/database/seed/webstories-2026-09.json')) {
+            if (self::demoSite() && Settings::get('seed_webstories_2026_09') === null && is_file(APP_ROOT . '/database/seed/webstories-2026-09.json')) {
                 self::replaceWebStories(APP_ROOT . '/database/seed/webstories-2026-09.json');
                 Settings::set('seed_webstories_2026_09', date('c'));
             }
-            if (Settings::get('house_ads_v3_2026_10') === null) {
+            if (self::demoSite() && Settings::get('house_ads_v3_2026_10') === null) {
                 // New Maheka Sansar "advertise with us" banners (the old ones showed the previous brand and number).
                 foreach (['wide-1', 'wide-2', 'box'] as $n) {
                     Database::execute(
@@ -307,7 +320,7 @@ final class Upgrade
                 }
                 Settings::set('house_ads_v3_2026_10', date('c'));
             }
-            if (Settings::get('ads_variety_2026_10') === null) {
+            if (self::demoSite() && Settings::get('ads_variety_2026_10') === null) {
                 // Give every slot its own banner pair, so ads stacked on a page never look the same.
                 $ad = static fn (string $n): string => '/assets/uploads/ads/mahekasansar-ad-' . $n . '.jpg';
                 foreach ([
@@ -330,7 +343,7 @@ final class Upgrade
                 }
                 Settings::set('ads_variety_2026_10', date('c'));
             }
-            if (Settings::get('hindi_menu_2026_10') === null) {
+            if (self::demoSite() && Settings::get('hindi_menu_2026_10') === null) {
                 // Menu in Hindi: rename the bundled categories (only ones still carrying their English name).
                 foreach ([
                     'India' => 'देश',
@@ -359,7 +372,7 @@ final class Upgrade
                 }
                 Settings::set('hindi_menu_2026_10', date('c'));
             }
-            if (Settings::get('theme_black_red_2026_10') === null) {
+            if (self::demoSite() && Settings::get('theme_black_red_2026_10') === null) {
                 // Theme: navy → black, gold → red (only colours still on the old navy/gold defaults).
                 $navy = ['', '#0c1f4a'];
                 foreach (['brand_color' => '#e00000', 'button_color' => '#e00000'] as $k => $v) {
@@ -376,7 +389,7 @@ final class Upgrade
                 }
                 Settings::set('theme_black_red_2026_10', date('c'));
             }
-            if (Settings::get('pages_v2_2026_10') === null && is_file(APP_ROOT . '/database/seed/pages-2026-10.json')) {
+            if (self::demoSite() && Settings::get('pages_v2_2026_10') === null && is_file(APP_ROOT . '/database/seed/pages-2026-10.json')) {
                 // Fuller About / Contact / Advertise / policy pages — only where the text is still the original.
                 $pages = json_decode((string) file_get_contents(APP_ROOT . '/database/seed/pages-2026-10.json'), true) ?: [];
                 foreach ($pages as $slug => $p) {
@@ -391,7 +404,7 @@ final class Upgrade
                 }
                 Settings::set('pages_v2_2026_10', date('c'));
             }
-            if (Settings::get('seed_news_2026_10') === null && is_file(APP_ROOT . '/database/seed/news-2026-10.json')) {
+            if (self::demoSite() && Settings::get('seed_news_2026_10') === null && is_file(APP_ROOT . '/database/seed/news-2026-10.json')) {
                 // Latest stories (5 per category) researched from reputable sources, with WebP card images.
                 self::seedArticles(APP_ROOT . '/database/seed/news-2026-10.json');
                 Settings::set('seed_news_2026_10', date('c'));
@@ -400,16 +413,16 @@ final class Upgrade
                 Tags::syncAll();   // build the tag list from the Tags field of existing stories
                 Settings::set('tags_sync_2026_10', date('c'));
             }
-            if (Settings::get('brand_logo_2026_10') === null) {
+            if (self::demoSite() && Settings::get('brand_logo_2026_10') === null) {
                 // Uploaded logo/favicon were the old brand — fall back to the bundled Maheka Sansar files.
                 Settings::setMany(['brand_logo' => '', 'brand_logo_light' => '', 'brand_favicon' => '']);
                 Settings::set('brand_logo_2026_10', date('c'));
             }
-            if (Settings::get('rebrand_mahekasansar_2026_10') === null) {
+            if (self::demoSite() && Settings::get('rebrand_mahekasansar_2026_10') === null) {
                 self::rebrandMahekaSansar();
                 Settings::set('rebrand_mahekasansar_2026_10', date('c'));
             }
-            if (Settings::get('contact_mahekasansar_2026_10') === null) {
+            if (self::demoSite() && Settings::get('contact_mahekasansar_2026_10') === null) {
                 // Jodhpur office, new phone and chief editor (config/brand.php) over the old saved values.
                 self::applyContactDetails();
                 foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
@@ -417,7 +430,7 @@ final class Upgrade
                 }
                 Settings::set('contact_mahekasansar_2026_10', date('c'));
             }
-            if (Settings::get('prgi_clear_2026_10') === null) {
+            if (self::demoSite() && Settings::get('prgi_clear_2026_10') === null) {
                 // The saved PRGI number belonged to the old brand — hide it until Maheka Sansar's is added.
                 if (trim((string) Settings::raw('prgi_reg_no')) === 'DLHIN/26/A7850') {
                     Settings::set('prgi_reg_no', '');
@@ -427,14 +440,14 @@ final class Upgrade
                 }
                 Settings::set('prgi_clear_2026_10', date('c'));
             }
-            if (Settings::get('categories_v2_2026_10') === null) {
+            if (self::demoSite() && Settings::get('categories_v2_2026_10') === null) {
                 self::applyCategoryList();
                 foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
                     @unlink($f);
                 }
                 Settings::set('categories_v2_2026_10', date('c'));
             }
-            if (Settings::get('categories_v3_2026_10') === null) {
+            if (self::demoSite() && Settings::get('categories_v3_2026_10') === null) {
                 // राजस्थान, उत्तर प्रदेश, गुजरात, दिल्ली, महाराष्ट्र, उत्तराखंड move out of राज्य into the menu bar
                 self::applyCategoryList();
                 foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
@@ -442,7 +455,7 @@ final class Upgrade
                 }
                 Settings::set('categories_v3_2026_10', date('c'));
             }
-            if (Settings::get('theme_logo_colors_2026_10') === null) {
+            if (self::demoSite() && Settings::get('theme_logo_colors_2026_10') === null) {
                 // Only the logo's colours: globe blue for brand/buttons, ring green for icons.
                 // Values an admin picked by hand (anything but the old defaults) are kept.
                 $old = static fn (string $k, array $defaults): bool =>
@@ -461,7 +474,7 @@ final class Upgrade
                 }
                 Settings::set('theme_logo_colors_2026_10', date('c'));
             }
-            if (Settings::get('house_ads_v4_2026_10') === null) {
+            if (self::demoSite() && Settings::get('house_ads_v4_2026_10') === null) {
                 // House banners redrawn in the logo colours (blue / green / black) with the new masthead.
                 foreach ([
                     'wide-1-v3' => 'wide-1-v4', 'wide-2-v3' => 'wide-2-v4', 'wide-3' => 'wide-3-v4',
@@ -477,17 +490,17 @@ final class Upgrade
                 }
                 Settings::set('house_ads_v4_2026_10', date('c'));
             }
-            if (Settings::get('seed_news_2026_10_19') === null && is_file(APP_ROOT . '/database/seed/news-2026-10-19.json')) {
+            if (self::demoSite() && Settings::get('seed_news_2026_10_19') === null && is_file(APP_ROOT . '/database/seed/news-2026-10-19.json')) {
                 // 5 latest stories per category, written in Hindi from the day's RSS, each with its photo.
                 self::seedArticles(APP_ROOT . '/database/seed/news-2026-10-19.json');
                 Settings::set('seed_news_2026_10_19', date('c'));
             }
-            if (Settings::get('seed_webstories_2026_10_19') === null && is_file(APP_ROOT . '/database/seed/webstories-2026-10-19.json')) {
+            if (self::demoSite() && Settings::get('seed_webstories_2026_10_19') === null && is_file(APP_ROOT . '/database/seed/webstories-2026-10-19.json')) {
                 // 10 web stories built from the same day's news; each slide links to the full story.
                 self::replaceWebStories(APP_ROOT . '/database/seed/webstories-2026-10-19.json');
                 Settings::set('seed_webstories_2026_10_19', date('c'));
             }
-            if (Settings::get('og_image_fix_2026_10') === null) {
+            if (self::demoSite() && Settings::get('og_image_fix_2026_10') === null) {
                 // A share image pinned to the old domain's og-cover breaks link previews — fall back to the bundled one.
                 if (preg_match('#^https?://(www\.)?(mahekasansar\.com|newsspeaks\.in)/assets/img/og-cover\.jpg$#i', (string) Settings::raw('og_default_image'))) {
                     Settings::set('og_default_image', '');
@@ -504,7 +517,7 @@ final class Upgrade
                 }
             }
             // Keep this step last: it also cleans up anything the older steps above seeded.
-            if (Settings::get('rebrand_gaurkiaavaj_2026_10') === null) {
+            if (self::demoSite() && Settings::get('rebrand_gaurkiaavaj_2026_10') === null) {
                 self::replaceBrandText([
                     'mahekasansar.com' => 'bharatvistaar.com',
                     'Maheka Sansar'    => 'Bharat Vistaar',
@@ -513,20 +526,20 @@ final class Upgrade
                 ]);
                 Settings::set('rebrand_gaurkiaavaj_2026_10', date('c'));
             }
-            if (Settings::get('contact_gaurkiaavaj_2026_10') === null) {
+            if (self::demoSite() && Settings::get('contact_gaurkiaavaj_2026_10') === null) {
                 self::applyBrandContact();
                 Settings::set('contact_gaurkiaavaj_2026_10', date('c'));
             }
-            if (Settings::get('categories_gaurkiaavaj_2026_10') === null) {
+            if (self::demoSite() && Settings::get('categories_gaurkiaavaj_2026_10') === null) {
                 self::applyBrandCategories();
                 Settings::set('categories_gaurkiaavaj_2026_10', date('c'));
             }
-            if (Settings::get('ad_links_relative_2026_10') === null) {
+            if (self::demoSite() && Settings::get('ad_links_relative_2026_10') === null) {
                 // House-ad banners link to this site's own advertise page, so they work on any host (local, staging, live).
                 Database::execute("UPDATE advertisements SET target_url = '/advertise.php' WHERE target_url LIKE '%/advertise.php'");
                 Settings::set('ad_links_relative_2026_10', date('c'));
             }
-            if (Settings::get('theme_logo_exact_2026_10') === null) {
+            if (self::demoSite() && Settings::get('theme_logo_exact_2026_10') === null) {
                 // The logo's own red and blue (config/brand.php): red menu bar and icons, blue links and buttons.
                 // A colour an admin picked by hand (anything but the previous defaults) is kept.
                 $blues = ['', '#0b4fb3', '#e00000'];
@@ -544,7 +557,7 @@ final class Upgrade
                 }
                 Settings::set('theme_logo_exact_2026_10', date('c'));
             }
-            if (Settings::get('assets_gaurkiaavaj_2026_10') === null) {
+            if (self::demoSite() && Settings::get('assets_gaurkiaavaj_2026_10') === null) {
                 // House-ad files carry the new name; the previous brand's YouTube channel is cleared until Bharat Vistaar's is added.
                 Database::execute("UPDATE advertisements SET image = REPLACE(image, 'mahekasansar-ad-', 'gaurkiaavaj-ad-')");
                 foreach (['youtube_channel_id', 'youtube_live_id', 'social_youtube'] as $k) {
@@ -562,7 +575,7 @@ final class Upgrade
             // The step names above are history keys (they make each step run once on a database that
             // already ran it) — leave them. This one turns a database that still carries the previous
             // brand into Bharat Vistaar (superseded by rebrand_blueticknews_2026_11 below).
-            if (Settings::get('rebrand_bharatvistaar_2026_10') === null) {
+            if (self::demoSite() && Settings::get('rebrand_bharatvistaar_2026_10') === null) {
                 self::applyBharatVistaarBrand();
                 Settings::set('rebrand_bharatvistaar_2026_10', date('c'));
             }
@@ -592,11 +605,11 @@ final class Upgrade
                 Settings::set('avatars_2026_10', date('c'));
             }
             // Bharat Vistaar → Blue Tick News. Keep this step last: it also cleans up anything the older steps above seeded.
-            if (Settings::get('rebrand_blueticknews_2026_11') === null) {
+            if (self::demoSite() && Settings::get('rebrand_blueticknews_2026_11') === null) {
                 self::applyBlueTickNewsBrand();
                 Settings::set('rebrand_blueticknews_2026_11', date('c'));
             }
-            if (Settings::get('contact_blueticknews_2026_11') === null) {
+            if (self::demoSite() && Settings::get('contact_blueticknews_2026_11') === null) {
                 // The inbox name now matches the new brand too (config/brand.php).
                 self::replaceBrandText(['bharatvistaarnews@gmail.com' => 'blueticknews@gmail.com']);
                 Settings::setMany([
@@ -607,12 +620,12 @@ final class Upgrade
                 ]);
                 Settings::set('contact_blueticknews_2026_11', date('c'));
             }
-            if (Settings::get('seed_news_2026_11') === null && is_file(APP_ROOT . '/database/seed/news-blueticknews-2026-11.json')) {
+            if (self::demoSite() && Settings::get('seed_news_2026_11') === null && is_file(APP_ROOT . '/database/seed/news-blueticknews-2026-11.json')) {
                 // 5 stories per category (research + original write-up), each with a free-licence photo.
                 self::seedArticles(APP_ROOT . '/database/seed/news-blueticknews-2026-11.json');
                 Settings::set('seed_news_2026_11', date('c'));
             }
-            if (Settings::get('local_agra_2026_11') === null) {
+            if (self::demoSite() && Settings::get('local_agra_2026_11') === null) {
                 // Blue Tick News is Agra's own portal: a city category up front (same slot the previous
                 // brand's home town used), plus tagline / meta description / address that say so.
                 if (Database::selectOne("SELECT id FROM categories WHERE slug = 'agra'") === null) {

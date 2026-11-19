@@ -1,8 +1,8 @@
-# Blue Tick News — App REST API (v1)
+# Ridhu CMS — App REST API (v1)
 
 JSON API for the Android / iOS app. Same data as the website, read live from the database.
 
-- **Base URL:** `https://blueticknews.com/api/v1/`
+- **Base URL:** `https://example.com/api/v1/`
 - **List of endpoints:** `GET /api/v1/` (always up to date)
 - **Format:** every response is
   - success: `{"ok": true, "data": …, "meta": {…}}`
@@ -58,10 +58,10 @@ Too many requests → HTTP `429` with `error.code = "rate_limited"`. Validation 
 ## Examples
 
 ```
-GET https://blueticknews.com/api/v1/home
-GET https://blueticknews.com/api/v1/articles?category=sports&page=2&per_page=20
-GET https://blueticknews.com/api/v1/articles/jodhapur-men-barish-se-skul-band
-POST https://blueticknews.com/api/v1/articles/42/comments
+GET https://example.com/api/v1/home
+GET https://example.com/api/v1/articles?category=sports&page=2&per_page=20
+GET https://example.com/api/v1/articles/jodhapur-men-barish-se-skul-band
+POST https://example.com/api/v1/articles/42/comments
      {"name": "राम", "email": "ram@example.com", "body": "बहुत अच्छी खबर"}
 ```
 

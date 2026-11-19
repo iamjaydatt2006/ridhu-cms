@@ -43,7 +43,7 @@ $renderCard = static function (array $c): void { ?>
 <?php };
 feed_partial($page, $pages, static function () use ($cats, $renderCard): void { foreach ($cats as $c) { $renderCard($c); } });
 
-$site = (string) setting('site_name', 'Blue Tick News');
+$site = site_name();
 $meta = App\Seo::forArchive([
     'path' => $base, 'title' => 'News Categories', 'crumb' => 'Categories', 'page' => $page, 'pages' => $pages, 'total' => $total, 'filtered' => $q !== '' || $query !== [],
     'query' => $query, 'urls' => array_map(static fn (array $c): string => category_url((string) $c['slug']), $cats),

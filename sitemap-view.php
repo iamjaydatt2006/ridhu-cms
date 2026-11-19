@@ -128,7 +128,7 @@ td a,dd a{text-decoration:none}td a:hover,dd a:hover,td a:focus-visible{text-dec
 </head>
 <body>
 <a class="skip" href="#main">Skip to main content</a>
-<header class="hd"><div class="wrap"><a href="<?= e(Seo::origin()) ?>/"><img src="<?= e(Seo::abs(brand_asset('brand_logo', 'img/logo.webp'))) ?>" alt="<?= e($site) ?>" width="200" height="30"></a></div></header>
+<header class="hd"><div class="wrap"><a href="<?= e(Seo::origin()) ?>/"><?= site_logo() !== '' ? '<img src="' . e(Seo::abs(site_logo())) . '" alt="' . e($site) . '" height="30">' : '<b>' . e($site) . '</b>' ?></a></div></header>
 <main class="wrap" id="main" tabindex="-1">
   <h1><?= e($title) ?></h1>
   <p class="intro">Human-readable view of the XML sitemap <a href="<?= e($xmlUrl) ?>"><?= e($xmlUrl) ?></a>. Search engines read the XML file.<?php if (!$isIndex): ?> <a href="<?= e(Seo::origin()) ?>/sitemap/">&larr; All sitemaps</a><?php endif; ?></p>

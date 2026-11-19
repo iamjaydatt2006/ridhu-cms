@@ -14,7 +14,7 @@ $steps = [
     ['Google Cloud Console खोलें', 'Open Google Cloud Console',
         'अपने Gmail अकाउंट से <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a> पर लॉगिन करें। पहली बार पूछे तो Terms स्वीकार करें — यह मुफ़्त है, कार्ड की ज़रूरत नहीं।'],
     ['नया Project बनाएँ', 'Create a project',
-        'ऊपर <b>project selector</b> → <b>New Project</b> पर क्लिक करें। नाम दें (जैसे <code>Blue Tick News</code>) → <b>Create</b>। ऊपर यही project चुना हुआ होना चाहिए।'],
+        'ऊपर <b>project selector</b> → <b>New Project</b> पर क्लिक करें। नाम दें (जैसे <code>' . e(site_name()) . '</code>) → <b>Create</b>। ऊपर यही project चुना हुआ होना चाहिए।'],
     ['YouTube Data API v3 चालू करें', 'Enable the YouTube Data API v3',
         '<a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API v3</a> का पेज खोलें → <b>Enable</b> पर क्लिक करें।'],
     ['API Key बनाएँ', 'Create the API key',

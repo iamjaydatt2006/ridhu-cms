@@ -23,6 +23,7 @@ final class SeoConfig
         'seo_redirect_host'    => '0',      // 301 public requests to the canonical origin
         'seo_publisher_name'   => '',
         'seo_publisher_logo'   => '',
+        'seo_org_type'         => '',       // '' = the site default (config/brand.php org_type)
         'seo_news_name'        => '',
         'seo_sitemap_per_file' => '10000',
         'seo_regen_hours'      => '6',
@@ -72,11 +73,26 @@ final class SeoConfig
         return trim(self::get('seo_publisher_name')) ?: Seo::siteName();
     }
 
+    /** Publisher type in structured data: Organization or NewsMediaOrganization (Admin → SEO → Canonical, else the site default). */
+    public static function orgType(): string
+    {
+        $t = trim(self::get('seo_org_type')) ?: brand('org_type', 'Organization');
+        return in_array($t, self::ORG_TYPES, true) ? $t : 'Organization';
+    }
+
+    public const ORG_TYPES = ['Organization', 'NewsMediaOrganization'];
+
+    /** A news publisher (enables news wording such as "Latest News" in titles). */
+    public static function isNews(): bool
+    {
+        return self::orgType() === 'NewsMediaOrganization';
+    }
+
     /** Absolute publisher logo URL (structured data, feeds). */
     public static function publisherLogo(): string
     {
         $l = trim(self::get('seo_publisher_logo'));
-        return Seo::abs($l !== '' ? $l : brand_asset('brand_logo', 'img/logo.png'));
+        return Seo::abs($l !== '' ? $l : (site_logo() ?: brand_asset('brand_favicon', 'img/favicon-512.png')));   // no logo: the square site icon
     }
 
     public static function newsName(): string

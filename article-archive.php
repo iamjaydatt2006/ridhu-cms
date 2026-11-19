@@ -27,7 +27,7 @@ feed_partial($page, $pages, static function () use ($items): void { foreach ($it
 $all      = $filtered ? Archive::countArticles(Archive::articleFilters([])) : $total;
 $featured = !$filtered && $page === 1 && $f['sort'] === 'new' ? Archive::featured(3) : [];
 $opts     = Archive::filterOptions();
-$site     = (string) setting('site_name', 'Blue Tick News');
+$site     = site_name();
 $meta = App\Seo::forArchive([
     'path' => $base, 'title' => $filtered ? ($f['q'] !== '' ? 'Articles matching “' . $f['q'] . '”' : 'Filtered articles') : 'All Articles', 'crumb' => 'All Articles', 'page' => $page, 'pages' => $pages, 'total' => $total, 'filtered' => $filtered,
     'query' => $query, 'urls' => array_map(static fn (array $a): string => article_url((string) $a['slug']), $items),

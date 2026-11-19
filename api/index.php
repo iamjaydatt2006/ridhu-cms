@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * Public REST API (v1) for the Android / iOS app — JSON over HTTPS.
  *
- *   Base URL:  https://blueticknews.com/api/v1/
+ *   Base URL:  https://<your-domain>/api/v1/
  *   Docs:      GET /api/v1/  (lists every endpoint)
  *
  * Read endpoints are public (same data as the website). Write endpoints (view, like,
@@ -273,7 +273,7 @@ function api_find_article(string $key): ?array
 function api_index(): never
 {
     api_send([
-        'name'      => setting('site_name', 'Blue Tick News') . ' API',
+        'name'      => site_name() . ' API',
         'version'   => 'v1',
         'base_url'  => base_url('api/v1/'),
         'endpoints' => [
@@ -304,15 +304,16 @@ function api_config(): never
     $s = static fn (string $k, string $d = ''): string => (string) setting($k, $d);
     $liveId = trim($s('youtube_live_id'));
     api_send([
-        'site_name'   => $s('site_name', 'Blue Tick News'),
+        'site_name'   => site_name(),
         'tagline'     => page_text($s('site_tagline')),
-        'language'    => 'hi',
+        'language'    => App\Seo::lang(),
         'site_url'    => base_url(),
-        'logo'        => api_url(brand_asset('brand_logo', 'img/logo.webp')),
-        'logo_light'  => api_url(brand_asset('brand_logo_light', 'img/logo-light.webp')),
-        'logo_png'    => api_url(asset('img/logo.png')),
-        'icon'        => api_url(asset('img/favicon-512.png')),
-        'colors'      => ['primary' => '#111316', 'accent' => '#e5050a', 'brand' => $s('brand_color', '#e00000')],
+        // '' = no logo configured: show the site name as text
+        'logo'        => site_logo() !== '' ? api_url(site_logo()) : '',
+        'logo_light'  => site_logo(true) !== '' ? api_url(site_logo(true)) : '',
+        'logo_png'    => site_logo() !== '' ? api_url(site_logo()) : '',
+        'icon'        => api_url(brand_asset('brand_favicon', 'img/favicon-512.png')),
+        'colors'      => ['primary' => $s('heading_color', '#111316'), 'accent' => $s('icon_color', $s('brand_color', '#1f4b99')), 'brand' => $s('brand_color', '#1f4b99')],
         'contact'     => ['email' => $s('contact_email'), 'ads_email' => $s('contact_ads_email', $s('contact_email')),
                           'phone' => $s('contact_phone'), 'address' => $s('contact_address')],
         'social'      => array_filter(['facebook' => $s('social_facebook'), 'x' => $s('social_x'), 'instagram' => $s('social_instagram'),

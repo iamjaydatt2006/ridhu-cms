@@ -72,10 +72,11 @@ $groups = [
     'Optimisation'   => ['media_auto_optimize', 'media_auto_webp', 'media_webp_quality', 'media_max_width'],
     'Responsive sizes' => ['media_size_thumb', 'media_size_small', 'media_size_medium', 'media_size_large'],
     'Trash and cleanup' => ['media_keep_originals', 'media_trash_hours', 'media_cleanup_minutes'],
+    'Watermark'      => ['media_wm_enabled', 'media_wm_image', 'media_wm_text', 'media_wm_position', 'media_wm_opacity', 'media_wm_size', 'media_wm_min_width', 'media_wm_video'],
     'Galleries'      => ['media_gallery_status', 'media_gallery_layout'],
     'Metadata defaults' => ['media_default_credit', 'media_default_license'],
 ];
-$enumLabels = ['draft' => 'Draft', 'public' => 'Public', 'private' => 'Private', 'grid' => 'Grid', 'masonry' => 'Masonry', 'carousel' => 'Carousel'] + MediaSettings::LICENSES;
+$enumLabels = ['none' => 'None (text only)', 'site_logo' => 'Site logo', 'light_logo' => 'Light logo (for dark photos)', 'bottom-right' => 'Bottom right', 'bottom-left' => 'Bottom left', 'top-right' => 'Top right', 'top-left' => 'Top left', 'center' => 'Centre', 'draft' => 'Draft', 'public' => 'Public', 'private' => 'Private', 'grid' => 'Grid', 'masonry' => 'Masonry', 'carousel' => 'Carousel'] + MediaSettings::LICENSES;
 
 $adminTitle  = 'Media Settings';
 $adminActive = 'media-settings';
@@ -97,6 +98,8 @@ require __DIR__ . '/includes/head.php';
       <dt>Active engine</dt><dd><?= $env['active'] !== '' ? e(['imagick' => 'Imagick', 'gd' => 'GD', 'ffmpeg' => 'ffmpeg'][$env['active']]) . ($env['photo_engine'] === '' ? ' (cannot process JPEG photos)' : '') : '<span class="pill p-rej">None</span> Uploads are stored as uploaded.' ?><?php if (!$env['imagick'] && $env['any']): ?> · Imagick is not available; <a href="system.php">System</a> explains how to add it.<?php endif; ?></dd>
       <dt>WebP output</dt><dd><?= ImageEngine::canWrite('webp') ? '<span class="pill p-pub">Available</span> using ' . e(ImageEngine::engineFor('jpg', 'webp') ?: ImageEngine::engineFor('png', 'webp')) : '<span class="pill p-rej">Not available</span> Uploads are stored and delivered as uploaded.' ?></dd>
       <dt>AVIF output</dt><dd><?= ImageEngine::canWrite('avif') ? '<span class="pill p-pub">Available</span>' : '<span class="pill p-draft">Not available</span>' ?></dd>
+      <?php $wmc = App\Watermark::capabilities(); ?>
+      <dt>Watermark</dt><dd><?php if (!MediaSettings::on('media_wm_enabled')): ?><span class="pill p-draft">Off</span><?php elseif (!App\Watermark::enabled()): ?><span class="pill p-pend">On, nothing to draw</span> Choose a logo (set one in Settings) or enter a text below.<?php else: ?><span class="pill p-pub">On</span> <?= e(implode(' + ', array_filter([App\Watermark::logoFile() !== '' ? 'logo' : '', App\Watermark::text() !== '' ? 'text' : '']))) ?><?php endif; ?><?= $wmc['note'] !== '' ? ' · ' . e(ucfirst($wmc['note'])) . '.' : '' ?><?= !$wmc['video'] ? ' · Videos cannot be watermarked here (ffmpeg with the overlay filter is needed).' : '' ?></dd>
       <dt>EXIF reading</dt><dd><?= $caps['exif'] ? 'Available (orientation, camera and copyright fields)' : 'Not available: the PHP exif extension is missing' ?></dd>
       <dt>Upload limit</dt><dd><?= e(Media::humanBytes(MediaSettings::maxBytes())) ?> per file (setting <?= (int) MediaSettings::int('media_max_upload_mb') ?> MB; server allows <?= e(Media::humanBytes(MediaSettings::serverLimitBytes())) ?>: upload_max_filesize <?= e((string) ini_get('upload_max_filesize')) ?>, post_max_size <?= e((string) ini_get('post_max_size')) ?>)</dd>
       <dt>Cron</dt><dd><?= $cronLast !== '' ? 'Last run ' . e(fmt_date($cronLast, 'j M Y, H:i')) : 'No run recorded. Add <code>* * * * * php ' . e(APP_ROOT) . '/tools/cron.php</code>; until then page requests run the jobs and the cleanup.' ?></dd>

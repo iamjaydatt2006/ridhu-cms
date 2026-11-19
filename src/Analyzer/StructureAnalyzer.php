@@ -81,7 +81,7 @@ final class StructureAnalyzer
             $out[] = $C('toc', 'Table of contents', !$d->hasToc ? ($c->own && $c->mode !== 'url' ? 'warn' : 'warn') : ($missing === [] ? ($notListed === [] ? 'pass' : 'warn') : 'fail'), 1, $missing === [] ? 'low' : 'medium',
                 !$d->hasToc ? 'No table of contents in a ' . $d->words . '-word article.' : ($missing === [] ? 'Table of contents with ' . count($d->tocTargets) . ' link(s)' . ($notListed ? '; ' . count($notListed) . ' H2 not listed' : '; all H2 listed') . '.' : count($missing) . ' link(s) point to ids that do not exist: #' . implode(', #', $missing)),
                 'A table of contents lets readers jump to the part they need and gives search engines section links.',
-                !$d->hasToc ? 'Blue Tick News adds one automatically to published articles with at least three H2 sections; use H2 headings for the main sections.' : 'Make each link target an existing heading id.',
+                !$d->hasToc ? cms_name() . ' adds one automatically to published articles with at least three H2 sections; use H2 headings for the main sections.' : 'Make each link target an existing heading id.',
                 ['items' => array_merge($missing, $notListed)]);
         }
         return $out;

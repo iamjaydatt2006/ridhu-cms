@@ -22,7 +22,7 @@ $can         = static fn (string $perm): bool => App\Permissions::allows($role, 
 $canApprove  = $can('verify');
 $pendingN    = $canApprove ? App\Articles::adminCount('pending') : 0;
 $unreadMsgN  = $can('messages') ? App\ContactMessages::unreadCount() : 0;
-$siteName    = (string) setting('site_name', 'Blue Tick News');
+$siteName    = site_name();
 $userName    = (string) ($u['name'] ?? 'Admin');
 $userInitial = mb_strtoupper(mb_substr($userName, 0, 1)) ?: 'A';
 
@@ -104,7 +104,7 @@ foreach ($nav as $k => [, $items]) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
 <meta name="admin-csrf" content="<?= e(csrf_token()) ?>">
-<title><?= e($adminTitle) ?> | <?= e($siteName) ?> Admin</title>
+<title><?= e($adminTitle) ?> | <?= e($siteName) ?> · <?= e(cms_name()) ?></title>
 <link rel="icon" href="<?= e(brand_asset('brand_favicon', 'img/favicon-192.png')) ?>">
 <script>
 /* apply saved display preferences before first paint (sidebar rail, density, width) */
@@ -133,7 +133,7 @@ foreach ($nav as $k => [, $items]) {
 <aside class="sidebar" id="sidebar" aria-label="Admin navigation">
   <div class="sb-brand">
     <span class="sb-logo" aria-hidden="true"><?= e(mb_strtoupper(mb_substr($siteName, 0, 1))) ?></span>
-    <span class="sb-name"><?= e($siteName) ?><small>Admin panel</small></span>
+    <span class="sb-name"><?= e($siteName) ?><small><?= e(cms_name()) ?></small></span>   <?php /* the website being managed, then the CMS product */ ?>
     <button type="button" class="icon-btn sb-close" aria-label="Close navigation" title="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
   </div>
 

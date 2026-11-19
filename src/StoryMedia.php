@@ -135,7 +135,28 @@ final class StoryMedia
         $args = [self::bin('ffmpeg'), '-y', '-v', 'error', '-i', $tmp, '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1', '-c', 'copy'];
         if ($ext === 'mp4') { array_push($args, '-movflags', '+faststart'); }
         $args[] = $out;
-        [$c2, , $e2] = self::run($args, 120);
+        // Optional watermark (Media Settings → Watermark → videos): re-encode with the overlay; when that fails, fall back to the plain copy.
+        $wm = MediaSettings::on('media_wm_video') ? Watermark::layout($w, $h) : null;
+        $c2 = 1;
+        if ($wm !== null) {
+            $tmpFiles = [];
+            $in = [self::bin('ffmpeg'), '-y', '-v', 'error', '-i', $tmp];
+            if ($wm['logo'] !== '') { array_push($in, '-i', $wm['logo']); }
+            $vcodec = $ext === 'webm' ? ['-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '33', '-row-mt', '1', '-deadline', 'good', '-cpu-used', '4']
+                                      : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-movflags', '+faststart'];
+            $wmArgs = array_merge($in, ['-filter_complex', '[0:v:0]null[v0];' . Watermark::ffmpegGraph($wm, 'v0', 'vout', 1, $tmpFiles),
+                '-map', '[vout]', '-map', '0:a:0?', '-map_metadata', '-1'], $vcodec, ['-c:a', 'copy', $out]);
+            [$c2, , $e2] = self::run($wmArgs, 600);
+            array_map('unlink', $tmpFiles);
+            if ($c2 !== 0 || !is_file($out) || filesize($out) < 1024) {
+                @unlink($out);
+                $warnings[] = 'The watermark could not be added to this video, so it was saved without one' . ($c2 === -2 ? ' (re-encoding took too long).' : '.');
+                $c2 = 1;
+            }
+        }
+        if ($c2 !== 0) {
+            [$c2, , $e2] = self::run($args, 120);
+        }
         if ($c2 !== 0 || !is_file($out) || filesize($out) < 1024) {
             @unlink($out);
             throw new \RuntimeException('The video could not be processed.');

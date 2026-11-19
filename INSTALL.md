@@ -1,52 +1,40 @@
-# Blue Tick News — PHP/MySQL Setup Guide
+# Ridhu CMS — Setup Guide
 
-The site is now a dynamic **PHP 8 + MySQL/MariaDB** application with a secure
-admin CMS. This guide gets it running locally and in production.
+Ridhu CMS is a **PHP 8 + MySQL/MariaDB** application with a secure admin panel. Nothing in it is tied to one
+website: the name, logo, colours and contact details of your site are set in *Admin → Settings*
+(see [docs/BRANDING.md](docs/BRANDING.md)).
 
 ---
 
 ## 1. Requirements
 
-- PHP **8.1+** with extensions: `pdo_mysql`, `mbstring`
+- PHP **8.1+** with extensions: `pdo_mysql`, `mbstring`, `fileinfo`; `imagick` or `gd` for images
 - MySQL **5.7+** or MariaDB **10.4+**
 - Apache with `mod_rewrite` (for clean URLs) — or Nginx (see §6)
 
 ---
 
-## 2. Database
+## 2. Install (recommended: the web installer)
 
-Create the database and load the schema + sample content:
+Upload the files, create an empty database, open `https://your-domain/install.php` and fill in the form
+(database, website name and URL, timezone, admin account). Leave **Install demo content** unticked for an
+empty website; tick it to load the sample news site “Blue Tick News” (stories, categories, ads and its
+branding) for evaluation. The installer writes `config/config.php` and locks itself.
 
-```bash
-mysql -u root -p < database/schema.sql
-```
-
-This creates a `blueticknews` database with 14 tables, 11 categories,
-3 users and 12 sample articles.
-
----
-
-## 3. Configuration
-
-Copy the sample config and edit your credentials:
+## 3. Manual install
 
 ```bash
-cp config/config.sample.php config/config.php
+mysql -u root -p -e "CREATE DATABASE ridhu CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+mysql -u root -p ridhu < database/install.sql          # schema + neutral starter data
+mysql -u root -p ridhu < database/demo/demo.sql        # optional: the demo site
+cp config/config.sample.php config/config.php          # then edit db, base_url, timezone
 ```
 
-Edit `config/config.php`:
+The admin account in `install.sql` has no usable password. Set one:
 
-```php
-'db' => [
-    'host' => '127.0.0.1',
-    'name' => 'blueticknews',
-    'user' => 'YOUR_DB_USER',
-    'pass' => 'YOUR_DB_PASSWORD',
-],
-'app' => [
-    'debug'    => false,                      // MUST be false in production
-    'base_url' => 'https://blueticknews.com',  // your real URL, no trailing slash
-],
+```bash
+php -r 'echo password_hash($argv[1], PASSWORD_DEFAULT), PHP_EOL;' 'your-new-password' \
+  | xargs -I{} mysql -u root -p ridhu -e "UPDATE users SET password_hash='{}', email='you@example.com' WHERE id=1"
 ```
 
 > `config/config.php` is blocked from the web by `config/.htaccess` and is not
@@ -60,23 +48,18 @@ Edit `config/config.php`:
   `.htaccess` for clean URLs and security headers.
 - **Local quick test:**
   ```bash
-  php -S 127.0.0.1:8000
+  php -S 127.0.0.1:8000 router.php
   ```
-  Then open <http://127.0.0.1:8000/>. (The built-in server ignores `.htaccess`,
-  so use `?slug=` URLs locally, e.g. `/article.php?slug=...`.)
+  Then open <http://127.0.0.1:8000/>.
 
 ---
 
 ## 5. Admin panel
 
 Open `/admin/login.php`. The admin panel source is in `database/admin/`; serve it at
-`/admin/` (copy it there, or `ln -s database/admin admin`).
-
-- **Installed with `install.php` / `database/install.sql`:** log in with the admin
-  username and password you chose in the installer. The other sample accounts are
-  locked until you set a password for them in *Admin → People*.
-- **Installed from `database/schema.sql` (demo data):** username `admin`, password
-  `Admin@12345`. **⚠ Change it immediately** (and the seeded reporter accounts).
+`/admin/` (copy it there, or `ln -s database/admin admin`). Sign in with the account
+created by the installer (or the password set above). Sample accounts from the demo
+content are locked until you give them a password in *Admin → People*.
 
 What works today: secure login (bcrypt + session + CSRF + brute-force throttling),
 dashboard with live stats, full **article management** (create / edit / publish /
@@ -120,7 +103,7 @@ index.php      homepage      article.php   single story    category.php  listing
 search.php     full-text     sitemap.php   dynamic XML     404.php
 database/admin/ admin panel (served at /admin/): dashboard, articles, editor, …
                + includes/ (guard, head, foot) — reuses admin.css
-database/      schema.sql (structure + English seed + working admin login)
+database/      install.sql (schema + neutral starter data), demo/ (optional demo site)
 ```
 
 ## 8. Security summary

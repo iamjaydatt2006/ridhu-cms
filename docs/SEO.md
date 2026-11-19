@@ -86,8 +86,8 @@ Alt text and image credit are in the Media panel. Leave fields blank to let the 
 ## Validation
 
 ```bash
-php tools/seo-validate.php http://127.0.0.1:8099 --host=blueticknews.com   # simulate the production host locally
-php tools/seo-validate.php https://blueticknews.com --max=200              # the live site
+php tools/seo-validate.php http://127.0.0.1:8099 --host=example.com   # simulate the production host locally
+php tools/seo-validate.php https://example.com --max=200              # the live site
 ```
 
 The validator checks:

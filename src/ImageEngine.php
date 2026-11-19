@@ -391,7 +391,8 @@ final class ImageEngine
     /**
      * Write $src transformed to $dest in $format. Nothing is written to $dest unless the result was verified.
      * @param array{rotate?:int,flip_h?:bool,flip_v?:bool,crop?:?array,width?:?int,height?:?int,max_width?:?int} $ops
-     * @return array{ok:bool,error:string,engine:string,width:int,height:int,bytes:int}
+     * $ops['watermark'] = true draws the Media Settings watermark when it applies to this output size (see Watermark).
+     * @return array{ok:bool,error:string,engine:string,width:int,height:int,bytes:int,watermarked?:bool}
      */
     public static function render(string $src, string $dest, string $format, array $ops = [], int $quality = 82): array
     {
@@ -415,6 +416,8 @@ final class ImageEngine
             return $fail('Rotation must be a multiple of 90 degrees.');
         }
         [$ew, $eh] = self::plan($p['width'], $p['height'], $p['orientation'], $ops);
+        // optional watermark (Media Settings): drawn on this output only, never on the source
+        $ops['wm'] = !empty($ops['watermark']) ? Watermark::layout($ew, $eh) : null;
         $quality = max(1, min(100, $quality));
         $dir = dirname($dest);
         if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
@@ -445,7 +448,7 @@ final class ImageEngine
         }
         @chmod($dest, 0644);
         clearstatcache(true, $dest);
-        return ['ok' => true, 'error' => '', 'engine' => $engine, 'width' => (int) $out['width'], 'height' => (int) $out['height'], 'bytes' => (int) filesize($dest)];
+        return ['ok' => true, 'error' => '', 'engine' => $engine, 'width' => (int) $out['width'], 'height' => (int) $out['height'], 'bytes' => (int) filesize($dest), 'watermarked' => $ops['wm'] !== null];
     }
 
     private static function viaFfmpeg(string $src, string $tmp, string $format, array $p, array $ops, int $ew, int $eh, int $q): string
@@ -467,6 +470,7 @@ final class ImageEngine
             $f[] = sprintf('crop=%d:%d:%d:%d', max(1, min($cw, $w0 - $cx)), max(1, min($ch, $h0 - $cy)), $cx, $cy);
         }
         $f[] = sprintf('scale=%d:%d:flags=lanczos', $ew, $eh);
+        $wm = $ops['wm'] ?? null;
         $alpha = (bool) $p['has_alpha'] || $p['has_alpha'] === null;
         $codec = match ($format) {
             'webp' => ['-c:v', 'libwebp', '-quality', (string) $q, '-compression_level', '4', '-pix_fmt', $alpha ? 'yuva420p' : 'yuv420p'],
@@ -478,9 +482,18 @@ final class ImageEngine
         if ($codec === []) {
             return 'Unsupported output format.';
         }
-        $cmd = array_merge([self::caps()['ffmpeg']['path'], '-y', '-v', 'error', '-noautorotate', '-i', $src, '-vf', implode(',', $f),
-            '-frames:v', '1', '-map_metadata', '-1'], $codec, [$tmp]);   // the muxer follows the extension (.webp, .avif, .jpg, .png)
+        $tmpFiles = [];
+        if ($wm !== null) {
+            $in = [self::caps()['ffmpeg']['path'], '-y', '-v', 'error', '-noautorotate', '-i', $src];
+            if ($wm['logo'] !== '') { array_push($in, '-i', $wm['logo']); }
+            $graph = '[0:v]' . implode(',', $f) . '[wm0];' . Watermark::ffmpegGraph($wm, 'wm0', 'wmout', 1, $tmpFiles);
+            $cmd = array_merge($in, ['-filter_complex', $graph, '-map', '[wmout]', '-frames:v', '1', '-map_metadata', '-1'], $codec, [$tmp]);
+        } else {
+            $cmd = array_merge([self::caps()['ffmpeg']['path'], '-y', '-v', 'error', '-noautorotate', '-i', $src, '-vf', implode(',', $f),
+                '-frames:v', '1', '-map_metadata', '-1'], $codec, [$tmp]);   // the muxer follows the extension (.webp, .avif, .jpg, .png)
+        }
         [$code, , $err] = self::run($cmd, 180);
+        array_map('unlink', $tmpFiles);
         if ($code !== 0) {
             return 'ffmpeg could not convert the image' . ($code === -2 ? ' (timed out)' : '') . ': ' . trim(mb_substr($err, 0, 300));
         }
@@ -526,6 +539,9 @@ final class ImageEngine
         imagefill($dst, 0, 0, imagecolorallocatealpha($dst, 0, 0, 0, 127));
         imagecopyresampled($dst, $im, 0, 0, $sx, $sy, $ew, $eh, $sw, $sh);
         imagedestroy($im);
+        if (!empty($ops['wm'])) {
+            self::gdWatermark($dst, $ops['wm']);
+        }
         if ($format === 'jpg') {                                   // JPEG has no transparency: flatten on white
             $bg = imagecreatetruecolor($ew, $eh);
             imagefill($bg, 0, 0, imagecolorallocate($bg, 255, 255, 255));
@@ -569,6 +585,9 @@ final class ImageEngine
             $im->setImagePage(0, 0, 0, 0);
         }
         $im->resizeImage($ew, $eh, \Imagick::FILTER_LANCZOS, 1);
+        if (!empty($ops['wm'])) {
+            self::imagickWatermark($im, $ops['wm']);
+        }
         if ($format === 'jpg') {
             $im->setImageBackgroundColor('white');
             $im = $im->mergeImageLayers(\Imagick::LAYERMETHOD_FLATTEN);
@@ -579,6 +598,72 @@ final class ImageEngine
         $ok = $im->writeImage($tmp);
         $im->clear();
         return $ok ? '' : 'Imagick could not write the file.';
+    }
+
+    /** Watermark with GD: the logo when GD can read it, text only with FreeType and a font. */
+    private static function gdWatermark(\GdImage $dst, array $wm): void
+    {
+        imagealphablending($dst, true);
+        if ($wm['logo'] !== '') {
+            $fmt = strtolower(pathinfo($wm['logo'], PATHINFO_EXTENSION)) === 'jpeg' ? 'jpg' : strtolower(pathinfo($wm['logo'], PATHINFO_EXTENSION));
+            $logo = in_array($fmt, self::caps()['gd']['read'], true) ? match ($fmt) {
+                'png' => @imagecreatefrompng($wm['logo']), 'gif' => @imagecreatefromgif($wm['logo']),
+                'webp' => @imagecreatefromwebp($wm['logo']), 'jpg' => @imagecreatefromjpeg($wm['logo']), default => false,
+            } : false;
+            if ($logo) {
+                $l = imagecreatetruecolor($wm['lw'], $wm['lh']);
+                imagealphablending($l, false);
+                imagesavealpha($l, true);
+                imagefill($l, 0, 0, imagecolorallocatealpha($l, 0, 0, 0, 127));
+                imagecopyresampled($l, $logo, 0, 0, 0, 0, $wm['lw'], $wm['lh'], imagesx($logo), imagesy($logo));
+                for ($y = 0; $y < $wm['lh']; $y++) {                // scale the logo's own alpha by the opacity
+                    for ($x = 0; $x < $wm['lw']; $x++) {
+                        $c = imagecolorat($l, $x, $y);
+                        $a = 127 - (int) round((127 - (($c >> 24) & 0x7F)) * $wm['opacity']);
+                        imagesetpixel($l, $x, $y, imagecolorallocatealpha($l, ($c >> 16) & 0xFF, ($c >> 8) & 0xFF, $c & 0xFF, $a));
+                    }
+                }
+                imagecopy($dst, $l, $wm['lx'], $wm['ly'], 0, 0, $wm['lw'], $wm['lh']);
+                imagedestroy($l);
+                imagedestroy($logo);
+            }
+        }
+        if ($wm['text'] !== '' && $wm['font'] !== '' && function_exists('imagettftext') && !empty(gd_info()['FreeType Support'])) {
+            $box = imagettfbbox($wm['fs'], 0, $wm['font'], $wm['text']);
+            $tw = $box ? abs($box[2] - $box[0]) : 0;
+            $x = match ($wm['tx']) { 'left' => $wm['tm'], 'right' => imagesx($dst) - $wm['tm'] - $tw, default => (int) round((imagesx($dst) - $tw) / 2) };
+            $a = 127 - (int) round(127 * $wm['opacity']);
+            imagettftext($dst, $wm['fs'], 0, $x + 1, $wm['ty'] + $wm['fs'] + 1, imagecolorallocatealpha($dst, 0, 0, 0, min(127, $a + 40)), $wm['font'], $wm['text']);
+            imagettftext($dst, $wm['fs'], 0, $x, $wm['ty'] + $wm['fs'], imagecolorallocatealpha($dst, 255, 255, 255, $a), $wm['font'], $wm['text']);
+        }
+        imagealphablending($dst, false);
+    }
+
+    /** Watermark with Imagick (logo with reduced alpha, text with a soft shadow). */
+    private static function imagickWatermark(\Imagick $im, array $wm): void
+    {
+        if ($wm['logo'] !== '') {
+            $fmt = strtolower(pathinfo($wm['logo'], PATHINFO_EXTENSION));
+            $l = new \Imagick();
+            $l->readImage((['jpg' => 'jpeg', 'jpeg' => 'jpeg', 'png' => 'png', 'webp' => 'webp', 'gif' => 'gif'][$fmt] ?? 'png') . ':' . $wm['logo']);
+            $l->setIteratorIndex(0);
+            $l->resizeImage($wm['lw'], $wm['lh'], \Imagick::FILTER_LANCZOS, 1);
+            $l->setImageAlphaChannel(\Imagick::ALPHACHANNEL_SET);
+            $l->evaluateImage(\Imagick::EVALUATE_MULTIPLY, $wm['opacity'], \Imagick::CHANNEL_ALPHA);
+            $im->compositeImage($l, \Imagick::COMPOSITE_OVER, $wm['lx'], $wm['ly']);
+            $l->clear();
+        }
+        if ($wm['text'] !== '') {
+            $d = new \ImagickDraw();
+            if ($wm['font'] !== '') { $d->setFont($wm['font']); }
+            $d->setFontSize($wm['fs']);
+            $tw = (int) ($im->queryFontMetrics($d, $wm['text'])['textWidth'] ?? 0);
+            $x = match ($wm['tx']) { 'left' => $wm['tm'], 'right' => $im->getImageWidth() - $wm['tm'] - $tw, default => (int) round(($im->getImageWidth() - $tw) / 2) };
+            $d->setFillColor(new \ImagickPixel(sprintf('rgba(0,0,0,%.2f)', $wm['opacity'] * 0.6)));
+            $im->annotateImage($d, $x + 1, $wm['ty'] + $wm['fs'] + 1, 0, $wm['text']);
+            $d->setFillColor(new \ImagickPixel(sprintf('rgba(255,255,255,%.2f)', $wm['opacity'])));
+            $im->annotateImage($d, $x, $wm['ty'] + $wm['fs'], 0, $wm['text']);
+        }
     }
 
     /** Run a program with arguments (no shell). @return array{0:int,1:string,2:string} exit code (-2 = timed out), stdout, stderr */

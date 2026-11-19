@@ -159,6 +159,13 @@ $fields = [
     ],
 ];
 
+// Preview of a brand image: the logo fields show nothing when no logo is set (the site then uses a text wordmark).
+$imagePreview = static function (string $key) use (&$imageDefaults): string {
+    return match ($key) {
+        'brand_logo' => site_logo(), 'brand_logo_light' => site_logo(true),
+        default => brand_asset($key, $imageDefaults[$key] ?? 'img/favicon-192.png'),
+    };
+};
 // Bundled image each brand-image field falls back to (shown as its preview until one is uploaded).
 $imageDefaults = [
     'brand_logo'       => 'img/logo.webp',
@@ -196,7 +203,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['_instant'])) {
         @unlink($f);
     }
     $now = (string) Settings::raw($key);
-    echo json_encode(['ok' => true, 'url' => brand_asset($key, $imageDefaults[$key] ?? 'img/logo.webp'), 'custom' => $now !== '']);
+    echo json_encode(['ok' => true, 'url' => $imagePreview($key), 'custom' => $now !== '']);
     exit;
 }
 
@@ -273,6 +280,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         unset($pairs['site_url']);
     }
     Settings::setMany($pairs);
+    App\Settings::flush();
+    App\ErrorPages::writeStatic();   // the static 5xx pages carry the site name and logo
     $_SESSION['_admin_flash'] = $uploadMsgs === []
         ? 'Settings saved.'
         : 'Settings saved, except: ' . implode('  ', $uploadMsgs);
@@ -313,7 +322,7 @@ require __DIR__ . '/includes/head.php';
         <?php elseif ($type === 'image'): ?>
         <div class="f-label set-full"><label for="set-<?= e($key) ?>"><?= e($label) ?></label>
           <span class="bimg" data-key="<?= e($key) ?>" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:2px">
-            <img class="bimg-prev" src="<?= e(brand_asset($key, $imageDefaults[$key] ?? 'img/logo.webp')) ?>" alt="<?= e($label) ?>" title="<?= e($label) ?>" onerror="this.src='<?= e(asset($imageDefaults[$key] ?? 'img/logo.webp')) ?>'" style="max-height:46px;max-width:150px;background:<?= $key === 'brand_logo_light' ? 'var(--ink)' : '#f6f8fb' ?>;border:1px solid var(--bd,#e6e8ec);border-radius:0;padding:4px;object-fit:contain">
+            <img class="bimg-prev" <?php $pv = $imagePreview($key); ?>src="<?= e($pv) ?>"<?= $pv === '' ? ' hidden' : '' ?> alt="<?= e($label) ?>" title="<?= e($label) ?>" style="max-height:46px;max-width:150px;background:<?= $key === 'brand_logo_light' ? 'var(--ink)' : '#f6f8fb' ?>;border:1px solid var(--bd,#e6e8ec);border-radius:0;padding:4px;object-fit:contain"><span class="bimg-none hint"<?= $pv !== '' ? ' hidden' : '' ?>>No logo yet: the site name is shown as text.</span>
             <input type="file" id="set-<?= e($key) ?>" name="<?= e($key) ?>" accept="image/png,image/jpeg,image/webp,image/gif,.ico" style="font:inherit;font-size:var(--fs-sm);font-weight:500">
             <button type="button" class="bimg-remove btn btn-ghost" style="<?= $val === '' ? 'display:none' : '' ?>"><i class="fa-solid fa-xmark" aria-hidden="true"></i>Remove (use default)</button>
             <span class="bimg-msg" role="status" style="font-size:var(--fs-xs);font-weight:600"><?= $val === '' ? '<span style="color:var(--muted);font-weight:500">default image</span>' : '' ?></span>
@@ -356,7 +365,9 @@ require __DIR__ . '/includes/head.php';
       .then(function (r) { return r.json(); })
       .then(function (d) {
         if (!d.ok) { msg.innerHTML = '<span class="err">' + (d.error || 'upload failed') + '</span>'; return; }
-        box.querySelector('.bimg-prev').src = d.url + (d.url.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now();
+        var prev = box.querySelector('.bimg-prev'), none = box.querySelector('.bimg-none');
+        if (d.url) { prev.src = d.url + (d.url.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now(); }
+        prev.hidden = !d.url; if (none) { none.hidden = !!d.url; }   /* no logo: the site shows its name as text */
         box.querySelector('.bimg-remove').style.display = d.custom ? '' : 'none';
         msg.innerHTML = '<span class="ok">' + (file ? 'सेव हो गया — साइट पर लग गया' : 'हटा दिया — डिफ़ॉल्ट इमेज लगी') + '</span>';
       })

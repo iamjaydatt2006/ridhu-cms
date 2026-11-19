@@ -24,21 +24,51 @@ final class Settings
         return self::$cache;
     }
 
-    /** @var array<string,string>|null config/brand.php — the single source of portal identity */
+    /** @var array<string,string>|null default website identity (config/brand.php, plus the demo identity on demo installs) */
     private static ?array $brand = null;
 
-    /** @return array<string,string> */
+    /**
+     * Default identity values, used when Admin → Settings has none: config/brand.php (neutral), overlaid by
+     * database/demo/identity.php unless the install profile is "clean". Demo installs and installations made
+     * before profiles existed therefore look as they always did; a clean install never sees the demo brand.
+     * @return array<string,string>
+     */
     public static function brandAll(): array
     {
         if (self::$brand === null) {
-            $f = dirname(__DIR__) . '/config/brand.php';
-            $b = is_file($f) ? require $f : [];
-            self::$brand = is_array($b) ? array_map('strval', $b) : [];
+            $root = dirname(__DIR__);
+            $b = is_file($root . '/config/brand.php') ? require $root . '/config/brand.php' : [];
+            $b = is_array($b) ? $b : [];
+            if (self::profile() !== 'clean' && is_file($root . '/database/demo/identity.php')) {
+                $d = require $root . '/database/demo/identity.php';
+                $b = is_array($d) ? array_merge($b, $d) : $b;
+            }
+            self::$brand = array_map('strval', $b);
         }
         return self::$brand;
     }
 
-    /** One value from config/brand.php ('' when unknown). */
+    /**
+     * "clean" (installed without demo content), "demo", or "" (installed before profiles existed: treated like
+     * demo). Without a database (installer, static error pages) the neutral defaults apply ("clean").
+     */
+    public static function profile(): string
+    {
+        try {
+            return (string) (self::load()['install_profile'] ?? '');
+        } catch (\Throwable) {
+            return 'clean';
+        }
+    }
+
+    /** Forget cached values (tests, and after the installer wrote the profile). */
+    public static function flush(): void
+    {
+        self::$cache = null;
+        self::$brand = null;
+    }
+
+    /** One default identity value ('' when unknown); see brandAll(). */
     public static function brand(string $key, string $default = ''): string
     {
         return self::brandAll()[$key] ?? $default;

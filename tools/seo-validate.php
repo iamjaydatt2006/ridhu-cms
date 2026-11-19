@@ -7,8 +7,8 @@ declare(strict_types=1);
  * sitemaps that the SEO engine produced. No dependencies; uses the site's own sitemaps to find pages.
  *
  *   php tools/seo-validate.php http://127.0.0.1:8099
- *   php tools/seo-validate.php http://127.0.0.1:8099 --host=blueticknews.com    # simulate the production host
- *   php tools/seo-validate.php https://blueticknews.com --max=200
+ *   php tools/seo-validate.php http://127.0.0.1:8099 --host=example.com    # simulate the production host
+ *   php tools/seo-validate.php https://example.com --max=200
  *
  * Exit code 0 = no errors (warnings allowed), 1 = errors found.
  * This complements — it does not replace — Google's Rich Results Test and Search Console.

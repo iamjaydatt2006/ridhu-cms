@@ -10,7 +10,7 @@ if (!headers_sent()) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Something Went Wrong — Blue Tick News</title>
+<title>Something Went Wrong</title>
 <style>
   body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff;color:#111;display:flex;min-height:100vh;min-height:100dvh;align-items:center;justify-content:center;text-align:center}
   .box{max-width:460px;padding:40px 24px;border-top:2px solid #111}
