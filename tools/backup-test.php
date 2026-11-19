@@ -353,8 +353,15 @@ $test(6, 'Restore into a compatible installation (backup → changes → restore
     $snap = Manager::find((int) $rr['snapshot_id']);
     $check($snap !== null && $snap['status'] === 'completed' && $snap['verify_status'] === 'ok' && $snap['type'] === 'pre-restore', 'a verified recovery snapshot of the previous site exists (#' . $rr['snapshot_id'] . ')');
     $check(Manager::protectedReason($snap) !== '', 'the recovery snapshot cannot be deleted: ' . Manager::protectedReason($snap));
-    $perm = array_map(static fn ($f) => fileperms($f) & 0777, glob(APP_ROOT . '/assets/uploads/*.*') ?: []);
-    $check($perm !== [] && max($perm) <= 0644, 'restored files are 0644 or stricter (never executable)');
+    // files that came from the backup (the folder's own control files, such as index.html, are kept from the site)
+    $bad = [];
+    $n = 0;
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(APP_ROOT . '/assets/uploads', FilesystemIterator::SKIP_DOTS)) as $fi) {
+        if (!$fi->isFile() || in_array($fi->getFilename(), Catalog::CONTROL_FILES, true)) { continue; }
+        $n++;
+        if ((fileperms($fi->getPathname()) & 0133) !== 0) { $bad[] = substr($fi->getPathname(), strlen(APP_ROOT) + 1) . ' ' . decoct(fileperms($fi->getPathname()) & 0777); }
+    }
+    $check($n > 0 && $bad === [], "restored files ($n) are not executable and not writable by others (0644 or stricter)" . ($bad ? ': ' . implode(', ', array_slice($bad, 0, 3)) : ''));
     $check(is_file(APP_ROOT . '/assets/uploads/.htaccess') === $ht, 'the folder\'s own protection file (.htaccess) is kept as it was');
     $clean();
 });
