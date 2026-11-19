@@ -128,7 +128,7 @@ $preview  = base_url(($tab === 'typography' && $sample !== '' ? 'article/' . raw
 $categories = App\Categories::all();
 
 $adminTitle  = 'Appearance';
-$adminActive = 'appearance';
+$adminActive = $tab === 'nav' ? 'appearance-nav' : 'appearance';
 require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">

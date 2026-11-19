@@ -9,7 +9,8 @@ declare(strict_types=1);
  *  1. publishes scheduled stories that are due;
  *  2. rebuilds sitemap and feed files whose content changed (or that are older than 6 hours);
  *  3. validates every sitemap and feed once a day (result in Admin → SEO → Validation);
- *  4. with --check-links[=N], requests N random sitemap URLs on the live site and reports any
+ *  4. runs media library jobs and deletes expired Media Trash items (retention in Media Settings);
+ *  5. with --check-links[=N], requests N random sitemap URLs on the live site and reports any
  *     that do not answer 200 (default 25).
  * Without cron, page requests still publish due stories and the files rebuild on demand.
  */
@@ -51,6 +52,23 @@ if ((int) (App\Settings::raw('error_log_pruned') ?? 0) < time() - 3600) {
     $n = App\ErrorPages::prune();
     App\Settings::set('error_log_pruned', (string) time());
     $log('error log: removed ' . $n . ' old entries');
+}
+
+// Media library: background jobs (optimise, sizes, conversions, usage scans), then the Trash retention cleanup.
+try {
+    $ran = App\MediaJobs::run(40, 40.0);
+    if ($ran !== []) {
+        $failed = count(array_filter($ran, static fn ($j) => $j['status'] !== 'completed'));
+        $log('media jobs: ' . count($ran) . ' run, ' . $failed . ' failed or retrying');
+    }
+    if (App\MediaTrash::due()) {
+        $c = App\MediaTrash::cleanup();
+        $log('media trash: ' . $c['purged'] . ' deleted, ' . $c['kept'] . ' kept (still used or protected)');
+    }
+    App\MediaJobs::prune(14);
+} catch (Throwable $e) {
+    App\Media::log(null, 'cron', 'Media jobs failed: ' . $e->getMessage(), [], 'error');
+    $log('media jobs FAILED: ' . $e->getMessage());
 }
 
 try {

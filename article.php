@@ -194,7 +194,7 @@ require __DIR__ . '/includes/partials/header.php';
         </div>
       </header>
 
-      <?php if (!empty($article['featured_image'])): $figCap = App\Seo::articleImageCaption($article); $figCredit = trim((string) ($article['image_credit'] ?? '')); $figImg = App\Seo::image((string) $article['featured_image']); ?>
+      <?php if (!empty($article['featured_image'])): $figCap = App\Seo::articleImageCaption($article); $figCredit = App\Seo::articleImageCredit($article); $figImg = App\Seo::image((string) $article['featured_image']); ?>
       <figure class="dyn-figure">
         <img src="<?= e($article['featured_image']) ?>"<?= img_srcset((string) $article['featured_image'], '(max-width:900px) 100vw, 760px') ?> alt="<?= e(App\Seo::articleImageAlt($article)) ?>"<?= !empty($figImg['width']) ? ' width="' . (int) $figImg['width'] . '" height="' . (int) $figImg['height'] . '"' : '' ?> fetchpriority="high" decoding="async">
         <?php if ($figCap !== '' || $figCredit !== ''): ?><figcaption><?= e($figCap) ?><?php if ($figCredit !== ''): ?> <span class="credit">Photo: <?= e($figCredit) ?></span><?php endif; ?></figcaption><?php endif; ?>
@@ -205,7 +205,7 @@ require __DIR__ . '/includes/partials/header.php';
       <p class="dyn-video-link"><a class="btn btn-secondary" target="_blank" rel="noopener" href="<?= e($article['video_url']) ?>"><?= icon('play') ?>Watch video<span class="sr-only"> (opens in a new tab)</span></a></p>
       <?php endif; ?>
 
-      <?php $body = article_toc(App\Html::clean((string) $article['content'], (string) $article['title'])); ?>
+      <?php $body = article_toc(App\Html::clean((string) $article['content'], (string) $article['title'])); $body['html'] = App\MediaGalleries::embed((string) $body['html']); ?>
       <?php if ($body['toc'] !== []): ?>
       <nav class="dyn-toc" aria-labelledby="tocTitle">
         <h2 class="dyn-toc-title" id="tocTitle">In this article</h2>

@@ -38,7 +38,7 @@ $flash = $_SESSION['_admin_flash'] ?? null;
 unset($_SESSION['_admin_flash']);
 
 $adminTitle  = 'People & Reporters';
-$adminActive = 'reporters';
+$adminActive = $fRole === 'author' ? 'authors' : 'reporters';
 require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">

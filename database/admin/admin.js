@@ -50,6 +50,7 @@
     if(e.shiftKey && document.activeElement===first){ e.preventDefault(); last.focus(); }
     else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); first.focus(); }
   });
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape' && drawerOpen()){ e.preventDefault(); closeDrawer(); } });
   mq.addEventListener ? mq.addEventListener('change',function(){ closeDrawer(); }) : mq.addListener(closeDrawer);
 
   /* ---------- account dropdown (and any [data-dd]) ---------- */
@@ -142,14 +143,14 @@
           b.type='button'; b.className='media-pick-item'; b.title = it.alt || it.url;
           b.setAttribute('role', 'listitem');
           b.setAttribute('aria-label', 'Choose ' + (it.alt || (it.url.split('/').pop() || 'image')));
-          var img = document.createElement('img'); img.src = it.url; img.alt = ''; img.loading='lazy';
+          var img = document.createElement('img'); img.src = it.thumb || it.url; img.alt = ''; img.loading='lazy';
           b.appendChild(img);
-          b.addEventListener('click', function(){ var cb=onPick; shut(); if(cb) cb(it.url, it.alt); });
+          b.addEventListener('click', function(){ var cb=onPick; shut(); if(cb) cb(it.url, it.alt, it); });
           grid.appendChild(b);
         });
       }).catch(function(){ grid.removeAttribute('aria-busy'); grid.innerHTML = '<p class="media-modal-msg" role="alert">Could not load the media library. Close this window and try again.</p>'; });
     }
-    window.RidhuMediaPicker = openPicker;   // used by the web story editor: openPicker(function(url, alt){ … })
+    window.RidhuMediaPicker = openPicker;   // used by the web story editor and galleries: openPicker(function(url, alt, item){ … }); item = {id, url, thumb, alt, title, width, height}
     /* fill the target input — append (one URL per line) when the button has data-append */
     function fillTarget(inp, url, btn){
       if (btn && btn.hasAttribute('data-append')){ var cur = inp.value.trim(); inp.value = (cur ? cur + '\n' : '') + url; }

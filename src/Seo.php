@@ -234,11 +234,15 @@ final class Seo
         return self::image($img, self::siteName()) ?? ['url' => self::abs($img), 'width' => null, 'height' => null, 'type' => null, 'alt' => self::siteName(), 'caption' => '', 'credit' => ''];
     }
 
-    /** Alt text for an article's lead image: editor's alt → caption (when it says more than the headline) → headline. */
+    /**
+     * Alt text for an article's lead image: the editor's alt → the media library's alt for that file →
+     * the caption (when it says more than the headline) → the headline as the last resort.
+     */
     public static function articleImageAlt(array $a): string
     {
         $title = self::plain((string) ($a['title'] ?? ''));
-        foreach ([(string) ($a['image_alt'] ?? ''), (string) ($a['image_caption'] ?? '')] as $c) {
+        $lib = Media::forUrl((string) ($a['featured_image'] ?? ''));
+        foreach ([(string) ($a['image_alt'] ?? ''), (string) ($lib['alt'] ?? ''), (string) ($a['image_caption'] ?? ''), (string) ($lib['caption'] ?? '')] as $c) {
             $c = self::plain($c);
             if ($c !== '' && mb_strtolower($c) !== mb_strtolower($title)) {
                 return self::trim($c, 160);
@@ -247,11 +251,21 @@ final class Seo
         return $title;
     }
 
-    /** Caption shown under the lead image (never just a copy of the headline). */
+    /** Caption shown under the lead image (never just a copy of the headline): the article's, else the library's. */
     public static function articleImageCaption(array $a): string
     {
         $c = self::plain((string) ($a['image_caption'] ?? ''));
+        if ($c === '') {
+            $c = self::plain((string) (Media::forUrl((string) ($a['featured_image'] ?? ''))['caption'] ?? ''));
+        }
         return mb_strtolower($c) === mb_strtolower(self::plain((string) ($a['title'] ?? ''))) ? '' : $c;
+    }
+
+    /** Credit line of the lead image: the article's, else the library's. */
+    public static function articleImageCredit(array $a): string
+    {
+        $c = self::plain((string) ($a['image_credit'] ?? ''));
+        return $c !== '' ? $c : self::plain((string) (Media::forUrl((string) ($a['featured_image'] ?? ''))['credit'] ?? ''));
     }
 
     /* ======================================================================
@@ -454,7 +468,8 @@ final class Seo
         $headline = self::plain((string) $a['title']);
         $desc     = self::description((string) ($a['meta_desc'] ?? ''), (string) ($a['subtitle'] ?? ''), (string) ($a['content'] ?? ''));
         $alt      = self::articleImageAlt($a);
-        $lead     = self::image((string) ($a['featured_image'] ?? ''), $alt, self::articleImageCaption($a), (string) ($a['image_credit'] ?? ''));
+        $lead     = self::image((string) ($a['featured_image'] ?? ''), $alt, self::articleImageCaption($a), self::articleImageCredit($a));
+        $leadLib  = Media::forUrl((string) ($a['featured_image'] ?? ''));
         $social   = self::image((string) ($a['og_image'] ?? ''), $alt) ?? $lead;
         $twImg    = self::image((string) ($a['twitter_image'] ?? ''), $alt) ?? $social;
 
@@ -533,7 +548,10 @@ final class Seo
                 '@type' => 'ImageObject', '@id' => $own . '#primaryimage', 'url' => $lead['url'], 'contentUrl' => $lead['url'],
                 'width' => $lead['width'], 'height' => $lead['height'], 'caption' => $lead['caption'] ?: null,
                 'description' => $lead['alt'] ?: null, 'creditText' => $lead['credit'] ?: null,
-                'creator' => $lead['credit'] !== '' ? ['@type' => 'Organization', 'name' => $lead['credit']] : null,
+                // creator, copyright and licence only when the media library records them (never guessed from the credit line)
+                'creator' => ($leadLib['creator'] ?? '') !== '' ? ['@type' => 'Person', 'name' => $leadLib['creator']] : null,
+                'copyrightNotice' => ($leadLib['copyright'] ?? '') !== '' ? $leadLib['copyright'] : null,
+                'license' => ($leadLib['license_url'] ?? '') !== '' ? $leadLib['license_url'] : null,
                 'inLanguage' => self::inLanguage(), 'representativeOfPage' => true,
             ], static fn ($v): bool => $v !== null);
             $article['image'] = ['@id' => $own . '#primaryimage'];
@@ -619,6 +637,32 @@ final class Seo
             'webpage_type' => 'ProfilePage', 'webpage_extra' => ['mainEntity' => ['@id' => $person['@id']]],
             'breadcrumbs' => [['Home', self::origin() . '/'], [self::plain((string) $u['name']), $base]], 'graph' => $graph,
         ]), $base, $page, $pages);
+    }
+
+    /** Public image gallery (/gallery/{slug}): ImageGallery page with one ImageObject per image (rights only when recorded). */
+    public static function forGallery(array $g, array $items): array
+    {
+        $url = self::canonical('gallery/' . rawurlencode((string) $g['slug']));
+        $objects = [];
+        foreach ($items as $it) {
+            $lib = Media::forUrl((string) $it['url']) ?? [];
+            $abs = self::abs('/' . ltrim((string) $it['url'], '/'));
+            $objects[] = array_filter([
+                '@type' => 'ImageObject', 'contentUrl' => $abs, 'url' => $abs, 'width' => (int) $it['width'] ?: null, 'height' => (int) $it['height'] ?: null,
+                'caption' => self::plain((string) ($it['caption'] ?: $it['media_caption'] ?: '')) ?: null, 'description' => (int) $it['decorative'] === 1 ? null : (self::plain((string) $it['alt_text']) ?: null),
+                'creditText' => ($lib['credit'] ?? '') ?: null, 'creator' => ($lib['creator'] ?? '') !== '' ? ['@type' => 'Person', 'name' => $lib['creator']] : null,
+                'copyrightNotice' => ($lib['copyright'] ?? '') ?: null, 'license' => ($lib['license_url'] ?? '') ?: null,
+            ], static fn ($v): bool => $v !== null);
+        }
+        $cover = $items[0] ?? null;
+        return self::base([
+            'type' => 'gallery', 'title' => self::plain((string) $g['title']),
+            'description' => self::description((string) ($g['description'] ?? ''), count($items) . ' photos: ' . self::plain((string) $g['title']) . ' on ' . self::siteName() . '.'),
+            'canonical' => $url, 'webpage_type' => 'ImageGallery',
+            'image' => $cover !== null ? self::image('/' . ltrim((string) $cover['url'], '/'), (string) $cover['alt_text']) : null,
+            'breadcrumbs' => [['Home', self::origin() . '/'], [self::plain((string) $g['title']), $url]],
+            'webpage_extra' => $objects !== [] ? ['associatedMedia' => $objects] : [],
+        ]);
     }
 
     /** Static CMS page (about, contact, policies). */

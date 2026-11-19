@@ -107,6 +107,7 @@ ErrorDocument 504 /errors/504.html
   RewriteRule ^api/v1/?(.*)$ api/index.php?route=$1 [L,QSA]
 
   # /tag/{slug}
+  RewriteRule ^gallery/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ gallery.php?slug=$1 [L,QSA]
   RewriteRule ^tag/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ tag.php?slug=$1 [L,QSA]
 
   # /category/{slug}

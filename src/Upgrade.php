@@ -13,6 +13,10 @@ final class Upgrade
     public static function run(): void
     {
         try {
+            if (Settings::get('media_v2') === null) {
+                self::mediaV2();
+                Settings::set('media_v2', date('c'));
+            }
             if (Settings::get('stories_v3') === null) {
                 foreach (['tags' => 'VARCHAR(255) NULL', 'content_hash' => 'CHAR(40) NULL', 'report' => 'MEDIUMTEXT NULL', 'report_at' => 'DATETIME NULL'] as $col => $def) {
                     if (!self::hasColumn('web_stories', $col)) {
@@ -705,6 +709,208 @@ final class Upgrade
                 Database::execute("ALTER TABLE web_stories ADD INDEX `$name` $cols");
             }
         }
+    }
+
+    /**
+     * Media library v2 (see src/Media.php, docs/MEDIA.md). Extends `media` in place (existing rows keep
+     * their URL and text; new columns are NULL or a safe default) and adds the normalised tables:
+     * rights metadata, derivatives, trash, folders, categories, galleries, usage references, jobs, log.
+     * Every step checks first, so a partly applied run simply continues on the next request.
+     */
+    private static function mediaV2(): void
+    {
+        $T = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+        Database::execute('CREATE TABLE IF NOT EXISTS media_folders (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(120) NOT NULL,
+            slug VARCHAR(140) NOT NULL,
+            created_at DATETIME NOT NULL,
+            UNIQUE KEY uq_mf_slug (slug))' . $T);
+        $cols = [
+            'filename'        => 'VARCHAR(255) NULL',
+            'status'          => "ENUM('active','trashed') NOT NULL DEFAULT 'active'",
+            'visibility'      => "ENUM('public','private') NOT NULL DEFAULT 'public'",
+            'folder_id'       => 'INT UNSIGNED NULL',
+            'decorative'      => 'TINYINT(1) NOT NULL DEFAULT 0',
+            'format'          => 'VARCHAR(10) NULL',
+            'bytes'           => 'BIGINT UNSIGNED NULL',
+            'original_url'    => 'VARCHAR(255) NULL',
+            'original_format' => 'VARCHAR(10) NULL',
+            'original_width'  => 'INT NULL',
+            'original_height' => 'INT NULL',
+            'original_bytes'  => 'BIGINT UNSIGNED NULL',
+            'orientation'     => 'TINYINT UNSIGNED NULL',
+            'color_profile'   => 'VARCHAR(80) NULL',
+            'has_alpha'       => 'TINYINT(1) NULL',
+            'animated'        => 'TINYINT(1) NULL',
+            'optimize_status' => "ENUM('none','pending','processing','done','failed','skipped') NOT NULL DEFAULT 'none'",
+            'optimize_error'  => 'VARCHAR(500) NULL',
+            'optimized_at'    => 'DATETIME NULL',
+            'engine'          => 'VARCHAR(20) NULL',
+            'parent_id'       => 'BIGINT UNSIGNED NULL',
+            'updated_at'      => 'DATETIME NULL',
+            'trashed_at'      => 'DATETIME NULL',
+            'trashed_by'      => 'BIGINT UNSIGNED NULL',
+        ];
+        foreach ($cols as $col => $def) {
+            if (!self::hasColumn('media', $col)) {
+                Database::execute("ALTER TABLE media ADD COLUMN `$col` $def");
+            }
+        }
+        Database::execute('ALTER TABLE media MODIFY caption VARCHAR(500) NULL');
+        $idx = array_column(Database::select("SELECT DISTINCT INDEX_NAME AS n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'media'"), 'n');
+        foreach (['idx_media_status' => '(status, created_at)', 'idx_media_folder' => '(folder_id)', 'idx_media_format' => '(format)', 'idx_media_opt' => '(optimize_status)', 'idx_media_url' => '(url(191))'] as $n => $c) {
+            if (!in_array($n, $idx, true)) {
+                Database::execute("ALTER TABLE media ADD INDEX `$n` $c");
+            }
+        }
+        $fks = array_column(Database::select("SELECT CONSTRAINT_NAME AS n FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'media' AND CONSTRAINT_TYPE = 'FOREIGN KEY'"), 'n');
+        if (!in_array('fk_media_folder', $fks, true)) {
+            Database::execute('UPDATE media SET folder_id = NULL WHERE folder_id IS NOT NULL AND folder_id NOT IN (SELECT id FROM media_folders)');
+            Database::execute('ALTER TABLE media ADD CONSTRAINT fk_media_folder FOREIGN KEY (folder_id) REFERENCES media_folders (id) ON DELETE SET NULL');
+        }
+
+        Database::execute('CREATE TABLE IF NOT EXISTS media_metadata (
+            media_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+            creator VARCHAR(160) NULL,
+            copyright_holder VARCHAR(160) NULL,
+            copyright_notice VARCHAR(255) NULL,
+            license_type VARCHAR(40) NULL,
+            license_url VARCHAR(255) NULL,
+            usage_rights TEXT NULL,
+            attribution_required TINYINT(1) NULL,
+            attribution_text VARCHAR(255) NULL,
+            rights_status ENUM(\'unknown\',\'entered\',\'verified\') NOT NULL DEFAULT \'unknown\',
+            exif MEDIUMTEXT NULL,
+            updated_at DATETIME NULL,
+            CONSTRAINT fk_mm_media FOREIGN KEY (media_id) REFERENCES media (id) ON DELETE CASCADE)' . $T);
+        Database::execute('CREATE TABLE IF NOT EXISTS media_derivatives (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            media_id BIGINT UNSIGNED NOT NULL,
+            kind VARCHAR(20) NOT NULL,
+            url VARCHAR(255) NOT NULL,
+            width INT NOT NULL,
+            height INT NOT NULL,
+            bytes BIGINT UNSIGNED NOT NULL,
+            format VARCHAR(10) NOT NULL,
+            created_at DATETIME NOT NULL,
+            UNIQUE KEY uq_md_kind (media_id, kind),
+            CONSTRAINT fk_md_media FOREIGN KEY (media_id) REFERENCES media (id) ON DELETE CASCADE)' . $T);
+        Database::execute('CREATE TABLE IF NOT EXISTS media_trash (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            media_id BIGINT UNSIGNED NULL,
+            kind ENUM(\'original\',\'asset\') NOT NULL,
+            path VARCHAR(255) NOT NULL,
+            restore_url VARCHAR(255) NULL,
+            original_name VARCHAR(255) NULL,
+            format VARCHAR(10) NULL,
+            mime VARCHAR(60) NULL,
+            width INT NULL,
+            height INT NULL,
+            bytes BIGINT UNSIGNED NULL,
+            sha1 CHAR(40) NULL,
+            optimized_url VARCHAR(255) NULL,
+            files TEXT NULL,
+            status ENUM(\'trashed\',\'restored\',\'purged\',\'failed\') NOT NULL DEFAULT \'trashed\',
+            note VARCHAR(500) NULL,
+            trashed_by BIGINT UNSIGNED NULL,
+            trashed_at DATETIME NOT NULL,
+            expires_at DATETIME NOT NULL,
+            finished_at DATETIME NULL,
+            KEY idx_mt_status (status, expires_at),
+            KEY idx_mt_media (media_id),
+            CONSTRAINT fk_mt_media FOREIGN KEY (media_id) REFERENCES media (id) ON DELETE SET NULL)' . $T);
+        Database::execute('CREATE TABLE IF NOT EXISTS media_categories (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(120) NOT NULL,
+            slug VARCHAR(140) NOT NULL,
+            created_at DATETIME NOT NULL,
+            UNIQUE KEY uq_mc_slug (slug))' . $T);
+        Database::execute('CREATE TABLE IF NOT EXISTS media_category_map (
+            media_id BIGINT UNSIGNED NOT NULL,
+            category_id INT UNSIGNED NOT NULL,
+            PRIMARY KEY (media_id, category_id),
+            KEY idx_mcm_cat (category_id),
+            CONSTRAINT fk_mcm_media FOREIGN KEY (media_id) REFERENCES media (id) ON DELETE CASCADE,
+            CONSTRAINT fk_mcm_cat FOREIGN KEY (category_id) REFERENCES media_categories (id) ON DELETE CASCADE)' . $T);
+        Database::execute('CREATE TABLE IF NOT EXISTS media_galleries (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            title VARCHAR(200) NOT NULL,
+            slug VARCHAR(220) NOT NULL,
+            description TEXT NULL,
+            cover_media_id BIGINT UNSIGNED NULL,
+            status ENUM(\'public\',\'private\',\'draft\') NOT NULL DEFAULT \'draft\',
+            layout VARCHAR(20) NOT NULL DEFAULT \'grid\',
+            created_by BIGINT UNSIGNED NULL,
+            created_at DATETIME NOT NULL,
+            updated_at DATETIME NULL,
+            UNIQUE KEY uq_mg_slug (slug),
+            KEY idx_mg_status (status),
+            CONSTRAINT fk_mg_cover FOREIGN KEY (cover_media_id) REFERENCES media (id) ON DELETE SET NULL,
+            CONSTRAINT fk_mg_user FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL)' . $T);
+        Database::execute('CREATE TABLE IF NOT EXISTS media_gallery_items (
+            gallery_id INT UNSIGNED NOT NULL,
+            media_id BIGINT UNSIGNED NOT NULL,
+            position INT NOT NULL DEFAULT 0,
+            caption VARCHAR(500) NULL,
+            PRIMARY KEY (gallery_id, media_id),
+            KEY idx_mgi_media (media_id),
+            KEY idx_mgi_pos (gallery_id, position),
+            CONSTRAINT fk_mgi_gallery FOREIGN KEY (gallery_id) REFERENCES media_galleries (id) ON DELETE CASCADE,
+            CONSTRAINT fk_mgi_media FOREIGN KEY (media_id) REFERENCES media (id) ON DELETE CASCADE)' . $T);
+        Database::execute('CREATE TABLE IF NOT EXISTS media_usage (
+            media_id BIGINT UNSIGNED NOT NULL,
+            entity_type VARCHAR(30) NOT NULL,
+            entity_id BIGINT UNSIGNED NOT NULL,
+            field VARCHAR(40) NOT NULL,
+            entity_status VARCHAR(20) NULL,
+            label VARCHAR(255) NULL,
+            scanned_at DATETIME NOT NULL,
+            PRIMARY KEY (media_id, entity_type, entity_id, field),
+            KEY idx_mu_entity (entity_type, entity_id),
+            CONSTRAINT fk_mu_media FOREIGN KEY (media_id) REFERENCES media (id) ON DELETE CASCADE)' . $T);
+        Database::execute('CREATE TABLE IF NOT EXISTS media_jobs (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            type VARCHAR(30) NOT NULL,
+            media_id BIGINT UNSIGNED NULL,
+            payload TEXT NULL,
+            status ENUM(\'pending\',\'processing\',\'completed\',\'failed\') NOT NULL DEFAULT \'pending\',
+            attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+            max_attempts TINYINT UNSIGNED NOT NULL DEFAULT 3,
+            result VARCHAR(500) NULL,
+            error VARCHAR(500) NULL,
+            batch VARCHAR(40) NULL,
+            created_by BIGINT UNSIGNED NULL,
+            created_at DATETIME NOT NULL,
+            available_at DATETIME NOT NULL,
+            started_at DATETIME NULL,
+            finished_at DATETIME NULL,
+            KEY idx_mj_queue (status, available_at),
+            KEY idx_mj_media (media_id),
+            KEY idx_mj_batch (batch),
+            CONSTRAINT fk_mj_media FOREIGN KEY (media_id) REFERENCES media (id) ON DELETE CASCADE)' . $T);
+        Database::execute('CREATE TABLE IF NOT EXISTS media_log (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            media_id BIGINT UNSIGNED NULL,
+            user_id BIGINT UNSIGNED NULL,
+            action VARCHAR(40) NOT NULL,
+            level VARCHAR(10) NOT NULL DEFAULT \'info\',
+            message VARCHAR(500) NOT NULL,
+            context TEXT NULL,
+            created_at DATETIME NOT NULL,
+            KEY idx_ml_media (media_id),
+            KEY idx_ml_at (created_at))' . $T);
+
+        // Back-fill what can be read from existing files (format, exact bytes, file name). Text is untouched.
+        foreach (Database::select('SELECT id, url FROM media WHERE format IS NULL') as $m) {
+            $path = APP_ROOT . '/' . ltrim((string) $m['url'], '/');
+            $ext  = strtolower((string) pathinfo((string) $m['url'], PATHINFO_EXTENSION));
+            Database::execute('UPDATE media SET format = :f, filename = :n, bytes = :b, original_format = COALESCE(original_format, :f2), optimize_status = :s WHERE id = :id', [
+                ':f' => $ext === 'jpeg' ? 'jpg' : $ext, ':f2' => $ext === 'jpeg' ? 'jpg' : $ext, ':n' => basename((string) $m['url']),
+                ':b' => is_file($path) ? (int) filesize($path) : null, ':s' => $ext === 'webp' ? 'done' : 'none', ':id' => (int) $m['id'],
+            ]);
+        }
+        Database::execute('INSERT IGNORE INTO media_metadata (media_id) SELECT id FROM media');
     }
 
     private static function hasColumn(string $table, string $column): bool

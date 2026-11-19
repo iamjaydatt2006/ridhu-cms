@@ -1306,3 +1306,24 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
 .sp-x { position: absolute; z-index: 3; top: var(--sp-2); right: var(--sp-2); display: grid; place-items: center; width: 44px; height: 44px; border: var(--bw) solid #fff; background: rgba(0, 0, 0, 0.7); color: #fff; cursor: pointer; }
 .sp-open { position: absolute; z-index: 3; left: var(--sp-2); bottom: var(--sp-2); padding: 4px var(--sp-2); background: rgba(0, 0, 0, 0.7); color: #fff; font-size: var(--fs-xs); text-decoration: underline; }
 html.sp-lock { overflow: hidden; }
+
+/* ---- image galleries (/gallery/{slug} and [gallery id=N] in articles) ---- */
+.mg { margin: var(--sp-6) 0; }
+.mg-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-3); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--line); font-weight: 600; }
+.mg-head span { color: var(--faint); font-weight: 400; font-size: .875rem; }
+.mg-head a { color: var(--ink); }
+.mg-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.mg-item { margin: 0; min-width: 0; }
+.mg-item figure { margin: 0; }
+.mg-item img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; background: var(--line); }
+.mg-item figcaption { padding-top: var(--sp-1); font-size: .8125rem; line-height: 1.45; color: var(--muted); }
+.mg-credit { color: var(--faint); }
+.mg-masonry .mg-list { display: block; columns: 3 220px; column-gap: var(--sp-3); }
+.mg-masonry .mg-item { break-inside: avoid; margin-bottom: var(--sp-3); }
+.mg-masonry .mg-item img { aspect-ratio: auto; }
+.mg-carousel .mg-list { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: var(--sp-3); padding-bottom: var(--sp-2); }
+.mg-carousel .mg-item { flex: 0 0 min(88%, 640px); scroll-snap-align: start; }
+.mg-carousel .mg-item img { aspect-ratio: 3 / 2; }
+.mg-desc { max-width: 72ch; color: var(--muted); margin-bottom: var(--sp-4); }
+@media (max-width: 575px) { .mg-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); } .mg-masonry .mg-list { columns: 2; } }
+@media (max-width: 359px) { .mg-list { grid-template-columns: minmax(0, 1fr); } }

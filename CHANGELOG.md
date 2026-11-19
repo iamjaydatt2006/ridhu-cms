@@ -4,6 +4,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (admin dashboard and media library)
+
+- **Dashboard**: real counts for articles (published, drafts, scheduled, pending verification), comments, media files and storage, web stories, authors and reporters; publishing activity, recent articles, comments, messages and uploads, quick actions, system health, storage breakdown.
+- **Sidebar** regrouped (Main, News, Engagement, Assets, People, SEO & Distribution, System) with existing modules only; icon rail on tablets, off-canvas drawer with overlay on phones, Esc closes it.
+- **System**: health checks, cache management, activity log (media + SEO events).
+- **Media library** (`docs/MEDIA.md`): gallery and list views, filters, sorting, multi-select bulk actions, upload queue with progress and cancel, duplicate detection, verified WebP optimisation (Imagick / GD / ffmpeg), responsive sizes used in `srcset`, originals kept in a Trash with 24 h retention, usage protection, rights and licence metadata, image editor (crop, presets, rotate, flip, resize, save as new), galleries with `/gallery/{slug}` and `[gallery id=N]`, Media Settings, background jobs.
+- Article lead images take alt text, caption, credit, creator, copyright and licence from the library when the article has none.
+
 ### Changed (web stories, second round)
 
 - **Visual story editor**: page thumbnails with drag-and-drop, a 9:16 canvas with text, image, shape and video elements (drag, resize, keyboard nudging, layers), properties panel (focal point, captions, credit, animation length and delay, links, page timing, sound, page button), undo/redo, page preview with animations, save without reload, nine page templates. Old stories open as element pages.

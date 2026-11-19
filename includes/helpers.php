@@ -882,35 +882,65 @@ function is_logged_in(): bool
 }
 
 /**
- * ` srcset="…" sizes="…"` for a locally uploaded WebP image, so phones download the 480 / 800 px copy instead of
- * the full one. Returns '' for any other image (external, SVG placeholder, old upload without variants).
- * Missing variants of an existing upload are created on first use (at most 4 per request).
- *
- * @param array<string,mixed>|string $src an article row or an image URL
+ * srcset/sizes attributes for a library image: the responsive sizes recorded for it in the media
+ * library (media_derivatives), else the legacy name-480/-800.webp copies next to pre-v2 uploads.
+ * Returns '' when there are no smaller copies (the plain src is then the only candidate).
  */
 function img_srcset(array|string $src, string $sizes = '100vw'): string
 {
-    static $made = 0;
-    static $tried = [];
-    $url = is_array($src) ? trim((string) ($src['featured_image'] ?? '')) : trim($src);
-    if (!preg_match('#^/?assets/uploads/([A-Za-z0-9_-]+)\.webp$#', $url, $m) || preg_match('/-(?:' . implode('|', App\Media::VARIANT_WIDTHS) . ')$/', $m[1])) {
+    static $memo = [];
+    $url  = is_array($src) ? trim((string) ($src['featured_image'] ?? '')) : trim($src);
+    $path = ltrim((string) parse_url($url, PHP_URL_PATH), '/');
+    if (!str_starts_with($path, 'assets/uploads/') || str_contains($path, '..')) {
         return '';
     }
+    if (!array_key_exists($path, $memo)) {
+        $memo[$path] = '';
+        $rows = [];
+        try {
+            $rows = App\Database::select(
+                "SELECT d.url, d.width, d.kind, m.width AS full_w FROM media m JOIN media_derivatives d ON d.media_id = m.id
+                  WHERE m.url = :u AND m.status = 'active' AND m.visibility = 'public' ORDER BY d.width",
+                [':u' => $path]
+            );
+        } catch (Throwable) {
+            $rows = [];
+        }
+        $parts = [];
+        $full = 0;
+        foreach ($rows as $r) {
+            $full = (int) $r['full_w'];
+            if ($r['kind'] !== 'optimized' && (int) $r['width'] < $full && is_file(APP_ROOT . '/' . $r['url'])) {
+                $parts[(int) $r['width']] = '/' . $r['url'] . ' ' . (int) $r['width'] . 'w';
+            }
+        }
+        if ($parts !== [] && $full > 0) {
+            $parts[$full] = '/' . $path . ' ' . $full . 'w';
+            ksort($parts);
+            $memo[$path] = ' srcset="' . e(implode(', ', $parts)) . '"';
+        } elseif ($rows === [] && preg_match('#^assets/uploads/([A-Za-z0-9_-]+)\.webp$#', $path, $m) && !preg_match('/-(?:' . implode('|', App\Media::VARIANT_WIDTHS) . ')$/', $m[1])) {
+            $memo[$path] = (string) preg_replace('/ sizes="[^"]*"$/', '', legacy_srcset($m[1], $sizes));
+        }
+    }
+    return $memo[$path] !== '' ? $memo[$path] . ' sizes="' . e($sizes) . '"' : '';
+}
+
+/** srcset for a pre-v2 upload in /assets/uploads with name-480/-800.webp copies (made on first use when possible). */
+function legacy_srcset(string $stem, string $sizes): string
+{
+    static $made = 0;
     $dir  = APP_ROOT . '/assets/uploads/';
-    $orig = $dir . $m[1] . '.webp';
+    $orig = $dir . $stem . '.webp';
     if (!is_file($orig)) {
         return '';
     }
-    if (!isset($tried[$m[1]])) {
-        $tried[$m[1]] = true;
-        $missing = false;
-        foreach (App\Media::VARIANT_WIDTHS as $vw) {
-            $missing = $missing || !is_file($dir . $m[1] . '-' . $vw . '.webp');
-        }
-        if ($missing && $made < 4) {
-            $made++;
-            App\Media::makeVariants($orig);
-        }
+    $missing = false;
+    foreach (App\Media::VARIANT_WIDTHS as $vw) {
+        $missing = $missing || !is_file($dir . $stem . '-' . $vw . '.webp');
+    }
+    if ($missing && $made < 4) {
+        $made++;
+        App\Media::makeVariants($orig);
     }
     $w = (int) (@getimagesize($orig)[0] ?? 0);
     if ($w <= 0) {
@@ -918,14 +948,14 @@ function img_srcset(array|string $src, string $sizes = '100vw'): string
     }
     $parts = [];
     foreach (App\Media::VARIANT_WIDTHS as $vw) {
-        if (is_file($dir . $m[1] . '-' . $vw . '.webp')) {
-            $parts[] = '/assets/uploads/' . $m[1] . '-' . $vw . '.webp ' . $vw . 'w';
+        if (is_file($dir . $stem . '-' . $vw . '.webp')) {
+            $parts[] = '/assets/uploads/' . $stem . '-' . $vw . '.webp ' . $vw . 'w';
         }
     }
     if ($parts === []) {
         return '';
     }
-    $parts[] = '/assets/uploads/' . $m[1] . '.webp ' . $w . 'w';
+    $parts[] = '/assets/uploads/' . $stem . '.webp ' . $w . 'w';
     return ' srcset="' . e(implode(', ', $parts)) . '" sizes="' . e($sizes) . '"';
 }
 

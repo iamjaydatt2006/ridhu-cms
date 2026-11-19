@@ -31,6 +31,8 @@ const ADMIN = (args.admin || [
   'pages.php?edit=about-us', 'profile.php', 'settings.php', 'live-tv.php', 'appearance.php', 'appearance.php?tab=home', 'appearance.php?tab=nav',
   'seo.php', 'seo.php?tab=sitemaps', 'seo.php?tab=robots', 'seo.php?tab=feeds', 'seo.php?tab=canonical', 'seo.php?tab=validation', 'seo.php?tab=logs',
   'help-google-analytics.php', 'help-youtube-api.php',
+  'media.php?view=list', 'media-trash.php', 'media-galleries.php', 'media-galleries.php?new=1', 'media-settings.php',
+  'system.php', 'system.php?tab=cache', 'system.php?tab=logs',
 ].join(',')).split(',');
 
 /** Checks that run in the page. */

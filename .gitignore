@@ -72,6 +72,8 @@ desktop.ini
 *.swo
 *~
 storage/backups/
+storage/media-trash/
+storage/media-private/
 tools/amp/validator_wasm.js
 assets/uploads/stories/*-poster.jpg
 assets/uploads/stories/*.mp4

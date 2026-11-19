@@ -210,6 +210,26 @@ final class Workflow
             self::publishDue();
             LiveBlogs::publishDue();
             WebStories::publishDue();
+            // without cron, page requests keep the media queue and the Trash retention moving: a small batch
+            // after the response has been sent (PHP-FPM), so readers never wait for image processing
+            if (PHP_SAPI !== 'cli' && (MediaTrash::due() || (int) Database::scalar("SELECT COUNT(*) FROM media_jobs WHERE status = 'pending' AND available_at <= NOW()") > 0)) {
+                register_shutdown_function(static function (): void {
+                    try {
+                        if (session_status() === PHP_SESSION_ACTIVE) {
+                            session_write_close();
+                        }
+                        if (function_exists('fastcgi_finish_request')) {
+                            fastcgi_finish_request();
+                        }
+                        MediaJobs::run(2, 4.0);
+                        if (MediaTrash::due()) {
+                            MediaTrash::cleanup(20);
+                        }
+                    } catch (\Throwable) {
+                        // never surface scheduler errors to a visitor
+                    }
+                });
+            }
         } catch (\Throwable) {
             // never break a page because of the scheduler
         }

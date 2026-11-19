@@ -26,7 +26,11 @@ $siteName    = (string) setting('site_name', 'Blue Tick News');
 $userName    = (string) ($u['name'] ?? 'Admin');
 $userInitial = mb_strtoupper(mb_substr($userName, 0, 1)) ?: 'A';
 
-/* group key => [label, items[]]; item = [href, active-key, label, fa-icon, visible, badge] */
+/* group key => [label, items[]]; item = [href, active-key, label, fa-icon, visible, badge, extra active keys]
+   Only modules that exist are listed. Sub-pages (story tabs, live-blog tabs, SEO tabs) highlight their
+   parent item through the extra active keys. */
+$wsKeys   = ['ws-all', 'ws-new', 'ws-published', 'ws-scheduled', 'ws-drafts', 'ws-archived', 'ws-categories', 'ws-tags', 'ws-analytics', 'ws-settings'];
+$liveKeys = ['live-all', 'live-new', 'live-active', 'live-scheduled', 'live-drafts', 'live-completed', 'live-updates', 'live-settings'];
 $nav = [
     'main' => ['Main', [
         ['index.php',        'dashboard',   'Dashboard',  'fa-gauge-high',   true, 0],
@@ -38,72 +42,55 @@ $nav = [
         ['verify-news.php',  'verify',      'Verify News', 'fa-clipboard-check', $canApprove, $pendingN],
         ['categories.php',   'categories',  'Categories',  'fa-folder-tree',    $can('categories'), 0],
         ['tags.php',         'tags',        'Tags',        'fa-tags',           $can('tags'), 0],
-    ]],
-    'live' => ['Live Coverage', [
-        ['live-blogs.php',               'live-all',       'All Live Blogs',     'fa-tower-broadcast', $can('live'), 0],
-        ['article-edit.php?type=live_blog', 'live-new',    'Create Live Blog',   'fa-plus',            $can('live'), 0],
-        ['live-blogs.php?tab=active',    'live-active',    'Active Coverage',    'fa-circle-dot',      $can('live'), 0],
-        ['live-blogs.php?tab=scheduled', 'live-scheduled', 'Scheduled Coverage', 'fa-calendar',        $can('live'), 0],
-        ['live-blogs.php?tab=drafts',    'live-drafts',    'Drafts',             'fa-file-pen',        $can('live'), 0],
-        ['live-blogs.php?tab=completed', 'live-completed', 'Completed Coverage', 'fa-flag-checkered',  $can('live'), 0],
-        ['live-updates.php',             'live-updates',   'Live Updates',       'fa-list-ul',         $can('live'), 0],
-        ['categories.php',               'categories',     'Categories',         'fa-folder-tree',     $can('categories'), 0],
-        ['live-blogs.php?tab=settings',  'live-settings',  'Live Blog Settings', 'fa-sliders',         $isAdmin, 0],
-    ]],
-    'stories' => ['Web Stories', [
-        ['web-stories.php',               'ws-all',        'All Stories',       'fa-mobile-screen',  $can('web_stories'), 0],
-        ['web-story-edit.php',            'ws-new',        'Create Story',      'fa-plus',           $can('web_stories'), 0],
-        ['web-stories.php?tab=published', 'ws-published',  'Published Stories', 'fa-circle-check',   $can('web_stories'), 0],
-        ['web-stories.php?tab=scheduled', 'ws-scheduled',  'Scheduled Stories', 'fa-calendar',       $can('web_stories'), 0],
-        ['web-stories.php?tab=drafts',    'ws-drafts',     'Draft Stories',     'fa-file-pen',       $can('web_stories'), 0],
-        ['web-stories.php?tab=archived',  'ws-archived',   'Archived Stories',  'fa-box-archive',    $can('web_stories'), 0],
-        ['web-stories.php?tab=categories','ws-categories', 'Story Categories',  'fa-folder-tree',    $can('web_stories'), 0],
-        ['web-stories.php?tab=tags',      'ws-tags',       'Story Tags',        'fa-tags',           $can('web_stories'), 0],
-        ['web-stories.php?tab=analytics', 'ws-analytics',  'Story Analytics',   'fa-chart-column',   $can('web_stories'), 0],
-        ['web-stories.php?tab=settings',  'ws-settings',   'Story SEO Settings',    'fa-sliders',        $isAdmin, 0],
+        ['web-stories.php',  'ws-all',      'Web Stories', 'fa-mobile-screen',  $can('web_stories'), 0, $wsKeys],
+        ['live-blogs.php',   'live-all',    'Live Blogs',  'fa-tower-broadcast', $can('live'), 0, $liveKeys],
+        ['live-tv.php',      'livetv',      'Live TV',     'fa-tv',             $can('live_tv'), 0],
     ]],
     'engagement' => ['Engagement', [
-        ['comments.php',     'comments',    'Comments',      'fa-comments', $can('comments'), 0],
-        ['messages.php',     'messages',    'Messages',      'fa-envelope', $can('messages'), $unreadMsgN],
-        ['push.php',         'push',        'Notifications', 'fa-bell',     $can('push'), 0],
+        ['comments.php',     'comments',    'Comments',           'fa-comments', $can('comments'), $can('comments') ? (int) App\Database::scalar("SELECT COUNT(*) FROM comments WHERE status = 'pending'") : 0],
+        ['messages.php',     'messages',    'Messages',           'fa-envelope', $can('messages'), $unreadMsgN],
+        ['push.php',         'push',        'Push Notifications', 'fa-bell',     $can('push'), 0],
     ]],
     'assets' => ['Assets', [
-        ['media.php',        'media',       'Media',  'fa-images',    $can('media'), 0],
-        ['ads.php',          'ads',         'Ads',    'fa-rectangle-ad', $can('ads'), 0],
+        ['media.php',           'media',           'Media Library',  'fa-images',       $can('media'), 0],
+        ['media-galleries.php', 'media-galleries', 'Image Gallery',  'fa-table-cells',  $can('media'), 0],
+        ['media-trash.php',     'media-trash',     'Media Trash',    'fa-trash-can',    $can('media'), 0],
+        ['media-settings.php',  'media-settings',  'Media Settings', 'fa-sliders',      $isAdmin, 0],
+        ['ads.php',             'ads',             'Ads',            'fa-rectangle-ad', $can('ads'), 0],
     ]],
     'people' => ['People', [
-        ['reporters.php',    'reporters',   'Reporters',   'fa-users',      $isAdmin, 0],
-        ['permissions.php',  'permissions', 'Permissions', 'fa-user-shield', $isAdmin, 0],
+        ['reporters.php',             'reporters',   'Reporters',   'fa-users',       $isAdmin, 0],
+        ['reporters.php?role=author', 'authors',     'Authors',     'fa-user-pen',    $isAdmin, 0],
+        ['permissions.php',           'permissions', 'Permissions', 'fa-user-shield', $isAdmin, 0],
     ]],
-    'seo' => ['SEO', [
-        ['seo.php',                 'seo-dashboard',  'SEO Overview',           'fa-chart-line',        $can('seo'), 0],
-        ['seo.php?tab=sitemaps',    'seo-sitemaps',   'Sitemap Manager',        'fa-sitemap',           $can('seo'), 0],
-        ['seo.php?tab=robots',      'seo-robots',     'Robots.txt Manager',     'fa-robot',             $can('seo'), 0],
-        ['seo.php?tab=feeds',       'seo-feeds',      'RSS & Atom Feeds',       'fa-rss',               $can('seo'), 0],
-        ['seo.php?tab=news',        'seo-news',       'Google News Sitemap',    'fa-newspaper',         $can('seo'), 0],
-        ['seo.php?tab=images',      'seo-images',     'Image Sitemap',          'fa-images',            $can('seo'), 0],
-        ['seo.php?tab=canonical',   'seo-canonical',  'Canonical URL Settings', 'fa-link',              $can('seo'), 0],
-        ['seo.php?tab=indexing',    'seo-indexing',   'Indexing Controls',      'fa-filter',            $can('seo'), 0],
-        ['seo.php?tab=validation',  'seo-validation', 'SEO Validation',         'fa-list-check',        $can('seo'), 0],
-        ['seo.php?tab=logs',        'seo-logs',       'SEO Activity Logs',      'fa-clock-rotate-left', $can('seo'), 0],
+    'seo' => ['SEO & Distribution', [
+        ['seo.php',               'seo-dashboard', 'SEO Dashboard',  'fa-chart-line', $can('seo'), 0, ['seo-news', 'seo-images', 'seo-indexing', 'seo-validation', 'seo-logs', 'seo-tools']],
+        ['seo.php?tab=sitemaps',  'seo-sitemaps',  'Sitemap',        'fa-sitemap',    $can('seo'), 0],
+        ['seo.php?tab=robots',    'seo-robots',    'Robots.txt',     'fa-robot',      $can('seo'), 0],
+        ['seo.php?tab=feeds',     'seo-feeds',     'RSS Feeds',      'fa-rss',        $can('seo'), 0],
+        ['seo.php?tab=canonical', 'seo-canonical', 'Canonical URLs', 'fa-link',       $can('seo'), 0],
     ]],
-    'settings' => ['Settings', [
-        ['settings.php',     'settings',    'Site Settings', 'fa-gear',       $isAdmin, 0],
-        ['appearance.php',   'appearance',  'Appearance',    'fa-palette',    $can('appearance'), 0],
-        ['live-tv.php',      'livetv',      'Live TV',       'fa-tower-broadcast', $can('live_tv'), 0],
-        ['pages.php',        'pages',       'Pages',         'fa-file-lines', $can('pages'), 0],
-        ['error-pages.php',  'error-pages', 'Error Pages',   'fa-triangle-exclamation', $isAdmin, 0],
+    'system' => ['System', [
+        ['settings.php',            'settings',       'Site Settings',    'fa-gear',                 $isAdmin, 0],
+        ['appearance.php',          'appearance',     'Appearance',       'fa-palette',              $can('appearance'), 0],
+        ['appearance.php?tab=nav',  'appearance-nav', 'Navigation Menus', 'fa-bars-staggered',       $can('appearance'), 0],
+        ['pages.php',               'pages',          'Pages',            'fa-file-lines',           $can('pages'), 0],
+        ['error-pages.php',         'error-pages',    'Error Pages',      'fa-triangle-exclamation', $isAdmin, 0],
+        ['system.php?tab=cache',    'system-cache',   'Cache Management', 'fa-database',             $isAdmin, 0],
+        ['system.php',              'system-health',  'System Health',    'fa-heart-pulse',          $isAdmin, 0],
+        ['system.php?tab=logs',     'system-logs',    'Activity Logs',    'fa-clock-rotate-left',    $isAdmin, 0],
     ]],
 ];
 /* one icon per navigation group (sidebar rail tooltips, dashboard "All sections") */
-$navGroupIcons = ['main' => 'fa-house', 'news' => 'fa-newspaper', 'live' => 'fa-tower-broadcast', 'stories' => 'fa-mobile-screen', 'engagement' => 'fa-comments', 'assets' => 'fa-photo-film', 'people' => 'fa-users', 'seo' => 'fa-magnifying-glass-chart', 'settings' => 'fa-gear'];
+$navGroupIcons = ['main' => 'fa-house', 'news' => 'fa-newspaper', 'engagement' => 'fa-comments', 'assets' => 'fa-photo-film', 'people' => 'fa-users', 'seo' => 'fa-magnifying-glass-chart', 'system' => 'fa-gear'];
 foreach ($nav as $k => [$label, $items]) {                     // drop items/groups the user can't see
     $nav[$k][1] = array_values(array_filter($items, static fn (array $i): bool => (bool) $i[4]));
     if ($nav[$k][1] === []) { unset($nav[$k]); }
 }
 $activeGroup = '';
+$isOn = static fn (array $i): bool => $i[1] === $adminActive || in_array($adminActive, $i[6] ?? [], true);
 foreach ($nav as $k => [, $items]) {
-    foreach ($items as $i) { if ($i[1] === $adminActive) { $activeGroup = $k; } }
+    foreach ($items as $i) { if ($isOn($i)) { $activeGroup = $k; } }
 }
 ?>
 <!DOCTYPE html>
@@ -153,9 +140,9 @@ foreach ($nav as $k => [, $items]) {
         <span><?= e($gLabel) ?></span><i class="fa-solid fa-chevron-down sb-caret" aria-hidden="true"></i>
       </button>
       <nav class="sb-nav" id="sb-<?= e($gk) ?>" aria-label="<?= e($gLabel) ?>">
-        <?php foreach ($items as [$href, $key, $label, $ic, , $badge]): $on = $key === $adminActive; ?>
+        <?php foreach ($items as $item): [$href, $key, $label, $ic, , $badge] = $item; $on = $isOn($item); ?>
         <a href="<?= e($href) ?>"<?= $on ? ' class="active" aria-current="page"' : '' ?> title="<?= e($label) ?>">
-          <i class="fa-solid <?= e($ic) ?> sb-ic" aria-hidden="true"></i><span class="sb-label"><?= e($label) ?></span><?php if ($badge > 0): ?><span class="sb-badge" aria-label="<?= (int) $badge ?> pending"><?= (int) $badge ?></span><?php endif; ?>
+          <i class="fa-solid <?= e($ic) ?> sb-ic" aria-hidden="true"></i><span class="sb-label"><?= e($label) ?></span><?php if ($badge > 0): ?><span class="sb-badge"><span class="sr-only">, </span><?= (int) $badge ?><span class="sr-only"> waiting</span></span><?php endif; ?>
         </a>
         <?php endforeach; ?>
       </nav>
