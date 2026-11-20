@@ -273,6 +273,10 @@ final class Upgrade
                 );
                 Settings::set('live_v1', date('c'));
             }
+            if (Settings::get('live_v2') === null) {
+                self::liveV2();
+                Settings::set('live_v2', date('c'));
+            }
             if (Settings::get('errors_v1') === null) {
                 Database::execute(
                     "CREATE TABLE IF NOT EXISTS error_log_entries (
@@ -1092,6 +1096,40 @@ final class Upgrade
             ]);
         }
         Database::execute('INSERT IGNORE INTO media_metadata (media_id) SELECT id FROM media');
+    }
+
+    /**
+     * Live blogs v2 (idempotent, every step checks first; runs on fresh installs and upgrades):
+     *  - live_blogs: coverage title / description, default order, quick-update default (publish or draft), push for important updates
+     *  - live_updates.sort_key: display position (milliseconds; starts as the publish time, swapped when an editor moves an update)
+     *  - live_updates.client_token: one submission of the quick-update form creates at most one update (unique per live blog)
+     *  - live_updates.push_id: the push notification created for an update (one per update)
+     */
+    private static function liveV2(): void
+    {
+        $add = static function (string $table, string $col, string $ddl): void {
+            if (!self::hasColumn($table, $col)) {
+                Database::execute("ALTER TABLE {$table} ADD COLUMN {$col} {$ddl}");
+            }
+        };
+        $add('live_blogs', 'title', 'VARCHAR(200) NULL AFTER article_id');
+        $add('live_blogs', 'description', 'VARCHAR(500) NULL AFTER title');
+        $add('live_blogs', 'default_order', "ENUM('newest','oldest') NOT NULL DEFAULT 'newest' AFTER refresh_seconds");
+        $add('live_blogs', 'auto_publish', 'TINYINT(1) NOT NULL DEFAULT 1 AFTER default_order');
+        $add('live_blogs', 'notify', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER auto_publish');
+        $add('live_updates', 'sort_key', 'BIGINT NOT NULL DEFAULT 0 AFTER published_at');
+        $add('live_updates', 'client_token', 'CHAR(32) NULL AFTER rev');
+        $add('live_updates', 'push_id', 'BIGINT UNSIGNED NULL AFTER client_token');
+        $idx = static fn (string $name): bool => (bool) Database::scalar(
+            "SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'live_updates' AND INDEX_NAME = :n LIMIT 1", [':n' => $name]);
+        if (!$idx('idx_lu_sort')) {
+            Database::execute('ALTER TABLE live_updates ADD KEY idx_lu_sort (article_id, status, is_pinned, sort_key)');
+        }
+        if (!$idx('uq_lu_token')) {
+            Database::execute('ALTER TABLE live_updates ADD UNIQUE KEY uq_lu_token (article_id, client_token)');
+        }
+        // existing updates keep their order: position = publish time
+        Database::execute('UPDATE live_updates SET sort_key = UNIX_TIMESTAMP(COALESCE(published_at, created_at)) * 1000 WHERE sort_key = 0');
     }
 
     private static function hasColumn(string $table, string $column): bool

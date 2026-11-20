@@ -341,17 +341,23 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
       <?php $lv = static fn ($v): string => $v ? date('Y-m-d\\TH:i', (int) strtotime((string) $v)) : ''; $teamIds = array_map('intval', array_filter(explode(',', (string) ($live['team'] ?? '')))); ?>
       <section class="panel ae-sec" id="sec-live" aria-labelledby="h-live" data-type="live_blog">
         <h2 class="panel-title" id="h-live"><i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i>Live coverage</h2>
-        <p class="hint">The text above is the summary at the top of the live blog. Individual updates are written in <?php if ($editing): ?><a href="live-updates.php?id=<?= (int) $id ?>">Live updates</a><?php else: ?>Live updates, after the first save<?php endif; ?>.</p>
+        <p class="hint">This story is a live blog because its <strong>Type</strong> (Advanced, below) is “Live Blog”; changing the type turns it back into a normal article with the same address. The text above is the summary at the top of the live blog. Updates are written in <?php if ($editing): ?><a href="live-updates.php?id=<?= (int) $id ?>">Live updates</a> or in the <a href="#lq-h">Quick update</a> box at the bottom of this page<?php else: ?>Live updates, after the first save<?php endif; ?>.</p>
+        <div class="field"><label class="f-label-above" for="lv-title">Coverage title</label>
+          <input id="lv-title" name="live[title]" maxlength="200" value="<?= e((string) ($live['title'] ?? '')) ?>" placeholder="Live updates (default)" aria-describedby="lv-title-h"><p class="hint" id="lv-title-h">Heading above the updates, e.g. “Election results: live updates”.</p></div>
+        <div class="field"><label class="f-label-above" for="lv-desc">Coverage description</label>
+          <textarea id="lv-desc" name="live[description]" rows="2" maxlength="500" aria-describedby="lv-desc-h"><?= e((string) ($live['description'] ?? '')) ?></textarea><p class="hint" id="lv-desc-h">One or two sentences shown under the coverage title and used as the description of the LiveBlogPosting structured data.</p></div>
         <div class="row">
           <div class="field"><label class="f-label-above" for="lv-state">Coverage status</label>
             <select id="lv-state" name="live[state]"><?php foreach (App\LiveBlogs::STATES as $k => $l): ?><option value="<?= $k ?>"<?= ($live['state'] ?? 'upcoming') === $k ? ' selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?></select></div>
+          <div class="field"><label class="f-label-above" for="lv-order">Default order of updates</label>
+            <select id="lv-order" name="live[default_order]"><option value="newest"<?= ($live['default_order'] ?? 'newest') !== 'oldest' ? ' selected' : '' ?>>Newest first</option><option value="oldest"<?= ($live['default_order'] ?? '') === 'oldest' ? ' selected' : '' ?>>Oldest first</option></select></div>
           <div class="field"><label class="f-label-above" for="lv-refresh">Reader refresh (seconds)</label>
             <input id="lv-refresh" type="number" min="10" max="600" name="live[refresh_seconds]" value="<?= e((string) ($live['refresh_seconds'] ?? '')) ?>" placeholder="<?= App\LiveBlogs::settings()['refresh'] ?> (site default)"></div>
         </div>
         <div class="row">
           <div class="field"><label class="f-label-above" for="lv-start">Coverage starts</label><input id="lv-start" type="datetime-local" name="live[coverage_start]" value="<?= e($lv($live['coverage_start'] ?? null)) ?>"></div>
           <div class="field"><label class="f-label-above" for="lv-exp">Expected end</label><input id="lv-exp" type="datetime-local" name="live[coverage_end_expected]" value="<?= e($lv($live['coverage_end_expected'] ?? null)) ?>"></div>
-          <div class="field"><label class="f-label-above" for="lv-end">Actual end</label><input id="lv-end" type="datetime-local" name="live[coverage_end]" value="<?= e($lv($live['coverage_end'] ?? null)) ?>" aria-describedby="lv-end-h"><p class="hint" id="lv-end-h">Filled in when the status is set to "Coverage ended".</p></div>
+          <div class="field"><label class="f-label-above" for="lv-end">Actual end</label><input id="lv-end" type="datetime-local" name="live[coverage_end]" value="<?= e($lv($live['coverage_end'] ?? null)) ?>" aria-describedby="lv-end-h"><p class="hint" id="lv-end-h">Filled in when the status is set to “Completed”. Coverage never ends by itself, however quiet it is. “Scheduled” coverage goes live at its start time.</p></div>
         </div>
         <div class="row">
           <div class="field"><label class="f-label-above" for="lv-loc">Location</label><input id="lv-loc" name="live[location]" maxlength="120" value="<?= e((string) ($live['location'] ?? '')) ?>" placeholder="e.g. New Delhi"></div>
@@ -360,7 +366,10 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
         <div class="field"><label class="f-label-above" for="lv-team">Editorial team</label>
           <select id="lv-team" name="live[team][]" multiple size="4"><?php foreach ($authors as $au): ?><option value="<?= (int) $au['id'] ?>"<?= in_array((int) $au['id'], $teamIds, true) ? ' selected' : '' ?>><?= e((string) $au['name']) ?></option><?php endforeach; ?></select></div>
         <div class="field"><label class="f-label-above" for="lv-rel">Related stories (article IDs, comma separated)</label><input id="lv-rel" name="live[related]" value="<?= e((string) ($live['related'] ?? '')) ?>" placeholder="e.g. 45, 61"></div>
-        <label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" name="live[show_badge]" value="1"<?= !empty($live['show_badge']) ? ' checked' : '' ?>> Show the red LIVE label while coverage is live</label>
+        <label style="display:flex;gap:8px;align-items:center;font-weight:500;min-height:32px"><input type="checkbox" name="live[show_badge]" value="1"<?= !empty($live['show_badge']) ? ' checked' : '' ?>> Show the red LIVE label while coverage is live</label>
+        <label style="display:flex;gap:8px;align-items:center;font-weight:500;min-height:32px;margin-top:4px"><input type="checkbox" name="live[auto_publish]" value="1"<?= !isset($live['auto_publish']) || !empty($live['auto_publish']) ? ' checked' : '' ?>> Quick updates publish immediately (off: “Save draft” is the default button, for review first)</label>
+        <label style="display:flex;gap:8px;align-items:center;font-weight:500;min-height:32px;margin-top:4px"><input type="checkbox" name="live[notify]" value="1"<?= !empty($live['notify']) ? ' checked' : '' ?> aria-describedby="lv-notify-h"> Send a push notification for each important or breaking update</label>
+        <p class="hint" id="lv-notify-h">Once per update, linking to its own address (#update-N). Push → Settings decides whether notifications wait for approval. Other updates can be sent one by one from the update list.</p>
       </section>
 
       <section class="panel ae-sec" id="sec-image" aria-labelledby="h-image">
@@ -601,6 +610,14 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
     </div>
   </div>
 </form>
+<?php if ($editing && $form['type'] === 'live_blog' && App\Auth::can('live')): require_once __DIR__ . '/includes/live-ui.php'; ?>
+<section class="panel" id="sec-quick" aria-labelledby="lq-h" style="margin-top:16px;max-width:860px">
+  <div class="panel-head"><h2 class="panel-title" id="lq-h"><i class="fa-solid fa-bolt" aria-hidden="true"></i>Quick update</h2>
+    <a class="btn sm ghost" style="margin-left:auto" href="live-updates.php?id=<?= (int) $id ?>"><i class="fa-solid fa-list" aria-hidden="true"></i>All updates (<span data-lu-published><?= App\LiveBlogs::countPublished((int) $id) ?></span> published)</a></div>
+  <div class="panel-body"><?= lu_quick_form((int) $id, $live, App\Auth::can('live_publish')) ?></div>
+</section>
+<script src="live-admin.js?v=<?= (int) @filemtime(__DIR__ . '/live-admin.js') ?>" defer></script>
+<?php endif; ?>
 <script>
 /* Search & social previews + tabs + character counters (display only; values are generated server-side too). */
 (function(){

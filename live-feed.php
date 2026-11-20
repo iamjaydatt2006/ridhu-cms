@@ -49,9 +49,9 @@ echo json_encode([
     'ok'      => true,
     'rev'     => $c['rev'],
     'state'   => $c['state'],
-    'stateLabel' => LiveBlogs::STATES[$c['state']] ?? '',
+    'stateLabel' => LiveBlogs::PUBLIC_STATES[$c['state']] ?? '',
     'total'   => LiveBlogs::countPublished($id),
     'updated' => $last ? ['iso' => date('c', (int) strtotime($last)), 'text' => date('M j, Y, g:i A T', (int) strtotime($last))] : null,
-    'changed' => array_map(static fn (array $u): array => ['id' => (int) $u['id'], 'ts' => (int) strtotime((string) $u['published_at']), 'pinned' => (bool) $u['is_pinned'], 'html' => LiveView::update($u)], $c['changed']),
+    'changed' => array_map(static fn (array $u): array => ['id' => (int) $u['id'], 'ts' => (int) strtotime((string) $u['published_at']), 'sort' => (int) $u['sort_key'], 'pinned' => (bool) $u['is_pinned'], 'html' => LiveView::update($u)], $c['changed']),
     'removed' => $c['removed'],
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

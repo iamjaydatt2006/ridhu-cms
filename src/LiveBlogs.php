@@ -28,7 +28,14 @@ final class LiveBlogs
         'correction' => 'Correction',
     ];
 
-    public const STATES = ['upcoming' => 'Upcoming', 'live' => 'Live', 'paused' => 'Paused', 'ended' => 'Coverage ended'];
+    /** Coverage states as editors see them. "Draft" is the live blog's own article status (not published yet). */
+    public const STATES = ['upcoming' => 'Scheduled', 'live' => 'Live', 'paused' => 'Paused', 'ended' => 'Completed'];
+
+    /** The same states as readers see them. */
+    public const PUBLIC_STATES = ['upcoming' => 'Upcoming', 'live' => 'Live', 'paused' => 'Paused', 'ended' => 'Coverage ended'];
+
+    /** Statuses of the admin list: the article status (draft) combined with the coverage state. */
+    public const LIST_STATUSES = ['draft' => 'Draft', 'scheduled' => 'Scheduled', 'live' => 'Live', 'paused' => 'Paused', 'completed' => 'Completed'];
 
     public const UPDATE_STATUSES = ['draft' => 'Draft', 'pending' => 'Waiting for approval', 'scheduled' => 'Scheduled', 'published' => 'Published', 'deleted' => 'Deleted'];
 
@@ -55,7 +62,7 @@ final class LiveBlogs
         return ($row ?? []) + [
             'article_id' => $articleId, 'coverage_start' => null, 'coverage_end_expected' => null, 'coverage_end' => null,
             'state' => 'upcoming', 'refresh_seconds' => null, 'location' => '', 'language' => '', 'team' => '', 'related' => '',
-            'show_badge' => 1, 'rev' => 0,
+            'show_badge' => 1, 'rev' => 0, 'title' => '', 'description' => '', 'default_order' => 'newest', 'auto_publish' => 1, 'notify' => 0,
         ];
     }
 
@@ -98,33 +105,44 @@ final class LiveBlogs
         }
         $related = implode(',', array_slice(array_values(array_unique(array_filter(array_map('intval', preg_split('/[\s,]+/', (string) ($in['related'] ?? '')) ?: []), static fn (int $i): bool => $i > 0 && $i !== $articleId))), 0, 10));
         $team = implode(',', array_slice(array_values(array_unique(array_filter(array_map('intval', (array) ($in['team'] ?? []))))), 0, 20));
+        $title = mb_substr(trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) ($in['title'] ?? '')))), 0, 200);
+        $desc  = mb_substr(trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) ($in['description'] ?? '')))), 0, 500);
+        $order = ($in['default_order'] ?? '') === 'oldest' ? 'oldest' : 'newest';
         if ($errors !== []) {
             return $errors;
         }
         $old = self::meta($articleId);
         Database::execute(
-            'INSERT INTO live_blogs (article_id, coverage_start, coverage_end_expected, coverage_end, state, refresh_seconds, location, language, team, related, show_badge, rev, updated_at)
-             VALUES (:a, :s, :x, :e, :st, :r, :loc, :lang, :team, :rel, :b, 0, NOW())
-             ON DUPLICATE KEY UPDATE coverage_start = VALUES(coverage_start), coverage_end_expected = VALUES(coverage_end_expected),
-               coverage_end = VALUES(coverage_end), state = VALUES(state), refresh_seconds = VALUES(refresh_seconds), location = VALUES(location),
+            'INSERT INTO live_blogs (article_id, title, description, coverage_start, coverage_end_expected, coverage_end, state, refresh_seconds, default_order, auto_publish, notify,
+                                     location, language, team, related, show_badge, rev, updated_at)
+             VALUES (:a, :ti, :de, :s, :x, :e, :st, :r, :o, :ap, :n, :loc, :lang, :team, :rel, :b, 0, NOW())
+             ON DUPLICATE KEY UPDATE title = VALUES(title), description = VALUES(description), coverage_start = VALUES(coverage_start), coverage_end_expected = VALUES(coverage_end_expected),
+               coverage_end = VALUES(coverage_end), state = VALUES(state), refresh_seconds = VALUES(refresh_seconds), default_order = VALUES(default_order),
+               auto_publish = VALUES(auto_publish), notify = VALUES(notify), location = VALUES(location),
                language = VALUES(language), team = VALUES(team), related = VALUES(related), show_badge = VALUES(show_badge), updated_at = NOW()',
-            [':a' => $articleId, ':s' => $start, ':x' => $exp, ':e' => $end, ':st' => $state, ':r' => $refresh,
+            [':a' => $articleId, ':ti' => $title !== '' ? $title : null, ':de' => $desc !== '' ? $desc : null, ':s' => $start, ':x' => $exp, ':e' => $end, ':st' => $state, ':r' => $refresh,
+             ':o' => $order, ':ap' => !empty($in['auto_publish']) ? 1 : 0, ':n' => !empty($in['notify']) ? 1 : 0,
              ':loc' => mb_substr(trim((string) ($in['location'] ?? '')), 0, 120), ':lang' => $lang, ':team' => $team, ':rel' => $related,
              ':b' => !empty($in['show_badge']) ? 1 : 0]
         );
-        if ($old['state'] !== $state || (string) $old['coverage_end'] !== (string) $end) {
+        if ($old['state'] !== $state || (string) $old['coverage_end'] !== (string) $end || (string) ($old['title'] ?? '') !== $title) {
             self::bump($articleId);               // readers' pages learn the new state on their next poll
         }
         return [];
     }
 
-    /** Raise the revision counter and return the new value. Must be called inside a transaction to be race-free. */
-    private static function bump(int $articleId): int
+    /**
+     * Raise the revision counter and return the new value. Must be called inside a transaction to be race-free.
+     * $content = false for changes that only move updates around (the story's modified time stays).
+     */
+    private static function bump(int $articleId, bool $content = true): int
     {
         Database::execute('INSERT INTO live_blogs (article_id, rev, updated_at) VALUES (:a, 1, NOW()) ON DUPLICATE KEY UPDATE rev = rev + 1, updated_at = NOW()', [':a' => $articleId]);
-        // The story itself changed: sitemaps, Google News and feeds use modified_at.
-        Database::execute("UPDATE articles SET modified_at = NOW() WHERE id = :a AND status = 'published'", [':a' => $articleId]);
-        SitemapStore::dirtyArticle($articleId);
+        if ($content) {
+            // The story itself changed: sitemaps, Google News and feeds use modified_at.
+            Database::execute("UPDATE articles SET modified_at = NOW() WHERE id = :a AND status = 'published'", [':a' => $articleId]);
+            SitemapStore::dirtyArticle($articleId);
+        }
         Cache::forget('home_data_v1');
         return (int) Database::scalar('SELECT rev FROM live_blogs WHERE article_id = :a', [':a' => $articleId]);
     }
@@ -132,7 +150,7 @@ final class LiveBlogs
     /* ===================== reading ===================== */
 
     private const COLS = 'u.id, u.article_id, u.type, u.heading, u.body, u.image, u.image_alt, u.image_caption, u.image_credit, u.video_url,
-                          u.source_url, u.source_label, u.is_pinned, u.is_important, u.status, u.published_at, u.modified_at, u.rev,
+                          u.source_url, u.source_label, u.is_pinned, u.is_important, u.status, u.published_at, u.modified_at, u.rev, u.sort_key, u.push_id,
                           u.author_id, COALESCE(NULLIF(us.name, \'\'), us.username) AS author_name, us.username AS author_username';
 
     /**
@@ -145,13 +163,13 @@ final class LiveBlogs
         $dir = $order === 'oldest' ? 'ASC' : 'DESC';
         $pinned = $offset === 0 ? Database::select(
             'SELECT ' . self::COLS . " FROM live_updates u LEFT JOIN users us ON us.id = u.author_id
-              WHERE u.article_id = :a AND u.status = 'published' AND u.is_pinned = 1 ORDER BY u.published_at DESC, u.id DESC LIMIT 5",
+              WHERE u.article_id = :a AND u.status = 'published' AND u.is_pinned = 1 ORDER BY u.sort_key DESC, u.id DESC LIMIT 5",
             [':a' => $articleId]
         ) : [];
         $rows = Database::select(
             'SELECT ' . self::COLS . " FROM live_updates u LEFT JOIN users us ON us.id = u.author_id
               WHERE u.article_id = :a AND u.status = 'published' AND u.is_pinned = 0
-              ORDER BY u.published_at {$dir}, u.id {$dir} LIMIT " . ($limit + 1) . ' OFFSET ' . max(0, $offset),
+              ORDER BY u.sort_key {$dir}, u.id {$dir} LIMIT " . ($limit + 1) . ' OFFSET ' . max(0, $offset),
             [':a' => $articleId]
         );
         return [
@@ -288,15 +306,358 @@ final class LiveBlogs
         return $out;
     }
 
-    /** All updates of one live blog except deleted ones, newest first. */
+    /**
+     * All updates of one live blog except deleted ones: work in progress (drafts, waiting, scheduled) first,
+     * then pinned, then the published ones in their display order (newest position first).
+     */
     public static function adminUpdates(int $articleId, bool $withDeleted = false): array
     {
         return Database::select(
             'SELECT ' . self::COLS . ', u.created_at, u.scheduled_for FROM live_updates u LEFT JOIN users us ON us.id = u.author_id
-              WHERE u.article_id = :a' . ($withDeleted ? '' : " AND u.status <> 'deleted'") . '
-              ORDER BY u.is_pinned DESC, COALESCE(u.published_at, u.scheduled_for, u.created_at) DESC, u.id DESC',
+              WHERE u.article_id = :a' . ($withDeleted ? '' : " AND u.status <> 'deleted'") . "
+              ORDER BY u.status = 'published', u.is_pinned DESC, IF(u.status = 'published', u.sort_key, UNIX_TIMESTAMP(COALESCE(u.scheduled_for, u.created_at)) * 1000) DESC, u.id DESC",
             [':a' => $articleId]
         );
+    }
+
+    /* ===================== admin list (News → Live Blogs) ===================== */
+
+    /** SQL for the list status (see LIST_STATUSES); aliases a = articles, l = live_blogs. */
+    private const LIST_STATUS_SQL = "CASE WHEN a.status IN ('draft','pending','approved','rejected') THEN 'draft'
+                                          WHEN a.status = 'archived' OR l.state = 'ended' THEN 'completed'
+                                          WHEN a.status = 'scheduled' OR COALESCE(l.state, 'upcoming') = 'upcoming' THEN 'scheduled'
+                                          ELSE l.state END";
+
+    /**
+     * WHERE clause for the admin list filters: q (title or ID), status (LIST_STATUSES), from / to (Y-m-d, creation date).
+     * Contributors see the live blogs they wrote or are on the team of.
+     * @return array{0:string,1:array<string,mixed>}
+     */
+    public static function adminWhere(array $f): array
+    {
+        $w = ["a.type = 'live_blog'", "a.status <> 'trash'"];
+        $p = [];
+        $q = mb_substr(trim((string) ($f['q'] ?? '')), 0, 100);
+        if ($q !== '') {
+            if (ctype_digit($q)) {
+                $w[] = '(a.id = :qid OR a.title LIKE :q)';
+                $p[':qid'] = (int) $q;
+            } else {
+                $w[] = '(a.title LIKE :q OR l.title LIKE :q2)';
+                $p[':q2'] = '%' . addcslashes($q, '%_\\') . '%';
+            }
+            $p[':q'] = '%' . addcslashes($q, '%_\\') . '%';
+        }
+        $st = (string) ($f['status'] ?? '');
+        if (isset(self::LIST_STATUSES[$st])) {
+            $w[] = '(' . self::LIST_STATUS_SQL . ') = :st';
+            $p[':st'] = $st;
+        }
+        foreach (['from' => '>=', 'to' => '<='] as $k => $op) {
+            $d = (string) ($f[$k] ?? '');
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && strtotime($d)) {
+                $w[] = "a.created_at {$op} :{$k}";
+                $p[':' . $k] = $d . ($k === 'from' ? ' 00:00:00' : ' 23:59:59');
+            }
+        }
+        if (Auth::isContributor()) {
+            $w[] = '(a.author_id = :me OR FIND_IN_SET(:me2, COALESCE(l.team, \'\')) > 0)';
+            $p[':me'] = (int) Auth::id();
+            $p[':me2'] = (string) (int) Auth::id();
+        }
+        return [implode(' AND ', $w), $p];
+    }
+
+    public const ADMIN_SORTS = ['title' => 'a.title', 'status' => 'list_status', 'updates' => 'published_n', 'last' => 'last_update', 'created' => 'a.created_at', 'author' => 'author'];
+
+    public static function adminTotal(array $f): int
+    {
+        [$w, $p] = self::adminWhere($f);
+        return (int) Database::scalar("SELECT COUNT(*) FROM articles a LEFT JOIN live_blogs l ON l.article_id = a.id WHERE {$w}", $p);
+    }
+
+    /** One page of the admin list. */
+    public static function adminSearch(array $f, int $limit, int $offset, string $sort = 'last', string $dir = 'desc'): array
+    {
+        [$w, $p] = self::adminWhere($f);
+        $col = self::ADMIN_SORTS[$sort] ?? 'last_update';
+        $dir = $dir === 'asc' ? 'ASC' : 'DESC';
+        // "Last updated" = newest public update, or the live blog's own last change when it has none yet
+        return Database::select(
+            'SELECT a.id, a.title, a.slug, a.status, a.published_at, a.created_at, a.author_id, u.name AS author,
+                    COALESCE(l.state, \'upcoming\') AS state, l.title AS coverage_title, l.coverage_start, l.coverage_end, (' . self::LIST_STATUS_SQL . ') AS list_status,
+                    (SELECT COUNT(*) FROM live_updates x WHERE x.article_id = a.id AND x.status = \'published\') AS published_n,
+                    (SELECT COUNT(*) FROM live_updates x WHERE x.article_id = a.id AND x.status IN (\'draft\',\'pending\',\'scheduled\')) AS waiting_n,
+                    GREATEST(COALESCE((SELECT MAX(GREATEST(x.published_at, COALESCE(x.modified_at, x.published_at))) FROM live_updates x WHERE x.article_id = a.id AND x.status = \'published\'), \'1970-01-02\'),
+                             COALESCE(a.modified_at, a.created_at)) AS last_update
+               FROM articles a LEFT JOIN live_blogs l ON l.article_id = a.id LEFT JOIN users u ON u.id = a.author_id
+              WHERE ' . $w . " ORDER BY {$col} {$dir}, a.id DESC LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset),
+            $p
+        );
+    }
+
+    /**
+     * Dashboard numbers: total, live now, scheduled, completed, published updates, live blogs with a public update in the last 24 hours.
+     * @return array{total:int,live:int,scheduled:int,completed:int,updates:int,recent:int}
+     */
+    public static function adminStats(): array
+    {
+        [$w, $p] = self::adminWhere([]);
+        $r = Database::selectOne(
+            'SELECT COUNT(*) AS total, SUM(s = \'live\') AS live, SUM(s = \'scheduled\') AS scheduled, SUM(s = \'completed\') AS completed
+               FROM (SELECT (' . self::LIST_STATUS_SQL . ') AS s FROM articles a LEFT JOIN live_blogs l ON l.article_id = a.id WHERE ' . $w . ') t',
+            $p
+        ) ?? [];
+        $u = Database::selectOne(
+            "SELECT COUNT(*) AS updates, COUNT(DISTINCT CASE WHEN GREATEST(x.published_at, COALESCE(x.modified_at, x.published_at)) >= NOW() - INTERVAL 1 DAY THEN x.article_id END) AS recent
+               FROM live_updates x JOIN articles a ON a.id = x.article_id LEFT JOIN live_blogs l ON l.article_id = a.id
+              WHERE x.status = 'published' AND {$w}",
+            $p
+        ) ?? [];
+        return ['total' => (int) ($r['total'] ?? 0), 'live' => (int) ($r['live'] ?? 0), 'scheduled' => (int) ($r['scheduled'] ?? 0),
+                'completed' => (int) ($r['completed'] ?? 0), 'updates' => (int) ($u['updates'] ?? 0), 'recent' => (int) ($u['recent'] ?? 0)];
+    }
+
+    /**
+     * Change the coverage state from the dashboard or a bulk action. Ending records coverage_end (coverageEndTime);
+     * leaving "ended" clears it. Returns '' or an error.
+     */
+    public static function setState(int $articleId, string $state, int $userId): string
+    {
+        if (!isset(self::STATES[$state])) {
+            return 'Unknown coverage state.';
+        }
+        $old = self::meta($articleId);
+        if ($old['state'] === $state) {
+            return '';
+        }
+        $pdo = Database::pdo();
+        $pdo->beginTransaction();
+        try {
+            Database::execute(
+                'INSERT INTO live_blogs (article_id, state, coverage_start, coverage_end, rev, updated_at) VALUES (:a, :s, :cs, :e, 0, NOW())
+                 ON DUPLICATE KEY UPDATE state = VALUES(state), coverage_end = VALUES(coverage_end),
+                   coverage_start = COALESCE(coverage_start, VALUES(coverage_start)), updated_at = NOW()',
+                [':a' => $articleId, ':s' => $state, ':e' => $state === 'ended' ? date('Y-m-d H:i:s') : null,
+                 ':cs' => $state === 'live' ? date('Y-m-d H:i:s') : null]
+            );
+            self::bump($articleId);
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+        self::log($articleId, 0, $userId, 'state_' . $state);
+        return '';
+    }
+
+    /**
+     * Scheduled coverage whose start time has come goes live (the live blog must be published).
+     * Nothing ever ends coverage automatically: only an editor does, however long it has been quiet.
+     */
+    public static function startDue(): int
+    {
+        $due = Database::select("SELECT l.article_id FROM live_blogs l JOIN articles a ON a.id = l.article_id
+                                  WHERE l.state = 'upcoming' AND l.coverage_start IS NOT NULL AND l.coverage_start <= NOW()
+                                    AND a.status = 'published' AND a.type = 'live_blog' LIMIT 50");
+        $n = 0;
+        foreach ($due as $d) {
+            $aid = (int) $d['article_id'];
+            $pdo = Database::pdo();
+            $pdo->beginTransaction();
+            try {
+                if (Database::execute("UPDATE live_blogs SET state = 'live', updated_at = NOW() WHERE article_id = :a AND state = 'upcoming'", [':a' => $aid]) === 1) {
+                    self::bump($aid);
+                    $n++;
+                }
+                $pdo->commit();
+            } catch (\Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+            self::log($aid, 0, null, 'state_live_scheduled');
+        }
+        return $n;
+    }
+
+    /**
+     * Move a published, unpinned update one place up (towards the top in "newest first") or down, by swapping its
+     * position with the neighbour. Publish times never change. Returns '' or an error.
+     */
+    public static function move(int $id, string $dir, int $userId): string
+    {
+        $u = self::findUpdate($id);
+        if ($u === null || $u['status'] !== 'published') {
+            return 'Only published updates can be moved.';
+        }
+        if ((int) $u['is_pinned'] === 1) {
+            return 'Pinned updates stay at the top. Unpin it first.';
+        }
+        $aid = (int) $u['article_id'];
+        $pdo = Database::pdo();
+        $pdo->beginTransaction();
+        try {
+            Database::selectOne('SELECT article_id FROM live_blogs WHERE article_id = :a FOR UPDATE', [':a' => $aid]);
+            $me = Database::selectOne('SELECT id, sort_key FROM live_updates WHERE id = :id', [':id' => $id]);
+            $up = $dir === 'up';
+            $nb = Database::selectOne(
+                "SELECT id, sort_key FROM live_updates WHERE article_id = :a AND status = 'published' AND is_pinned = 0 AND id <> :id
+                    AND (sort_key " . ($up ? '>' : '<') . ' :k OR (sort_key = :k2 AND id ' . ($up ? '>' : '<') . ' :id2))
+                  ORDER BY sort_key ' . ($up ? 'ASC' : 'DESC') . ', id ' . ($up ? 'ASC' : 'DESC') . ' LIMIT 1',
+                [':a' => $aid, ':id' => $id, ':k' => (int) $me['sort_key'], ':k2' => (int) $me['sort_key'], ':id2' => $id]
+            );
+            if ($nb === null) {
+                $pdo->rollBack();
+                return $up ? 'This update is already at the top.' : 'This update is already at the bottom.';
+            }
+            $mk = (int) $me['sort_key'];
+            $nk = (int) $nb['sort_key'];
+            if ($mk === $nk) {
+                $mk = $up ? $nk + 1 : $nk - 1;      // equal positions: step past the neighbour
+                $nk = (int) $me['sort_key'];
+            } else {
+                [$mk, $nk] = [$nk, $mk];
+            }
+            $rev = self::bump($aid, false);         // readers' pages re-place both; the story's modified time stays
+            Database::execute('UPDATE live_updates SET sort_key = :k, rev = :r WHERE id = :id', [':k' => $mk, ':r' => $rev, ':id' => $id]);
+            Database::execute('UPDATE live_updates SET sort_key = :k, rev = :r WHERE id = :id', [':k' => $nk, ':r' => $rev, ':id' => (int) $nb['id']]);
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+        self::log($aid, $id, $userId, 'move_' . ($up ? 'up' : 'down'));
+        return '';
+    }
+
+    /** An update created from the same quick-update submission (client token), if any. */
+    private static function byToken(int $articleId, string $token): ?array
+    {
+        return Database::selectOne('SELECT id, status FROM live_updates WHERE article_id = :a AND client_token = :t', [':a' => $articleId, ':t' => $token]);
+    }
+
+    /* ===================== push notifications ===================== */
+
+    /** Push for an important update that just went public, when the live blog has notifications turned on. */
+    private static function autoPush(int $updateId): void
+    {
+        try {
+            $u = self::findUpdate($updateId);
+            if ($u === null || $u['status'] !== 'published' || ((int) $u['is_important'] !== 1 && $u['type'] !== 'breaking')) {
+                return;
+            }
+            if ((int) self::meta((int) $u['article_id'])['notify'] !== 1) {
+                return;
+            }
+            self::pushUpdate($updateId);
+        } catch (\Throwable $e) {
+            error_log('[live] push for update #' . $updateId . ': ' . $e->getMessage());   // a push problem never blocks publishing
+        }
+    }
+
+    /**
+     * Create the push notification for one published update: once per update (dedupe key "live-update:<id>"),
+     * linking to the update's own address (#update-N). Follows Push → Settings → manual approval.
+     * @return array{ok:bool,id:int,message:string}
+     */
+    public static function pushUpdate(int $updateId): array
+    {
+        if (!Push\Config::enabled()) {
+            return ['ok' => false, 'id' => 0, 'message' => 'Push notifications are turned off (Push → Settings).'];
+        }
+        Push\Schema::ready();
+        $u = self::findUpdate($updateId);
+        if ($u === null || $u['status'] !== 'published') {
+            return ['ok' => false, 'id' => 0, 'message' => 'Only published updates can be sent.'];
+        }
+        $a = Database::selectOne("SELECT id, slug, title, status FROM articles WHERE id = :a AND type = 'live_blog'", [':a' => (int) $u['article_id']]);
+        if ($a === null || $a['status'] !== 'published') {
+            return ['ok' => false, 'id' => 0, 'message' => 'The live blog is not published.'];
+        }
+        if (!empty($u['push_id'])) {
+            return ['ok' => false, 'id' => (int) $u['push_id'], 'message' => 'A notification for this update already exists (#' . (int) $u['push_id'] . ').'];
+        }
+        $plain = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags((string) $u['body']), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        $head = trim((string) ($u['heading'] ?? ''));
+        $spec = Push\Payload::blank();
+        $spec['title'] = mb_substr('LIVE: ' . (string) $a['title'], 0, Push\Payload::TITLE_MAX);
+        $spec['body'] = mb_substr($head !== '' ? $head : $plain, 0, Push\Payload::BODY_MAX);
+        if ($spec['body'] === '') {
+            $spec['body'] = 'New update';
+        }
+        $spec['url'] = article_url((string) $a['slug']) . '#update-' . $updateId;
+        $img = trim((string) ($u['image'] ?? ''));
+        if ($img !== '') {
+            $spec['image'] = $img;
+        }
+        $spec['options']['tag'] = 'live-' . (int) $a['id'];      // later updates of the same live blog replace earlier ones on the device
+        $spec['options']['renotify'] = true;
+        $approval = Push\Config::bool('push_require_approval');
+        $id = Push\Notifications::create($spec, Push\Notifications::audience([]), $approval ? 'approval' : 'now', null,
+            ['source' => 'live', 'article_id' => (int) $a['id'], 'dedupe_key' => 'live-update:' . $updateId, 'created_by' => Auth::id() ?: null]);
+        if ($id === 0) {
+            return ['ok' => false, 'id' => 0, 'message' => 'A notification for this update already exists.'];
+        }
+        Database::execute('UPDATE live_updates SET push_id = :p WHERE id = :id', [':p' => $id, ':id' => $updateId]);
+        if (!$approval) {
+            Push\Sender::kick();
+        }
+        return ['ok' => true, 'id' => $id, 'message' => $approval ? 'Notification #' . $id . ' is waiting for approval in Push → History.' : 'Notification #' . $id . ' is being sent.'];
+    }
+
+    /* ===================== public API ===================== */
+
+    /** Plain text from the quick-update box as HTML: a blank line starts a paragraph, a single newline is a line break. */
+    public static function textToHtml(string $text): string
+    {
+        $text = trim(str_replace(["\r\n", "\r"], "\n", $text));
+        if ($text === '') {
+            return '';
+        }
+        $out = '';
+        foreach (preg_split('/\n\s*\n/', $text) ?: [] as $para) {
+            $para = trim($para);
+            if ($para !== '') {
+                $out .= '<p>' . str_replace("\n", '<br>', htmlspecialchars($para, ENT_QUOTES | ENT_HTML5, 'UTF-8')) . '</p>';
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Published updates as plain data (API /api/v1/live/{id}): newest first, pinned flagged, no drafts.
+     * @return list<array<string,mixed>>
+     */
+    public static function apiItems(int $articleId, string $pageUrl, int $limit, int $offset): array
+    {
+        $rows = Database::select(
+            'SELECT ' . self::COLS . " FROM live_updates u LEFT JOIN users us ON us.id = u.author_id
+              WHERE u.article_id = :a AND u.status = 'published' ORDER BY u.sort_key DESC, u.id DESC LIMIT " . max(1, min(100, $limit)) . ' OFFSET ' . max(0, $offset),
+            [':a' => $articleId]
+        );
+        return array_map(static fn (array $u): array => [
+            'id'        => (int) $u['id'],
+            'url'       => $pageUrl . '#update-' . (int) $u['id'],
+            'type'      => (string) $u['type'],
+            'headline'  => (string) ($u['heading'] ?? ''),
+            'html'      => Html::clean((string) $u['body'], (string) ($u['heading'] ?? '')),
+            'text'      => trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags((string) $u['body']), ENT_QUOTES | ENT_HTML5, 'UTF-8'))),
+            'image'     => trim((string) ($u['image'] ?? '')) !== '' ? (preg_match('#^https?://#i', (string) $u['image']) ? (string) $u['image'] : base_url(ltrim((string) $u['image'], '/'))) : null,
+            'image_alt' => (string) ($u['image_alt'] ?? ''),
+            'video_url' => (string) ($u['video_url'] ?? '') ?: null,
+            'source'    => safe_http_url((string) ($u['source_url'] ?? '')) ?: null,
+            'important' => (bool) $u['is_important'],
+            'pinned'    => (bool) $u['is_pinned'],
+            'author'    => (string) ($u['author_name'] ?? ''),
+            'published' => date('c', (int) strtotime((string) $u['published_at'])),
+            'modified'  => !empty($u['modified_at']) ? date('c', (int) strtotime((string) $u['modified_at'])) : null,
+        ], $rows);
     }
 
     public static function findUpdate(int $id): ?array
@@ -363,6 +724,12 @@ final class LiveBlogs
             return ['ok' => false, 'id' => $id, 'errors' => $errors, 'status' => ''];
         }
 
+        $token = strtolower(trim((string) ($in['client_token'] ?? '')));
+        $token = $old === null && preg_match('/^[a-f0-9]{32}$/', $token) ? $token : null;
+        if ($token !== null && ($dup = self::byToken($articleId, $token)) !== null) {
+            return ['ok' => true, 'id' => (int) $dup['id'], 'errors' => [], 'status' => (string) $dup['status'], 'duplicate' => true];
+        }
+
         $wasPublic = $old !== null && $old['status'] === 'published';
         $status = match ($action) {
             'publish'  => 'published',
@@ -390,9 +757,9 @@ final class LiveBlogs
             if ($old === null) {
                 Database::execute(
                     'INSERT INTO live_updates (article_id, author_id, type, heading, body, image, image_alt, image_caption, image_credit, video_url, source_url, source_label,
-                                               is_important, is_pinned, status, scheduled_for, published_at, modified_at, rev, created_at)
-                     VALUES (:a, :u, :t, :h, :b, :img, :alt, :cap, :cr, :v, :su, :sl, :imp, 0, :st, :sch, ' . ($status === 'published' ? 'NOW()' : 'NULL') . ', NULL, :rev, NOW())',
-                    $data + [':a' => $articleId, ':u' => $userId, ':rev' => $rev]
+                                               is_important, is_pinned, status, scheduled_for, published_at, sort_key, modified_at, rev, client_token, created_at)
+                     VALUES (:a, :u, :t, :h, :b, :img, :alt, :cap, :cr, :v, :su, :sl, :imp, 0, :st, :sch, ' . ($status === 'published' ? 'NOW()' : 'NULL') . ', UNIX_TIMESTAMP(NOW()) * 1000, NULL, :rev, :tok, NOW())',
+                    $data + [':a' => $articleId, ':u' => $userId, ':rev' => $rev, ':tok' => $token]
                 );
                 $id = Database::lastInsertId();
             } else {
@@ -400,6 +767,7 @@ final class LiveBlogs
                 Database::execute(
                     'UPDATE live_updates SET type = :t, heading = :h, body = :b, image = :img, image_alt = :alt, image_caption = :cap, image_credit = :cr,
                             video_url = :v, source_url = :su, source_label = :sl, is_important = :imp, status = :st, scheduled_for = :sch,
+                            sort_key = ' . ($status === 'published' ? 'IF(published_at IS NULL, UNIX_TIMESTAMP(NOW()) * 1000, sort_key)' : 'sort_key') . ',
                             published_at = ' . ($status === 'published' ? 'COALESCE(published_at, NOW())' : 'published_at') . ',
                             modified_at = ' . ($wasPublic ? 'NOW()' : 'modified_at') . ', rev = :rev, edited_by = :u
                       WHERE id = :id',
@@ -411,9 +779,16 @@ final class LiveBlogs
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
+            // the same form submitted twice at once: the unique token lets only one through
+            if ($token !== null && $e instanceof \PDOException && (int) ($e->errorInfo[1] ?? 0) === 1062 && ($dup = self::byToken($articleId, $token)) !== null) {
+                return ['ok' => true, 'id' => (int) $dup['id'], 'errors' => [], 'status' => (string) $dup['status'], 'duplicate' => true];
+            }
             throw $e;
         }
         self::log($articleId, $id, $userId, $old === null ? 'create_' . $action : 'edit_' . $action);
+        if ($status === 'published' && !$wasPublic) {
+            self::autoPush($id);
+        }
         return ['ok' => true, 'id' => $id, 'errors' => [], 'status' => $status];
     }
 
@@ -438,7 +813,7 @@ final class LiveBlogs
                 'unpin'     => 'is_pinned = 0',
                 'delete'    => "status = 'deleted', is_pinned = 0",
                 'unpublish' => "status = 'draft', is_pinned = 0",
-                'publish'   => "status = 'published', published_at = COALESCE(published_at, NOW()), scheduled_for = NULL",
+                'publish'   => "status = 'published', sort_key = IF(published_at IS NULL, UNIX_TIMESTAMP(NOW()) * 1000, sort_key), published_at = COALESCE(published_at, NOW()), scheduled_for = NULL",
                 default     => '',
             };
             if ($set === '') {
@@ -455,6 +830,9 @@ final class LiveBlogs
             throw $e;
         }
         self::log($aid, $id, $userId, $action);
+        if ($action === 'publish' && !$public) {
+            self::autoPush($id);
+        }
         return '';
     }
 
@@ -476,7 +854,7 @@ final class LiveBlogs
                 Database::selectOne('SELECT article_id FROM live_blogs WHERE article_id = :a FOR UPDATE', [':a' => $aid]);
                 $rev = self::bump($aid);
                 // The update's public time is the time it was scheduled for.
-                $n += Database::execute("UPDATE live_updates SET status = 'published', published_at = scheduled_for, rev = :r WHERE id = :id AND status = 'scheduled'", [':r' => $rev, ':id' => (int) $d['id']]);
+                $n += Database::execute("UPDATE live_updates SET status = 'published', sort_key = UNIX_TIMESTAMP(scheduled_for) * 1000, published_at = scheduled_for, rev = :r WHERE id = :id AND status = 'scheduled'", [':r' => $rev, ':id' => (int) $d['id']]);
                 $pdo->commit();
             } catch (\Throwable $e) {
                 if ($pdo->inTransaction()) {
@@ -485,7 +863,9 @@ final class LiveBlogs
                 throw $e;
             }
             self::log($aid, (int) $d['id'], null, 'scheduled_publish');
+            self::autoPush((int) $d['id']);
         }
+        self::startDue();
         return $n;
     }
 

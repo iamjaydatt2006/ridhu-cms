@@ -18,6 +18,7 @@ final class Registry
         'users'      => UserResource::class,
         'ads'        => AdResource::class,
         'messages'   => MessageResource::class,
+        'live_blogs' => LiveBlogResource::class,
     ];
 
     /** The resource, or null when unknown or not allowed for the signed-in user. */

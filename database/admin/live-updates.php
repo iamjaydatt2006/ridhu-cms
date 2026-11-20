@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/includes/guard.php';
+require __DIR__ . '/includes/live-ui.php';
 
 use App\Articles;
 use App\Auth;
@@ -38,8 +39,7 @@ if ($blog === null || ($blog['type'] ?? '') !== 'live_blog') {
 
 // Reporters may write on any live blog they are on the team of, or their own.
 $meta = LiveBlogs::meta($id);
-$team = array_map('intval', array_filter(explode(',', (string) $meta['team'])));
-if (Auth::isContributor() && (int) $blog['author_id'] !== (int) Auth::id() && !in_array((int) Auth::id(), $team, true)) {
+if (!lu_can_write($blog, $meta)) {
     App\ErrorPages::send(403, ['admin' => true]);
 }
 
@@ -68,18 +68,37 @@ $preview = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $op = (string) ($_POST['op'] ?? '');
-    if (in_array($op, ['pin', 'unpin', 'delete', 'unpublish', 'publish_one'], true)) {
+    // Without JavaScript the list actions, the coverage buttons and the Quick update box post here (live-admin.js uses live-api.php).
+    if ($op === 'state') {
+        $err = $canPublish ? LiveBlogs::setState($id, (string) ($_POST['state'] ?? ''), (int) Auth::id()) : 'Changing the coverage state needs the "Publish live updates" permission.';
+        $_SESSION[$err === '' ? '_admin_flash' : '_admin_flash_err'] = $err === '' ? 'Coverage is now: ' . (LiveBlogs::STATES[(string) $_POST['state']] ?? '') . '.' : $err;
+        redirect(base_url('admin/live-updates.php?id=' . $id));
+    }
+    if (in_array($op, ['pin', 'unpin', 'delete', 'unpublish', 'publish_one', 'up', 'down', 'push'], true)) {
         $uid = (int) ($_POST['uid'] ?? 0);
         $target = LiveBlogs::findUpdate($uid);
+        $msg = '';
         if ($target === null || (int) $target['article_id'] !== $id) {
             $err = 'That update no longer exists.';
         } elseif ($op === 'delete' && !$canPublish && ((int) $target['author_id'] !== (int) Auth::id() || $target['status'] === 'published')) {
             $err = 'You can only delete your own unpublished updates.';
+        } elseif ($op === 'push') {
+            $r = $canPublish && Auth::can('push') ? LiveBlogs::pushUpdate($uid) : ['ok' => false, 'message' => 'Sending push notifications needs the Push permission.'];
+            $err = $r['ok'] ? '' : $r['message'];
+            $msg = $r['message'];
+        } elseif ($op === 'up' || $op === 'down') {
+            $err = $canPublish ? LiveBlogs::move($uid, $op, (int) Auth::id()) : 'This needs the "Publish live updates" permission.';
         } else {
             $err = LiveBlogs::act($uid, $op === 'publish_one' ? 'publish' : $op, (int) Auth::id(), $canPublish);
         }
-        $_SESSION[$err === '' ? '_admin_flash' : '_admin_flash_err'] = $err === '' ? ['pin' => 'Update pinned to the top.', 'unpin' => 'Update unpinned.', 'delete' => 'Update deleted.', 'unpublish' => 'Update taken off the live blog (now a draft).', 'publish_one' => 'Update published.'][$op] : $err;
+        $_SESSION[$err === '' ? '_admin_flash' : '_admin_flash_err'] = $err === '' ? ($msg ?: ['pin' => 'Update pinned to the top.', 'unpin' => 'Update unpinned.', 'delete' => 'Update deleted.', 'unpublish' => 'Update taken off the live blog (now a draft).', 'publish_one' => 'Update published.', 'up' => 'Update moved up.', 'down' => 'Update moved down.'][$op]) : $err;
         redirect(base_url('admin/live-updates.php?id=' . $id));
+    }
+    if (!empty($_POST['quick'])) {
+        $_POST['body'] = LiveBlogs::textToHtml((string) ($_POST['body'] ?? ''));   // the Quick update box sends plain text
+        $form['client_token'] = (string) ($_POST['client_token'] ?? '');
+        $editId = 0;
+        $edit = null;
     }
     foreach (array_keys($form) as $k) {
         $form[$k] = is_string($_POST[$k] ?? null) ? (string) $_POST[$k] : ($k === 'is_important' ? (isset($_POST[$k]) ? 1 : 0) : $form[$k]);
@@ -89,7 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $preview = ['id' => 0, 'author_name' => (string) (Auth::user()['name'] ?? ''), 'published_at' => $edit['published_at'] ?? date('Y-m-d H:i:s'), 'modified_at' => null, 'is_pinned' => $edit['is_pinned'] ?? 0] + $form;
         $preview['body'] = App\Html::forStorage((string) $form['body']);
     } else {
-        $res = LiveBlogs::saveUpdate($id, $editId, $form, $op, (int) Auth::id(), $canPublish);
+        $res = LiveBlogs::saveUpdate($id, $editId, $form + ['client_token' => (string) ($_POST['client_token'] ?? '')], $op, (int) Auth::id(), $canPublish);
         if ($res['ok']) {
             $_SESSION['_admin_flash'] = match ($res['status']) {
                 'published' => $editId > 0 && ($edit['status'] ?? '') === 'published' ? 'Update corrected. Its original time is kept; readers see "Updated".' : 'Update published. Readers see it within ' . (int) ($meta['refresh_seconds'] ?: LiveBlogs::settings()['refresh']) . ' seconds.',
@@ -107,13 +126,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $updates = LiveBlogs::adminUpdates($id);
+$state = (string) $meta['state'];
 $flash = $_SESSION['_admin_flash'] ?? null;
 $flashErr = $_SESSION['_admin_flash_err'] ?? null;
 unset($_SESSION['_admin_flash'], $_SESSION['_admin_flash_err']);
-$pill = static fn (string $s): string => match ($s) {
-    'published' => '<span class="pill p-pub">Published</span>', 'scheduled' => '<span class="pill p-pend">Scheduled</span>',
-    'pending' => '<span class="pill p-pend">Waiting for approval</span>', default => '<span class="pill p-draft">Draft</span>',
-};
 
 $adminTitle = 'Live Updates — ' . (string) $blog['title'];
 $adminActive = 'live-updates';
@@ -121,8 +137,15 @@ $adminRichText = true;
 require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
-  <div><h1>Live updates</h1><p><?= e((string) $blog['title']) ?> &middot; <?= e(LiveBlogs::STATES[$meta['state']] ?? '') ?> &middot; blog status: <?= e(App\Workflow::STATUSES[$blog['status']] ?? $blog['status']) ?></p></div>
+  <div><h1>Live updates</h1><p><?= e((string) $blog['title']) ?> &middot; coverage: <strong><?= e(LiveBlogs::STATES[$state] ?? '') ?></strong> &middot; blog status: <?= e(App\Workflow::STATUSES[$blog['status']] ?? $blog['status']) ?></p></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <?php if ($canPublish): ?>
+    <form method="post" class="lu-state" aria-label="Coverage state"><?= csrf_field() ?><input type="hidden" name="article_id" value="<?= $id ?>"><input type="hidden" name="op" value="state">
+      <?php if ($state !== 'live'): ?><button class="btn" name="state" value="live"><i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i><?= $state === 'ended' ? 'Reopen coverage' : ($state === 'paused' ? 'Resume coverage' : 'Go live') ?></button><?php endif; ?>
+      <?php if ($state === 'live'): ?><button class="btn ghost" name="state" value="paused"><i class="fa-solid fa-pause" aria-hidden="true"></i>Pause</button><?php endif; ?>
+      <?php if ($state !== 'ended'): ?><button class="btn ghost danger" name="state" value="ended" data-confirm="End coverage now? Readers see “Coverage ended” and the end time is recorded. You can reopen it later."><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i>End coverage</button><?php endif; ?>
+    </form>
+    <?php endif; ?>
     <a class="btn ghost" href="article-edit.php?id=<?= $id ?>"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>Edit live blog</a>
     <a class="btn ghost" href="<?= e(article_url((string) $blog['slug']) . ($blog['status'] === 'published' ? '' : '?preview=1')) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-eye" aria-hidden="true"></i>View<span class="sr-only"> (opens in a new tab)</span></a>
   </div>
@@ -132,8 +155,15 @@ require __DIR__ . '/includes/head.php';
 <?php if ($errors): ?><div class="alert alert-danger" role="alert"><strong>Please fix:</strong><ul style="margin:8px 0 0 20px"><?php foreach ($errors as $er): ?><li><?= e($er) ?></li><?php endforeach; ?></ul></div><?php endif; ?>
 
 <div class="lu-grid">
+  <div class="lu-col">
+  <?php if (!$edit): ?>
+  <section class="panel" aria-labelledby="lq-h">
+    <div class="panel-head"><h2 class="panel-title" id="lq-h"><i class="fa-solid fa-bolt" aria-hidden="true"></i>Quick update</h2></div>
+    <div class="panel-body"><?= lu_quick_form($id, $meta, $canPublish) ?></div>
+  </section>
+  <?php endif; ?>
   <section class="panel" aria-labelledby="lu-compose-h">
-    <div class="panel-head"><h2 class="panel-title" id="lu-compose-h"><?= $edit ? 'Edit update' : 'New update' ?></h2>
+    <div class="panel-head"><h2 class="panel-title" id="lu-compose-h"><?= $edit ? 'Edit update' : 'New update (full editor)' ?></h2>
       <?php if ($edit): ?><a class="btn sm ghost" style="margin-left:auto" href="live-updates.php?id=<?= $id ?>">Cancel editing</a><?php endif; ?></div>
     <div class="panel-body">
       <?php if ($preview !== null): ?>
@@ -178,37 +208,12 @@ require __DIR__ . '/includes/head.php';
     </div>
   </section>
 
+  </div>
   <section class="panel" aria-labelledby="lu-list-h">
-    <div class="panel-head"><h2 class="panel-title" id="lu-list-h">Updates (<?= count($updates) ?>)</h2></div>
-    <ol class="lu-list">
-      <?php if ($updates === []): ?><li class="muted" style="padding:24px">No updates yet. The first one appears at the top of the live blog.</li><?php endif; ?>
-      <?php foreach ($updates as $u): $uid = (int) $u['id']; $mine = (int) $u['author_id'] === (int) Auth::id(); ?>
-      <li class="lu-item<?= $u['is_pinned'] ? ' is-pinned' : '' ?>">
-        <div class="lu-meta"><?= $pill((string) $u['status']) ?>
-          <?php if ($u['is_pinned']): ?><span class="pill"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i>Pinned</span><?php endif; ?>
-          <span class="pill"><?= e(LiveBlogs::TYPES[$u['type']] ?? $u['type']) ?></span>
-          <span class="muted"><?php if ($u['status'] === 'published'): ?><?= e(date('j M, g:i A', (int) strtotime((string) $u['published_at']))) ?><?= $u['modified_at'] ? ' · edited ' . e(date('g:i A', (int) strtotime((string) $u['modified_at']))) : '' ?><?php elseif ($u['status'] === 'scheduled'): ?>for <?= e(date('j M, g:i A', (int) strtotime((string) $u['scheduled_for']))) ?><?php else: ?>created <?= e(date('j M, g:i A', (int) strtotime((string) $u['created_at']))) ?><?php endif; ?> · <?= e((string) ($u['author_name'] ?? '')) ?></span></div>
-        <p class="lu-title"><?= e((string) ($u['heading'] ?: mb_strimwidth(trim(strip_tags((string) $u['body'])), 0, 120, '…') ?: '(photo or video)')) ?></p>
-        <div class="lu-acts">
-          <?php if ($canPublish || ($mine && $u['status'] !== 'published')): ?><a class="btn sm ghost" href="live-updates.php?id=<?= $id ?>&amp;edit=<?= $uid ?>#lu-compose-h"><i class="fa-solid fa-pen" aria-hidden="true"></i>Edit<span class="sr-only"> update <?= $uid ?></span></a><?php endif; ?>
-          <?php if ($canPublish): ?>
-          <form method="post"><?= csrf_field() ?><input type="hidden" name="article_id" value="<?= $id ?>"><input type="hidden" name="uid" value="<?= $uid ?>">
-            <?php if ($u['status'] === 'published'): ?>
-            <button class="btn sm ghost" name="op" value="<?= $u['is_pinned'] ? 'unpin' : 'pin' ?>"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i><?= $u['is_pinned'] ? 'Unpin' : 'Pin' ?><span class="sr-only"> update <?= $uid ?></span></button>
-            <button class="btn sm ghost" name="op" value="unpublish" data-confirm="Take this update off the live blog? It becomes a draft."><i class="fa-solid fa-eye-slash" aria-hidden="true"></i>Unpublish<span class="sr-only"> update <?= $uid ?></span></button>
-            <?php else: ?>
-            <button class="btn sm" name="op" value="publish_one"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i>Publish<span class="sr-only"> update <?= $uid ?></span></button>
-            <?php endif; ?>
-            <button class="btn sm danger" name="op" value="delete" data-confirm="Delete this update? It disappears from the live blog."><i class="fa-solid fa-trash" aria-hidden="true"></i>Delete<span class="sr-only"> update <?= $uid ?></span></button>
-          </form>
-          <?php elseif ($mine && $u['status'] !== 'published'): ?>
-          <form method="post"><?= csrf_field() ?><input type="hidden" name="article_id" value="<?= $id ?>"><input type="hidden" name="uid" value="<?= $uid ?>">
-            <button class="btn sm danger" name="op" value="delete" data-confirm="Delete this draft?"><i class="fa-solid fa-trash" aria-hidden="true"></i>Delete<span class="sr-only"> update <?= $uid ?></span></button></form>
-          <?php endif; ?>
-        </div>
-      </li>
-      <?php endforeach; ?>
-    </ol>
+    <div class="panel-head"><h2 class="panel-title" id="lu-list-h">Updates (<span data-lu-count><?= count($updates) ?></span>)</h2>
+      <p class="hint lu-list-hint">Work in progress first, then pinned, then the published updates in the order readers see them (newest first). Arrows move an update one place.</p></div>
+    <div data-lu-wrap><?= lu_list_html($id, $canPublish) ?></div>
+    <p class="sr-only" role="status" aria-live="polite" data-lu-status></p>
   </section>
 </div>
 <?php $sp = LiveBlogs::schemaPreview($blog); ?>
@@ -221,4 +226,18 @@ require __DIR__ . '/includes/head.php';
     <details><summary>Show JSON-LD</summary><pre class="lu-json" tabindex="0"><?= e((string) json_encode($sp['node'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) ?></pre></details>
   </div>
 </section>
+<?php if ($blog['status'] === 'published'): ?>
+<section class="panel" style="margin-top:16px" aria-labelledby="lu-sn-h">
+  <div class="panel-head"><h2 class="panel-title" id="lu-sn-h">Standalone HTML snippet</h2></div>
+  <div class="panel-body form-stack">
+    <p class="hint">A self-contained copy of the published updates (timeline, anchors and LiveBlogPosting JSON-LD) for pasting into another page or a newsletter. It is a snapshot: it does not refresh on its own, so generate it again after new updates.</p>
+    <details><summary>Show snippet</summary>
+      <label class="sr-only" for="lu-snippet">HTML snippet</label>
+      <textarea id="lu-snippet" class="lu-snippet" rows="14" readonly spellcheck="false"><?= e(App\LiveView::snippet($id)) ?></textarea>
+      <p style="margin-top:8px"><button type="button" class="btn sm ghost" data-copy="#lu-snippet"><i class="fa-solid fa-copy" aria-hidden="true"></i>Copy snippet</button></p>
+    </details>
+  </div>
+</section>
+<?php endif; ?>
+<script src="live-admin.js?v=<?= (int) @filemtime(__DIR__ . '/live-admin.js') ?>" defer></script>
 <?php require __DIR__ . '/includes/foot.php';

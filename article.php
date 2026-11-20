@@ -126,7 +126,8 @@ $liveMeta = $liveFeed = null;
 $liveSchema = null;
 if ($isLive) {
     $liveMeta  = App\LiveBlogs::meta($articleId);
-    $liveOrder = ($_GET['order'] ?? '') === 'oldest' ? 'oldest' : 'newest';
+    $liveDefaultOrder = ($liveMeta['default_order'] ?? '') === 'oldest' ? 'oldest' : 'newest';
+    $liveOrder = in_array($_GET['order'] ?? '', ['oldest', 'newest'], true) ? (string) $_GET['order'] : $liveDefaultOrder;
     $liveOffset = max(0, (int) ($_GET['offset'] ?? 0));
     $liveFeed  = App\LiveBlogs::feed($articleId, $liveOrder, $liveOffset);
     $liveSchema = ['meta' => $liveMeta, 'updates' => App\LiveBlogs::forSchema($articleId), 'last' => App\LiveBlogs::lastChange($articleId)];
@@ -156,7 +157,7 @@ require __DIR__ . '/includes/partials/header.php';
         <?php if ($isLive): $lvState = (string) $liveMeta['state']; ?>
         <p class="lb-status" id="lb-status" data-state="<?= e($lvState) ?>">
           <?php if ($lvState === 'live' && !empty($liveMeta['show_badge'])): ?><span class="lb-live"><span class="lb-dot" aria-hidden="true"></span>Live</span><?php endif; ?>
-          <span class="lb-state-t"<?= $lvState === 'live' && !empty($liveMeta['show_badge']) ? ' hidden' : '' ?>><?= e(App\LiveBlogs::STATES[$lvState] ?? '') ?></span>
+          <span class="lb-state-t"<?= $lvState === 'live' && !empty($liveMeta['show_badge']) ? ' hidden' : '' ?>><?= e(App\LiveBlogs::PUBLIC_STATES[$lvState] ?? '') ?></span>
           <?php if (!empty($liveMeta['location'])): ?><span class="lb-loc"><?= icon('location-dot') ?><?= e((string) $liveMeta['location']) ?></span><?php endif; ?>
         </p>
         <?php endif; ?>

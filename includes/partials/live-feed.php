@@ -12,16 +12,28 @@ $lvPoll    = $lvCfg['polling'] && in_array($liveMeta['state'], ['live', 'paused'
 $lvBase    = article_url((string) $article['slug']);
 $lvRelated = array_values(array_filter(array_map('intval', explode(',', (string) ($liveMeta['related'] ?? '')))));
 ?>
+<?php
+$lvDefault = ($liveMeta['default_order'] ?? '') === 'oldest' ? 'oldest' : 'newest';
+$lvOrderUrl = static fn (string $o): string => $lvBase . ($o === $lvDefault ? '' : '?order=' . $o) . '#live-updates';
+$lvTitle = trim((string) ($liveMeta['title'] ?? '')) ?: 'Live updates';
+?>
 <section class="lb" id="live-updates" aria-labelledby="lb-h"
          data-endpoint="<?= e(base_url('live-feed.php')) ?>" data-id="<?= (int) $articleId ?>" data-rev="<?= (int) $liveMeta['rev'] ?>"
-         data-order="<?= e($liveOrder) ?>" data-refresh="<?= $lvRefresh ?>" data-poll="<?= $lvPoll ? '1' : '0' ?>"
+         data-order="<?= e($liveOrder) ?>" data-refresh="<?= $lvRefresh ?>" data-poll="<?= $lvPoll ? '1' : '0' ?>" data-tz="<?= e(date_default_timezone_get()) ?>"
+         data-newest-url="<?= e($lvOrderUrl('newest')) ?>"
          data-offset="<?= (int) ($liveOffset ?? 0) + count($liveFeed['items']) ?>" data-more="<?= $liveFeed['more'] ? '1' : '0' ?>">
   <div class="lb-head">
-    <h2 class="lb-h" id="lb-h">Live updates <span class="lb-count">(<span id="lb-total"><?= number_format((int) $liveFeed['total']) ?></span>)</span></h2>
+    <h2 class="lb-h" id="lb-h"><?= e($lvTitle) ?> <span class="lb-count">(<span id="lb-total"><?= number_format((int) $liveFeed['total']) ?></span><span class="visually-hidden"> updates</span>)</span></h2>
     <nav class="lb-order" aria-label="Order of updates">
-      <a href="<?= e($lvBase) ?>#live-updates"<?= $liveOrder === 'newest' ? ' aria-current="true"' : '' ?>>Newest first</a>
-      <a href="<?= e($lvBase . '?order=oldest') ?>#live-updates"<?= $liveOrder === 'oldest' ? ' aria-current="true"' : '' ?>>Oldest first</a>
+      <a href="<?= e($lvOrderUrl('newest')) ?>" rel="nofollow"<?= $liveOrder === 'newest' ? ' aria-current="true"' : '' ?>>Newest first</a>
+      <a href="<?= e($lvOrderUrl('oldest')) ?>" rel="nofollow"<?= $liveOrder === 'oldest' ? ' aria-current="true"' : '' ?>>Oldest first</a>
     </nav>
+  </div>
+  <?php if (trim((string) ($liveMeta['description'] ?? '')) !== ''): ?><p class="lb-desc"><?= e((string) $liveMeta['description']) ?></p><?php endif; ?>
+  <div class="lb-tools" id="lb-tools" role="toolbar" aria-label="Live updates tools" hidden>
+    <button type="button" class="lb-tool" id="lb-jump"><?= icon('arrow-up') ?>Jump to latest</button>
+    <button type="button" class="lb-tool" id="lb-refresh"<?= $lvPoll ? '' : ' hidden' ?>><?= icon('rotate') ?>Refresh</button>
+    <button type="button" class="lb-tool" id="lb-collapse" aria-pressed="false" aria-controls="lb-feed"><?= icon('chevron-up') ?><span>Headlines only</span></button>
   </div>
   <?php if ($liveMeta['state'] === 'ended'): ?>
   <p class="notice notice--ok lb-ended" role="note">Coverage ended<?= !empty($liveMeta['coverage_end']) ? ' at ' . e(date('g:i A T, j M Y', (int) strtotime((string) $liveMeta['coverage_end']))) : '' ?>. No new updates will be added.</p>
@@ -30,7 +42,7 @@ $lvRelated = array_values(array_filter(array_map('intval', explode(',', (string)
   <?php endif; ?>
 
   <div class="lb-new" id="lb-new" hidden>
-    <button type="button" class="btn btn-primary lb-new-btn" id="lb-new-btn"><?= icon('arrow-up') ?><span id="lb-new-t">New updates</span></button>
+    <button type="button" class="btn btn-primary lb-new-btn" id="lb-new-btn"><?= icon('arrow-up') ?><span id="lb-new-t">New updates available</span></button>
   </div>
   <p class="visually-hidden" id="lb-live" role="status" aria-live="polite"></p>
 

@@ -24,7 +24,7 @@ final class Notifications
         'sending' => 'Sending', 'sent' => 'Sent', 'partial' => 'Partly sent', 'failed' => 'Failed', 'cancelled' => 'Cancelled',
     ];
     public const EDITABLE = ['draft', 'pending_approval', 'scheduled'];
-    public const SOURCES = ['manual' => 'Composer', 'article' => 'Article', 'test' => 'Test'];
+    public const SOURCES = ['manual' => 'Composer', 'article' => 'Article', 'live' => 'Live blog', 'test' => 'Test'];
 
     // ------------------------------------------------------------------ audience
 
@@ -356,7 +356,7 @@ final class Notifications
     /** The notification of an article, if any (for the editor). */
     public static function ofArticle(int $articleId): ?array
     {
-        $r = Database::selectOne('SELECT n.*, NULL AS author FROM push_notifications n WHERE n.article_id = :a ORDER BY n.id DESC LIMIT 1', [':a' => $articleId]);
+        $r = Database::selectOne('SELECT n.*, NULL AS author FROM push_notifications n WHERE n.article_id = :a AND n.source <> \'live\' ORDER BY n.id DESC LIMIT 1', [':a' => $articleId]);
         return $r ? self::hydrate($r) : null;
     }
 

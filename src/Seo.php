@@ -524,6 +524,9 @@ final class Seo
             // A live blog is one LiveBlogPosting with its published updates as BlogPosting items.
             $article['@type'] = 'LiveBlogPosting';
             $m = $live['meta'];
+            if (($cd = self::plain((string) ($m['description'] ?? ''))) !== '') {
+                $article['description'] = $cd;      // the coverage summary written for this live blog
+            }
             $start = self::iso((string) ($m['coverage_start'] ?? '')) ?? $published;
             if ($start !== null) {
                 $article['coverageStartTime'] = $start;

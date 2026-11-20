@@ -4,6 +4,27 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (live blogs)
+
+- News → Live Blogs: six numbers, search, status and date filters, sorting, pagination and bulk actions (Go Live,
+  Pause, End Coverage, Trash, Export). Columns: Article, Status, Updates, Last updated, Created by, Actions.
+- Quick update box (fetch, no reload, Ctrl+Enter, one update per submission even on double clicks or retries) on
+  Live updates and in the live blog's editor; list actions without a reload; Move up / down; Send push per update;
+  coverage buttons; standalone HTML snippet.
+- Editor: coverage title and description, default order, quick-update default, push for important updates.
+- Readers: relative times, Jump to latest, Refresh, Headlines only, Share, `#update-N` links that load, scroll to and
+  highlight the update below the sticky header, "N new updates available".
+- `GET /api/v1/live/{id}` (published updates only, rate-limited).
+- Scheduled coverage goes live at its start time; coverage never ends by itself.
+- LiveBlogPosting: coverage description as `description`, a headline for every update.
+- Migration `live_v2` (columns `title`, `description`, `default_order`, `auto_publish`, `notify`, `sort_key`,
+  `client_token`, `push_id`). Tests: `tools/live-test.php` (97 checks, in CI).
+
+### Changed (live blogs)
+
+- Admin coverage labels: Scheduled, Live, Paused, Completed (stored values unchanged; readers still see
+  “Upcoming” and “Coverage ended”).
+
 ### Added (ffmpeg)
 
 - Media Settings → Install ffmpeg: downloads pinned, SHA-256-verified static ffmpeg and ffprobe builds into

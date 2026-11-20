@@ -80,6 +80,7 @@ function api_dispatch(string $method, array $p): void
             $r0 === 'pages' && $r1 !== null              => api_page((string) $r1),
             $r0 === 'ads'                                => api_ads(),
             $r0 === 'push' && $r1 === 'key'              => api_push_key(),
+            $r0 === 'live' && $r1 !== null && $r2 === null => api_live((string) $r1),
             default                                      => api_error(404, 'not_found', 'Unknown endpoint. See GET /api/v1/ for the list.'),
         };
         return;
@@ -295,9 +296,49 @@ function api_index(): never
             'GET  /videos'                    => 'Live TV: live video id + latest YouTube videos',
             'GET  /pages/{slug}'              => 'about-us, contact-us, advertise, privacy-policy, terms-of-use, cookie-policy, disclaimer',
             'GET  /ads?placement='            => 'Active ads for a placement',
+            'GET  /live/{id}'                 => 'Live blog: coverage state, latest update and published updates (newest first; page, per_page)',
             'POST /contact'                   => 'Contact form {name, email, subject, body}',
         ],
     ], [], 300);
+}
+
+/** A published live blog with its published updates only (drafts, scheduled and deleted updates never appear). */
+function api_live(string $ref): never
+{
+    api_rate_limit('live_read', 240, 60);          // a page polling every 10 s uses 6 a minute
+    $id = ctype_digit($ref) ? (int) $ref : 0;
+    $a = $id > 0 ? Database::selectOne(
+        "SELECT id, slug, title, published_at, modified_at FROM articles WHERE id = :id AND type = 'live_blog' AND status = 'published' AND published_at <= NOW()",
+        [':id' => $id]
+    ) : null;
+    if ($a === null) {
+        api_error(404, 'not_found', 'Live blog not found.');
+    }
+    [$page, $per, $offset] = api_paging(20);
+    $m = App\LiveBlogs::meta($id);
+    $url = article_url((string) $a['slug']);
+    $total = App\LiveBlogs::countPublished($id);
+    $items = App\LiveBlogs::apiItems($id, $url, $per, $offset);
+    $latest = $page === 1 ? ($items[0] ?? null) : (App\LiveBlogs::apiItems($id, $url, 1, 0)[0] ?? null);
+    $last = App\LiveBlogs::lastChange($id);
+    api_send([
+        'id'          => $id,
+        'url'         => $url,
+        'title'       => (string) $a['title'],
+        'coverage'    => [
+            'title'       => (string) ($m['title'] ?? '') ?: null,
+            'description' => (string) ($m['description'] ?? '') ?: null,
+            'state'       => (string) $m['state'],
+            'state_label' => App\LiveBlogs::PUBLIC_STATES[(string) $m['state']] ?? '',
+            'start'       => api_time($m['coverage_start'] ?? null),
+            'end'         => api_time(($m['state'] === 'ended' ? $m['coverage_end'] : $m['coverage_end_expected']) ?? null),
+        ],
+        'revision'    => (int) $m['rev'],
+        'updated'     => api_time($last),
+        'total'       => $total,
+        'latest'      => $latest,
+        'updates'     => $items,
+    ], api_page_meta($page, $per, $total), 15);
 }
 
 function api_config(): never
