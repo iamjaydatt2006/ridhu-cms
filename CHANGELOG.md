@@ -29,6 +29,20 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Reading time is counted from the story body on every page view.
 - Phones: focused items stay clear of the bottom navigation bar (`scroll-padding-bottom`).
 
+### Changed (story page layout)
+
+- Story and section pages show the sidebar beside the content from 900px (was 769px); 900–1199px uses a 260px
+  sidebar. Below 900px the story uses the full width and the sidebar widgets follow it in two columns on tablets,
+  one on phones, with no empty space under short widgets. The sidebar is sticky only from 900px.
+- Byline: the avatar stays level with the first line when the name and role wrap; the date dots are gone, so a
+  wrapped date line no longer starts with a stray dot.
+- About the author: the name and role sit beside the avatar, the bio, Covers and links below them; on phones the bio
+  uses the full width. Bio excerpt 40 words; the “All stories by …” arrow stays with its text.
+- Web Stories in a story: five cards fill the row on desktop, four on tablets, a swipeable row with the next card
+  peeking on phones (scroll snap, no page scroll).
+- Section headers (“Related stories”) move the “More … news” link to its own line instead of breaking the heading.
+- Tables in story text keep a minimum cell width (7em) and scroll inside themselves instead of squeezing every column.
+
 ### Added (integrations & monetization)
 
 - Admin → System → **Integrations & Monetization** (admins only): Overview with status, quick switches and **Test

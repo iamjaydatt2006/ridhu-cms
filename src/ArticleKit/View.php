@@ -124,15 +124,17 @@ final class View
                 $social[] = '<a href="' . e($u) . '" target="_blank" rel="noopener me" aria-label="' . e($name . ' on ' . $label) . ' (opens in a new tab)" title="' . e($label) . '">' . icon($ic) . '</a>';
             }
         }
+        // two parts so the layout can change: header (avatar, label, name, role) and body (bio, topics, links)
         return '<section class="ak-author" aria-labelledby="ak-author-h">'
-            . ($url !== '' ? '<a class="ak-author-av" href="' . e($url) . '" tabindex="-1" aria-hidden="true">' . $img . '</a>' : '<div class="ak-author-av">' . $img . '</div>')
-            . '<div class="ak-author-tx"><p class="ak-author-k">About the author</p>'
+            . ($url !== '' ? '<a class="ak-author-av" href="' . e($url) . '" tabindex="-1" aria-hidden="true">' . $img . '</a>' : '<div class="ak-author-av" aria-hidden="true">' . $img . '</div>')
+            . '<div class="ak-author-hd"><p class="ak-author-k">About the author</p>'
             . '<h2 class="ak-author-n" id="ak-author-h">' . ($url !== '' ? '<a href="' . e($url) . '" rel="author">' . e($name) . '</a>' : e($name)) . '</h2>'
-            . ($role !== '' ? '<p class="ak-author-r">' . e($role) . '</p>' : '')
-            . ($bio !== '' ? '<p class="ak-author-b">' . e(excerpt($bio, 60)) . '</p>' : '')
+            . ($role !== '' ? '<p class="ak-author-r">' . e($role) . '</p>' : '') . '</div>'
+            . '<div class="ak-author-bd">'
+            . ($bio !== '' ? '<p class="ak-author-b">' . e(excerpt($bio, 40)) . '</p>' : '')
             . ($exp !== [] ? '<p class="ak-author-e"><span>Covers:</span> ' . e(implode(', ', array_slice($exp, 0, 6))) . '</p>' : '')
             . ($social !== [] || $url !== '' ? '<div class="ak-author-l">' . ($social !== [] ? '<span class="ak-author-s">' . implode('', $social) . '</span>' : '')
-                . ($url !== '' ? '<a class="ak-author-more" href="' . e($url) . '">All stories by ' . e($name) . icon('arrow-right') . '</a>' : '') . '</div>' : '')
+                . ($url !== '' ? '<a class="ak-author-more" href="' . e($url) . '">All stories by ' . e($name) . '&nbsp;' . icon('arrow-right') . '</a>' : '') . '</div>' : '')
             . '</div></section>';
     }
 
