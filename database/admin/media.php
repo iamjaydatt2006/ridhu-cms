@@ -229,7 +229,7 @@ require __DIR__ . '/includes/head.php';
           <label class="ml-checkbox" for="mi<?= $id ?>"><input type="checkbox" name="ids[]" value="<?= $id ?>" id="mi<?= $id ?>" class="ml-check"><span class="sr-only">Select <?= e($label) ?></span></label>
           <span class="ml-fmt"><?= e(strtoupper((string) ($m['format'] ?: $m['type']))) ?></span>
         </div>
-        <a class="ml-thumb<?= (int) $m['has_alpha'] === 1 ? ' is-alpha' : '' ?>" href="media-item.php?id=<?= $id ?>" aria-describedby="mn<?= $id ?>">
+        <a class="ml-thumb media-thumb<?= (int) $m['has_alpha'] === 1 ? ' is-alpha' : '' ?>" href="media-item.php?id=<?= $id ?>" aria-describedby="mn<?= $id ?>">
           <?php if ($m['type'] === 'image'): ?><img src="<?= e($src) ?>" alt="" loading="lazy" decoding="async"<?= (int) $m['width'] > 0 ? ' width="' . (int) $m['width'] . '" height="' . (int) $m['height'] . '"' : '' ?>>
           <?php else: ?><span class="ml-file"><i class="fa-solid <?= $m['type'] === 'video' ? 'fa-film' : 'fa-file-pdf' ?>" aria-hidden="true"></i></span><?php endif; ?>
           <span class="sr-only">Open <?= e($label) ?></span>
@@ -266,7 +266,7 @@ require __DIR__ . '/includes/head.php';
         <?php foreach ($rows as $m): $id = (int) $m['id']; [$un, $ul] = $usage[$id] ?? [0, 0]; $label = (string) ($m['filename'] ?: basename((string) $m['url'])); ?>
           <tr>
             <td class="ml-c-check"><input type="checkbox" name="ids[]" value="<?= $id ?>" class="ml-check" aria-label="Select <?= e($label) ?>"></td>
-            <td class="ml-c-prev<?= (int) $m['has_alpha'] === 1 ? ' is-alpha' : '' ?>"><?php if ($m['type'] === 'image'): ?><img src="<?= e(isset($thumbs[$id]) ? base_url($thumbs[$id]) : Media::adminSrc($m)) ?>" alt="" loading="lazy" width="64" height="48"><?php else: ?><i class="fa-solid fa-file" aria-hidden="true"></i><?php endif; ?></td>
+            <td class="ml-c-prev"><span class="media-thumb media-thumb--row<?= (int) $m['has_alpha'] === 1 ? ' is-alpha' : '' ?>"><?php if ($m['type'] === 'image'): ?><img src="<?= e(isset($thumbs[$id]) ? base_url($thumbs[$id]) : Media::adminSrc($m)) ?>" alt="" loading="lazy"<?= (int) $m['width'] > 0 ? ' width="' . (int) $m['width'] . '" height="' . (int) $m['height'] . '"' : '' ?>><?php else: ?><i class="fa-solid fa-file" aria-hidden="true"></i><?php endif; ?></span></td>
             <td class="ls-title"><a href="media-item.php?id=<?= $id ?>"><?= e($label) ?></a><?php if ($ul > 0): ?> <span class="pill p-pub" title="Used by published content"><i class="fa-solid fa-lock" aria-hidden="true"></i>Live</span><?php elseif ($un > 0): ?> <span class="pill p-ok">Used</span><?php endif; ?></td>
             <td><?= (int) $m['decorative'] === 1 ? '<span class="pill">Decorative</span>' : (trim((string) $m['alt_text']) !== '' ? e(mb_strimwidth((string) $m['alt_text'], 0, 60, '…')) : '<span class="pill p-pend">Missing</span>') ?></td>
             <td><?= (int) $m['width'] > 0 ? (int) $m['width'] . '×' . (int) $m['height'] : '—' ?></td>

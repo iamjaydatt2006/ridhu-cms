@@ -24,7 +24,7 @@ $items = array_map(
     static fn (array $m): array => [
         'id' => (int) $m['id'], 'url' => base_url((string) $m['url']), 'thumb' => $thumbs[(int) $m['id']] ?? null,
         'alt' => (int) $m['decorative'] === 1 ? '' : (string) ($m['alt_text'] ?? ''), 'title' => (string) ($m['title'] ?? ''),
-        'width' => (int) $m['width'], 'height' => (int) $m['height'],
+        'width' => (int) $m['width'], 'height' => (int) $m['height'], 'has_alpha' => (int) ($m['has_alpha'] ?? 0) === 1,
     ],
     $rows
 );

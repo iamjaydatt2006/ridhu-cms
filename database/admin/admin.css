@@ -463,14 +463,14 @@ a.stat:hover,a.kpi:hover{background:var(--fill)}
 .media-modal-x:hover,.wp-modal-x:hover{background:var(--fill);color:var(--ink)}
 .media-modal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:var(--sp-3);padding:var(--sp-4);overflow-y:auto}
 .media-modal-msg{grid-column:1/-1;padding:var(--sp-7);text-align:center;color:var(--muted)}
-.media-pick-item{aspect-ratio:16/10;overflow:hidden;padding:0;border:1px solid var(--line);background:var(--fill);cursor:pointer;transition:border-color .12s}
-.media-pick-item{display:grid;place-items:center;padding:var(--sp-2)}
-.media-pick-item img{width:100%;height:100%;object-fit:scale-down}
-.media-pick-item:hover{border-color:var(--brand);outline:2px solid var(--focus)}
+.media-pick-item{border:1px solid var(--line);cursor:pointer;transition:border-color .12s}
+.media-pick-item:hover,.media-pick-item:focus-visible{border-color:var(--brand);outline:2px solid var(--focus)}
 .media-pick-btn{white-space:nowrap}
 .media-prev{display:none;width:160px;height:90px;margin-top:var(--sp-2);border:1px solid var(--line);background:var(--fill) center/cover no-repeat}
 .media-prev.has{display:block}
-#av_prev.media-prev{border-radius:50%}
+#av_prev.media-prev{border-radius:50%}                  /* avatars stay a cropped circle, as on the website */
+.media-prev.media-thumb{width:100%;max-width:320px;height:auto;background-image:none}
+.media-prev.media-thumb.has{display:flex}
 
 /* password eye */
 .pw-wrap,.pw-auto{position:relative;display:block}
@@ -698,16 +698,6 @@ html.ed-lock,html.ed-lock body{overflow:hidden}
 .ad-img-thumb button:hover{color:var(--danger)}
 
 /* ---- media library ---- */
-.media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(156px,1fr));gap:var(--sp-4);padding:var(--sp-4)}
-.media-item{position:relative;overflow:hidden;border:1px solid var(--line);background:var(--white);cursor:pointer}
-.media-item:hover{border-color:var(--brand)}
-.media-item img{display:block;width:100%;aspect-ratio:1;padding:var(--sp-2);object-fit:scale-down;background:var(--fill)}
-.media-item .mi-info{padding:var(--sp-2) var(--sp-3);border-top:1px solid var(--line);font-size:var(--fs-xs);color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.media-item .mi-info b{display:block;color:var(--ink);font-size:var(--fs-sm)}
-.media-item .mi-act{position:absolute;top:var(--sp-1);right:var(--sp-1);display:flex;gap:var(--sp-1);opacity:0}
-.media-item:hover .mi-act,.media-item:focus-within .mi-act{opacity:1}
-.media-item .mi-act button{display:grid;place-items:center;width:28px;height:28px;border:1px solid var(--line-2);background:var(--white)}
-.media-item .mi-act svg{width:14px;height:14px;fill:var(--ink)}
 .wp-dropzone{padding:var(--sp-7) var(--sp-4);border:1px dashed var(--line-2);background:var(--white);text-align:center}
 .wp-dropzone.drag{border-color:var(--brand);background:var(--fill)}
 .wp-dropzone svg{display:inline-block;width:32px;height:32px;margin-bottom:var(--sp-1);fill:var(--muted)}
@@ -715,11 +705,6 @@ html.ed-lock,html.ed-lock body{overflow:hidden}
 .wp-dropzone small{color:var(--muted)}
 .wp-pick{color:var(--brand);font-weight:var(--fw-m);text-decoration:underline;cursor:pointer}
 .wp-fname{margin-top:var(--sp-2);font-size:var(--fs-sm);font-weight:var(--fw-m);color:var(--brand)}
-.wp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:var(--sp-4)}
-.wp-thumb{position:relative;aspect-ratio:1;overflow:hidden;padding:0;border:1px solid var(--line);background:var(--fill)}
-.wp-thumb{display:grid;place-items:center;padding:var(--sp-2)}
-.wp-thumb img{width:100%;height:100%;object-fit:scale-down}
-.wp-thumb:hover{border-color:var(--brand);outline:2px solid var(--focus)}
 .wp-modal-box{position:relative;display:block;max-width:840px;overflow:auto}
 .wp-modal-x{position:absolute;top:var(--sp-1);right:var(--sp-1);z-index:1}
 .wp-modal-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
@@ -1086,7 +1071,7 @@ html[data-width="fixed"]{--content-max:1280px}
 .seo-facts dt{color:var(--muted)}
 .seo-facts dd{overflow-wrap:anywhere}
 @media (max-width:560px){.seo-facts{grid-template-columns:minmax(0,1fr)}.seo-facts dd{margin-bottom:var(--sp-2)}}
-.ae-sec #fe_image_prev{max-width:480px}
+.ae-sec #fe_image_prev{max-width:480px;margin-bottom:var(--sp-3)}
 .ae-main > .seo-box{margin-top:0}
 .btn .cnt{margin-left:2px;font-weight:var(--fw-r,400);opacity:.7;font-variant-numeric:tabular-nums}
 
@@ -1120,7 +1105,7 @@ html[data-width="fixed"]{--content-max:1280px}
 .color-field{display:flex;align-items:center;gap:var(--sp-2)}
 .color-field input[type=color]{flex:0 0 40px;width:40px;height:var(--ctl);padding:2px;border:1px solid var(--line-2);background:var(--white);cursor:pointer}
 .color-field input:not([type=color]){flex:1 1 auto;min-width:0;font-family:var(--font-mono,monospace);text-transform:lowercase}
-.ap-img-prev.has{width:100%;max-width:280px;height:64px;background-size:contain;background-color:var(--white)}
+.ap-img-prev.media-thumb{max-width:280px;height:88px;aspect-ratio:auto}
 .nav-list{margin:var(--sp-3) 0 0;padding:0;list-style:none;border-top:1px solid var(--line)}
 .nav-list li{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);padding:var(--sp-2) 0;border-bottom:1px solid var(--line)}
 .nav-list li.is-child{padding-left:var(--sp-5)}
@@ -1379,9 +1364,8 @@ a.db-stat:hover{background:var(--fill)}
 .db-media{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:var(--sp-4);margin:0;padding:var(--sp-4);list-style:none}
 .db-media li{min-width:0}
 .db-media a{display:flex;flex-direction:column;gap:var(--sp-2);min-width:0;font-size:var(--fs-xs);color:var(--soft)}
-.db-media-th{display:grid;place-items:center;aspect-ratio:4/3;padding:var(--sp-2);border:1px solid var(--line);background:var(--fill);overflow:hidden}
-.db-media-th img{width:100%;height:100%;object-fit:scale-down}
-.db-media a:hover .db-media-th{border-color:var(--ink)}
+.db-media-th{border:1px solid var(--line)}
+.db-media a:hover .db-media-th,.db-media a:focus-visible .db-media-th{border-color:var(--ink)}
 .db-media-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .db-bar{display:flex;height:10px;margin-bottom:var(--sp-4);background:var(--fill)}
 .db-bar i{display:block;height:100%}
@@ -1452,16 +1436,31 @@ a.db-stat:hover{background:var(--fill)}
 .ml-card{position:relative;display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);background:var(--white);transition:border-color .12s}
 .ml-card:hover{border-color:var(--soft)}
 .ml-card.sel{border-color:var(--brand);outline:2px solid var(--brand);outline-offset:-1px}
+/* ==========================================================================
+   Media thumbnail — ONE component for every image preview in the admin: Media Library grid and list, Dashboard →
+   Recently uploaded, the media picker, gallery covers and items, Media Trash and image-field previews.
+   The box has a fixed shape (aspect-ratio, or a fixed size for table rows) and 12 px of inner space; the image is a
+   flex child limited by max-width / max-height, so it is centred, keeps its proportions, is never cropped,
+   stretched or enlarged beyond its own size, and never touches the edges. (Before: width/height:100% on a grid item
+   in an aspect-ratio box resolved to the image's own height, so tall images overflowed the box and were clipped at the
+   top and bottom with no space around them.) Transparent images (.is-alpha) get the checkerboard.
+   ========================================================================== */
+.media-thumb{--mt-pad:var(--sp-3);position:relative;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;aspect-ratio:4/3;padding:var(--mt-pad);overflow:hidden;background:var(--fill);color:var(--muted)}
+.media-thumb > img,.media-thumb > video{display:block;flex:0 1 auto;width:auto;height:auto;min-width:0;min-height:0;max-width:100%;max-height:100%;object-fit:contain}
+.media-thumb.is-alpha{background:repeating-conic-gradient(#dcdcdc 0 25%,#f4f4f4 0 50%) 0 0/16px 16px}
+.media-thumb--wide{aspect-ratio:16/9}
+.media-thumb--row{flex:none;width:96px;min-width:96px;height:72px;aspect-ratio:auto;border:1px solid var(--line)}   /* tables and gallery rows */
+.media-thumb:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.ml-preview.is-alpha{background:repeating-conic-gradient(#dcdcdc 0 25%,#f4f4f4 0 50%) 0 0/16px 16px}
+.mg-admin-cover{font-size:28px;color:var(--line-2)}
+
 /* selection row above the thumbnail: the checkbox never covers the image */
 .ml-card-top{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);min-height:40px;padding:0 var(--sp-2) 0 var(--sp-1);border-bottom:1px solid var(--line)}
 .ml-checkbox{display:grid;place-items:center;width:36px;height:36px;cursor:pointer}
 .ml-checkbox .ml-check{width:18px !important;height:18px !important;margin:0}
 .ml-fmt{font-size:var(--fs-2xs);font-weight:var(--fw-sb);letter-spacing:.04em;color:var(--muted)}
-/* thumbnails everywhere: the whole image, centred, never stretched, cropped or enlarged (object-fit: scale-down) */
-.ml-thumb{display:grid;place-items:center;aspect-ratio:4/3;padding:var(--sp-3);background:var(--fill);overflow:hidden}
-.ml-thumb img{width:100%;height:100%;object-fit:scale-down}
 .ml-thumb:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
-.ml-file{display:grid;place-items:center;height:100%;font-size:32px;color:var(--muted)}
+.ml-file{font-size:32px;color:var(--muted)}
 .ml-info{display:flex;flex-direction:column;gap:var(--sp-1);padding:var(--sp-3);border-top:1px solid var(--line);min-width:0}
 .ml-name{font-size:var(--fs-sm);font-weight:var(--fw-m);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ml-sub{font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -1471,12 +1470,10 @@ a.db-stat:hover{background:var(--fill)}
 .ml-compact .ml-sub,.ml-compact .ml-badges{display:none}
 .ml-compact .ml-info{padding:var(--sp-2)}
 .ml-compact{gap:var(--sp-3)}
-.ml-compact .ml-thumb{padding:var(--sp-2)}
 
 /* media: list view */
 .ml-table .ml-c-check{width:36px}
-.ml-table .ml-c-prev{width:88px}
-.ml-c-prev img{display:block;width:72px;height:54px;padding:var(--sp-1);object-fit:scale-down;border:1px solid var(--line);background:var(--fill)}
+.ml-table .ml-c-prev{width:112px}
 .ml-table tr.sel{background:var(--fill)}
 .ml-table .actions{white-space:nowrap}
 
@@ -1504,8 +1501,6 @@ a.db-stat:hover{background:var(--fill)}
 
 /* galleries (admin) */
 .mg-admin{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:var(--sp-4)}
-.mg-admin-cover{display:grid;place-items:center;aspect-ratio:16/9;background:var(--fill);overflow:hidden;color:var(--line-2);font-size:28px}
-.mg-admin-cover img{width:100%;height:100%;padding:var(--sp-2);object-fit:scale-down}
 .mg-admin .panel-title a:hover{text-decoration:underline}
 .mg-admin .panel-body{display:flex;flex-direction:column;align-items:flex-start;gap:var(--sp-2)}
 .mg-code{display:inline-block;padding:2px var(--sp-2);background:var(--fill);border:1px solid var(--line);font-family:var(--mono);font-size:var(--fs-xs);user-select:all}
@@ -1513,7 +1508,6 @@ a.db-stat:hover{background:var(--fill)}
 .mg-items{display:flex;flex-direction:column;gap:var(--sp-2);margin-top:var(--sp-3)}
 .mg-it{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:var(--sp-3);align-items:center;padding:var(--sp-2);border:1px solid var(--line);background:var(--white);cursor:grab}
 .mg-it.dragging{opacity:.5;border-style:dashed}
-.mg-it img{width:96px;height:72px;padding:var(--sp-1);object-fit:scale-down;background:var(--fill);border:1px solid var(--line)}
 .mg-it-body{display:flex;flex-direction:column;gap:var(--sp-1);min-width:0}
 .mg-it-name{font-size:var(--fs-sm);font-weight:var(--fw-m);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mg-it-tools{display:flex;gap:2px}
@@ -1846,7 +1840,6 @@ tr.bulk-on > td{background:var(--fill)}
 /* sidebar: the website icon instead of the initial */
 .sb-logo-img{display:block;width:32px;height:32px;padding:0;background:none;object-fit:contain}
 /* transparent images (media.has_alpha): a light checkerboard, so white or light logos stay visible */
-:is(.ml-thumb,.db-media-th,.ml-c-prev).is-alpha,.ml-c-prev.is-alpha img,.ml-preview.is-alpha{background:repeating-conic-gradient(#dcdcdc 0 25%,#f4f4f4 0 50%) 0 0/16px 16px}
 /* media library: toolbar and filters spacing */
 .ml-toolbar{gap:var(--sp-3) var(--sp-4);padding:var(--sp-3) var(--sp-5)}
 .ml-filters{padding:var(--sp-4) var(--sp-5)}

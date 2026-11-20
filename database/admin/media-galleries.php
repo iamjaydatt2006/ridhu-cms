@@ -74,7 +74,7 @@ require __DIR__ . '/includes/head.php';
   <ul class="mg-admin" role="list">
     <?php foreach ($all as $x): ?>
     <li class="panel">
-      <a class="mg-admin-cover" href="media-galleries.php?edit=<?= (int) $x['id'] ?>" tabindex="-1" aria-hidden="true"><?php if ($x['cover_url']): ?><img src="<?= e(base_url((string) $x['cover_url'])) ?>" alt="" loading="lazy"><?php else: ?><i class="fa-regular fa-images" aria-hidden="true"></i><?php endif; ?></a>
+      <a class="mg-admin-cover media-thumb media-thumb--wide" href="media-galleries.php?edit=<?= (int) $x['id'] ?>" tabindex="-1" aria-hidden="true"><?php if ($x['cover_url']): ?><img src="<?= e(base_url((string) $x['cover_url'])) ?>" alt="" loading="lazy"><?php else: ?><i class="fa-regular fa-images" aria-hidden="true"></i><?php endif; ?></a>
       <div class="panel-body">
         <h2 class="panel-title"><a href="media-galleries.php?edit=<?= (int) $x['id'] ?>"><?= e((string) $x['title']) ?></a></h2>
         <p class="hint"><?= (int) $x['items'] ?> image<?= (int) $x['items'] === 1 ? '' : 's' ?> · <?= e(MediaGalleries::LAYOUTS[$x['layout']] ?? (string) $x['layout']) ?> · updated <?= e(fmt_date((string) ($x['updated_at'] ?: $x['created_at']), 'j M Y')) ?></p>
@@ -97,7 +97,7 @@ require __DIR__ . '/includes/head.php';
         <?php foreach ($gItems as $it): ?>
         <li class="mg-it" draggable="true" data-id="<?= (int) $it['id'] ?>">
           <input type="hidden" name="items[]" value="<?= (int) $it['id'] ?>">
-          <img src="<?= e(Media::adminSrc($it, 'thumb')) ?>" alt="" width="96" height="72">
+          <span class="media-thumb media-thumb--row"><img src="<?= e(Media::adminSrc($it, 'thumb')) ?>" alt=""></span>
           <div class="mg-it-body">
             <span class="mg-it-name"><?= e((string) ($it['alt_text'] ?: $it['title'] ?: '#' . $it['id'])) ?></span>
             <label class="sr-only" for="cap<?= (int) $it['id'] ?>">Caption for image <?= (int) $it['id'] ?></label>
@@ -141,7 +141,7 @@ require __DIR__ . '/includes/head.php';
   function refresh(){ var n = list.children.length; empty.hidden = n > 0; count.textContent = n; }
   function item(it){
     var li = document.createElement('li'); li.className = 'mg-it'; li.draggable = true; li.dataset.id = it.id;
-    li.innerHTML = '<input type="hidden" name="items[]"><img alt="" width="96" height="72"><div class="mg-it-body"><span class="mg-it-name"></span><label class="sr-only"></label><input maxlength="500" placeholder="Caption (optional)"></div>'
+    li.innerHTML = '<input type="hidden" name="items[]"><span class="media-thumb media-thumb--row"><img alt=""></span><div class="mg-it-body"><span class="mg-it-name"></span><label class="sr-only"></label><input maxlength="500" placeholder="Caption (optional)"></div>'
       + '<span class="mg-it-tools"><button type="button" class="icon-btn" data-move="-1" aria-label="Move up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button><button type="button" class="icon-btn" data-move="1" aria-label="Move down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button><button type="button" class="icon-btn" data-remove aria-label="Remove from gallery"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></span>';
     li.querySelector('input[type=hidden]').value = it.id;
     li.querySelector('img').src = it.thumb || it.url;

@@ -4,6 +4,16 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (media thumbnails)
+
+- One shared thumbnail component (`.media-thumb` in admin.css) for the Media Library grid and list, Dashboard →
+  Recently uploaded, the media picker, gallery covers and items, Media Trash and image-field previews: fixed box shape,
+  12 px of inner space, the image centred with max-width / max-height and object-fit: contain (never cropped,
+  stretched or enlarged), checkerboard for transparent images. Root cause of the cramped and clipped previews:
+  `width/height: 100%` on an image inside an aspect-ratio grid box resolved to the image's own height, so square and
+  tall images overflowed the box and lost their top and bottom spacing. Featured-image and Appearance previews show the
+  whole image instead of a cropped background. Unused `.media-item` / `.wp-thumb` rules removed.
+
 ### Added (push notifications)
 
 - Push Notifications rebuilt as a complete system (Admin → Push Notifications, see `docs/PUSH.md`): overview,

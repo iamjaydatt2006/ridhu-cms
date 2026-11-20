@@ -255,7 +255,7 @@ require __DIR__ . '/includes/head.php';
             <button type="button" class="btn ghost media-pick-btn" data-target="#<?= e($id) ?>" title="Choose from media" aria-label="Choose <?= e($label) ?> from media"><i class="fa-solid fa-images" aria-hidden="true"></i></button>
             <button type="button" class="btn ghost media-upload-btn" data-target="#<?= e($id) ?>" title="Upload" aria-label="Upload <?= e($label) ?>"><i class="fa-solid fa-upload" aria-hidden="true"></i></button>
           </div>
-          <div id="<?= e($id) ?>-prev" class="media-prev ap-img-prev"></div>
+          <div id="<?= e($id) ?>-prev" class="media-prev media-thumb ap-img-prev"></div>
           <?php else: ?>
           <input id="<?= e($id) ?>" name="<?= e($key) ?>" value="<?= e($v) ?>"<?= isset($opt['max']) ? ' maxlength="' . (int) $opt['max'] . '"' : '' ?><?= !empty($opt['required']) ? ' required' : '' ?>>
           <?php endif; ?>

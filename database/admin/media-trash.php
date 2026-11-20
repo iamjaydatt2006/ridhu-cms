@@ -96,7 +96,7 @@ require __DIR__ . '/includes/head.php';
     <?php foreach ($rows as $t): $tid = (int) $t['id']; $nm = (string) ($t['original_name'] ?: basename((string) $t['path'])); ?>
       <tr>
         <td><input type="checkbox" name="ids[]" value="<?= $tid ?>" class="t-check" aria-label="Select <?= e($nm) ?>"></td>
-        <td class="ml-c-prev"><?php if (str_starts_with((string) $t['mime'], 'image/') && $t['format'] !== 'svg'): ?><img src="media-file.php?trash=<?= $tid ?>" alt="" loading="lazy" width="64" height="48"><?php else: ?><i class="fa-solid fa-file" aria-hidden="true"></i><?php endif; ?></td>
+        <td class="ml-c-prev"><span class="media-thumb media-thumb--row"><?php if (str_starts_with((string) $t['mime'], 'image/') && $t['format'] !== 'svg'): ?><img src="media-file.php?trash=<?= $tid ?>" alt="" loading="lazy"><?php else: ?><i class="fa-solid fa-file" aria-hidden="true"></i><?php endif; ?></span></td>
         <td class="ls-title"><?= e($nm) ?><?php if (!empty($t['note'])): ?><br><small class="hint"><?= e((string) $t['note']) ?></small><?php endif; ?>
           <?php if ($t['kind'] === 'original' && $t['media_id']): ?><br><small><a href="media-item.php?id=<?= (int) $t['media_id'] ?>">Optimised file #<?= (int) $t['media_id'] ?></a></small><?php endif; ?></td>
         <td><?= $t['kind'] === 'original' ? 'Replaced original' : 'Deleted file' ?></td>

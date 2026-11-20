@@ -146,7 +146,7 @@
         RidhuA11y.announce(d.items.length + ' images. Choose one.');
         d.items.forEach(function(it){
           var b = document.createElement('button');
-          b.type='button'; b.className='media-pick-item'; b.title = it.alt || it.url;
+          b.type='button'; b.className='media-pick-item media-thumb' + (it.has_alpha ? ' is-alpha' : ''); b.title = it.alt || it.url;
           b.setAttribute('role', 'listitem');
           b.setAttribute('aria-label', 'Choose ' + (it.alt || (it.url.split('/').pop() || 'image')));
           var img = document.createElement('img'); img.src = it.thumb || it.url; img.alt = ''; img.loading='lazy';
@@ -197,7 +197,19 @@
     /* live thumbnail preview for inputs with data-preview="#box" */
     $$('input[data-preview]').forEach(function(inp){
       var box = document.querySelector(inp.getAttribute('data-preview'));
-      function upd(){ if(!box) return; if(inp.value){ box.style.backgroundImage='url("'+inp.value.replace(/"/g,'%22')+'")'; box.classList.add('has'); } else { box.classList.remove('has'); box.style.backgroundImage=''; } }
+      /* .media-thumb boxes show an <img> (whole image, centred, padded: the shared thumbnail component); others (the
+         round avatar) keep the cropped background */
+      function upd(){
+        if(!box) return;
+        var v = inp.value.trim();
+        if (box.classList.contains('media-thumb')){
+          var im = box.querySelector('img');
+          if (v){ if(!im){ im = document.createElement('img'); im.alt = ''; box.appendChild(im); } if (im.getAttribute('src') !== v) im.src = v; box.classList.add('has'); }
+          else { if (im) im.remove(); box.classList.remove('has'); }
+          return;
+        }
+        if(v){ box.style.backgroundImage='url("'+v.replace(/"/g,'%22')+'")'; box.classList.add('has'); } else { box.classList.remove('has'); box.style.backgroundImage=''; }
+      }
       inp.addEventListener('input', upd); upd();
     });
     /* (rich-text editing is handled by CKEditor 5 — see foot.php) */

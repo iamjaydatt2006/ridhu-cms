@@ -35,7 +35,7 @@ final class Media
     public static function all(int $limit = 200): array
     {
         return Database::select(
-            "SELECT id, url, type, alt_text, title, width, height, size_kb, created_at, decorative FROM media
+            "SELECT id, url, type, alt_text, title, width, height, size_kb, created_at, decorative, has_alpha FROM media
               WHERE status = 'active' AND visibility = 'public' AND type = 'image' ORDER BY id DESC LIMIT " . max(1, min(1000, $limit))
         );
     }

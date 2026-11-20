@@ -191,7 +191,7 @@ require __DIR__ . '/includes/head.php';
     <div class="panel-head"><h2 class="panel-title" id="dbMedH">Recently uploaded</h2><a href="media.php">Media Library</a></div>
     <?php if ($recentMedia === []): ?><div class="empty-s">No images in the library yet. <a href="media.php">Upload images</a>.</div><?php else: ?>
     <ul class="db-media" role="list"><?php foreach ($recentMedia as $mm): ?>
-      <li><a href="media-item.php?id=<?= (int) $mm['id'] ?>"><span class="db-media-th<?= (int) $mm['has_alpha'] === 1 ? ' is-alpha' : '' ?>"><img src="<?= e(base_url((string) ($mm['thumb'] ?: $mm['url']))) ?>" alt="" loading="lazy"<?= (int) $mm['width'] > 0 ? ' width="' . (int) $mm['width'] . '" height="' . (int) $mm['height'] . '"' : '' ?>></span><span class="db-media-n" title="<?= e((string) ($mm['filename'] ?: basename((string) $mm['url']))) ?>"><?= e((string) ($mm['filename'] ?: basename((string) $mm['url']))) ?></span></a></li>
+      <li><a href="media-item.php?id=<?= (int) $mm['id'] ?>"><span class="db-media-th media-thumb<?= (int) $mm['has_alpha'] === 1 ? ' is-alpha' : '' ?>"><img src="<?= e(base_url((string) ($mm['thumb'] ?: $mm['url']))) ?>" alt="" loading="lazy"<?= (int) $mm['width'] > 0 ? ' width="' . (int) $mm['width'] . '" height="' . (int) $mm['height'] . '"' : '' ?>></span><span class="db-media-n" title="<?= e((string) ($mm['filename'] ?: basename((string) $mm['url']))) ?>"><?= e((string) ($mm['filename'] ?: basename((string) $mm['url']))) ?></span></a></li>
     <?php endforeach; ?></ul>
     <?php endif; ?>
   </section>
