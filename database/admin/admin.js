@@ -1,6 +1,7 @@
 /* Ridhu CMS — Admin panel interactions */
 (function(){
   'use strict';
+  try { if (localStorage.getItem('ml-alpha-bg') === 'dark') document.documentElement.classList.add('ml-alpha-dark'); } catch (e) {}   /* Media Library: dark checkerboard */
   var $=function(s,c){return (c||document).querySelector(s);};
   var $$=function(s,c){return Array.prototype.slice.call((c||document).querySelectorAll(s));};
 

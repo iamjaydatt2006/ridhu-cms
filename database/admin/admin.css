@@ -76,8 +76,11 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0}
 ul,ol{padding-left:var(--sp-6)}
 li + li{margin-top:var(--sp-1)}
-ul[class],ol[class]{list-style:none;padding-left:0}
-ul[class] > li + li,ol[class] > li + li{margin-top:0}
+/* list reset with element specificity (ul:where([class]) = 0,0,1): it beats the plain ul / ol rule above, and any
+   component class (.ml-grid, .db-media …) can still set its own padding and list style. As ul[class] (0,1,1) it
+   out-ranked every single-class rule, which removed their left padding. */
+ul:where([class]),ol:where([class]){list-style:none;padding-left:0}
+ul:where([class]) > li + li,ol:where([class]) > li + li{margin-top:0}
 
 h1,h2,h3,h4,h5,h6{color:var(--ink);line-height:var(--lh-tight);font-weight:var(--fw-sb);overflow-wrap:break-word}
 h1{font-size:var(--fs-h1);letter-spacing:-.015em}
@@ -1379,7 +1382,6 @@ a.db-stat:hover{background:var(--fill)}
 .sys-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:var(--sp-6);align-items:start}
 
 /* media: tabs, notes, upload */
-.ml-tabs{margin-top:calc(-1 * var(--sp-2))}
 .ml-notes{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
 .ml-drop{display:flex;flex-direction:column;align-items:center;gap:var(--sp-2);padding:var(--sp-7) var(--sp-4);border:1px dashed var(--control-border);text-align:center}
 .ml-drop > .fa-solid{font-size:28px;color:var(--muted)}
@@ -1405,37 +1407,64 @@ a.db-stat:hover{background:var(--fill)}
 .ml-qi[data-state="error"] progress::-moz-progress-bar{background:var(--danger)}
 .ml-qi[data-state="processing"] progress::-webkit-progress-value{background:var(--warning)}
 
-/* media: filters */
-.ml-filters{padding:var(--sp-3) var(--sp-4)}
-.ml-frow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}
+/* ==========================================================================
+   MEDIA LIBRARY (media.php, media.js)
+   Spacing comes from the containers only: panel padding --ml-pad (20 px, 12 px on phones) and one grid gap --ml-gap.
+   Cards never set outer margins. Selection is drawn with an inset box-shadow and a background tint: it changes no
+   size, border width, padding or position, so the grid is identical with 0, 1 or all files selected.
+   ========================================================================== */
+.ml-lib,.ml-filters{--ml-pad:var(--sp-5);--ml-gap:var(--sp-5)}
+.ml-tabs > a > .fa-solid{font-size:var(--fs-sm)}
+
+/* filters */
+.ml-filters{padding:var(--sp-4) var(--ml-pad)}
+.ml-frow{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-3)}
+.ml-frow > *{min-width:0}
 .ml-frow select{width:auto;min-width:150px}
+.ml-frow .btn{height:var(--ctl)}
 .ml-q{flex:1 1 260px}
 .ml-more{margin-top:var(--sp-3)}
-.ml-more summary{cursor:pointer;font-size:var(--fs-sm);font-weight:var(--fw-m);color:var(--brand);width:max-content}
+.ml-more summary{display:list-item;width:max-content;padding:var(--sp-1) 0;cursor:pointer;font-size:var(--fs-sm);font-weight:var(--fw-m);color:var(--brand)}
 .ml-fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:var(--sp-3) var(--sp-4)}
 .ml-more .ml-fgrid{margin-top:var(--sp-3)}
 .ml-fgrid .field + .field{margin-top:0}
+.ml-active{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--line);font-size:var(--fs-sm)}
+.ml-active-n{font-weight:var(--fw-sb);margin-right:var(--sp-2)}
+.ml-fchip{display:inline-flex;align-items:center;gap:var(--sp-2);min-height:28px;padding:0 var(--sp-1) 0 var(--sp-2);border:1px solid var(--line-2);background:var(--white);font-size:var(--fs-xs);color:var(--ink)}
+.ml-fchip b{font-weight:var(--fw-sb)}
+.ml-fchip .x{display:grid;place-items:center;width:20px;height:20px;color:var(--muted)}
+.ml-fchip:hover{border-color:var(--ink)}.ml-fchip:hover .x{color:var(--danger)}
 
-/* media: toolbar + bulk */
-.ml-toolbar{align-items:center}
-.ml-sel{display:flex;align-items:center;gap:var(--sp-4)}
-.ml-all{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-sm)}
-.ml-count{font-size:var(--fs-sm);color:var(--muted);font-variant-numeric:tabular-nums}
+/* toolbar: selection, bulk actions, view options (its height never depends on the selection) */
+.ml-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-3) var(--sp-4);padding:var(--sp-3) var(--ml-pad)}
+.ml-sel{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-4)}
+.ml-all{display:inline-flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl-sm);font-size:var(--fs-sm);cursor:pointer}
+.ml-count{min-width:9ch;font-size:var(--fs-sm);color:var(--muted);font-variant-numeric:tabular-nums}
 .has-sel .ml-count{color:var(--ink);font-weight:var(--fw-sb)}
-.ml-bulk{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}
+.ml-bulk{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-3)}
 .ml-bulk select,.ml-bulk input{width:auto;min-width:150px;height:var(--ctl-sm)}
+.ml-bulk .btn{height:var(--ctl-sm)}
 .ml-extra{display:inline-flex;flex-wrap:wrap;gap:var(--sp-2)}
 .ml-extra[hidden]{display:none}
-.ml-viewopts{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-left:auto}
-.ml-meta-extra{padding:var(--sp-3) var(--sp-4);border-bottom:1px solid var(--line);background:var(--fill)}
+.ml-viewopts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-3);margin-left:auto}
+.ml-viewopts .seg{margin:0}
+.ml-viewopts .seg > *{height:var(--ctl-sm)}
+.ml-meta-extra{padding:var(--sp-3) var(--ml-pad);border-bottom:1px solid var(--line);background:var(--fill)}
 .ml-meta-extra .hint{margin-bottom:var(--sp-3)}
+.ml-lib .empty{padding:var(--sp-9) var(--ml-pad)}
+.ml-lib + .pg-bar,#mlPager > .pg-bar{margin-top:0}
 
-/* media: gallery view */
-.ml-grid{--ml-min:180px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--ml-min)),1fr));gap:var(--sp-5);margin:0;padding:var(--sp-5);list-style:none}
+/* grid view: columns from the content width; S / M / L set the minimum card width */
+.ml-grid{--ml-min:180px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--ml-min)),1fr));gap:var(--ml-gap);margin:0;padding:var(--ml-pad);list-style:none}
 .ml-g-s{--ml-min:136px}.ml-g-l{--ml-min:260px}
-.ml-card{position:relative;display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);background:var(--white);transition:border-color .12s}
+.ml-compact{--ml-gap:var(--sp-3)}
+.ml-card{position:relative;display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);background:var(--white);transition:border-color .12s,box-shadow .12s,background-color .12s}
 .ml-card:hover{border-color:var(--soft)}
-.ml-card.sel{border-color:var(--brand);outline:2px solid var(--brand);outline-offset:-1px}
+.ml-card.is-selected{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand),0 0 0 1px var(--brand);background:color-mix(in srgb,var(--brand) 4%,var(--white))}
+.ml-card.is-selected .ml-card-top{background:color-mix(in srgb,var(--brand) 8%,var(--white))}
+.ml-card:focus-within{border-color:var(--soft)}
+.ml-card.is-selected:focus-within{border-color:var(--brand)}
+
 /* ==========================================================================
    Media thumbnail — ONE component for every image preview in the admin: Media Library grid and list, Dashboard →
    Recently uploaded, the media picker, gallery covers and items, Media Trash and image-field previews.
@@ -1448,34 +1477,43 @@ a.db-stat:hover{background:var(--fill)}
 .media-thumb{--mt-pad:var(--sp-3);position:relative;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;aspect-ratio:4/3;padding:var(--mt-pad);overflow:hidden;background:var(--fill);color:var(--muted)}
 .media-thumb > img,.media-thumb > video{display:block;flex:0 1 auto;width:auto;height:auto;min-width:0;min-height:0;max-width:100%;max-height:100%;object-fit:contain}
 .media-thumb.is-alpha{background:repeating-conic-gradient(#dcdcdc 0 25%,#f4f4f4 0 50%) 0 0/16px 16px}
+/* "Transparent background: dark" (Media Library toolbar, remembered in the browser): white logos on a dark checkerboard */
+.ml-alpha-dark :is(.media-thumb,.ml-preview).is-alpha{background:repeating-conic-gradient(#3b3b3b 0 25%,#4d4d4d 0 50%) 0 0/16px 16px}
 .media-thumb--wide{aspect-ratio:16/9}
 .media-thumb--row{flex:none;width:96px;min-width:96px;height:72px;aspect-ratio:auto;border:1px solid var(--line)}   /* tables and gallery rows */
 .media-thumb:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .ml-preview.is-alpha{background:repeating-conic-gradient(#dcdcdc 0 25%,#f4f4f4 0 50%) 0 0/16px 16px}
 .mg-admin-cover{font-size:28px;color:var(--line-2)}
 
-/* selection row above the thumbnail: the checkbox never covers the image */
-.ml-card-top{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);min-height:40px;padding:0 var(--sp-2) 0 var(--sp-1);border-bottom:1px solid var(--line)}
-.ml-checkbox{display:grid;place-items:center;width:36px;height:36px;cursor:pointer}
-.ml-checkbox .ml-check{width:18px !important;height:18px !important;margin:0}
+/* card: selection row (the checkbox never covers the image), preview, text */
+.ml-card-top{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);height:40px;padding:0 var(--sp-3) 0 var(--sp-1);border-bottom:1px solid var(--line)}
+.ml-checkbox{display:grid;place-items:center;flex:none;width:36px;height:36px;cursor:pointer}
+.ml-checkbox .ml-check{width:18px;height:18px;margin:0;accent-color:var(--brand)}
+.ml-checkbox:has(.ml-check:focus-visible){outline:2px solid var(--focus);outline-offset:-4px}
 .ml-fmt{font-size:var(--fs-2xs);font-weight:var(--fw-sb);letter-spacing:.04em;color:var(--muted)}
 .ml-thumb:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .ml-file{font-size:32px;color:var(--muted)}
-.ml-info{display:flex;flex-direction:column;gap:var(--sp-1);padding:var(--sp-3);border-top:1px solid var(--line);min-width:0}
-.ml-name{font-size:var(--fs-sm);font-weight:var(--fw-m);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ml-info{display:flex;flex-direction:column;gap:var(--sp-1);flex:1 0 auto;padding:var(--sp-3);border-top:1px solid var(--line);min-width:0}
+.ml-name{font-size:var(--fs-sm);font-weight:var(--fw-m);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ml-name:hover{color:var(--brand);text-decoration:underline}
 .ml-sub{font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
-.ml-badges{display:flex;flex-wrap:wrap;gap:var(--sp-1);margin-top:var(--sp-1)}
-.ml-badges:empty{display:none}
+.ml-badges{display:flex;flex-wrap:wrap;gap:var(--sp-1);min-height:20px;margin-top:var(--sp-1)}   /* reserved even when empty: every card has the same height */
 .ml-badges .pill{height:20px;font-size:var(--fs-2xs)}
 .ml-compact .ml-sub,.ml-compact .ml-badges{display:none}
-.ml-compact .ml-info{padding:var(--sp-2)}
-.ml-compact{gap:var(--sp-3)}
+.ml-compact .ml-info{padding:var(--sp-2) var(--sp-3)}
 
-/* media: list view */
-.ml-table .ml-c-check{width:36px}
-.ml-table .ml-c-prev{width:112px}
-.ml-table tr.sel{background:var(--fill)}
+/* list view */
+.ml-table .ml-c-check{width:44px}
+.ml-table .ml-c-check .ml-check{width:18px;height:18px;margin:0;accent-color:var(--brand)}
+.ml-table .ml-c-prev{width:120px}
+.ml-table .ml-c-name{min-width:200px;max-width:340px;white-space:normal;overflow-wrap:anywhere}
+.ml-table .ml-c-name a{font-weight:var(--fw-m)}
+.ml-table .ml-c-alt{max-width:240px;white-space:normal;overflow-wrap:anywhere}
+.ml-table td{vertical-align:middle}
+.ml-table tbody tr.is-selected > td{background:color-mix(in srgb,var(--brand) 6%,var(--white))}
+.ml-table tbody tr.is-selected > td:first-child{box-shadow:inset 3px 0 0 var(--brand)}
 .ml-table .actions{white-space:nowrap}
+.ml-usage{font-size:var(--fs-xs);color:var(--muted)}
 
 /* media: item page */
 .ml-back{margin:0 0 var(--sp-1);font-size:var(--fs-sm)}
@@ -1539,25 +1577,20 @@ a.db-stat:hover{background:var(--fill)}
 }
 @media (max-width:992px){
   .db-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .ml-viewopts{margin-left:0}
 }
 @media (max-width:576px){
   .db-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .db-stat{padding:var(--sp-3)}
   .db-n{font-size:var(--fs-h3)}
-  .ml-frow > :not(.sr-only),.ml-frow select{flex:1 1 100%;min-width:0;width:100%}
-  .ml-bulk,.ml-bulk select,.ml-bulk input,.ml-extra{width:100%}
-  .ml-g-l{--ml-min:100%}
   .ie-crop-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
   .mg-it{grid-template-columns:64px minmax(0,1fr)}
-  .mg-it img{width:64px;height:48px}
+  .mg-it .media-thumb--row{width:64px;min-width:64px;height:48px;--mt-pad:var(--sp-1)}
   .mg-it-tools{grid-column:1/-1;justify-content:flex-end}
   .ml-dl{grid-template-columns:minmax(0,1fr)}
   .ml-dl dt{margin-top:var(--sp-2)}
 }
 @media (max-width:360px){
   .db-stats{grid-template-columns:minmax(0,1fr)}
-  .ml-grid{--ml-min:120px}
 }
 
 /* robots.txt crawler policies */
@@ -1839,20 +1872,41 @@ tr.bulk-on > td{background:var(--fill)}
 .si-acts{flex-wrap:wrap}
 /* sidebar: the website icon instead of the initial */
 .sb-logo-img{display:block;width:32px;height:32px;padding:0;background:none;object-fit:contain}
-/* transparent images (media.has_alpha): a light checkerboard, so white or light logos stay visible */
-/* media library: toolbar and filters spacing */
-.ml-toolbar{gap:var(--sp-3) var(--sp-4);padding:var(--sp-3) var(--sp-5)}
-.ml-filters{padding:var(--sp-4) var(--sp-5)}
-.ml-frow{gap:var(--sp-3)}
-.ml-sel{flex-wrap:wrap;gap:var(--sp-2) var(--sp-4)}
-.ml-bulk{gap:var(--sp-2) var(--sp-3)}
-.ml-viewopts{gap:var(--sp-3)}
-.ml-lib .empty{padding:var(--sp-9) var(--sp-5)}
-.ml-lib + .pg-bar{margin-top:var(--sp-5)}
+/* media library on tablets and phones */
+@media (max-width:768px){
+  .ml-viewopts{margin-left:0}
+  /* list view: one compact row per file (checkbox, preview, details) instead of a wide table */
+  .tbl-wrap:has(> .ml-table){overflow:visible}
+  .tbl-wrap .ml-table,.ml-table tbody{display:block;width:100%;min-width:0}
+  .ml-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .ml-table tbody tr{display:grid;grid-template-columns:32px 96px minmax(0,1fr);column-gap:var(--sp-3);row-gap:2px;align-items:start;padding:var(--sp-3) var(--ml-pad);border-bottom:1px solid var(--line)}
+  .ml-table tbody tr:last-child{border-bottom:0}
+  .ml-table tbody td{display:block;padding:0;border:0;white-space:normal;font-size:var(--fs-xs);color:var(--soft);grid-column:3;min-width:0;max-width:none}
+  .ml-table tbody td.ml-c-check{grid-column:1;grid-row:1 / span 8;width:auto;padding-top:var(--sp-1)}
+  .ml-table tbody td.ml-c-prev{grid-column:2;grid-row:1 / span 8;width:auto}
+  .ml-table tbody td.ml-c-name{font-size:var(--fs-sm);color:var(--ink);margin-bottom:var(--sp-1)}
+  .ml-table tbody td[data-label]::before{content:attr(data-label) ": ";color:var(--muted)}
+  .ml-table tbody td.actions{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-2)}
+  .ml-table tbody tr.is-selected > td{background:none}
+  .ml-table tbody tr.is-selected{background:color-mix(in srgb,var(--brand) 6%,var(--white));box-shadow:inset 3px 0 0 var(--brand)}
+  .ml-table tbody tr.is-selected > td:first-child{box-shadow:none}
+}
 @media (max-width:576px){
-  .ml-grid{--ml-min:140px;gap:var(--sp-3);padding:var(--sp-3)}
+  .ml-lib,.ml-filters{--ml-pad:var(--sp-3);--ml-gap:var(--sp-3)}
+  .ml-grid{--ml-min:140px}
+  .ml-g-s{--ml-min:112px}
   .ml-g-l{--ml-min:100%}
-  .ml-toolbar,.ml-filters{padding:var(--sp-3)}
+  .ml-frow > :not(.sr-only),.ml-frow select{flex:1 1 100%;min-width:0;width:100%}
+  .ml-bulk{width:100%}
+  .ml-bulk select{flex:1 1 auto;min-width:0}
+  .ml-extra,.ml-extra select,.ml-extra input{width:100%}
   .ml-viewopts{width:100%}
+  .ml-table tbody tr{grid-template-columns:28px 72px minmax(0,1fr)}
+  .ml-table .media-thumb--row{width:72px;min-width:72px;height:54px;--mt-pad:var(--sp-2)}
   .db-media{grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:var(--sp-3);padding:var(--sp-3)}
+}
+@media (max-width:480px){
+  .ml-tabs{flex-wrap:wrap}                                  /* all four sections stay visible */
+  .ml-tabs > a{padding:0 var(--sp-2)}
+  .ml-tabs > a > .fa-solid{display:none}
 }

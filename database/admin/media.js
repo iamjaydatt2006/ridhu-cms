@@ -20,7 +20,7 @@
     var MAX = parseInt(drop.getAttribute('data-max'), 10) || 0;
     var ACCEPT = (drop.getAttribute('data-accept') || '').split(',');
     var batch = 'up-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    var items = [], active = 0, PARALLEL = 2, running = false;
+    var items = [], active = 0, PARALLEL = 2, running = false, shownDone = 0;
     var head = $('#mlQueueHead'), sum = $('#mlQueueSum'), reload = $('#mlReload');
 
     ['dragenter', 'dragover'].forEach(function(ev){ drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.add('drag'); }); });
@@ -42,6 +42,7 @@
       head.hidden = items.length === 0;
       var busy = c.uploading + c.queued + c.processing;
       reload.hidden = busy > 0 || (c.done + c.duplicate) === 0;
+      if (busy === 0 && c.done > shownDone) { shownDone = c.done; refreshResults(); }
       $('#mlCancelAll').hidden = (c.uploading + c.queued) === 0;
     }
     function set(it, state, text, link){
@@ -49,6 +50,7 @@
       it.msg.textContent = text;
       if (link) { it.link.href = link; it.link.hidden = false; }
       if (state !== 'uploading' && state !== 'queued') it.cancel.hidden = true;
+      it.retry.hidden = !((state === 'error' || state === 'cancelled') && it.valid && !it.id);   /* invalid files can not be retried */
       if (state === 'done' || state === 'duplicate' || state === 'processing') { it.bar.value = 100; }
       summary();
     }
@@ -56,17 +58,19 @@
       Array.prototype.forEach.call(files, function(file){
         var li = document.createElement('li'); li.className = 'ml-qi';
         li.innerHTML = '<span class="ml-qn"></span><span class="ml-qs"></span><progress max="100" value="0"></progress><span class="ml-qm"></span>'
-          + '<a class="btn sm ghost ml-ql" hidden>Open</a><button type="button" class="btn sm ghost ml-qc">Cancel</button>';
+          + '<a class="btn sm ghost ml-ql" hidden>Open</a><button type="button" class="btn sm ghost ml-qc">Cancel</button><button type="button" class="btn sm ghost ml-qr" hidden>Retry</button>';
         $('.ml-qn', li).textContent = file.name; $('.ml-qs', li).textContent = human(file.size);
-        var it = { file: file, li: li, bar: $('progress', li), msg: $('.ml-qm', li), link: $('.ml-ql', li), cancel: $('.ml-qc', li), state: 'queued', xhr: null, id: 0 };
+        var it = { file: file, li: li, bar: $('progress', li), msg: $('.ml-qm', li), link: $('.ml-ql', li), cancel: $('.ml-qc', li), retry: $('.ml-qr', li), state: 'queued', xhr: null, id: 0, valid: true };
+        it.retry.setAttribute('aria-label', 'Retry ' + file.name);
+        it.retry.addEventListener('click', function(){ it.bar.value = 0; it.cancel.hidden = false; set(it, 'queued', 'Waiting…'); pump(); });
         it.bar.setAttribute('aria-label', 'Upload progress for ' + file.name);
         it.cancel.setAttribute('aria-label', 'Cancel ' + file.name);
         it.cancel.addEventListener('click', function(){ if (it.xhr) it.xhr.abort(); else if (it.state === 'queued') set(it, 'cancelled', 'Cancelled.'); });
         list.appendChild(li); items.push(it);
         var ext = (file.name.split('.').pop() || '').toLowerCase();
         var okType = ACCEPT.indexOf(file.type) >= 0 || (file.type === '' && ['jpg','jpeg','png','gif','webp','avif','svg','mp4','webm','pdf'].indexOf(ext) >= 0);
-        if (!okType) set(it, 'error', 'This file type is not accepted.');
-        else if (MAX && file.size > MAX) set(it, 'error', 'Larger than the ' + human(MAX) + ' limit.');
+        if (!okType) { it.valid = false; set(it, 'error', 'This file type is not accepted.'); }
+        else if (MAX && file.size > MAX) { it.valid = false; set(it, 'error', 'Larger than the ' + human(MAX) + ' limit.'); }
         else set(it, 'queued', 'Waiting…');
       });
       say(files.length + ' file' + (files.length === 1 ? '' : 's') + ' added to the upload queue.');
@@ -129,26 +133,86 @@
     window.addEventListener('beforeunload', function(e){ if (items.some(function(i){ return i.state === 'uploading' || i.state === 'queued'; })) { e.preventDefault(); e.returnValue = ''; } });
   }
 
-  /* ---------- selection + bulk actions ---------- */
+  /* ---------- background behind transparent previews (light / dark checkerboard), remembered in this browser ---------- */
+  var bgSeg = $('[data-alpha-bg]');
+  if (bgSeg) {
+    bgSeg.hidden = false;
+    var paintBg = function(){ var dark = document.documentElement.classList.contains('ml-alpha-dark'); $$('button', bgSeg).forEach(function(b){ b.setAttribute('aria-pressed', (b.getAttribute('data-bg') === 'dark') === dark ? 'true' : 'false'); }); };
+    bgSeg.addEventListener('click', function(e){
+      var b = e.target.closest('button[data-bg]'); if (!b) return;
+      var dark = b.getAttribute('data-bg') === 'dark';
+      document.documentElement.classList.toggle('ml-alpha-dark', dark);
+      try { localStorage.setItem('ml-alpha-bg', dark ? 'dark' : 'light'); } catch (e2) {}
+      paintBg(); say(dark ? 'Dark background behind transparent images.' : 'Light background behind transparent images.');
+    });
+    paintBg();
+  }
+
+  /* ---------- library results: replaced in place after uploads (same page, filters and selection) ---------- */
+  var refreshing = false;
+  function refreshResults(){
+    var res = $('#mlResults'), pager = $('#mlPager');
+    if (!res || refreshing) return;
+    refreshing = true;
+    fetch(location.href, { credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
+      .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+      .then(function(html){
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var nr = doc.getElementById('mlResults'), np = doc.getElementById('mlPager');
+        if (!nr) return;
+        var keep = selectedIds();
+        res.replaceWith(nr);
+        if (pager && np) pager.replaceWith(np);
+        var all0 = $('#mlAll'); if (all0 && $('input.ml-check', nr)) { all0.disabled = false; all0.setAttribute('aria-controls', 'mlItems'); }
+        restore(keep);
+        say('The library was updated with the new files.');
+        if (reload) reload.hidden = true;
+      })
+      .catch(function(){ /* the "Show new files" link stays as the fallback */ })
+      .then(function(){ refreshing = false; });
+  }
+
+  /* ---------- selection + bulk actions ----------
+     Only the selection indicator changes (.is-selected: inset ring and tint, see admin.css); no size, border width or
+     position. The selection survives switching between grid and list view, thumbnail size and density on the same
+     page of results (sessionStorage, keyed by the filters and page); a bulk action clears it. */
   var form = $('#mlBulk');
   if (!form) return;
   var all = $('#mlAll'), count = $('#mlCount'), action = $('#mlAction'), meta = $('#mlMetaFields');
   var checks = function(){ return $$('input.ml-check', form); };
-  function update(){
-    var c = checks(), n = c.filter(function(x){ return x.checked; }).length;
+  var KEY = (function(){
+    var q = new URLSearchParams(location.search);
+    ['view', 'grid', 'mode'].forEach(function(k){ q.delete(k); });
+    Array.from(q.keys()).forEach(function(k){ if (q.get(k) === '' || (k === 'page' && q.get(k) === '1') || (k === 'sort' && q.get(k) === 'new')) q.delete(k); });   /* defaults and empty filters do not change the result set */
+    q.sort && q.sort();
+    return 'ml-sel:' + location.pathname + '?' + q.toString();
+  })();
+  function selectedIds(){ return checks().filter(function(x){ return x.checked; }).map(function(x){ return x.value; }); }
+  function save(ids){ try { if (ids.length) sessionStorage.setItem(KEY, JSON.stringify(ids)); else sessionStorage.removeItem(KEY); } catch (e) {} }
+  function restore(ids){ checks().forEach(function(x){ x.checked = ids.indexOf(x.value) >= 0; }); update(true); }
+  var lastN = -1;
+  function update(silent){
+    var c = checks(), n = 0;
+    c.forEach(function(x){
+      var card = x.closest('.ml-card, tr');
+      if (card) card.classList.toggle('is-selected', x.checked);
+      if (x.checked) n++;
+    });
     count.textContent = n + ' selected';
     form.classList.toggle('has-sel', n > 0);
     if (all) { all.checked = n > 0 && n === c.length; all.indeterminate = n > 0 && n < c.length; }
-    c.forEach(function(x){ var card = x.closest('.ml-card, tr'); if (card) card.classList.toggle('sel', x.checked); });
+    save(selectedIds());
+    if (!silent && n !== lastN) say(n === 0 ? 'No files selected.' : n + ' file' + (n === 1 ? '' : 's') + ' selected.');
+    lastN = n;
   }
-  if (all) all.addEventListener('change', function(){ checks().forEach(function(x){ x.checked = all.checked; }); update(); say(all.checked ? 'All files on this page selected.' : 'Selection cleared.'); });
+  if (all) all.addEventListener('change', function(){ var on = all.checked; checks().forEach(function(x){ x.checked = on; }); update(true); say(on ? 'All ' + checks().length + ' files on this page selected.' : 'Selection cleared.'); lastN = on ? checks().length : 0; });
   form.addEventListener('change', function(e){ if (e.target.classList && e.target.classList.contains('ml-check')) update(); });
   /* shift-click selects a range */
   var last = null;
   form.addEventListener('click', function(e){
     var c = e.target.closest && e.target.closest('input.ml-check'); if (!c) return;
     var list = checks();
-    if (e.shiftKey && last && last !== c) { var a = list.indexOf(last), b = list.indexOf(c); list.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(function(x){ x.checked = c.checked; }); update(); }
+    if (e.shiftKey && last && last !== c && list.indexOf(last) >= 0) { var a = list.indexOf(last), b = list.indexOf(c); list.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(function(x){ x.checked = c.checked; }); update(); }
     last = c;
   });
   function extras(){
@@ -158,11 +222,14 @@
   }
   action.addEventListener('change', extras); extras();
   form.addEventListener('submit', function(e){
-    var n = checks().filter(function(x){ return x.checked; }).length;
+    var n = selectedIds().length;
     if (!action.value) { e.preventDefault(); say('Choose a bulk action first.'); action.focus(); return; }
     if (n === 0) { e.preventDefault(); say('Select at least one file.'); alert('Select at least one file first.'); return; }
     if (action.value === 'trash' && !confirm('Move ' + n + ' file' + (n === 1 ? '' : 's') + ' to the Trash? Files used by published content are skipped. Trashed files are deleted permanently after the retention period.')) { e.preventDefault(); return; }
     if (action.value === 'convert' && !confirm('Convert ' + n + ' file' + (n === 1 ? '' : 's') + '? Files that are used anywhere are skipped, because converting changes the address.')) { e.preventDefault(); return; }
+    save([]);                                                            /* the action runs: start fresh afterwards */
   });
-  update();
+  var stored = []; try { stored = JSON.parse(sessionStorage.getItem(KEY) || '[]') || []; } catch (e) { stored = []; }
+  restore(Array.isArray(stored) ? stored.map(String) : []);
+  lastN = selectedIds().length;
 })();

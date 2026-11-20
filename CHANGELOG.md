@@ -4,6 +4,24 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (Media Library)
+
+- Selecting a file collapsed its card (and broke the row in list view): the selection class `.sel` was also the admin's
+  form-control class, so a selected card became a 36 px tall "input". The state is now `.is-selected` and only draws a
+  ring and a tint; the grid is identical with 0, 1 or all files selected.
+- The grid and the dashboard's Recently uploaded touched the left edge of their panel: the list reset `ul[class]`
+  out-ranked their padding. It now has element specificity (`ul:where([class])`), so component classes set their own
+  padding and list style (the SEO analyzer's item lists show their bullets again).
+- Media Library layout consolidated (one spacing scale, no duplicate rule blocks, no negative margins); equal card
+  heights; card details show dimensions, size and date (format in the card header); tabs stay visible on phones.
+
+### Added (Media Library)
+
+- Selection kept across grid / list, thumbnail size and density switches; active-filter chips with result count and
+  Reset; Usage column in list view and a compact row layout on tablets and phones; light / dark checkerboard for
+  transparent images; Retry for failed uploads; the library updates in place after uploads; Copy URL works without HTTPS.
+- `Media::count()`: the library page runs one COUNT and one page query instead of two of each.
+
 ### Fixed (media thumbnails)
 
 - One shared thumbnail component (`.media-thumb` in admin.css) for the Media Library grid and list, Dashboard →

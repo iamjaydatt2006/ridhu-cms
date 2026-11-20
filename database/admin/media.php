@@ -34,9 +34,9 @@ $view = ($_GET['view'] ?? 'grid') === 'list' ? 'list' : 'grid';
 $gridSize = in_array($_GET['grid'] ?? '', ['s', 'm', 'l'], true) ? (string) $_GET['grid'] : 'm';
 $mode = ($_GET['mode'] ?? '') === 'compact' ? 'compact' : 'comfortable';
 
-$total = Media::search($f, 1, 0, $sort)[1];
+$total = Media::count($f);
 $pg = paginate($total, 48, [24, 48, 96, 192]);
-[$rows, $total] = Media::search($f, $pg['per_page'], $pg['offset'], $sort);
+$rows = Media::search($f, $pg['per_page'], $pg['offset'], $sort, false)[0];
 $ids = array_map(static fn ($r) => (int) $r['id'], $rows);
 $usage = MediaUsage::counts($ids);
 $thumbs = [];
@@ -51,6 +51,22 @@ $cats = MediaGalleries::categories();
 $formats = array_column(Database::select("SELECT format, COUNT(*) n FROM media WHERE status = 'active' AND format IS NOT NULL GROUP BY format ORDER BY n DESC"), 'n', 'format');
 $uploaders = Database::select("SELECT DISTINCT u.id, u.name FROM media m JOIN users u ON u.id = m.uploaded_by WHERE m.status = 'active' ORDER BY u.name");
 $filtered = array_filter($f, static fn ($v) => $v !== '' && $v !== 0) !== [];
+/* active filters as removable chips: [label, value, URL without this filter] */
+$fLabels = [
+    'q' => ['Search', static fn ($v) => '“' . $v . '”'], 'format' => ['Format', static fn ($v) => strtoupper($v)],
+    'usage' => ['Usage', static fn ($v) => ['used' => 'Used somewhere', 'unused' => 'Not used', 'noalt' => 'Missing alt text'][$v] ?? $v],
+    'type' => ['Type', static fn ($v) => ucfirst($v)], 'orient' => ['Orientation', static fn ($v) => ucfirst($v)],
+    'size' => ['Width', static fn ($v) => ['small' => 'under 800 px', 'medium' => '800–1599 px', 'large' => '1600 px or more'][$v] ?? $v],
+    'opt' => ['Optimisation', static fn ($v) => ucfirst($v)], 'folder' => ['Folder', static fn ($v) => $v === 'none' ? 'No folder' : (string) ($folders[array_search((int) $v, array_map('intval', array_column($folders, 'id')), true)]['name'] ?? '#' . $v)],
+    'cat' => ['Category', static fn ($v) => (string) ($cats[array_search((int) $v, array_map('intval', array_column($cats, 'id')), true)]['name'] ?? '#' . $v)],
+    'by' => ['Uploaded by', static fn ($v) => (string) ($uploaders[array_search((int) $v, array_map('intval', array_column($uploaders, 'id')), true)]['name'] ?? '#' . $v)],
+    'from' => ['From', static fn ($v) => $v], 'to' => ['Until', static fn ($v) => $v],
+];
+$activeFilters = [];
+foreach ($f as $k => $v) {
+    if ($v === '' || $v === 0 || !isset($fLabels[$k])) { continue; }
+    $activeFilters[] = [$fLabels[$k][0], ($fLabels[$k][1])((string) $v), query_url('media.php', [$k => null, 'page' => null])];
+}
 $flash = $_SESSION['_admin_flash'] ?? null;
 $flashErr = $_SESSION['_admin_flash_err'] ?? null;
 unset($_SESSION['_admin_flash'], $_SESSION['_admin_flash_err']);
@@ -131,8 +147,14 @@ require __DIR__ . '/includes/head.php';
       <?php foreach (['new' => 'Newest first', 'old' => 'Oldest first', 'name' => 'Name A–Z', 'name_desc' => 'Name Z–A', 'size' => 'Largest file', 'size_asc' => 'Smallest file', 'width' => 'Widest'] as $k => $l): ?><option value="<?= e($k) ?>"<?= $sort === $k ? ' selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?>
     </select>
     <button type="submit" class="btn ghost"><i class="fa-solid fa-filter" aria-hidden="true"></i>Apply</button>
-    <?php if ($filtered): ?><a class="btn text" href="<?= e('media.php?' . http_build_query(['view' => $view, 'grid' => $gridSize, 'mode' => $mode])) ?>">Clear filters</a><?php endif; ?>
+    <?php if ($filtered): ?><a class="btn text" href="<?= e('media.php?' . http_build_query(['view' => $view, 'grid' => $gridSize, 'mode' => $mode])) ?>">Reset</a><?php endif; ?>
   </div>
+  <?php if ($activeFilters !== []): ?>
+  <div class="ml-active" aria-label="Active filters">
+    <span class="ml-active-n" role="status"><?= number_format($total) ?> file<?= $total === 1 ? '' : 's' ?> match</span>
+    <?php foreach ($activeFilters as [$fl, $fv, $furl]): ?><a class="ml-fchip" href="<?= e($furl) ?>"><span><?= e($fl) ?>: <b><?= e($fv) ?></b></span><span class="x" aria-hidden="true"><i class="fa-solid fa-xmark"></i></span><span class="sr-only">Remove this filter</span></a><?php endforeach; ?>
+  </div>
+  <?php endif; ?>
   <details class="ml-more"<?= ($f['type'] . $f['orient'] . $f['size'] . $f['opt'] . $f['from'] . $f['to']) !== '' || $f['folder'] || $f['cat'] || $f['by'] ? ' open' : '' ?>>
     <summary>More filters</summary>
     <div class="ml-fgrid">
@@ -200,6 +222,10 @@ require __DIR__ . '/includes/head.php';
         <a href="<?= e(query_url('media.php', ['mode' => 'compact'])) ?>"<?= $mode === 'compact' ? ' aria-current="true" class="on"' : '' ?>>Compact</a>
       </div>
       <?php endif; ?>
+      <div class="seg" role="group" aria-label="Background behind transparent images" data-alpha-bg hidden>
+        <button type="button" data-bg="light" aria-pressed="true" title="Light checkerboard"><i class="fa-regular fa-sun" aria-hidden="true"></i><span class="sr-only">Light background</span></button>
+        <button type="button" data-bg="dark" aria-pressed="false" title="Dark checkerboard (for white logos)"><i class="fa-solid fa-moon" aria-hidden="true"></i><span class="sr-only">Dark background</span></button>
+      </div>
     </div>
   </div>
   <div class="ml-meta-extra" id="mlMetaFields" hidden>
@@ -213,6 +239,7 @@ require __DIR__ . '/includes/head.php';
     </div>
   </div>
 
+  <div id="mlResults">
   <?php if ($rows === []): ?>
     <div class="empty">
       <i class="fa-regular fa-images" aria-hidden="true"></i>
@@ -224,20 +251,20 @@ require __DIR__ . '/includes/head.php';
       <?php foreach ($rows as $m): $id = (int) $m['id']; [$un, $ul] = $usage[$id] ?? [0, 0];
         $src = isset($thumbs[$id]) ? base_url($thumbs[$id]) : Media::adminSrc($m);
         $label = (string) ($m['filename'] ?: basename((string) $m['url'])); ?>
-      <li class="ml-card">
+      <li class="ml-card" data-id="<?= $id ?>">
         <div class="ml-card-top">
           <label class="ml-checkbox" for="mi<?= $id ?>"><input type="checkbox" name="ids[]" value="<?= $id ?>" id="mi<?= $id ?>" class="ml-check"><span class="sr-only">Select <?= e($label) ?></span></label>
-          <span class="ml-fmt"><?= e(strtoupper((string) ($m['format'] ?: $m['type']))) ?></span>
+          <span class="ml-fmt" title="File format"><?= e(strtoupper((string) ($m['format'] ?: $m['type']))) ?></span>
         </div>
         <a class="ml-thumb media-thumb<?= (int) $m['has_alpha'] === 1 ? ' is-alpha' : '' ?>" href="media-item.php?id=<?= $id ?>" aria-describedby="mn<?= $id ?>">
-          <?php if ($m['type'] === 'image'): ?><img src="<?= e($src) ?>" alt="" loading="lazy" decoding="async"<?= (int) $m['width'] > 0 ? ' width="' . (int) $m['width'] . '" height="' . (int) $m['height'] . '"' : '' ?>>
+          <?php if ($m['type'] === 'image'): ?><img src="<?= e($src) ?>" alt="<?= e((int) $m['decorative'] === 1 ? '' : (string) $m['alt_text']) ?>" loading="lazy" decoding="async"<?= (int) $m['width'] > 0 ? ' width="' . (int) $m['width'] . '" height="' . (int) $m['height'] . '"' : '' ?>>
           <?php else: ?><span class="ml-file"><i class="fa-solid <?= $m['type'] === 'video' ? 'fa-film' : 'fa-file-pdf' ?>" aria-hidden="true"></i></span><?php endif; ?>
           <span class="sr-only">Open <?= e($label) ?></span>
         </a>
         <div class="ml-info">
           <span class="ml-name" id="mn<?= $id ?>" title="<?= e($label) ?>"><?= e($label) ?></span>
-          <span class="ml-sub"><?= (int) $m['width'] > 0 ? (int) $m['width'] . '×' . (int) $m['height'] . ' · ' : '' ?><?= e(Media::humanBytes((int) ($m['bytes'] ?? ((int) $m['size_kb'] * 1024)))) ?> · <?= e(strtoupper((string) $m['format'])) ?></span>
-          <span class="ml-sub ml-date"><?= e(fmt_date((string) $m['created_at'], 'j M Y')) ?></span>
+          <span class="ml-sub"><?= (int) $m['width'] > 0 ? (int) $m['width'] . '×' . (int) $m['height'] . ' · ' : '' ?><?= e(Media::humanBytes((int) ($m['bytes'] ?? ((int) $m['size_kb'] * 1024)))) ?></span>
+          <span class="ml-sub ml-date"><time datetime="<?= e(date('c', (int) strtotime((string) $m['created_at']))) ?>"><?= e(fmt_date((string) $m['created_at'], 'j M Y')) ?></time></span>
           <span class="ml-badges">
             <?php if ($ul > 0): ?><span class="pill p-pub" title="Used by published content: protected from deletion"><i class="fa-solid fa-lock" aria-hidden="true"></i>Live</span><?php elseif ($un > 0): ?><span class="pill p-ok">Used</span><?php endif; ?>
             <?php if (in_array($m['optimize_status'], ['pending', 'processing', 'failed'], true)): ?><?= media_opt_pill((string) $m['optimize_status'], $m['optimize_error']) ?><?php endif; ?>
@@ -249,7 +276,7 @@ require __DIR__ . '/includes/head.php';
     </ul>
   <?php else: ?>
     <div class="tbl-wrap">
-      <table class="ml-table tbl-cards" id="mlItems" data-nosort>
+      <table class="ml-table" id="mlItems" data-nosort>
         <thead><tr>
           <th scope="col" class="ml-c-check"><span class="sr-only">Select</span></th>
           <th scope="col">Preview</th>
@@ -258,22 +285,24 @@ require __DIR__ . '/includes/head.php';
           <th scope="col"<?= $ariaSort('width', 'width') ?>><?= $sortLink('Dimensions', 'width', 'width') ?></th>
           <th scope="col"<?= $ariaSort('size', 'size_asc') ?>><?= $sortLink('Size', 'size', 'size_asc') ?></th>
           <th scope="col"<?= $ariaSort('format', 'format') ?>><?= $sortLink('Format', 'format', 'format') ?></th>
+          <th scope="col">Usage</th>
           <th scope="col"<?= $ariaSort('by', 'by') ?>><?= $sortLink('Uploader', 'by', 'by') ?></th>
           <th scope="col"<?= $ariaSort('new', 'old') ?>><?= $sortLink('Date', 'new', 'old') ?></th>
           <th scope="col">Actions</th>
         </tr></thead>
         <tbody>
         <?php foreach ($rows as $m): $id = (int) $m['id']; [$un, $ul] = $usage[$id] ?? [0, 0]; $label = (string) ($m['filename'] ?: basename((string) $m['url'])); ?>
-          <tr>
+          <tr data-id="<?= $id ?>">
             <td class="ml-c-check"><input type="checkbox" name="ids[]" value="<?= $id ?>" class="ml-check" aria-label="Select <?= e($label) ?>"></td>
             <td class="ml-c-prev"><span class="media-thumb media-thumb--row<?= (int) $m['has_alpha'] === 1 ? ' is-alpha' : '' ?>"><?php if ($m['type'] === 'image'): ?><img src="<?= e(isset($thumbs[$id]) ? base_url($thumbs[$id]) : Media::adminSrc($m)) ?>" alt="" loading="lazy"<?= (int) $m['width'] > 0 ? ' width="' . (int) $m['width'] . '" height="' . (int) $m['height'] . '"' : '' ?>><?php else: ?><i class="fa-solid fa-file" aria-hidden="true"></i><?php endif; ?></span></td>
-            <td class="ls-title"><a href="media-item.php?id=<?= $id ?>"><?= e($label) ?></a><?php if ($ul > 0): ?> <span class="pill p-pub" title="Used by published content"><i class="fa-solid fa-lock" aria-hidden="true"></i>Live</span><?php elseif ($un > 0): ?> <span class="pill p-ok">Used</span><?php endif; ?></td>
-            <td><?= (int) $m['decorative'] === 1 ? '<span class="pill">Decorative</span>' : (trim((string) $m['alt_text']) !== '' ? e(mb_strimwidth((string) $m['alt_text'], 0, 60, '…')) : '<span class="pill p-pend">Missing</span>') ?></td>
-            <td><?= (int) $m['width'] > 0 ? (int) $m['width'] . '×' . (int) $m['height'] : '—' ?></td>
-            <td><?= e(Media::humanBytes((int) ($m['bytes'] ?? ((int) $m['size_kb'] * 1024)))) ?></td>
-            <td><?= e(strtoupper((string) $m['format'])) ?> <?= media_opt_pill((string) $m['optimize_status'], $m['optimize_error']) ?></td>
-            <td><?= e((string) ($m['uploader'] ?? '—')) ?></td>
-            <td><?= e(fmt_date((string) $m['created_at'], 'j M Y, H:i')) ?></td>
+            <td class="ml-c-name"><a href="media-item.php?id=<?= $id ?>" title="<?= e($label) ?>"><?= e($label) ?></a></td>
+            <td class="ml-c-alt" data-label="Alt"><?= (int) $m['decorative'] === 1 ? '<span class="pill">Decorative</span>' : (trim((string) $m['alt_text']) !== '' ? e(mb_strimwidth((string) $m['alt_text'], 0, 60, '…')) : '<span class="pill p-pend">Missing</span>') ?></td>
+            <td data-label="Dimensions"><?= (int) $m['width'] > 0 ? (int) $m['width'] . '×' . (int) $m['height'] : '—' ?></td>
+            <td data-label="Size"><?= e(Media::humanBytes((int) ($m['bytes'] ?? ((int) $m['size_kb'] * 1024)))) ?></td>
+            <td data-label="Format"><?= e(strtoupper((string) $m['format'])) ?> <?= media_opt_pill((string) $m['optimize_status'], $m['optimize_error']) ?></td>
+            <td data-label="Usage"><?php if ($ul > 0): ?><span class="pill p-pub" title="Used by published content: protected from deletion"><i class="fa-solid fa-lock" aria-hidden="true"></i>Live</span> <span class="ml-usage"><?= $un ?> place<?= $un === 1 ? '' : 's' ?></span><?php elseif ($un > 0): ?><span class="pill p-ok">Used</span> <span class="ml-usage"><?= $un ?> place<?= $un === 1 ? '' : 's' ?></span><?php else: ?><span class="ml-usage">Not used</span><?php endif; ?></td>
+            <td data-label="Uploader"><?= e((string) ($m['uploader'] ?? '—')) ?></td>
+            <td data-label="Date"><time datetime="<?= e(date('c', (int) strtotime((string) $m['created_at']))) ?>"><?= e(fmt_date((string) $m['created_at'], 'j M Y, H:i')) ?></time></td>
             <td class="actions"><a class="btn sm ghost" href="media-item.php?id=<?= $id ?>">Details</a><?php if ($m['type'] === 'image' && $m['format'] !== 'svg' && (int) $m['animated'] !== 1): ?> <a class="btn sm ghost" href="media-editor.php?id=<?= $id ?>">Edit</a><?php endif; ?></td>
           </tr>
         <?php endforeach; ?>
@@ -281,8 +310,9 @@ require __DIR__ . '/includes/head.php';
       </table>
     </div>
   <?php endif; ?>
+  </div>
 </form>
-<?= admin_pager_bar($pg, 'media.php', 'files', [24, 48, 96, 192]) ?>
+<div id="mlPager"><?= admin_pager_bar($pg, 'media.php', 'files', [24, 48, 96, 192]) ?></div>
 
 <script src="media.js?v=<?= filemtime(__DIR__ . '/media.js') ?>"></script>
 <?php require __DIR__ . '/includes/foot.php';

@@ -22,6 +22,24 @@ Code: `src/Media.php`, `src/ImageEngine.php`, `src/MediaTrash.php`, `src/MediaJo
 
 Editors (featured image, CKEditor, error pages, web stories) use the same path synchronously, so the URL they receive is final.
 
+## Library page (media.php, media.js)
+
+- **Layout:** spacing comes from the containers (`--ml-pad` 20 px, 12 px on phones; one grid gap `--ml-gap`). The grid is
+  `repeat(auto-fill, minmax(min(100%, var(--ml-min)), 1fr))`; S / M / L set the minimum card width (136 / 180 / 260 px),
+  Compact narrows the gap and hides the details lines. Every card has the same height (the badge line is reserved).
+- **Thumbnails:** the shared `.media-thumb` component (admin.css), also used by the dashboard, picker, galleries, Trash
+  and image-field previews. Transparent files get a checkerboard; the toolbar switches it between light and dark
+  (for white logos), remembered in the browser.
+- **Selection:** `.is-selected` draws a ring and a tint only; no size, border width, padding or position changes. The
+  selection is kept when switching grid / list, S / M / L or density on the same page of results (sessionStorage);
+  filters, another page or a bulk action start fresh. Shift-click selects a range; the count is announced.
+- **Filters:** active filters are listed as removable chips with the number of matching files; Reset clears them.
+- **Upload:** drag and drop or choose, several files at once, real progress, type and size checks before sending,
+  cancel, retry (failed or cancelled, valid files), duplicate detection. When the queue is done, the results are
+  replaced in place (no reload); the selection is kept.
+- **List view:** thumbnail, filename, alt text, dimensions, size, format and optimisation, usage, uploader, date and
+  actions; on tablets and phones each file becomes one compact row.
+
 ## Image engines and diagnostics
 
 `App\ImageEngine` is the only code that decodes or encodes images. Engines, in order of preference: **Imagick**, then

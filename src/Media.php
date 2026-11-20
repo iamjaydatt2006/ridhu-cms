@@ -78,7 +78,36 @@ final class Media
      * @param array{q?:string,format?:string,type?:string,orient?:string,size?:string,from?:string,to?:string,by?:int,usage?:string,opt?:string,folder?:int,cat?:int,status?:string,visibility?:string} $f
      * @return array{0:list<array>,1:int}
      */
-    public static function search(array $f, int $limit, int $offset, string $sort = 'new'): array
+    /** Number of files matching the library filters (one COUNT query). */
+    public static function count(array $f): int
+    {
+        [$where, $p] = self::filterSql($f);
+        return (int) Database::scalar("SELECT COUNT(*) FROM media m WHERE $where", $p);
+    }
+
+    /**
+     * One page of the library. $withTotal = false skips the COUNT when the caller already has it (media.php counts
+     * first to compute the page).
+     * @return array{0:list<array<string,mixed>>,1:int}
+     */
+    public static function search(array $f, int $limit, int $offset, string $sort = 'new', bool $withTotal = true): array
+    {
+        [$where, $p] = self::filterSql($f);
+        $order = match ($sort) {
+            'old' => 'm.id ASC', 'name' => 'm.filename ASC, m.id DESC', 'name_desc' => 'm.filename DESC, m.id DESC',
+            'size' => 'm.bytes DESC, m.id DESC', 'size_asc' => 'm.bytes ASC, m.id DESC', 'width' => 'm.width DESC, m.id DESC',
+            'format' => 'm.format ASC, m.id DESC', 'alt' => 'm.alt_text ASC, m.id DESC', 'by' => 'u.name ASC, m.id DESC', default => 'm.id DESC',
+        };
+        $total = $withTotal ? (int) Database::scalar("SELECT COUNT(*) FROM media m WHERE $where", $p) : -1;
+        $rows = Database::select(
+            "SELECT m.*, u.name AS uploader FROM media m LEFT JOIN users u ON u.id = m.uploaded_by WHERE $where ORDER BY $order LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset),
+            $p
+        );
+        return [$rows, $total];
+    }
+
+    /** WHERE clause and parameters for the library filters. @return array{0:string,1:array<string,mixed>} */
+    private static function filterSql(array $f): array
     {
         $w = ['m.status = :st'];
         $p = [':st' => ($f['status'] ?? '') === 'trashed' ? 'trashed' : 'active'];
@@ -109,18 +138,7 @@ final class Media
             'noalt'  => "(m.type = 'image' AND m.decorative = 0 AND (m.alt_text IS NULL OR m.alt_text = ''))",
             default  => '1=1',
         };
-        $order = match ($sort) {
-            'old' => 'm.id ASC', 'name' => 'm.filename ASC, m.id DESC', 'name_desc' => 'm.filename DESC, m.id DESC',
-            'size' => 'm.bytes DESC, m.id DESC', 'size_asc' => 'm.bytes ASC, m.id DESC', 'width' => 'm.width DESC, m.id DESC',
-            'format' => 'm.format ASC, m.id DESC', 'alt' => 'm.alt_text ASC, m.id DESC', 'by' => 'u.name ASC, m.id DESC', default => 'm.id DESC',
-        };
-        $where = implode(' AND ', $w);
-        $total = (int) Database::scalar("SELECT COUNT(*) FROM media m WHERE $where", $p);
-        $rows = Database::select(
-            "SELECT m.*, u.name AS uploader FROM media m LEFT JOIN users u ON u.id = m.uploaded_by WHERE $where ORDER BY $order LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset),
-            $p
-        );
-        return [$rows, $total];
+        return [implode(' AND ', $w), $p];
     }
 
     /** Library totals for the dashboard and the library header (real file sizes). */

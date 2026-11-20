@@ -260,7 +260,16 @@ require __DIR__ . '/includes/head.php';
   if (deco && alt) deco.addEventListener('change', function(){ alt.disabled = deco.checked; });
   document.querySelectorAll('[data-copy]').forEach(function(b){
     b.addEventListener('click', function(){
-      navigator.clipboard.writeText(b.getAttribute('data-copy')).then(function(){ RidhuA11y.announce('File URL copied'); var t = b.innerHTML; b.textContent = 'Copied'; setTimeout(function(){ b.innerHTML = t; }, 1200); });
+      var url = b.getAttribute('data-copy'), t = b.innerHTML;
+      var done = function(ok){ RidhuA11y.announce(ok ? 'File URL copied' : 'Copy the URL from the field that opened'); b.textContent = ok ? 'Copied' : 'Press Ctrl+C'; setTimeout(function(){ b.innerHTML = t; }, 1500); };
+      /* the Clipboard API needs HTTPS (or localhost); otherwise select the address in a temporary field */
+      var fallback = function(){
+        var f = document.createElement('input'); f.value = url; f.readOnly = true; f.setAttribute('aria-label', 'File URL');
+        f.style.cssText = 'position:fixed;left:-9999px;top:0'; document.body.appendChild(f); f.select();
+        var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+        f.remove(); if (!ok) window.prompt('File URL', url); done(ok);
+      };
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(url).then(function(){ done(true); }, fallback); else fallback();
     });
   });
 })();
