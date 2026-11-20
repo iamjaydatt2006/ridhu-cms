@@ -1483,7 +1483,7 @@ function sitemap_css(): string
         . '.intro p{margin:8px 0 0;max-width:72ch;color:#555}.intro p a{overflow-wrap:anywhere}'
         . 'dl.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin:20px 0 0;border:1px solid #e5e5e5}'
         . 'dl.meta div{min-width:0;margin:0 -1px -1px 0;padding:12px 16px;border-right:1px solid #e5e5e5;border-bottom:1px solid #e5e5e5}'
-        . 'dl.meta dt{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#595959}'
+        . 'dl.meta dt{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#595959}'
         . 'dl.meta dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}'
         . '.back{display:inline-flex;align-items:center;min-height:44px;margin-top:8px;font-size:14px}'
         // the table: a real table at every width, scrolling inside its own box on narrow screens

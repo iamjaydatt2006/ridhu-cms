@@ -118,7 +118,7 @@ $ariaSort = static fn (string $col): string => $sort === $col ? ' aria-sort="' .
 <?= bulk_toolbar($bulk, $f, $total) ?>
 <section class="panel" aria-labelledby="lb-list-h">
   <div class="panel-head"><h2 class="panel-title" id="lb-list-h"><?= $f['status'] !== '' ? 'Live blogs: ' . e(LiveBlogs::LIST_STATUSES[$f['status']]) : 'All live blogs' ?></h2></div>
-  <div class="panel-body tbl-wrap"><table data-nosort aria-labelledby="lb-list-h" class="lb-table">
+  <div class="panel-body tbl-wrap"><table data-nosort aria-labelledby="lb-list-h" class="lb-table tbl-cards">
   <thead><tr>
     <?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every live blog on this page') ?></th><?php endif; ?>
     <th scope="col"<?= $ariaSort('title') ?>><?= $sortTh('title', 'Article') ?></th>
@@ -128,11 +128,11 @@ $ariaSort = static fn (string $col): string => $sort === $col ? ' aria-sort="' .
     <th scope="col"<?= $ariaSort('author') ?>><?= $sortTh('author', 'Created by') ?></th>
     <th scope="col">Actions</th></tr></thead>
   <tbody>
-  <?php if ($rows === []): ?><tr><td colspan="<?= $bulk !== null ? 7 : 6 ?>" class="muted" style="text-align:center;padding:32px"><?= array_filter($f) !== [] ? 'No live blogs match these filters.' : 'No live blogs yet. <a href="article-edit.php?type=live_blog">Create the first one</a>.' ?></td></tr><?php endif; ?>
+  <?php if ($rows === []): ?><tr><td colspan="<?= $bulk !== null ? 7 : 6 ?>" class="muted tbl-empty" style="text-align:center;padding:32px"><?= array_filter($f) !== [] ? 'No live blogs match these filters.' : 'No live blogs yet. <a href="article-edit.php?type=live_blog">Create the first one</a>.' ?></td></tr><?php endif; ?>
   <?php foreach ($rows as $r): $ls = (string) $r['list_status']; ?>
     <tr>
       <?php if ($bulk !== null): ?><td class="bulk-cell"><?= bulk_check($bulk, (int) $r['id'], $bulkStates, (string) $r['title']) ?></td><?php endif; ?>
-      <td class="wrap"><a href="live-updates.php?id=<?= (int) $r['id'] ?>"><strong><?= e((string) $r['title']) ?></strong></a>
+      <td class="wrap cell-main"><a href="live-updates.php?id=<?= (int) $r['id'] ?>"><strong><?= e((string) $r['title']) ?></strong></a>
         <div class="cm-adm-small">#<?= (int) $r['id'] ?><?= !empty($r['coverage_title']) ? ' · ' . e((string) $r['coverage_title']) : '' ?><?= $ls === 'scheduled' && $r['coverage_start'] ? ' · starts ' . e(date('j M, g:i A', (int) strtotime((string) $r['coverage_start']))) : '' ?><?= $ls === 'completed' && $r['coverage_end'] ? ' · ended ' . e(date('j M, g:i A', (int) strtotime((string) $r['coverage_end']))) : '' ?></div></td>
       <td><span class="pill <?= $pillCls[$ls] ?? '' ?>"><?= $ls === 'live' ? '<i class="fa-solid fa-circle lb-adm-dot" aria-hidden="true"></i>' : '' ?><?= e(LiveBlogs::LIST_STATUSES[$ls] ?? $ls) ?></span>
         <?php if ($ls !== 'draft' && $r['status'] !== 'published'): ?><div class="cm-adm-small"><?= e(App\Workflow::STATUSES[$r['status']] ?? $r['status']) ?></div><?php endif; ?></td>

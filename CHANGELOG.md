@@ -4,6 +4,27 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (responsive layout)
+
+- Media Library list view overflowed at 320px: the desktop `min-width:200px` of the name column outranked the card
+  layout's `min-width:0`.
+- Tags: the search box became 220px tall on phones (an inline flex basis inside a stacked `.page-actions`); stacked
+  page actions can no longer grow vertically.
+- Site icon file table stuck out of its panel at 320px (long file names now wrap).
+- Smallest text size is 12px (`--fs-2xs` was 11px on the site and in the admin; sitemap page labels too).
+- Card view of admin tables: the selection checkbox sits beside the row instead of on a row of its own; card labels no
+  longer include screen-reader text such as "(sorted descending)"; the row-number cell is hidden.
+- Comments and Live Blogs lists use the card view on phones (the comment text was cut off).
+- Dashboard: two columns of numbers down to 320px.
+
+### Added (responsive tests)
+
+- `tools/a11y/responsive.mjs`: every page at 9 viewports (320×568 … 1920×1080) for sideways scrolling, elements
+  outside the viewport, text under 12px and JS errors.
+- `tools/a11y/responsive-behaviour.mjs`: admin drawer (backdrop, scroll lock, Escape, focus trap and return, closes
+  after navigation), tablet icon rail, laptop rail, account menu and media picker inside the viewport, media cards
+  keep their size when selected, bulk toolbars fit; public drawer and sticky header.
+
 ### Added (live blogs)
 
 - News → Live Blogs: six numbers, search, status and date filters, sorting, pagination and bulk actions (Go Live,

@@ -165,7 +165,7 @@ require __DIR__ . '/includes/head.php';
   </form>
 
     <div class="panel-body tbl-wrap">
-      <table class="cm-adm-tbl">
+      <table class="cm-adm-tbl tbl-cards">
         <caption class="sr-only"><?= e($tabs[$tab][0]) ?> comments, page <?= $res['page'] ?> of <?= $res['pages'] ?></caption>
         <thead><tr>
           <?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every comment on this page') ?></th><?php endif; ?>
@@ -173,14 +173,14 @@ require __DIR__ . '/includes/head.php';
         </tr></thead>
         <tbody>
         <?php if ($rows === []): ?>
-          <tr><td colspan="<?= $bulk !== null ? 8 : 7 ?>" style="text-align:center;padding:32px;color:var(--muted)">No comments here.</td></tr>
+          <tr><td colspan="<?= $bulk !== null ? 8 : 7 ?>" class="tbl-empty" style="text-align:center;padding:32px;color:var(--muted)">No comments here.</td></tr>
         <?php else: foreach ($rows as $c): $cid = (int) $c['id']; ?>
           <tr id="row-<?= $cid ?>">
             <?php if ($bulk !== null): ?><td class="bulk-cell"><?= bulk_check($bulk, $cid, $bulkStates, 'comment ' . $cid . ' by ' . ($c['author'] ?: 'Guest')) ?></td><?php endif; ?>
             <td><div style="font-weight:600"><?= e((string) ($c['author'] ?: 'Guest')) ?><?= $c['user_id'] ? ' <span class="pill">Staff</span>' : '' ?></div>
               <div class="cm-adm-small"><?= e((string) $c['guest_email']) ?></div>
               <div class="cm-adm-small">IP <?= e((string) ($c['ip_address'] ?? '—')) ?></div></td>
-            <td class="cm-adm-body">
+            <td class="cm-adm-body cell-main">
               <?php if ($c['parent_id']): ?><div class="cm-adm-small"><i class="fa-solid fa-reply" aria-hidden="true"></i> Reply to <?= e((string) ($c['parent_author'] ?: 'Guest')) ?>: “<?= e(mb_strimwidth((string) $c['parent_body'], 0, 60, '…')) ?>”</div><?php endif; ?>
               <div><?= e(mb_strimwidth((string) $c['body'], 0, 220, '…')) ?></div>
               <div class="cm-adm-small">#<?= $cid ?><?= (int) $c['replies'] > 0 ? ' · ' . (int) $c['replies'] . ' repl' . ((int) $c['replies'] === 1 ? 'y' : 'ies') : '' ?><?= (int) $c['likes'] > 0 ? ' · ' . (int) $c['likes'] . ' like' . ((int) $c['likes'] === 1 ? '' : 's') : '' ?><?= $c['edited_at'] ? ' · edited' : '' ?></div>

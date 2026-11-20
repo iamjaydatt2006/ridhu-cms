@@ -148,7 +148,7 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
       <?php else: $sn = ($page - 1) * $perPage; foreach ($rows as $a): $sn++; ?>
         <tr>
           <?php if ($bulk !== null): ?><td class="bulk-cell"><?= bulk_check($bulk, (int) $a['id'], $bulkStates, (string) $a['title']) ?></td><?php endif; ?>
-          <td style="color:var(--muted);font-size:var(--fs-sm)"><?= $sn ?></td>
+          <td class="cell-sn" style="color:var(--muted);font-size:var(--fs-sm)"><?= $sn ?></td>
           <td class="cell-main"><div class="t-title" style="display:flex;align-items:center;gap:12px">
             <img src="<?= e(article_image($a)) ?>" alt="" width="54" height="38" loading="lazy" decoding="async" style="flex:0 0 auto;width:54px;height:38px;object-fit:cover;border-radius:0;background:#e9ecef">
             <a href="article-edit.php?id=<?= (int) $a['id'] ?>" style="color:inherit"><?= e($a['title']) ?></a>

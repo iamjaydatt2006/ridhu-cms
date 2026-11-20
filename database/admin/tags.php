@@ -62,7 +62,7 @@ $qs  = static fn (array $p): string => 'tags.php?' . http_build_query(array_filt
 <div class="page-head">
   <div><h1>Tags</h1><p><?= number_format($total) ?> tag<?= $total === 1 ? '' : 's' ?><?= $q !== '' ? ' matching “' . e($q) . '”' : '' ?> &mdash; खबरों के “Tags” फ़ील्ड से अपने-आप बनते हैं</p></div>
   <form method="get" class="page-actions" role="search">
-    <label class="search-field" style="flex:1 1 220px"><span class="sr-only">Search tags</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" name="q" value="<?= e($q) ?>" placeholder="Search tags…"></label>
+    <label class="search-field pa-grow"><span class="sr-only">Search tags</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" name="q" value="<?= e($q) ?>" placeholder="Search tags…"></label>
     <button class="btn" type="submit"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>Search</button>
   </form>
 </div>

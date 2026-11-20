@@ -384,7 +384,10 @@
 
   /* Card rows: copy each column header onto its cells so CSS can label them on phones */
   $$('table.tbl-cards').forEach(function(t){
-    var heads = $$('thead th', t).map(function(th){ return th.textContent.replace(/\s+/g, ' ').trim(); });
+    var heads = $$('thead th', t).map(function(th){   // visible header text only (not "(sorted descending)" for screen readers)
+      var c = th.cloneNode(true); $$('.sr-only,.visually-hidden', c).forEach(function(x){ x.remove(); });
+      return c.textContent.replace(/\s+/g, ' ').trim();
+    });
     $$('tbody tr', t).forEach(function(tr){
       Array.prototype.forEach.call(tr.children, function(td, i){ if(heads[i] && !td.hasAttribute('data-label') && !td.hasAttribute('colspan')) td.setAttribute('data-label', heads[i]); });
     });
