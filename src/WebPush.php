@@ -139,10 +139,22 @@ final class WebPush
         }
         $pem = (string) (Settings::raw('vapid_private') ?? '');
         if ($pem === '' || @openssl_pkey_get_private($pem) === false) {
+            // First use: create a key pair, but keep one that another request (or process) saved in the meantime.
+            // Two requests generating at once would otherwise leave subscriptions made with the overwritten key.
             $k = self::newEcKey();
             $exp = isset(self::ecOptions()['config']) ? ['config' => self::ecOptions()['config']] : [];
-            openssl_pkey_export($k, $pem, null, $exp);
-            Settings::set('vapid_private', $pem);
+            openssl_pkey_export($k, $new, null, $exp);
+            Database::execute(
+                "INSERT INTO settings (setting_key, setting_value) VALUES ('vapid_private', :v)
+                 ON DUPLICATE KEY UPDATE setting_value = IF(setting_value IS NULL OR setting_value = '', VALUES(setting_value), setting_value)",
+                [':v' => $new]
+            );
+            Settings::flush();
+            $pem = (string) (Database::scalar("SELECT setting_value FROM settings WHERE setting_key = 'vapid_private'") ?? '');
+            if (@openssl_pkey_get_private($pem) === false) {
+                Settings::set('vapid_private', $new);          // the stored value was unusable: replace it
+                $pem = $new;
+            }
         }
         $d = openssl_pkey_get_details(openssl_pkey_get_private($pem));
         $pub = "\x04" . str_pad($d['ec']['x'], 32, "\0", STR_PAD_LEFT) . str_pad($d['ec']['y'], 32, "\0", STR_PAD_LEFT);

@@ -29,7 +29,9 @@ $out = static function (array $d, int $code = 200): never {
     echo json_encode($d, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 };
-$fail = static fn (string $msg, int $code = 400): never => $out(['ok' => false, 'error' => $msg], $code);
+$fail = static function (string $msg, int $code = 400) use ($out): never {   // a closure: PHP 8.1 rejects "never" on arrow functions
+    $out(['ok' => false, 'error' => $msg], $code);
+};
 
 if (!Auth::can('live')) {
     $fail('You do not have permission to write live updates.', 403);
