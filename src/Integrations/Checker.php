@@ -99,10 +99,11 @@ final class Checker
         }
         $pages = [];
         foreach ($urls as $label => $u) {
-            $res = Http::get($u, 'GET', 12);
+            $res = Http::get($u, 'GET', 10);
             if ($res === null) {
-                $pages[] = ['label' => $label, 'url' => $u, 'code' => 0, 'checks' => [['error', 'The page did not answer (the server may not reach its own address).']]];
-                continue;
+                // the server cannot reach its own address (firewall, DNS, or a single-worker server busy with this request): stop here
+                $pages[] = ['label' => $label, 'url' => $u, 'code' => 0, 'checks' => [['error', 'The page did not answer within 10 seconds. The server may not be able to reach its own address; open the page in a browser and use “View source” instead.']]];
+                return ['pages' => $pages, 'adstxt' => ['url' => base_url('ads.txt'), 'code' => 0, 'type' => '', 'google' => false], 'notes' => ['The live check stopped because the website did not answer its own request.']];
             }
             $pages[] = ['label' => $label, 'url' => $u, 'code' => $res['code'], 'checks' => self::inspect($res['body'], (string) ($res['headers']['content-security-policy'] ?? ''))];
         }

@@ -100,7 +100,7 @@ jobs:
       - name: Start the site with no configuration (as after an upload)
         run: |
           cp -r database/admin admin
-          php -S 127.0.0.1:8099 router.php > /tmp/php.log 2>&1 &
+          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8099 router.php > /tmp/php.log 2>&1 &   # several workers: pages that fetch the site itself (Test configuration) need a second one
           for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8099/install.php && break; sleep 1; done
       - name: Install through the web installer, without demo content (every wizard step, validation, stages, lock)
         run: |
@@ -148,7 +148,7 @@ jobs:
           CFG
       - name: Start site
         run: |
-          php -S 127.0.0.1:8099 router.php > /tmp/php.log 2>&1 &
+          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8099 router.php > /tmp/php.log 2>&1 &   # several workers: pages that fetch the site itself (Test configuration) need a second one
           for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8099/ && break; sleep 1; done
           curl -sf -o /dev/null http://127.0.0.1:8099/ || (cat /tmp/php.log; exit 1)
       - name: Validate SEO output

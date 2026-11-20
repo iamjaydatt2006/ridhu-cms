@@ -69,7 +69,7 @@ $set = static function (string $area, array $vals) use ($admin): array {
 $http = static function (string $url, array $o = []): array {
     $c = curl_init($url);
     $h = [];
-    curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 20,
+    curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 60,   // Test configuration fetches the site itself
         CURLOPT_HEADERFUNCTION => static function ($ch, $l) use (&$h) { if (str_contains($l, ':')) { [$k, $v] = explode(':', $l, 2); $h[strtolower(trim($k))] = trim($v); } return strlen($l); }]
         + (isset($o['cookie']) ? [CURLOPT_COOKIEFILE => $o['cookie'], CURLOPT_COOKIEJAR => $o['cookie']] : [])
         + (isset($o['post']) ? [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($o['post'])] : []));
