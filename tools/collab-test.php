@@ -143,7 +143,8 @@ try {
     }
     $fks = (int) $q("SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema = DATABASE() AND table_name IN ('article_authors','article_revisions','article_comments','article_comment_replies','article_assignments','article_notifications') AND delete_rule IN ('CASCADE','SET NULL')");
     $check($fks >= 12, 'foreign keys with delete rules on the collaboration tables', (string) $fks);
-    $check((int) $q('SELECT COUNT(*) FROM articles a WHERE NOT EXISTS (SELECT 1 FROM article_authors x WHERE x.article_id = a.id AND x.user_id = a.author_id)') === 0, 'every existing story credits its primary author (backfill)');
+    $uncredited = (string) $q("SELECT GROUP_CONCAT(CONCAT(a.id, ' ', a.slug) SEPARATOR ', ') FROM articles a WHERE NOT EXISTS (SELECT 1 FROM article_authors x WHERE x.article_id = a.id AND x.user_id = a.author_id)");
+    $check($uncredited === '', 'every existing story credits its primary author (backfill)', $uncredited);
     $idx = (int) $q("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'article_authors' AND index_name = 'PRIMARY'");
     $check($idx === 2, 'a person can be credited once per story (primary key article_id + user_id)');
 

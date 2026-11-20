@@ -29,6 +29,7 @@ Database::execute(
     [':c' => $cat, ':u' => $usr]
 );
 $aid = Database::lastInsertId();
+App\Collab\Credits::ensurePrimary($aid, $usr);   // as Articles::save does: the author is credited
 App\LiveBlogs::saveMeta($aid, ['state' => 'live', 'coverage_start' => date('Y-m-d\TH:i', time() - 3600), 'coverage_end_expected' => date('Y-m-d\TH:i', time() + 3600), 'location' => 'New Delhi']);
 foreach ([['First update', '<p>Coverage has begun.</p>', 'latest'], ['Breaking', '<p>First results are in.</p>', 'breaking']] as [$h, $b, $t]) {
     $r = App\LiveBlogs::saveUpdate($aid, 0, ['heading' => $h, 'body' => $b, 'type' => $t], 'publish', $usr, true);

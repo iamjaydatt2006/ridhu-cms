@@ -90,10 +90,14 @@ $col = static function (int $id, string $c) { $v = Database::scalar("SELECT `$c`
 $items = static fn (array $s, string $status) => array_values(array_filter($s['items'], static fn ($i) => $i['status'] === $status));
 
 echo "Bulk action tests in database $db\n";
-// records left by an earlier run of this test (same titles would match the filters below)
-foreach (Database::select("SELECT id FROM articles WHERE title LIKE 'Bulk%' OR title LIKE '=cmd%'") as $old) { Database::execute('DELETE FROM article_tag WHERE article_id = :a', [':a' => $old['id']]); App\Articles::delete((int) $old['id']); }
-Database::execute("DELETE FROM categories WHERE slug = 'bulk-empty'");
-Database::execute("DELETE FROM tags WHERE slug IN ('bulkt1','bulkt2','bulkmerged','alpha','gamma')");
+// the test's stories, categories and tags: removed before the run (an earlier run's leftovers would match the filters
+// below) and after it (the stories are inserted directly, without author credits, and must not reach later suites)
+$cleanup = static function (): void {
+    foreach (Database::select("SELECT id FROM articles WHERE title LIKE 'Bulk%' OR title LIKE '=cmd%'") as $old) { Database::execute('DELETE FROM article_tag WHERE article_id = :a', [':a' => $old['id']]); App\Articles::delete((int) $old['id']); }
+    Database::execute("DELETE FROM categories WHERE slug = 'bulk-empty'");
+    Database::execute("DELETE FROM tags WHERE slug IN ('bulkt1','bulkt2','bulkmerged','alpha','gamma')");
+};
+$cleanup();
 
 $test('Selection: validation, duplicates, all matching, visibility', static function () use ($check, $as, $admin, $author, $other, $mkArticle, $col, $items) {
     $as($admin);
@@ -164,6 +168,8 @@ $test('Article field actions', static function () use ($check, $as, $admin, $aut
     try { $run($r, 'category', ['category_id' => '999999'], ['ids' => $x]); $check(false, 'unknown category refused'); } catch (InvalidArgumentException) { $check(true, 'an unknown category is refused'); }
     $s = $run($r, 'author', ['author_id' => (string) $author], ['ids' => $x]);
     $check($s['succeeded'] === 3 && (int) $col($x[2], 'author_id') === $author, 'change author');
+    $check((int) Database::scalar('SELECT COUNT(*) FROM article_authors WHERE article_id IN (' . implode(',', $x) . ') AND user_id = :u', [':u' => $author]) === 3
+        && (int) Database::scalar('SELECT COUNT(*) FROM article_authors WHERE article_id IN (' . implode(',', $x) . ') AND user_id = :u', [':u' => $admin]) === 0, 'change author: the byline credit follows (new author credited, old one removed)');
     $s = $run($r, 'tags_add', ['tags' => 'Gamma, beta'], ['ids' => $x]);
     $check($s['succeeded'] === 3 && $col($x[0], 'meta_keywords') === 'Alpha, Beta, Gamma' && $col($x[2], 'meta_keywords') === 'Gamma, beta', 'add tags (no duplicates, case-insensitive)');
     $check((int) Database::scalar("SELECT COUNT(*) FROM article_tag at JOIN tags t ON t.id = at.tag_id WHERE at.article_id = :a AND t.slug = 'gamma'", [':a' => $x[0]]) === 1, 'tag links (article_tag) follow');
@@ -400,6 +406,9 @@ if ($base !== '' && isset($opts['user'], $opts['pass'])) {
 } else {
     echo "\n[HTTP endpoint] not run (pass --base, --user and --pass)\n";
 }
+
+$cleanup();
+$check((int) Database::scalar("SELECT COUNT(*) FROM articles WHERE title LIKE 'Bulk%' OR title LIKE '=cmd%'") === 0, 'clean-up: no test stories are left behind');
 
 echo "\n" . str_repeat('-', 60) . "\n$passed passed, $failed failed\n";
 exit($failed === 0 ? 0 : 1);
