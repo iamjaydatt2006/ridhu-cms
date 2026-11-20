@@ -63,16 +63,23 @@ final class View
                 $h .= '<div class="ak-audio ak-audio-rec"><span class="ak-audio-l">' . icon('play') . 'Listen to this story</span>'
                     . '<audio controls preload="none" src="' . e($abs) . '">Your browser cannot play audio.</audio></div>';
             } else {
-                // its space is kept from the start (no layout shift); article.js shows it when the browser can speak
+                // its space is kept from the start (no layout shift); article.js shows it when the browser can speak.
+                // One player per page: Listen opens the controls; the status line names the state and the part being read.
                 $h .= '<div class="ak-audio ak-wait" data-speech>'
-                    . '<button type="button" class="ak-btn ak-listen" aria-expanded="false" aria-controls="ak-audio-ctl">' . icon('play') . '<span>Listen to this story</span></button>'
-                    . '<div class="ak-audio-ctl" id="ak-audio-ctl" hidden>'
-                    . '<button type="button" class="ak-btn" data-a="toggle" aria-label="Pause">' . icon('play') . '<span>Pause</span></button>'
-                    . '<button type="button" class="ak-btn" data-a="stop" aria-label="Stop reading">' . icon('close') . '<span>Stop</span></button>'
-                    . '<span class="ak-speed" role="group" aria-label="Speed">'
-                    . '<button type="button" class="ak-btn" data-rate="1" aria-pressed="true">1×</button><button type="button" class="ak-btn" data-rate="1.25" aria-pressed="false">1.25×</button><button type="button" class="ak-btn" data-rate="1.5" aria-pressed="false">1.5×</button></span>'
+                    . '<button type="button" class="ak-btn ak-listen" aria-expanded="false" aria-controls="ak-audio-ctl">' . icon('headphones') . '<span class="ak-listen-t">Listen to this story</span></button>'
+                    . '<p class="ak-unsup" hidden>Listening is not available in this browser.</p>'
+                    . '<div class="ak-audio-ctl" id="ak-audio-ctl" role="group" aria-label="Story audio" hidden>'
+                    . '<span class="ak-audio-btns">'
+                    . '<button type="button" class="ak-btn ak-play" data-a="toggle" aria-label="Pause reading"><span class="ak-i-pause">' . icon('pause') . '</span><span class="ak-i-play">' . icon('play') . '</span><span class="ak-play-t">Pause</span></button>'
+                    . '<button type="button" class="ak-btn" data-a="stop" aria-label="Stop reading">' . icon('stop') . '<span>Stop</span></button>'
+                    . '</span>'
+                    . '<span class="ak-speed" role="group" aria-label="Reading speed">'
+                    . implode('', array_map(static fn (string $r): string => '<button type="button" class="ak-btn" data-rate="' . $r . '" aria-pressed="' . ($r === '1' ? 'true' : 'false') . '" aria-label="Speed ' . $r . ' times">' . $r . '×</button>', ['0.75', '1', '1.25', '1.5', '2']))
+                    . '</span>'
+                    . '<label class="ak-voice" hidden><span class="ak-voice-l">Voice</span><select class="ak-voice-s" aria-label="Voice for reading aloud"></select></label>'
+                    . '<span class="ak-prog" aria-hidden="true"><span></span></span>'
                     . '<span class="ak-audio-s" role="status" aria-live="polite"></span>'
-                    . '<span class="ak-note">Read aloud by your browser\'s computer voice, not a recorded narration.</span>'
+                    . '<span class="ak-note">Read by a voice installed on your device, not a recorded narration.</span>'
                     . '</div></div>';
             }
         }
@@ -83,6 +90,44 @@ final class View
                 . '<button type="button" class="ak-btn" data-font="0" aria-label="Reset text size">Reset</button></div>';
         }
         return $h . '</div>';
+    }
+
+    /**
+     * The story's source line (articles.source, written by the editor). Several sources may be separated by
+     * "/", ",", ";", "|" or new lines; web addresses become links (the address shortened for display, the full
+     * address in the link), everything else stays text. Nothing is guessed or added.
+     */
+    public static function source(string $raw): string
+    {
+        $raw = trim($raw);
+        if ($raw === '') {
+            return '';
+        }
+        $items = [];
+        // addresses first, so their own slashes are never treated as separators
+        $parts = preg_split('~(https?://[^\s,;|<>"]+)~i', $raw, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [];
+        foreach ($parts as $p) {
+            if (preg_match('~^https?://~i', $p)) {
+                $url = safe_http_url(rtrim($p, '.)'));
+                if ($url !== '') {
+                    $show = (string) preg_replace('~^https?://(www\.)?~i', '', $url);
+                    $show = mb_strlen($show) > 48 ? mb_substr($show, 0, 46) . '…' : rtrim($show, '/');
+                    $items[] = '<a class="art-source-i" href="' . e($url) . '" target="_blank" rel="nofollow noopener noreferrer">' . e($show) . '<span class="sr-only"> (opens in a new tab)</span></a>';
+                }
+                continue;
+            }
+            foreach (preg_split('~\s*(?:[,;|\n]|\s/\s|(?<=[^\s/])/(?=[^\s/]))\s*~u', $p) ?: [] as $t) {
+                $t = trim($t, " \t\r\n-–—:");
+                if ($t !== '') {
+                    $items[] = '<span class="art-source-i">' . e($t) . '</span>';
+                }
+            }
+        }
+        if ($items === []) {
+            return '';
+        }
+        return '<p class="art-source"><span class="art-source-l">Source' . (count($items) > 1 ? 's' : '') . '</span>'
+            . '<span class="art-source-v">' . implode('<span class="art-source-sep">, </span>', $items) . '</span></p>';
     }
 
     /** Corrections & updates log (visible entries, oldest first). */

@@ -98,24 +98,45 @@
     } catch (err) { alert('Link: ' + window.location.href); }
   }));
 
-  /* ----------  9b. Card footer: copy link + native share  ---------- */
-  $$('.cs-cp').forEach((b) => on(b, 'click', async (e) => {
+  /* ----------  9b. Share buttons: copy link (Clipboard API, then a selection fallback) + the device's share sheet  ---------- */
+  const say = (msg) => {                                           // one polite live region for share messages
+    let r = document.getElementById('cs-live');
+    if (!r) { r = document.createElement('span'); r.id = 'cs-live'; r.className = 'sr-only'; r.setAttribute('role', 'status'); r.setAttribute('aria-live', 'polite'); document.body.appendChild(r); }
+    r.textContent = ''; setTimeout(() => { r.textContent = msg; }, 30);
+  };
+  const copyText = async (text) => {
+    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (err) { /* fall back */ }
+    const t = document.createElement('textarea');
+    t.value = text; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+    document.body.appendChild(t); t.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+    t.remove();
+    return ok;
+  };
+  const copied = (b) => {
+    b.classList.add('copied'); b.setAttribute('data-tip', 'Copied!');
+    say('Link copied to the clipboard.');
+    clearTimeout(b._cpT); b._cpT = setTimeout(() => { b.classList.remove('copied'); b.removeAttribute('data-tip'); }, 1800);
+  };
+  const copyLink = async (b, url) => {
+    if (await copyText(url)) { copied(b); } else { window.prompt('Copy this link:', url); }
+  };
+  $$('.cs-cp').forEach((b) => on(b, 'click', (e) => {
     e.preventDefault(); e.stopPropagation();
-    const url = b.getAttribute('data-share-url') || window.location.href;
-    try {
-      await navigator.clipboard.writeText(url);
-      b.classList.add('copied');
-      setTimeout(() => b.classList.remove('copied'), 1200);
-    } catch (err) { window.prompt('Copy this link:', url); }
+    copyLink(b, b.getAttribute('data-share-url') || window.location.href);
   }));
+  if (!navigator.share) {                                          // no share sheet here: say what the button does
+    $$('.cs-sh').forEach((b) => { b.setAttribute('title', 'Copy link to share'); b.setAttribute('aria-label', 'Copy link to share'); });
+  }
   $$('.cs-sh').forEach((b) => on(b, 'click', (e) => {
     e.preventDefault(); e.stopPropagation();
     const url = b.getAttribute('data-share-url') || window.location.href;
     const title = b.getAttribute('data-share-title') || document.title;
     if (navigator.share) {
-      navigator.share({ title: title, url: url }).catch(() => {});
+      navigator.share({ title: title, url: url }).catch(() => {});  // closing the share sheet is not an error
     } else {
-      window.open('https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url), '_blank', 'noopener,width=620,height=520');
+      copyLink(b, url);                                            // no share sheet (most desktops): the link is copied instead
     }
   }));
 

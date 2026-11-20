@@ -282,9 +282,7 @@ require __DIR__ . '/includes/partials/header.php';
       <div class="dyn-article-body" data-article-body>
         <?= $bodyHtml ?>
       </div>
-      <?php if (trim((string) ($article['source'] ?? '')) !== ''): ?>
-      <p class="art-source"><span class="art-source-l">Source</span> <?= e(trim((string) $article['source'])) ?></p>
-      <?php endif; ?>
+      <?= App\ArticleKit\View::source((string) ($article['source'] ?? '')) /* links for addresses, several sources listed */ ?>
       <?php if ($isLive) { require __DIR__ . '/includes/partials/live-feed.php'; } ?>
       <?= App\ArticleKit\View::corrections($kitCor, $kit['relative_time']) ?>
       <?= $kitChannel /* after the story (or '' when it went inside it) */ ?>

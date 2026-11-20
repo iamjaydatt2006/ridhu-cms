@@ -22,7 +22,7 @@ final class Config
         'reading_time'  => ['Reading time', 'Minutes to read, counted from the story text only (200 words a minute).', true],
         'word_count'    => ['Word count', 'Shown next to the reading time.', false],
         'takeaways'     => ['Key takeaways', 'Up to five points written by the editor, near the top of the story.', true],
-        'audio'         => ['Listen to this story', 'The browser reads the story aloud (a computer voice, not a recording), or plays an uploaded recording.', true],
+        'audio'         => ['Listen to this story', 'A voice installed on the reader\'s device reads the headline, summary and story text aloud (no audio files, no outside service), or an uploaded recording plays.', true],
         'font_controls' => ['Text size buttons (A−, A+)', 'Readers can make the story text larger or smaller; their choice is remembered.', true],
         'share'         => ['Share buttons', 'WhatsApp, X, Telegram, Facebook, LinkedIn, copy link and the phone\'s own share sheet.', true],
         'author_bio'    => ['Author box', 'Photo, role, short biography, expertise and profiles from People & Reporters.', true],

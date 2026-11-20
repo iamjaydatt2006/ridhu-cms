@@ -59,6 +59,20 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed (story page layout)
 
+- Listen to this story, rebuilt on the device's own speech engine (Web Speech API, no outside service): reads the
+  headline, summary and visible story text once and in order (ads, captions, tables, Read Also cards, interface
+  labels and hidden text left out; repeated paragraphs and sentences once), short sentence-based pieces with a pause
+  between paragraphs, amounts / abbreviations / units in full; prefers an installed Indian English voice, voice list,
+  speeds 0.75×–2× (remembered), Play / Pause / Resume / Stop with progress and status, one session per page, recovery
+  after outside interruptions, a message where speech is not available. Fixes: a second click restarted the story;
+  resume after a paragraph break re-read the finished piece; "₹1,200 crore" was read "1,200 rupees crore".
+- Share buttons: seven equal squares that shrink to fit narrow phones instead of wrapping; Copy link shows
+  "Copied!", is announced, and works without the Clipboard API; Share uses the device's share sheet, else copies the
+  link (it used to open Facebook).
+- Text size: the buttons show their limits on load (A− at 90 %, A+ at 130 %, Reset when not changed).
+- Source line: several sources listed, web addresses as links (shortened for display, wrap on phones).
+- The share block and the author box share one divider (no double line); the Listen row and the size buttons share a
+  row on phones from 360px and stay beside the open player on tablets and desktops.
 - The story column fills its grid track (layout width minus the sidebar and gap): the separate 760px limit on the
   story and the 720px limit on the text, source line, takeaways, corrections, channel box, contents and video embeds
   are gone, so everything lines up with the headline and the hero image. From 1200px: 836px story, 32px gap, 300px
