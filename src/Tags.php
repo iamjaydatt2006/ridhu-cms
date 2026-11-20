@@ -164,7 +164,9 @@ final class Tags
                 $list[] = slugify($t) === slugify($old) ? $new : $t;
             }
             $csv = implode(', ', self::parse(implode(',', array_filter($list, static fn ($t) => $t !== null))));
+            $before = Collab\Revisions::snapshot((int) $a['id']);
             Database::execute('UPDATE articles SET meta_keywords = :k WHERE id = :id', [':k' => $csv, ':id' => $a['id']]);
+            Collab\Revisions::commit((int) $a['id'], $before, 'bulk', null, 'Tag ' . ($new === null ? 'deleted: ' . $old : 'renamed: ' . $old . ' → ' . $new));
             if ($new === null) {
                 Database::execute('DELETE FROM article_tag WHERE article_id = :a AND tag_id = :t', [':a' => $a['id'], ':t' => $tagId]);
             }

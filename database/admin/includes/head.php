@@ -25,6 +25,8 @@ $unreadMsgN  = $can('messages') ? App\ContactMessages::unreadCount() : 0;
 $siteName    = site_name();
 $userName    = (string) ($u['name'] ?? 'Admin');
 $userInitial = mb_strtoupper(mb_substr($userName, 0, 1)) ?: 'A';
+$ntUnread    = App\Collab\Notify::unread((int) (App\Auth::id() ?? 0));   // newsroom notifications (bell)
+$asOpenN     = (static function (): int { try { return App\Collab\Assignments::count('mine', 'open', (int) App\Auth::id()); } catch (Throwable) { return 0; } })();
 
 /* group key => [label, items[]]; item = [href, active-key, label, fa-icon, visible, badge, extra active keys]
    Only modules that exist are listed. Sub-pages (story tabs, live-blog tabs, SEO tabs) highlight their
@@ -35,11 +37,13 @@ $nav = [
     'main' => ['Main', [
         ['index.php',        'dashboard',   'Dashboard',  'fa-gauge-high',   true, 0],
         ['profile.php',      'profile',     'My Profile', 'fa-circle-user',  true, 0],
+        ['notifications.php', 'notifications', 'Notifications', 'fa-bell',  true, $ntUnread],
     ]],
     'news' => ['News', [
         ['articles.php',     'articles',    $isReporter ? 'My News' : 'All News', 'fa-newspaper', true, 0],
         ['article-edit.php', 'new',         'Add New',     'fa-pen-to-square',  true, 0],
         ['verify-news.php',  'verify',      'Verify News', 'fa-clipboard-check', $canApprove, $pendingN],
+        ['assignments.php',  'assignments', 'Assignments', 'fa-clipboard-list', true, $asOpenN],
         ['categories.php',   'categories',  'Categories',  'fa-folder-tree',    $can('categories'), 0],
         ['tags.php',         'tags',        'Tags',        'fa-tags',           $can('tags'), 0],
         ['web-stories.php',  'ws-all',      'Web Stories', 'fa-mobile-screen',  $can('web_stories'), 0, $wsKeys],
@@ -78,6 +82,7 @@ $nav = [
         ['settings.php',            'settings',       'Site Settings',    'fa-gear',                 $isAdmin, 0],
         ['integrations.php',        'integrations',   'Integrations & Monetization', 'fa-plug',      $isAdmin, 0],
         ['article-experience.php',  'article-experience', 'Article Experience', 'fa-book-open-reader', $isAdmin, 0],
+        ['collab-settings.php',     'collab-settings', 'Newsroom Collaboration', 'fa-people-arrows', $isAdmin, 0],
         ['appearance.php',          'appearance',     'Appearance',       'fa-palette',              $can('appearance'), 0],
         ['appearance.php?tab=nav',  'appearance-nav', 'Navigation Menus', 'fa-bars-staggered',       $can('appearance'), 0],
         ['pages.php',               'pages',          'Pages',            'fa-file-lines',           $can('pages'), 0],
@@ -180,6 +185,13 @@ foreach ($nav as $k => [, $items]) {
   </nav>
   <div class="t-actions">
     <a class="icon-btn" href="<?= e(base_url()) ?>" target="_blank" rel="noopener" aria-label="View site (opens in a new tab)" title="View site"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+    <div class="dd nt-dd" data-dd data-nt>
+      <button type="button" class="icon-btn t-notif" aria-haspopup="true" aria-expanded="false" aria-controls="ntMenu" aria-label="Notifications<?= $ntUnread > 0 ? ', ' . (int) $ntUnread . ' unread' : '' ?>" title="Notifications"><i class="fa-solid fa-bell" aria-hidden="true"></i><span class="dot-count" id="ntCount" aria-hidden="true"<?= $ntUnread > 0 ? '' : ' hidden' ?>><?= $ntUnread > 99 ? '99+' : (int) $ntUnread ?></span></button>
+      <div class="dd-menu" id="ntMenu" hidden>
+        <div class="nt-head"><b>Notifications</b><span class="btn-group"><button type="button" class="btn text sm" data-nt-all>Mark all read</button><a class="btn text sm" role="menuitem" href="notifications.php">See all</a></span></div>
+        <ul class="nt-list" id="ntList"><li><span class="hint" style="display:block;padding:8px 12px">Loading…</span></li></ul>
+      </div>
+    </div>
     <?php if ($can('messages')): ?>
     <a class="icon-btn t-notif" href="messages.php" aria-label="Messages<?= $unreadMsgN > 0 ? ', ' . (int) $unreadMsgN . ' unread' : '' ?>" title="Messages"><i class="fa-solid fa-envelope" aria-hidden="true"></i><?php if ($unreadMsgN > 0): ?><span class="dot-count" aria-hidden="true"><?= (int) $unreadMsgN ?></span><?php endif; ?></a>
     <?php endif; ?>

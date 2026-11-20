@@ -105,8 +105,23 @@ final class View
     }
 
     /** Author box from the People & Reporters record (only fields that were filled in). */
-    public static function authorBox(array $a): string
+    /** One box per publicly credited author (App\Collab\Credits::publicFor), in byline order. */
+    public static function authorBoxes(array $article): string
     {
+        $credits = isset($article['credits']) && is_array($article['credits']) ? $article['credits'] : null;
+        if ($credits === null) {
+            return self::authorBox($article);
+        }
+        $out = '';
+        foreach (array_values($credits) as $i => $c) {
+            $out .= self::authorBox(\App\Collab\Credits::asAuthor($c), $i);
+        }
+        return $out;
+    }
+
+    public static function authorBox(array $a, int $n = 0): string
+    {
+        $hid = 'ak-author-h' . ($n > 0 ? '-' . $n : '');
         $name = trim((string) ($a['author_name'] ?? ''));
         if ($name === '') {
             return '';
@@ -125,10 +140,10 @@ final class View
             }
         }
         // two parts so the layout can change: header (avatar, label, name, role) and body (bio, topics, links)
-        return '<section class="ak-author" aria-labelledby="ak-author-h">'
+        return '<section class="ak-author" aria-labelledby="' . $hid . '">'
             . ($url !== '' ? '<a class="ak-author-av" href="' . e($url) . '" tabindex="-1" aria-hidden="true">' . $img . '</a>' : '<div class="ak-author-av" aria-hidden="true">' . $img . '</div>')
             . '<div class="ak-author-hd"><p class="ak-author-k">About the author</p>'
-            . '<h2 class="ak-author-n" id="ak-author-h">' . ($url !== '' ? '<a href="' . e($url) . '" rel="author">' . e($name) . '</a>' : e($name)) . '</h2>'
+            . '<h2 class="ak-author-n" id="' . $hid . '">' . ($url !== '' ? '<a href="' . e($url) . '" rel="author">' . e($name) . '</a>' : e($name)) . '</h2>'
             . ($role !== '' ? '<p class="ak-author-r">' . e($role) . '</p>' : '') . '</div>'
             . '<div class="ak-author-bd">'
             . ($bio !== '' ? '<p class="ak-author-b">' . e(excerpt($bio, 40)) . '</p>' : '')

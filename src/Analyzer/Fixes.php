@@ -58,6 +58,7 @@ final class Fixes
             return $p;
         }
         $a = (array) Database::selectOne('SELECT * FROM articles WHERE id = :id', [':id' => $articleId]);
+        $before = \App\Collab\Revisions::snapshot($articleId);   // a fix is a new version (revision history, merges)
         switch ($fixer) {
             case 'meta-desc':
                 Database::execute('UPDATE articles SET meta_desc = :v WHERE id = :id', [':v' => $p['new'], ':id' => $articleId]);
@@ -74,6 +75,7 @@ final class Fixes
                 Database::execute('UPDATE articles SET image_alt = :v WHERE id = :id', [':v' => $p['new'], ':id' => $articleId]);
                 break;
         }
+        \App\Collab\Revisions::commit($articleId, $before, 'bulk', null, 'SEO Analyzer fix: ' . (self::LABELS[$fixer] ?? $fixer), $by);
         \App\SitemapStore::dirtyArticle($articleId);
         \App\Cache::forget('home_data_v1');
         \App\SeoLog::add('info', 'analyzer', 'Analyzer fix “' . (self::LABELS[$fixer] ?? $fixer) . '” applied to article #' . $articleId, ['by' => $by]);

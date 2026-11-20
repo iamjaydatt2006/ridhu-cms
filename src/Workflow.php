@@ -8,6 +8,8 @@ namespace App;
  * Editorial workflow for articles.
  *
  *   draft ──submit──▶ pending ──approve──▶ approved ──publish──▶ published ──archive──▶ archived
+ *   (with two-step approval, Admin → Newsroom Collaboration: the first approval is recorded as approve_step and the
+ *    story stays pending until a second person with the publish right approves; only administrators skip it)
  *     ▲                 │  ▲                  │  └──schedule──▶ scheduled ──(time)──▶ published
  *     │                 └──reject (reason)──▶ rejected                      │
  *     └──────────── restore / unpublish ◀───────────────────────────────────┘
@@ -30,7 +32,7 @@ final class Workflow
         'scheduled' => 'Scheduled',
         'published' => 'Published',
         'archived'  => 'Archived',
-        'rejected'  => 'Rejected',
+        'rejected'  => 'Changes requested',
         'trash'     => 'Trash',
     ];
 
@@ -39,7 +41,7 @@ final class Workflow
         'save_draft' => [['*'], 'draft', '', 'Save draft'],
         'submit'     => [['draft', 'rejected', 'pending', 'approved'], 'pending', '', 'Submit for review'],
         'approve'    => [['pending'], 'approved', 'verify', 'Approve'],
-        'reject'     => [['pending', 'approved', 'scheduled'], 'rejected', 'verify', 'Reject'],
+        'reject'     => [['pending', 'approved', 'scheduled'], 'rejected', 'verify', 'Request changes'],
         'schedule'   => [['draft', 'pending', 'approved', 'rejected', 'scheduled'], 'scheduled', 'publish', 'Schedule'],
         'publish'    => [['draft', 'pending', 'approved', 'rejected', 'scheduled', 'published'], 'published', 'publish', 'Publish'],
         'unpublish'  => [['published', 'scheduled'], 'draft', 'publish', 'Unpublish'],
@@ -77,6 +79,11 @@ final class Workflow
             if (in_array($action, ['save_draft', 'trash'], true) && in_array($status, ['published', 'scheduled', 'archived'], true) && !Auth::can('publish')) {
                 continue;
             }
+            // two-step approval (Newsroom Collaboration settings): only administrators skip the approvals
+            if (in_array($action, ['publish', 'schedule'], true) && in_array($status, ['draft', 'pending', 'rejected'], true)
+                && Collab\Config::approvalSteps() === 2 && !Auth::isAdmin()) {
+                continue;
+            }
             $out[] = $action;
         }
         return $out;
@@ -101,7 +108,8 @@ final class Workflow
             throw new \RuntimeException('Article not found.');
         }
         $from    = (string) $row['status'];
-        $isOwner = (int) $row['author_id'] === (int) Auth::id();
+        // the story's team (credited people, collaborators, assigned reporter / editor) counts as its owner
+        $isOwner = (int) $row['author_id'] === (int) Auth::id() || Collab\Access::isMember($id);
         if (!isset(self::ACTIONS[$action])) {
             throw new \RuntimeException('Unknown action.');
         }
@@ -122,6 +130,12 @@ final class Workflow
                 $p[':note'] = $note; $p[':rb'] = Auth::id();
                 break;
             case 'approve':
+                if (!Collab\Hooks::approvalCompletes($id)) {
+                    // first of two approvals: recorded, the story stays in review until someone with the publish right approves
+                    self::log($id, 'approve_step', $from, $from, $note);
+                    Collab\Hooks::workflow($id, 'approve_step', $from, $from, $note);
+                    return $from;
+                }
                 $set[] = 'review_note = NULL'; $set[] = 'reviewed_by = :rb'; $set[] = 'reviewed_at = NOW()';
                 $p[':rb'] = Auth::id();
                 break;
@@ -146,6 +160,7 @@ final class Workflow
         SitemapStore::dirtyArticle($id);
         self::log($id, $action, $from, $to, $note);
         Cache::forget('home_data_v1');
+        Collab\Hooks::workflow($id, $action, $from, $to, $note);   // assignment status, team notifications
 
         if ($to === 'published' && $from !== 'published') {
             if (self::$batch) {
@@ -203,6 +218,7 @@ final class Workflow
                 $done[] = $id;
                 SitemapStore::dirtyArticle($id);
                 self::log($id, 'auto_publish', 'scheduled', 'published', 'Published on schedule');
+                Collab\Hooks::workflow($id, 'auto_publish', 'scheduled', 'published');
                 IndexNow::notifyArticle($id);
                 WebPush::maybeNotifyArticle($id, 'schedule');
             }
@@ -225,6 +241,7 @@ final class Workflow
         @touch($lock);
         try {
             self::publishDue();
+            Collab\Hooks::tick();               // assignment deadline reminders (every five minutes at most)
             LiveBlogs::publishDue();
             WebStories::publishDue();
             // without cron, page requests keep the media queue and the Trash retention moving: a small batch

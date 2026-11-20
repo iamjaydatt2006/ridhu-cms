@@ -277,6 +277,10 @@ final class Upgrade
                 ArticleKit\Schema::ensure();           // Settings → Article Experience
                 Settings::set(ArticleKit\Schema::VERSION, date('c'));
             }
+            if (Settings::get(Collab\Schema::VERSION) === null) {
+                Collab\Schema::ensure();                // newsroom collaboration: credits, versions, revisions, comments, assignments
+                Settings::set(Collab\Schema::VERSION, date('c'));
+            }
             if (Settings::get(Integrations\Schema::VERSION) === null) {
                 Integrations\Schema::ensure();          // Settings → Integrations & Monetization
                 Settings::set(Integrations\Schema::VERSION, date('c'));

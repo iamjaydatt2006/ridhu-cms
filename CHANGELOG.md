@@ -29,6 +29,34 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Reading time is counted from the story body on every page view.
 - Phones: focused items stay clear of the bottom navigation bar (`scroll-padding-bottom`).
 
+### Added (newsroom collaboration)
+
+- Several authors per story: byline picker in the editor (search active staff, roles, drag-and-drop or arrow ordering,
+  primary author, duplicates and suspended accounts refused); roles shown to readers set in System → Newsroom
+  Collaboration. Public byline "By A, B and +N contributors" (expands to everyone), one author box per author, NewsArticle
+  `author` with one Person per credited author in byline order, one `article:author` tag each; author pages, feeds and
+  the author sitemap include co-credited stories.
+- Assignments: reporter, team (contributors, reviewers), editor, priority, deadline, instructions and status that
+  follows the workflow; News → Assignments desk; deadline reminders.
+- Safe editing: story versions with locked, three-way merged saves (different fields and paragraphs combine; the same
+  ones become a conflict that is kept and resolved field by field and paragraph by paragraph; a stale save never
+  overwrites a newer version), private autosaved working copy on the server and the device with recovery, save status,
+  presence (editing / reviewing / viewing), "updated by" notices.
+- Revision history: every change with who, when, changed fields and their previous and new values; view, compare
+  (word level), restore as a new version.
+- Internal comments: general and paragraph comments, replies, resolve / reopen, @mentions, suggested edits applied on
+  the server as new versions.
+- Notifications: bell and Notifications page, per-event preferences for the CMS, email and browser push; de-duplicated,
+  never for autosaves.
+- Optional two-step approval; new rights Assignments and Bylines & credits (People → Permissions). See
+  docs/NEWSROOM-COLLABORATION.md. Migration collab_v1; tools/collab-test.php.
+
+### Changed (newsroom collaboration)
+
+- Reporters and authors open the stories they work on (credited, on the team or assigned), not only their own.
+- "Reject" is now "Request changes" (status label "Changes requested").
+- Bulk edits, SEO Analyzer fixes and tag renames are recorded as revisions.
+
 ### Changed (story page layout)
 
 - Story and section pages show the sidebar beside the content from 900px (was 769px); 900–1199px uses a 260px

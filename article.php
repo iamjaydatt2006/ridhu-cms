@@ -146,6 +146,12 @@ if (!$kit['corrections']) {
 App\Integrations\Render::disablePlacements(array_merge(App\ArticleKit\Config::siteAdsOff(), $kitX['ads_off']));
 $kitStats = App\ArticleKit\View::readingStats((string) $article['content']);
 
+/* ---- Public credits (People & Reporters accounts, src/Collab/Credits.php): the byline, the author boxes and the
+   NewsArticle authors all come from this one list, so they always agree. Inactive accounts and internal roles never show. ---- */
+$article['credits'] = $isPreview && isset($draft) && is_array($draft) && isset($draft['_credits'])
+    ? App\Collab\Credits::publicFromList((array) $draft['_credits'])
+    : ((int) $article['id'] > 0 ? App\Collab\Credits::publicFor((int) $article['id']) : App\Collab\Credits::publicFromList([['user_id' => (int) $article['author_id'], 'role' => 'lead']]));
+
 $meta = App\Seo::forArticle($article, $tags, array_column($articleCategories, 'name'), $parents, $isPreview, $commentLd, $liveSchema, $kitCor);
 
 require __DIR__ . '/includes/partials/header.php';
@@ -180,21 +186,49 @@ require __DIR__ . '/includes/partials/header.php';
         <?php if (!empty($article['subtitle'])): ?><p class="lede"><?= e($article['subtitle']) ?></p><?php endif; ?>
 
         <?php
-          $bylineAuthorUrl = !empty($article['author_username']) ? author_url((string) $article['author_username']) : '';
           $pubIso          = (string) ($meta['article']['published'] ?? '');
           $modIso          = (string) ($meta['article']['modified'] ?? '');
           $showUpdated     = $pubIso !== '' && $modIso !== '' && strtotime($modIso) - strtotime($pubIso) > 600;   // edited after publishing
           $readMins        = $kitStats['minutes'];   // from the story text itself (200 words a minute)
           $tz              = date('T');
-          $bylineAv        = !empty($article['author_avatar'])
-              ? '<img src="' . e((string) $article['author_avatar']) . '" alt="" width="40" height="40" loading="lazy">'
-              : '<span>' . e(mb_strtoupper(mb_substr((string) $article['author_name'], 0, 1))) . '</span>';
+          $byCredits       = (array) $article['credits'];
+          $byN             = count($byCredits);
+          $byAv = static function (array $c, int $size): string {
+              $n = (string) ($c['name'] ?? '');
+              return !empty($c['avatar'])
+                  ? '<img src="' . e((string) $c['avatar']) . '" alt="" width="' . $size . '" height="' . $size . '" loading="lazy">'
+                  : '<span>' . e(mb_strtoupper(mb_substr($n, 0, 1))) . '</span>';
+          };
+          $byName = static function (array $c): string {
+              $u = !empty($c['username']) ? author_url((string) $c['username']) : '';
+              return $u !== '' ? '<a rel="author" href="' . e($u) . '">' . e((string) $c['name']) . '</a>' : '<span>' . e((string) $c['name']) . '</span>';
+          };
         ?>
         <div class="art-meta">
-          <div class="art-by">
-            <span class="art-av" aria-hidden="true"><?= $bylineAv ?></span>
+          <div class="art-by<?= $byN > 1 ? ' art-by-multi' : '' ?>">
+            <?php if ($byN <= 1): ?>
+            <span class="art-av" aria-hidden="true"><?= $byN === 1 ? $byAv($byCredits[0], 40) : '<span>' . e(mb_strtoupper(mb_substr(site_name(), 0, 1))) . '</span>' ?></span>
+            <?php else: ?>
+            <span class="art-avs" aria-hidden="true"><?php foreach (array_slice($byCredits, 0, 3) as $c): ?><span class="art-av art-av-sm"><?= $byAv($c, 32) ?></span><?php endforeach; ?></span>
+            <?php endif; ?>
             <div class="art-by-tx">
-              <p class="art-author">By <?php if ($bylineAuthorUrl !== ''): ?><a rel="author" href="<?= e($bylineAuthorUrl) ?>"><?= e($article['author_name']) ?></a><?php else: ?><span><?= e($article['author_name']) ?></span><?php endif; ?><?php if (!empty($article['author_designation'])): ?><span class="art-desig">, <?= e((string) $article['author_designation']) ?></span><?php endif; ?></p>
+              <?php if ($byN === 0): ?>
+              <p class="art-author">By <span><?= e(site_name()) ?></span></p>
+              <?php elseif ($byN === 1): $c = $byCredits[0]; ?>
+              <p class="art-author">By <?= $byName($c) ?><?php if (!empty($c['designation'])): ?><span class="art-desig">, <?= e((string) $c['designation']) ?></span><?php endif; ?></p>
+              <?php elseif ($byN === 2): ?>
+              <p class="art-author">By <?= $byName($byCredits[0]) ?> and <?= $byName($byCredits[1]) ?></p>
+              <?php else: ?>
+              <div class="art-author">By <?= $byName($byCredits[0]) ?>, <?= $byName($byCredits[1]) ?> and
+                <details class="art-more"><summary>+<?= $byN - 2 ?> contributor<?= $byN - 2 === 1 ? '' : 's' ?></summary>
+                  <ul class="art-credits" aria-label="Everyone credited on this story">
+                    <?php foreach ($byCredits as $c): ?>
+                    <li><span class="art-av art-av-sm" aria-hidden="true"><?= $byAv($c, 32) ?></span><span class="art-cr-tx"><?= $byName($c) ?><small><?= e(App\Collab\Config::roleLabel((string) $c['role'])) ?><?= !empty($c['designation']) ? ' · ' . e((string) $c['designation']) : '' ?></small></span></li>
+                    <?php endforeach; ?>
+                  </ul>
+                </details>
+              </div>
+              <?php endif; ?>
               <p class="art-dates">
                 <?php if ($pubIso !== ''): ?><span>Published <?= App\ArticleKit\View::time($pubIso, 'M j, Y, H:i T', $kit['relative_time']) ?></span><?php endif; ?>
                 <?php if ($showUpdated): ?><span>Updated <?= App\ArticleKit\View::time($modIso, 'M j, Y, H:i T', $kit['relative_time']) ?></span><?php endif; ?>
@@ -271,7 +305,7 @@ require __DIR__ . '/includes/partials/header.php';
       </div>
       <?php endif; ?>
 
-      <?= $kit['author_bio'] ? App\ArticleKit\View::authorBox($article) /* from People & Reporters: only filled-in fields */ : '' ?>
+      <?= $kit['author_bio'] ? App\ArticleKit\View::authorBoxes($article) /* one per credited author, from People & Reporters: only filled-in fields */ : '' ?>
 
       <?php
         $stripStories = App\WebStories::published(6, (int) $article['category_id']);

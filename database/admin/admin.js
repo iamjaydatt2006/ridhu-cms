@@ -393,3 +393,30 @@
     });
   });
 })();
+
+/* ---------- newsroom notifications (bell in the top bar; collab-api.php) ---------- */
+(function(){
+  var dd = document.querySelector('[data-nt]'); if (!dd) return;
+  var btn = dd.querySelector('button[aria-haspopup]'), list = document.getElementById('ntList'), count = document.getElementById('ntCount');
+  var csrf = (document.querySelector('meta[name=admin-csrf]') || {}).content || '';
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  function setCount(n){ if (!count) return; count.textContent = n > 99 ? '99+' : n; count.hidden = n < 1; btn.setAttribute('aria-label', 'Notifications' + (n > 0 ? ', ' + n + ' unread' : '')); }
+  function post(data){ return fetch('collab-api.php?action=notif_read', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF': csrf }, body: JSON.stringify(Object.assign({ action: 'notif_read' }, data)) }).then(function(r){ return r.json(); }); }
+  function load(){
+    fetch('collab-api.php?action=notifications', { credentials: 'same-origin' }).then(function(r){ return r.json(); }).then(function(d){
+      if (!d.ok) throw 0;
+      setCount(d.unread);
+      list.innerHTML = d.items.length ? d.items.map(function(n){
+        return '<li class="' + (n.read ? '' : 'nt-new') + '"><a role="menuitem" href="' + esc(n.url) + '" data-nt="' + n.id + '"><b>' + esc(n.title) + '</b>' + (n.body ? '<span>' + esc(n.body.length > 160 ? n.body.slice(0, 160) + '…' : n.body) + '</span>' : '') + '<small><time datetime="' + esc(n.at) + '">' + esc(new Date(n.at).toLocaleString()) + '</time></small></a></li>';
+      }).join('') : '<li><span class="hint" style="display:block;padding:8px 12px">No notifications yet.</span></li>';
+    }).catch(function(){ list.innerHTML = '<li><span class="hint" style="display:block;padding:8px 12px">Could not load notifications.</span></li>'; });
+  }
+  btn.addEventListener('click', function(){ if (btn.getAttribute('aria-expanded') === 'true') load(); });
+  dd.addEventListener('click', function(e){
+    var a = e.target.closest && e.target.closest('a[data-nt]');
+    if (a && navigator.sendBeacon) { var fd = new FormData(); fd.append('action', 'notif_read'); fd.append('ids[]', a.getAttribute('data-nt')); fd.append('_csrf', csrf); navigator.sendBeacon('collab-api.php?action=notif_read', fd); }
+    if (e.target.closest && e.target.closest('[data-nt-all]')) { post({ all: 1 }).then(function(d){ if (d.ok) { setCount(0); load(); } }); }
+  });
+  /* the notifications page marks an item read when it is opened, too */
+  document.querySelectorAll('.content .nt-list a[data-nt]').forEach(function(a){ a.addEventListener('click', function(){ if (navigator.sendBeacon) { var fd = new FormData(); fd.append('action', 'notif_read'); fd.append('ids[]', a.getAttribute('data-nt')); fd.append('_csrf', csrf); navigator.sendBeacon('collab-api.php?action=notif_read', fd); } }); });
+})();

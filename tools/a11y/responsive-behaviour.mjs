@@ -76,8 +76,13 @@ if (args.user) {
     await p.click('.drawer-bg'); await wait(300);
     ok(await p.$eval('#sidebar', s => !s.classList.contains('open')), `admin ${w}: backdrop click closes the drawer`);
     // account menu stays on screen
-    await p.click('[data-dd] button[aria-haspopup]'); await wait(200);
-    ok(await inView(p, '[data-dd] .dd-menu') === '', `admin ${w}: account menu inside the viewport`, await inView(p, '[data-dd] .dd-menu'));
+    await p.click('[data-dd]:not([data-nt]) button[aria-haspopup]'); await wait(200);
+    ok(await inView(p, '[data-dd]:not([data-nt]) .dd-menu') === '', `admin ${w}: account menu inside the viewport`, await inView(p, '[data-dd]:not([data-nt]) .dd-menu'));
+    await p.keyboard.press('Escape'); await wait(150);
+    // the notifications menu (bell) stays on screen too
+    await p.click('[data-nt] button[aria-haspopup]'); await wait(300);
+    ok(await inView(p, '[data-nt] .dd-menu') === '', `admin ${w}: notifications menu inside the viewport`, await inView(p, '[data-nt] .dd-menu'));
+    await p.keyboard.press('Escape'); await wait(150);
     await p.keyboard.press('Escape');
   }
   // a nav link closes the drawer (new page loads with it closed)

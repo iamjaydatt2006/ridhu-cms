@@ -24,7 +24,9 @@ final class Permissions
     public const CATALOG = [
         'publish'     => ['Publish directly', 'Publish news straight away. Without this, a role can only add news and send it for review', ['editor']],
         'push'        => ['Push notifications', 'Send notifications to readers who allowed them (Admin → Push)', ['editor']],
-        'verify'      => ['Verify News',  'Approve or reject news that others sent for review', ['editor']],
+        'verify'      => ['Verify News',  'Approve news that others sent for review, or request changes', ['editor']],
+        'assign'      => ['Assignments',  'Assign stories to reporters, contributors and editors; set priority, deadline and instructions', ['editor']],
+        'credits'     => ['Bylines & credits', 'Choose who is credited on a story, their roles and the order of the byline', ['editor']],
         'categories'  => ['Categories',   'Add, edit and delete categories',            ['editor']],
         'tags'        => ['Tags',         'Manage tags',                                ['editor']],
         'web_stories' => ['Web Stories',  'Create and edit web stories',                ['editor']],

@@ -59,7 +59,7 @@ require __DIR__ . '/includes/head.php';
 
 $statusPill = static fn (string $s): string => App\Workflow::pill($s);
 $counts = [];
-foreach (App\Database::select('SELECT status, COUNT(*) n FROM articles' . ($authorId > 0 ? ' WHERE author_id = ' . (int) $authorId : '') . ' GROUP BY status') as $cr) { $counts[(string) $cr['status']] = (int) $cr['n']; }
+foreach (App\Database::select('SELECT a.status, COUNT(*) n FROM articles a' . ($authorId > 0 ? ' WHERE ' . App\Collab\Access::memberSql($authorId) : '') . ' GROUP BY a.status') as $cr) { $counts[(string) $cr['status']] = (int) $cr['n']; }
 $qs = static fn (array $extra): string => '?' . http_build_query(array_merge(['status' => $status, 'q' => $q, 'sort' => $sort, 'dir' => $dir], $extra));
 $sortTh = static function (string $col, string $label) use ($status, $q, $sort, $dir): string {
     $nextDir = ($sort === $col && $dir === 'asc') ? 'desc' : 'asc';

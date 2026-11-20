@@ -333,6 +333,8 @@
     CK.ClassicEditor.create(ta, config(setCount)).then(function(ed){
       editor = ed;
       ta.ridhuGetHtml = function(){ return mode === 'source' && cm ? cm.getValue() : editor.getData(); };   /* live SEO analysis reads unsaved text */
+      /* replace the whole text (recovery of an autosaved working copy, collab.js); both modes */
+      ta.ridhuSetHtml = function(html){ if (mode === 'source' && cm) { cm.setValue(String(html || '')); } else { editor.setData(String(html || '')); } ta.value = String(html || ''); };
       /* insert HTML at the cursor (Article experience → Read Also card); works in both modes */
       ta.ridhuInsertHtml = function(html){
         if (mode === 'source' && cm) { cm.replaceSelection(html); cm.focus(); return; }
@@ -344,6 +346,7 @@
       });
       attachEmbedTool(editor);
       attachSizeTool(editor);
+      editor.model.document.on('change:data', function(){ ta.dispatchEvent(new CustomEvent('richtext-change', { bubbles: true })); });
       /* CKEditor's built-in video previews come without a title: give screen readers a name for each frame */
       (function(root){
         if (!root || !window.MutationObserver) return;
@@ -361,7 +364,10 @@
       if (miss.length) {
         toSource(); cm.setValue(beautify(original)); cm.clearHistory();
         show('<b>Opened in HTML source</b> because this story contains markup the visual editor would change: ' + miss.slice(0, 8).map(function(k){ return '<code>' + esc(k) + '</code>'; }).join(' ') + '. Nothing has been changed.', 'info');
+        cm.on('change', function(){ ta.dispatchEvent(new CustomEvent('richtext-change', { bubbles: true })); });
       }
+      ta.ridhuReady = true;
+      ta.dispatchEvent(new CustomEvent('richtext-ready', { bubbles: true }));
     }).catch(function(e){
       console.error(e);
       // The editor failed to start: fall back to the HTML source editor so writing is never blocked.

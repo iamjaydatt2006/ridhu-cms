@@ -25,10 +25,10 @@ $me         = App\Auth::user() ?? [];
 $isReporter = App\Auth::isContributor();   // reporters and authors: can only open their own news
 $mustReview = !App\Auth::can('publish');   // no "Publish directly" right (Admin → Permissions) → news is sent for review
 
-// Reporters may only open their own articles for editing.
-if ($isReporter && $editing && (int) ($article['author_id'] ?? 0) !== (int) (App\Auth::id() ?? 0)) {
+// Reporters and authors open the stories they work on: credited, on the story's team, or assigned (App\Collab\Access).
+if ($editing && !App\Collab\Access::canOpen($id)) {
     http_response_code(403);
-    exit('You can only edit your own articles.');
+    exit('You can only open stories you work on (credited, on the team or assigned to you).');
 }
 
 // Defaults for a new article (also used to repopulate on validation error).
@@ -68,6 +68,26 @@ $form = [
 ];
 
 $extraCats = ($article['id'] ?? 0) ? Articles::additionalCategoryIds((int) $article['id']) : [];
+
+/* ---- Newsroom collaboration (src/Collab): credits, versions, assignment, team ---- */
+$meId        = (int) (App\Auth::id() ?? 0);
+$credits     = $editing ? App\Collab\Credits::forArticle($id) : [];
+$creditList  = $editing ? array_map(static fn (array $c): array => ['user_id' => (int) $c['user_id'], 'role' => (string) $c['role']], $credits)
+                        : [['user_id' => (int) $form['author_id'], 'role' => 'lead']];
+$canCredit   = App\Collab\Access::canCredit();
+$canAssign   = App\Collab\Access::canAssign();
+$canEditStory = !$editing || App\Collab\Access::canEdit($article);
+$baseVersion = $editing ? (int) ($article['version'] ?? 1) : 0;
+$assign      = $editing ? App\Collab\Assignments::get($id) : null;
+$team        = $editing ? App\Collab\Assignments::team($id) : [];
+$conflict    = null;      // set when a save meets a newer version it cannot merge automatically
+$resolvedRev = 0;         // the conflict revision whose resolution is being saved
+$mergeNote   = '';
+$hashOf      = static fn (array $v): string => sha1((string) json_encode($v, JSON_UNESCAPED_UNICODE));
+// untracked option groups: written only if nobody changed them since this person opened the story
+$pushHash    = static fn (int $aid): string => $hashOf(array_values((array) (App\Database::selectOne('SELECT push_option, push_title, push_body FROM articles WHERE id = :i', [':i' => $aid]) ?? [])));
+$liveHash    = static fn (int $aid): string => $hashOf(App\LiveBlogs::meta($aid));
+$skipped     = [];
 $live      = App\LiveBlogs::meta($editing ? $id : 0);   // coverage fields (only used for live blogs)
 $kitX      = App\ArticleKit\Extras::load($editing ? $id : 0);              // Article experience: switches, takeaways, audio, ads
 $kitCor    = App\ArticleKit\Extras::corrections($editing ? $id : 0, false); // corrections & updates log (all, also hidden)
@@ -75,13 +95,45 @@ $liveErrs  = [];
 $askDuplicate = false;
 
 $status   = (string) ($article['status'] ?? 'draft');
-$isOwner  = !$editing || (int) ($article['author_id'] ?? 0) === (int) (App\Auth::id() ?? 0);
+$isOwner  = !$editing || (int) ($article['author_id'] ?? 0) === (int) (App\Auth::id() ?? 0) || App\Collab\Access::isMember($id);
 $wfAllowed = App\Workflow::allowed($status, $isOwner);
 $flash    = $_SESSION['_admin_flash'] ?? null;
 $flashErr = $_SESSION['_admin_flash_err'] ?? null;
 unset($_SESSION['_admin_flash'], $_SESSION['_admin_flash_err']);
 
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+if ($editing && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST['resolve_conflict'])) {
+    /* A conflicting save is being resolved: apply the person's choices to the stored merge and show the result in the
+       form (nothing is written yet; the next Save writes it against the version it was resolved with). */
+    csrf_check();
+    $rev = App\Collab\Revisions::get((int) $_POST['resolve_conflict']);
+    if ($rev === null || (int) $rev['article_id'] !== $id || $rev['kind'] !== 'conflict' || (int) $rev['user_id'] !== $meId || !is_array($rev['state'])) {
+        http_response_code(403);
+        exit('That conflict does not belong to you or to this story.');
+    }
+    $choices = [];
+    foreach ((array) ($_POST['pick'] ?? []) as $k => $v) {
+        if (preg_match('/^(f:[a-z_]{2,30}|c:\d{1,4})$/', (string) $k) && in_array($v, ['mine', 'theirs', 'both'], true)) {
+            $choices[(string) $k] = (string) $v;
+        }
+    }
+    $resolved = App\Collab\Merge::resolve($rev['state'], $choices);
+    $tf = App\Collab\Save::toForm($resolved, $form);
+    $form = $tf['form'];
+    $extraCats = $tf['extraCats'];
+    $creditList = $tf['credits'] !== [] ? $tf['credits'] : $creditList;
+    $form['author_id'] = $tf['primary'] ?: (int) $form['author_id'];
+    $adsOffVal = $tf['adsOff'];
+    $mineKit = (string) ($rev['data']['kit'] ?? '');
+    if (($resolved['kit'] ?? '') === $mineKit && isset($rev['state']['post_kit'][0], $rev['state']['post_kit'][1])) {
+        [$kitX, $kitCor] = [(array) $rev['state']['post_kit'][0], (array) $rev['state']['post_kit'][1]];
+    } else {
+        [$kitX, $kitCor] = [$tf['kit'], $tf['kitCor']];
+    }
+    $kitCor = array_map(static fn (array $c): array => $c + ['editor_name' => ''], $kitCor);
+    $baseVersion = (int) ($rev['state']['theirs_version'] ?? $baseVersion);
+    $resolvedRev = (int) $rev['id'];
+    $flash = 'Your choices are applied below. Nothing is saved yet: check the story, then Save.';
+} elseif (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     csrf_check();
     // Which button was pressed: "save" keeps the current status; anything else is a workflow action.
     $wfAction = (string) ($_POST['wf_action'] ?? 'save');
@@ -98,7 +150,28 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (!in_array($form['category_id'], $picked, true)) {
         $form['category_id'] = $picked[0] ?? 0;
     }
-    $form['author_id']   = (int) ($_POST['author_id'] ?? 0);
+    // the version this form was opened with; a form from before version tracking (no field) counts as current only
+    // while the story has no history yet, i.e. nobody can have saved it in between
+    $baseVersion = !$editing ? 0 : (isset($_POST['base_version']) ? max(0, (int) $_POST['base_version'])
+        : (App\Collab\Revisions::count($id) === 0 ? (int) ($article['version'] ?? 1) : 0));
+    $resolvedRev = max(0, (int) ($_POST['resolved_rev'] ?? 0));
+    $adsOffVal   = isset($_POST['ads_off']);
+    // Byline: people with the "credits" right choose who is credited, roles, order and the primary author;
+    // everyone else keeps the story's credits as they are (a new story is credited to its writer).
+    if ($canCredit && isset($_POST['authors'])) {
+        [$creditList, $form['author_id'], $creditErr] = App\Collab\Credits::fromPost($_POST, $credits);
+        $errors = array_merge($errors, $creditErr);
+    } elseif ($canCredit && isset($_POST['author_id'])) {
+        // older forms and scripts: one author_id becomes the primary author, other credits stay
+        $form['author_id'] = (int) $_POST['author_id'];
+        $creditList = array_values(array_filter($creditList, static fn (array $c): bool => $c['user_id'] !== (int) $form['author_id'] && $c['user_id'] !== (int) ($article['author_id'] ?? 0)));
+        array_unshift($creditList, ['user_id' => (int) $form['author_id'], 'role' => 'lead']);
+    } else {
+        $form['author_id'] = $editing ? (int) $article['author_id'] : $meId;
+        if (!$editing) {
+            $creditList = [['user_id' => $meId, 'role' => 'lead']];
+        }
+    }
     $form['is_breaking'] = isset($_POST['is_breaking']) ? 1 : 0;
     $form['is_featured'] = isset($_POST['is_featured']) ? 1 : 0;
     $form['is_trending'] = isset($_POST['is_trending']) ? 1 : 0;
@@ -107,10 +180,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         $live = array_merge($live, $_POST['live'], ['team' => implode(',', array_map('intval', (array) ($_POST['live']['team'] ?? [])))]);
     }
 
-    // Reporters/authors cannot post on someone else's behalf; without the "Publish directly" right
-    // (set in Admin → Permissions) nobody can publish, only save a draft or send it for review.
-    if ($isReporter) {
-        $form['author_id'] = (int) (App\Auth::id() ?? 0);
+    // Without the "Publish directly" right (Admin → Permissions) nobody can publish, only save a draft or send it
+    // for review; a live story (published, scheduled, archived) changes only with the publish right.
+    if ($editing && !$canEditStory && $wfAction !== 'preview') {
+        $errors[] = 'This story is ' . strtolower(App\Workflow::STATUSES[$status] ?? $status) . '. Only people with the publish right can change it; leave a comment or a suggested edit instead.';
     }
     $form['status'] = $status;   // status only changes through a workflow action (below)
 
@@ -170,6 +243,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $errors = array_merge($errors, $kitErr);
     $kitX = $kitIn;
     $kitCor = array_map(static fn (array $c): array => $c + ['editor_name' => ''], $kitCorIn);
+    // Assignment (people with the "assign" right): reporter, team, editor, priority, deadline, instructions
+    $assignIn = null;
+    if ($canAssign && is_array($_POST['assign'] ?? null) && !empty($_POST['assign']['on'])) {
+        [$assignIn, $assignErr] = App\Collab\Assignments::fromPost($_POST['assign']);
+        $errors = array_merge($errors, $assignErr);
+        // an untouched, empty assignment box on a story that has no assignment creates nothing
+        if ($assign === null && !$assignIn['reporter_id'] && !$assignIn['editor_id'] && $assignIn['team'] === [] && !$assignIn['deadline'] && $assignIn['instructions'] === '') {
+            $assignIn = null;
+        }
+    }
 
     // Only allow http(s) video URLs — blocks javascript:/data: scheme injection.
     if ($form['video_url'] !== '' && !preg_match('#^https?://#i', (string) $form['video_url'])) {
@@ -183,7 +266,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
     if ($wfAction === 'preview') {
         $tok = bin2hex(random_bytes(12));
-        $_SESSION['_preview'] = array_slice((array) ($_SESSION['_preview'] ?? []), -4, null, true) + [$tok => $form + ['_id' => $editing ? $id : 0, '_kit' => [$kitIn, $kitCor]]];
+        $_SESSION['_preview'] = array_slice((array) ($_SESSION['_preview'] ?? []), -4, null, true) + [$tok => $form + ['_id' => $editing ? $id : 0, '_kit' => [$kitIn, $kitCor], '_credits' => $creditList]];
         redirect(article_url($editing ? (string) $article['slug'] : 'preview') . '?preview=' . $tok);
     }
 
@@ -222,35 +305,127 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         // (headline words became tags, a guessed city or the site name became the "source"), which created
         // thin tag pages such as /tag/as and attributed stories to sources nobody entered.
 
-        if ($editing) {
-            Articles::update($id, $form);
-        } else {
-            $id = Articles::create($form);
-            App\Workflow::log((int) $id, 'create', 'draft', 'draft');
+        /* Versioned write (src/Collab/Save.php): the story row is locked, the version the form was loaded with is
+           compared with the stored one, and a stale save is merged with the newer version or kept as a conflict. */
+        $mine = App\Collab\Revisions::fromForm($form, $extraCats, $creditList, $adsOffVal, $kitIn, $kitCorIn);
+        $kitSave = [$kitIn, $kitCorIn];
+        $saveKind = 'save';
+        $pushPost = [(string) ($_POST['push_option'] ?? 'default'), (string) ($_POST['push_title'] ?? ''), (string) ($_POST['push_body'] ?? '')];
+        $livePost = is_array($_POST['live'] ?? null) ? $_POST['live'] : null;
+        $pdo = App\Database::pdo();
+        $pdo->beginTransaction();
+        try {
+            $before = [];
+            $curVersion = 0;
+            if ($editing) {
+                $curVersion = App\Collab\Revisions::version($id, true);
+                $before = App\Collab\Revisions::snapshot($id);
+                $chk = App\Collab\Save::check($id, $baseVersion, $curVersion, $mine, $before);
+                if ($chk['status'] === 'conflict') {
+                    $pdo->rollBack();
+                    $conflict = ['state' => $chk['state'], 'base' => $baseVersion, 'current' => $curVersion, 'theirs' => App\Collab\Save::lastSaver($id)];
+                } elseif ($chk['status'] === 'merged') {
+                    $saveKind = 'merge';
+                    $tf = App\Collab\Save::toForm($chk['merged'], $form);
+                    $form = $tf['form'];
+                    $form['content'] = App\Html::forStorage((string) $form['content']);
+                    $form['reading_time'] = max(1, (int) ceil(text_word_count((string) $form['content']) / 200));
+                    if ((string) $form['subtitle'] === '') {      // generated again from the merged text, as on any save
+                        $form['subtitle'] = text_trim_words(trim((string) preg_replace('/\s+/', ' ', strip_tags((string) $form['content']))), 200);
+                    }
+                    $extraCats = $tf['extraCats'];
+                    $creditList = $tf['credits'] !== [] ? $tf['credits'] : $creditList;
+                    $form['author_id'] = $tf['primary'] ?: (int) $form['author_id'];
+                    $adsOffVal = $tf['adsOff'];
+                    // untouched by this person: the newer version's value stays (never written back from a stale form)
+                    $kitSave = ($chk['merged']['kit'] ?? '') === ($mine['kit'] ?? '') && ($mine['kit'] ?? '') !== ($before['kit'] ?? '') ? [$kitIn, $kitCorIn] : null;
+                    $theirs = App\Collab\Save::lastSaver($id);
+                    $mergeNote = ' Your changes were combined with version ' . $theirs['version'] . ' saved by ' . $theirs['name'] . ' at ' . date('H:i', (int) strtotime($theirs['at'] ?: 'now')) . '.';
+                }
+            }
+            if ($conflict === null) {
+                if ($editing) {
+                    Articles::update($id, $form);
+                } else {
+                    $id = Articles::create($form);
+                    App\Workflow::log((int) $id, 'create', 'draft', 'draft');
+                }
+                // push choice and live-coverage details are written only when this person changed them (no stale overwrite)
+                $pushFree = !$editing || $pushHash($id) === (string) ($_POST['orig_push'] ?? '');
+                if (App\Auth::can('push') && !$pushFree && $hashOf($pushPost) !== $hashOf(array_values((array) App\Database::selectOne('SELECT push_option, push_title, push_body FROM articles WHERE id = :i', [':i' => $id])))) {
+                    $skipped[] = 'push notification options';
+                }
+                if (App\Auth::can('push') && $pushFree) {
+                    App\Push\Schema::ready();
+                    $po = $pushPost[0];
+                    App\Database::execute('UPDATE articles SET push_option = :o, push_title = :t, push_body = :b WHERE id = :id', [
+                        ':o' => in_array($po, ['default', 'send', 'skip'], true) ? $po : 'default',
+                        ':t' => mb_substr(trim(strip_tags($pushPost[1])), 0, 200) ?: null,
+                        ':b' => mb_substr(trim(strip_tags($pushPost[2])), 0, 500) ?: null,
+                        ':id' => (int) $id,
+                    ]);
+                }
+                Articles::setCategories((int) $id, $extraCats, (int) $form['category_id']);
+                Articles::setSchemaType((int) $id, (string) $form['schema_type']);
+                // no advertisements (also no AdSense Auto ads) on this story
+                App\Database::execute('UPDATE articles SET ads_off = :o WHERE id = :id', [':o' => $adsOffVal ? 1 : 0, ':id' => (int) $id]);
+                if ($kitSave !== null) {
+                    App\ArticleKit\Extras::save((int) $id, $kitSave[0], $kitSave[1], (int) App\Auth::id());   // takeaways, corrections, switches
+                }
+                $liveFree = !$editing || $liveHash($id) === (string) ($_POST['orig_live'] ?? '');
+                if ($form['type'] === 'live_blog' && $livePost !== null && !$liveFree) {
+                    $skipped[] = 'live coverage details';
+                }
+                if ($form['type'] === 'live_blog' && $livePost !== null && $liveFree) {
+                    $liveErrs = App\LiveBlogs::saveMeta((int) $id, $livePost);
+                    if ($liveErrs !== []) {
+                        $_SESSION['_admin_flash_err'] = 'Coverage details not saved: ' . implode(' ', $liveErrs);
+                    }
+                }
+                App\Collab\Credits::save((int) $id, $creditList, (int) $form['author_id'], $meId ?: null);
+                if ($assignIn !== null) {
+                    App\Collab\Assignments::save((int) $id, $assignIn);
+                }
+                $newVersion = $editing ? App\Collab\Revisions::commit($id, $before, $saveKind, $baseVersion) : null;
+                if (!$editing) {
+                    App\Collab\Save::created((int) $id);
+                }
+                $pdo->commit();
+            }
+        } catch (\Throwable $ex) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $ex;
         }
-        if (App\Auth::can('push')) {                      // push notification choice for this story (before publishing)
-            App\Push\Schema::ready();
-            $po = (string) ($_POST['push_option'] ?? 'default');
-            App\Database::execute('UPDATE articles SET push_option = :o, push_title = :t, push_body = :b WHERE id = :id', [
-                ':o' => in_array($po, ['default', 'send', 'skip'], true) ? $po : 'default',
-                ':t' => mb_substr(trim(strip_tags((string) ($_POST['push_title'] ?? ''))), 0, 200) ?: null,
-                ':b' => mb_substr(trim(strip_tags((string) ($_POST['push_body'] ?? ''))), 0, 500) ?: null,
-                ':id' => (int) $id,
-            ]);
-        }
-        Articles::setCategories((int) $id, $extraCats, (int) $form['category_id']);
-        Articles::setSchemaType((int) $id, (string) $form['schema_type']);
-        // no advertisements (also no AdSense Auto ads) on this story
-        App\Database::execute('UPDATE articles SET ads_off = :o WHERE id = :id', [':o' => isset($_POST['ads_off']) ? 1 : 0, ':id' => (int) $id]);
-        App\ArticleKit\Extras::save((int) $id, $kitIn, $kitCorIn, (int) App\Auth::id());   // takeaways, corrections, switches
-        if ($form['type'] === 'live_blog' && is_array($_POST['live'] ?? null)) {
-            $liveErrs = App\LiveBlogs::saveMeta((int) $id, $_POST['live']);
-            if ($liveErrs !== []) {
-                $_SESSION['_admin_flash_err'] = 'Coverage details not saved: ' . implode(' ', $liveErrs);
+    }
+    if ($errors === [] && $conflict !== null) {
+        // nothing was written: keep this person's version as a conflict revision and show both sides
+        $conflict['rev'] = App\Collab\Revisions::conflict($id, $mine, $baseVersion, $conflict['current'], $conflict['state'] + ['post_kit' => [$kitIn, $kitCorIn], 'theirs_info' => $conflict['theirs']]);
+    }
+    if ($errors === [] && $conflict === null) {
+        App\Collab\Drafts::discard($editing ? $id : null, $meId);
+        if ($resolvedRev > 0) {
+            $rr = App\Collab\Revisions::get($resolvedRev);
+            if ($rr !== null && (int) $rr['user_id'] === $meId && (int) $rr['article_id'] === (int) $id) {
+                App\Collab\Revisions::markResolved($resolvedRev);
+                App\Collab\Activity::log((int) $id, 'resolved', 'Conflict #' . $resolvedRev . ' resolved and saved');
             }
         }
+        if ($editing && App\Collab\Access::isMember((int) $id)) {
+            App\Collab\Assignments::onSave((int) $id);
+        }
+        if ($saveKind === 'merge') {
+            App\Collab\Activity::log((int) $id, 'merge', trim($mergeNote));
+        }
+        if (!empty($newVersion)) {
+            App\Collab\Save::announce((int) $id, (string) $form['title'], (int) $newVersion, $saveKind);
+        }
 
-        $msg = $editing ? 'Changes saved.' : 'Draft created.';
+        $msg = ($editing ? 'Changes saved.' : 'Draft created.') . $mergeNote;
+        if ($skipped !== []) {
+            $_SESSION['_admin_flash_err'] = 'Not saved: your ' . implode(' and ', $skipped) . ', because someone changed them after you opened the story. Check them below and change them again if needed.';
+        }
         if ($wfAction !== 'save') {
             try {
                 $to  = App\Workflow::apply((int) $id, $wfAction, ['note' => (string) ($_POST['review_note'] ?? ''), 'published_at' => (string) ($_POST['published_at'] ?? '')]);
@@ -278,6 +453,19 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     }
     $form['content'] = $rawContent;   // validation failed: give the writer back exactly what they typed
 }
+
+// An unresolved conflicting save of mine, reopened from the notice (?conflict=revision id)
+if ($conflict === null && $editing && isset($_GET['conflict'])) {
+    $rv = App\Collab\Revisions::get((int) $_GET['conflict']);
+    if ($rv !== null && (int) $rv['article_id'] === $id && (int) $rv['user_id'] === $meId && $rv['kind'] === 'conflict' && $rv['resolved_at'] === null && is_array($rv['state'])) {
+        $conflict = ['state' => $rv['state'], 'base' => (int) $rv['base_version'], 'current' => (int) ($rv['state']['theirs_version'] ?? 0),
+                     'theirs' => (array) ($rv['state']['theirs_info'] ?? App\Collab\Save::lastSaver($id)), 'rev' => (int) $rv['id']];
+    }
+}
+$openConflicts = $editing ? App\Collab\Revisions::openConflicts($id, $meId) : [];
+$adsOffVal = $adsOffVal ?? !empty($article['ads_off']);
+$staff     = App\Collab\Assignments::staff();
+$staffById = array_column($staff, null, 'id');
 
 $adminTitle  = $form['type'] === 'live_blog' ? ($editing ? 'Edit Live Blog' : 'Create Live Blog') : ($editing ? 'Edit Article' : 'Add New Article');
 $adminActive = $form['type'] === 'live_blog' ? ($editing ? 'live-all' : 'live-new') : ($editing ? 'articles' : 'new');
@@ -316,13 +504,19 @@ $wfBtn    = static function (string $action, string $icon, string $cls = '', str
 $history  = $editing ? App\Workflow::history($id, 6) : [];
 $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
 ?>
+<?php require __DIR__ . '/includes/collab-ui.php'; /* toolbar, conflict panel, recovery notice (newsroom collaboration) */ ?>
 <nav class="ae-jump" aria-label="Editor sections">
   <a href="#sec-basic">Basic info</a><a href="#sec-content">Content</a><a href="#sec-image">Featured image</a><a href="#seoHead">SEO &amp; social</a><a href="#sec-adv">Advanced</a>
-  <a href="#sec-pub">Publication</a><a href="#sec-cat">Category &amp; tags</a><a href="#sec-author">Author</a>
+  <a href="#sec-pub">Publication</a><a href="#sec-cat">Category &amp; tags</a><a href="#sec-author">Byline</a><a href="#sec-assign">Assignment</a>
 </nav>
 
 <form method="post" autocomplete="off" action="article-edit.php<?= $editing ? '?id=' . $id : '' ?>" id="articleForm" novalidate>
   <?= csrf_field() ?>
+  <input type="hidden" name="base_version" value="<?= (int) $baseVersion ?>" id="f-base-version">
+  <input type="hidden" name="resolved_rev" value="<?= (int) $resolvedRev ?>">
+  <?php if ($editing): ?>
+  <input type="hidden" name="orig_push" value="<?= e(is_string($_POST['orig_push'] ?? null) ? $_POST['orig_push'] : $pushHash($id)) ?>"><input type="hidden" name="orig_live" value="<?= e(is_string($_POST['orig_live'] ?? null) ? $_POST['orig_live'] : $liveHash($id)) ?>">
+  <?php endif; ?>
   <div class="ae-grid">
 
     <!-- Main column -->
@@ -584,15 +778,15 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
           <label class="check"><input type="checkbox" name="is_featured" value="1"<?= $form['is_featured'] ? ' checked' : '' ?>> Featured (hero)</label>
           <label class="check"><input type="checkbox" name="is_trending" value="1"<?= $form['is_trending'] ? ' checked' : '' ?>> Trending</label>
           <label class="check"><input type="checkbox" name="is_breaking" value="1"<?= $form['is_breaking'] ? ' checked' : '' ?>> Breaking news</label>
-          <label class="check"><input type="checkbox" name="ads_off" value="1"<?= !empty($_POST) ? (isset($_POST['ads_off']) ? ' checked' : '') : (!empty($article['ads_off']) ? ' checked' : '') ?>> No ads on this story</label>
+          <label class="check"><input type="checkbox" name="ads_off" value="1"<?= $adsOffVal ? ' checked' : '' ?>> No ads on this story</label>
         </fieldset>
         <?php if ($askDuplicate): ?><label class="check" style="color:var(--warning)"><input type="checkbox" name="confirm_duplicate" value="1"> This is a separate story</label><?php endif; ?>
         <?php if (in_array('reject', $wfAllowed, true) && $editing): ?>
-        <div class="field reject-box" id="rejectBox" hidden><label for="f-review-note">Reason for rejecting <span class="req" aria-hidden="true">*</span></label>
+        <div class="field reject-box" id="rejectBox" hidden><label for="f-review-note">What should change? <span class="req" aria-hidden="true">*</span></label>
           <textarea id="f-review-note" name="review_note" rows="3" maxlength="2000" placeholder="What should the writer change?"></textarea></div>
         <?php endif; ?>
         <div class="pub-actions">
-          <?php if ($editing): ?><button class="btn ghost" type="submit" name="wf_action" value="save" data-wf="save"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $status === 'published' ? 'Update' : 'Save' ?></button><?php endif; ?>
+          <?php if ($editing && $canEditStory): ?><button class="btn ghost" type="submit" name="wf_action" value="save" data-wf="save"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $status === 'published' ? 'Update' : 'Save' ?></button><?php endif; ?>
           <?= $status !== 'draft' || !$editing ? $wfBtn('save_draft', 'fa-file-pen', 'ghost', in_array($status, ['published', 'scheduled'], true) ? 'Move this story back to draft? It will be hidden from readers.' : '') : '' ?>
           <button class="btn ghost" type="submit" name="wf_action" value="preview" formtarget="_blank" formnovalidate data-wf="preview"><i class="fa-solid fa-eye" aria-hidden="true"></i>Preview</button>
           <?= $wfBtn('submit', 'fa-paper-plane') ?>
@@ -674,17 +868,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
         </div>
       </section>
 
-      <section class="panel ae-sec" id="sec-author" aria-labelledby="h-author">
-        <h2 class="panel-title side-title" id="h-author">Author</h2>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="f-author-id">Byline <span class="req" aria-hidden="true">*</span></label>
-          <select id="f-author-id" name="author_id" aria-required="true"<?= $isReporter ? ' disabled' : '' ?>>
-            <?php foreach ($authors as $au): ?>
-            <option value="<?= (int) $au['id'] ?>"<?= $form['author_id'] === (int) $au['id'] ? ' selected' : '' ?>><?= e($au['name']) ?> (<?= e($au['role']) ?>)</option>
-            <?php endforeach; ?>
-          </select>
-        </div>
-        <?php if ($isReporter): ?><input type="hidden" name="author_id" value="<?= (int) $form['author_id'] ?>"><p class="hint">Stories you write are credited to you.</p><?php endif; ?>
-      </section>
+      <?php require __DIR__ . '/includes/collab-side.php'; /* byline & credits, assignment, team, contributions */ ?>
     </div>
   </div>
 </form>
@@ -952,4 +1136,22 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
   setTimeout(run, 800);
 })();
 </script>
+<script>
+window.RC = <?= json_encode([
+    'id' => $editing ? (int) $id : 0,
+    'version' => (int) $baseVersion,
+    'status' => $status,
+    'api' => 'collab-api.php',
+    'csrf' => csrf_token(),
+    'me' => ['id' => $meId, 'name' => (string) ($me['name'] ?? '')],
+    'staff' => array_map(static fn (array $u): array => [
+        'id' => $u['id'], 'name' => $u['name'], 'username' => $u['username'], 'role' => $u['role'], 'designation' => $u['designation'],
+        'avatar' => $u['avatar'] !== '' ? base_url(ltrim($u['avatar'], '/')) : '',
+    ], $staff),
+    'roles' => (static function (): array { $o = []; foreach (App\Collab\Config::ROLES as $k => $r) { $o[$k] = [$r[0], App\Collab\Config::isPublicRole($k)]; } return $o; })(),
+    'saved' => $flash !== null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET',
+    'unsaved' => ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST',   // a re-shown form (errors, conflict, resolved choices) is not saved
+], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+</script>
+<script src="collab.js?v=<?= (int) @filemtime(__DIR__ . '/collab.js') ?>" defer></script>
 <?php require __DIR__ . '/includes/foot.php';

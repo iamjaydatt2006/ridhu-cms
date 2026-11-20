@@ -100,7 +100,7 @@ final class Sitemap
                               SELECT 1 FROM articles a WHERE $e AND (a.category_id = c.id OR a.id IN (SELECT article_id FROM article_category WHERE category_id = c.id)))"),
             'tag'      => (int) Database::scalar("SELECT COUNT(*) FROM (SELECT t.id FROM tags t JOIN article_tag x ON x.tag_id = t.id JOIN articles a ON a.id = x.article_id
                               WHERE $e AND t.slug <> '' GROUP BY t.id HAVING COUNT(*) >= " . SeoConfig::tagMin() . ') q'),
-            'author'   => (int) Database::scalar("SELECT COUNT(*) FROM users u WHERE u.status = 'active' AND u.username <> '' AND EXISTS (SELECT 1 FROM articles a WHERE $e AND a.author_id = u.id)"),
+            'author'   => (int) Database::scalar("SELECT COUNT(*) FROM users u WHERE u.status = 'active' AND u.username <> '' AND EXISTS (SELECT 1 FROM articles a WHERE $e AND (a.author_id = u.id OR EXISTS (SELECT 1 FROM article_authors aa WHERE aa.article_id = a.id AND aa.user_id = u.id AND aa.role IN (" . Collab\Credits::rolesIn() . '))))'),
             'story'    => (int) Database::scalar("SELECT COUNT(*) FROM web_stories WHERE status = 'published' AND (published_at IS NULL OR published_at <= NOW()) AND slug <> ''"),
             'image'    => (int) Database::scalar("SELECT COUNT(*) FROM articles a WHERE $e AND ((a.featured_image IS NOT NULL AND a.featured_image <> '') OR a.content LIKE '%<img%')"),
             'video'    => (int) Database::scalar("SELECT COUNT(*) FROM articles a WHERE $e AND a.type = 'video' AND a.video_url REGEXP 'youtu(\\\\.be|be\\\\.com)'"),
@@ -484,7 +484,8 @@ final class Sitemap
 
             case 'author':
                 $e = self::ELIGIBLE;
-                foreach (Database::select("SELECT u.id, u.username, MAX(COALESCE(a.modified_at, a.published_at)) AS lm FROM users u JOIN articles a ON a.author_id = u.id
+                foreach (Database::select("SELECT u.id, u.username, MAX(COALESCE(a.modified_at, a.published_at)) AS lm FROM users u JOIN articles a
+                        ON (a.author_id = u.id OR EXISTS (SELECT 1 FROM article_authors aa WHERE aa.article_id = a.id AND aa.user_id = u.id AND aa.role IN (" . Collab\Credits::rolesIn() . ")))
                         WHERE u.status = 'active' AND u.username <> '' AND $e GROUP BY u.id, u.username ORDER BY u.id ASC LIMIT $per OFFSET $offset") as $r) {
                     if ($url(Seo::canonical(author_url((string) $r['username'])), Seo::iso((string) $r['lm']))) { $w->endElement(); }
                 }

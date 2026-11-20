@@ -48,6 +48,17 @@ $lu = App\LiveBlogs::publishDue();
 $ws = App\WebStories::publishDue();
 $log('live updates published: ' . $lu . ', web stories published: ' . $ws);
 
+// Newsroom: one reminder per assignment whose deadline is near (Admin → Newsroom Collaboration sets how near)
+try {
+    $dl = App\Collab\Assignments::remindDeadlines();
+    App\Collab\Notify::flush();
+    if ($dl > 0) {
+        $log('deadline reminders: ' . $dl);
+    }
+} catch (Throwable $e) {
+    $log('deadline reminders failed: ' . $e->getMessage());
+}
+
 // Push notifications: scheduled ones become due, the queue is sent (rate-limited, retries), old logs pruned daily.
 try {
     App\Settings::set('push_cron_last', date('c'));

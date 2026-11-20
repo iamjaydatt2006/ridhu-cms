@@ -135,7 +135,7 @@ final class ArticleResource extends Resource
 
     public function load(array $ids): array
     {
-        $own = $this->contributor() ? ' AND a.author_id = ' . (int) Auth::id() : '';
+        $own = $this->contributor() ? ' AND ' . \App\Collab\Access::memberSql((int) Auth::id()) : '';
         return self::byId("SELECT a.id, a.title, a.slug, a.status, a.author_id, a.category_id, a.is_featured, a.comments_closed, a.meta_keywords,
                 a.published_at, a.created_at, a.views, a.comment_count, c.name AS category_name, u.name AS author_name
             FROM articles a LEFT JOIN categories c ON c.id = a.category_id LEFT JOIN users u ON u.id = a.author_id
@@ -172,7 +172,7 @@ final class ArticleResource extends Resource
 
     private function owner(array $row): bool
     {
-        return (int) $row['author_id'] === (int) Auth::id();
+        return (int) $row['author_id'] === (int) Auth::id() || \App\Collab\Access::isMember((int) $row['id']);
     }
 
     /** May change the story's fields (not its status): its author or an editor; a live story needs the publish right. */
@@ -186,7 +186,26 @@ final class ArticleResource extends Resource
         }
     }
 
+    /** Actions that change fields tracked in the revision history (they raise the story's version). */
+    private const TRACKED = ['category', 'author', 'tags_add', 'tags_remove', 'feature', 'unfeature'];
+
     public function apply(array $row, string $action, array $params, int $seq): string
+    {
+        if (!in_array($action, self::TRACKED, true)) {
+            return $this->applyInner($row, $action, $params, $seq);
+        }
+        // a bulk edit is a new version like any save, so an editor who has the story open merges with it on save
+        $id = (int) $row['id'];
+        $before = \App\Collab\Revisions::snapshot($id);
+        $msg = $this->applyInner($row, $action, $params, $seq);
+        if ($action === 'author') {
+            \App\Collab\Credits::replacePrimary($id, (int) $row['author_id'], (int) $params['author_id']);
+        }
+        \App\Collab\Revisions::commit($id, $before, 'bulk', null, 'Bulk action: ' . $action . ' (' . $msg . ')');
+        return $msg;
+    }
+
+    private function applyInner(array $row, string $action, array $params, int $seq): string
     {
         $id = (int) $row['id'];
         $wf = static function (string $a, array $ctx = []) use ($id): string {

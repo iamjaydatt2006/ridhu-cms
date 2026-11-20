@@ -488,8 +488,34 @@ final class Seo
             'social_instagram' => $a['author_instagram'] ?? '', 'social_youtube' => $a['author_youtube'] ?? '',
         ];
         $person = self::person($author);
-
         $graph = [$person];
+        $authorRefs = [['@id' => $person['@id']]];
+        $authorNames = [$author['name']];
+        $authorUrls = [$person['url'] ?? ''];
+        // Every publicly credited author is its own Person (App\Collab\Credits::publicFor), in byline order: the same
+        // list the visible byline is drawn from. No credited active author: the publisher is the author.
+        if (isset($a['credits']) && is_array($a['credits'])) {
+            $graph = [];
+            $authorRefs = [];
+            $authorNames = [];
+            $authorUrls = [];
+            foreach ($a['credits'] as $c) {
+                $p = self::person(Collab\Credits::asPerson($c));
+                if (in_array($p['@id'], array_column($graph, '@id'), true)) {
+                    continue;
+                }
+                $graph[] = $p;
+                $authorRefs[] = ['@id' => $p['@id']];
+                $authorNames[] = (string) $c['name'];
+                $authorUrls[] = $p['url'] ?? '';
+            }
+            if ($authorRefs === []) {
+                $authorRefs = [['@id' => self::orgId()]];
+                $authorNames = [site_name()];
+            }
+            $person = $graph[0] ?? ['url' => ''];
+            $author['social_twitter'] = (string) ($a['credits'][0]['social_twitter'] ?? '');
+        }
         $article = [
             '@type'            => isset(Articles::SCHEMA_TYPES[(string) ($a['schema_type'] ?? '')]) ? (string) $a['schema_type'] : 'NewsArticle',
             '@id'              => $own . '#article',
@@ -500,7 +526,7 @@ final class Seo
             'description'      => $desc,
             'datePublished'    => $published,
             'dateModified'     => $modified,
-            'author'           => [['@id' => $person['@id']]],
+            'author'           => $authorRefs,
             'publisher'        => ['@id' => self::orgId()],
             'articleSection'   => count($sections) === 1 ? $sections[0] : array_values($sections),
             'inLanguage'       => self::inLanguage(),
@@ -611,8 +637,8 @@ final class Seo
             'twitter' => ['title' => (string) ($a['twitter_title'] ?? ''), 'description' => (string) ($a['twitter_desc'] ?? ''), 'image' => $twImg,
                           'creator' => $author['social_twitter']],
             'article' => ['published' => $published, 'modified' => $modified, 'section' => (string) $a['category_name'], 'tags' => $tags,
-                          'author' => $person['url'] ?? ''],
-            'author' => $author['name'], 'breadcrumbs' => $crumbs, 'webpage_type' => 'WebPage', 'graph' => $graph,
+                          'author' => array_values(array_filter($authorUrls))],
+            'author' => implode(', ', array_filter($authorNames)), 'breadcrumbs' => $crumbs, 'webpage_type' => 'WebPage', 'graph' => $graph,
             'primary_image' => $lead !== null ? $own . '#primaryimage' : null,
             'webpage_extra' => array_filter(['datePublished' => $published, 'dateModified' => $modified]),
             'active' => (string) $a['category_slug'],
@@ -909,7 +935,9 @@ final class Seo
                 $h[] = '<meta property="article:modified_time" content="' . e($art['modified']) . '">';
                 $h[] = '<meta property="og:updated_time" content="' . e($art['modified']) . '">';
             }
-            if (!empty($art['author']))    { $h[] = '<meta property="article:author" content="' . e($art['author']) . '">'; }
+            foreach ((array) ($art['author'] ?? []) as $au) {      // one per credited author
+                if ($au !== '') { $h[] = '<meta property="article:author" content="' . e((string) $au) . '">'; }
+            }
             if (!empty($art['section']))   { $h[] = '<meta property="article:section" content="' . e($art['section']) . '">'; }
             foreach (array_slice((array) ($art['tags'] ?? []), 0, 10) as $t) {
                 $h[] = '<meta property="article:tag" content="' . e((string) $t) . '">';

@@ -162,13 +162,12 @@ final class Articles
         return [':cid' => $categoryId, ':cidp' => $categoryId, ':cid2' => $categoryId, ':cid2p' => $categoryId];
     }
 
-    /** Published articles by a given author (for the public author profile page). */
+    /** Published articles that publicly credit a given author (primary or co-author; the public author page). */
     public static function byAuthor(int $authorId, int $limit = 12, int $offset = 0): array
     {
         return Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .
-            " AND a.author_id = :aid ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
-            [':aid' => $authorId]
+            " AND " . Collab\Credits::creditsSql($authorId) . " ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset)
         );
     }
 
@@ -176,8 +175,7 @@ final class Articles
     {
         return (int) Database::scalar(
             "SELECT COUNT(*) FROM articles a
-              WHERE a.status = 'published' AND a.published_at <= NOW() AND a.author_id = :aid",
-            [':aid' => $authorId]
+              WHERE a.status = 'published' AND a.published_at <= NOW() AND " . Collab\Credits::creditsSql($authorId)
         );
     }
 
@@ -464,8 +462,8 @@ final class Articles
             $params[':q'] = '%' . addcslashes($q, '%_\\') . '%';
         }
         if ($authorId > 0) {
-            $where .= ' AND a.author_id = :auth';
-            $params[':auth'] = $authorId;
+            // a contributor's list: stories they belong to (primary author, credited, on the team or assigned)
+            $where .= ' AND ' . Collab\Access::memberSql($authorId);
         }
         return [$where, $params];
     }
@@ -594,6 +592,7 @@ final class Articles
         $id = Database::lastInsertId();
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
         Tags::sync($id, (string) ($d['meta_keywords'] ?? ''));
+        Collab\Credits::ensurePrimary($id, (int) $d['author_id']);   // the author is always credited
         return $id;
     }
 
@@ -646,6 +645,7 @@ final class Articles
         }
         Database::execute('DELETE FROM article_redirects WHERE old_slug = :s', [':s' => (string) $d['slug']]);   // never redirect a live URL
         Tags::sync($id, (string) ($d['meta_keywords'] ?? ''));
+        Collab\Credits::ensurePrimary($id, (int) $d['author_id']);
     }
 
     public static function delete(int $id): void

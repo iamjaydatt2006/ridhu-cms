@@ -92,7 +92,7 @@ final class Feed
                 }
                 return ['type' => 'author', 'key' => (string) $u['username'], 'title' => $site . ' — ' . $u['name'],
                     'description' => 'Stories by ' . $u['name'] . ' on ' . $site, 'home' => Seo::canonical(author_url((string) $u['username'])),
-                    'where' => ' AND a.author_id = :uid', 'params' => [':uid' => (int) $u['id']]];
+                    'where' => ' AND ' . Collab\Credits::creditsSql((int) $u['id']), 'params' => []];
             case 'tag':
                 $t = Tags::bySlug(strtolower($key));
                 if ($t === null) {
