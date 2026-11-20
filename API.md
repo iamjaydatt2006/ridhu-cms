@@ -50,8 +50,9 @@ Send JSON (`Content-Type: application/json`) or form fields.
 | `POST /articles/{id}/share` | — | 60 / min |
 | `POST /articles/{id}/comments` | `{name, email, body}` → `status: pending\|approved` | 5 / 10 min |
 | `POST /contact` | `{name, email, subject, body}` | 3 / 10 min |
-| `POST /push/subscribe` | `{endpoint, keys:{p256dh, auth}}` — a browser Push subscription (only real browser push services are accepted) | 20 / 10 min |
-| `POST /push/unsubscribe` | `{endpoint}` | 20 / 10 min |
+| `POST /push/subscribe` | `{endpoint, keys:{p256dh, auth}, expirationTime?, lang?}` — a browser Push subscription (only real browser push services are accepted; 403 when push is switched off) | 20 / 10 min |
+| `POST /push/unsubscribe` | `{endpoint}` — the subscription is kept as *unsubscribed* and never sent to again | 20 / 10 min |
+| `POST /push/event` | `{d, k, type: shown \| click}` — receipt from the service worker; `d` and `k` come from the encrypted message (forged tokens: 422; counted once) | 120 / 10 min |
 
 Too many requests → HTTP `429` with `error.code = "rate_limited"`. Validation errors → `422`.
 

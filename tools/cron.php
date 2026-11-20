@@ -10,6 +10,7 @@ declare(strict_types=1);
  *  2. rebuilds sitemap and feed files whose content changed (or that are older than 6 hours);
  *  3. validates every sitemap and feed once a day (result in Admin → SEO → Validation);
  *  4. runs media library jobs and deletes expired Media Trash items (retention in Media Settings);
+ *     sends queued and due scheduled push notifications (Admin → Push), with retries and log retention;
  *  5. with --check-links[=N], requests N random sitemap URLs on the live site and reports any
  *     that do not answer 200 (default 25).
  * Without cron, page requests still publish due stories and the files rebuild on demand.
@@ -46,6 +47,22 @@ $summary['published'] = count($ids);
 $lu = App\LiveBlogs::publishDue();
 $ws = App\WebStories::publishDue();
 $log('live updates published: ' . $lu . ', web stories published: ' . $ws);
+
+// Push notifications: scheduled ones become due, the queue is sent (rate-limited, retries), old logs pruned daily.
+try {
+    App\Settings::set('push_cron_last', date('c'));
+    $pr = App\Push\Sender::run(40.0);
+    if ($pr['notifications'] > 0) {
+        $log("push: {$pr['notifications']} notification(s), {$pr['sent']} delivered, {$pr['retry']} to retry, {$pr['failed']} failed, {$pr['expired']} expired");
+    }
+    if ((int) (App\Settings::raw('push_cleanup_at') ?? 0) < time() - 86400) {
+        App\Settings::set('push_cleanup_at', (string) time());
+        $pc = App\Push\Notifications::cleanup();
+        $log('push cleanup: ' . json_encode($pc));
+    }
+} catch (Throwable $e) {
+    $log('push FAILED: ' . $e->getMessage());
+}
 
 // Error log retention (Admin → Error Pages → Options), at most once an hour.
 // Backup & Restore: roll back a crashed restore, discard interrupted backups, clean temporary files,

@@ -47,7 +47,7 @@ Ridhu CMS carries no website brand of its own. A fresh install is a neutral, emp
 - Editorial workflow ([docs/EDITORIAL.md](docs/EDITORIAL.md)): draft, pending review, approved, scheduled, published, archived and rejected (with a reason); permission-checked actions, history, unsaved-change preview and scheduled publishing
 - Appearance ([docs/APPEARANCE.md](docs/APPEARANCE.md)): branding, header layout, menus (drop-downs, internal, external and category links), homepage sections (order, visibility, story count, automatic or hand-picked), footer columns and newsletter, typography, layout and theme colours, edited as a draft with a live preview, publish, reset and undo
 - Categories (nested), tags (rename and merge), web story editor, static pages
-- Comments moderation, a contact-message inbox, and push notifications (automatic or manual sending)
+- Comments moderation, a contact-message inbox, and push notifications: composer with previews, templates, scheduling, audience targeting, subscriber management, history and click analytics, automatic article notifications with approval (see [docs/PUSH.md](docs/PUSH.md))
 - Media library with drag-and-drop upload; ad management
 - Users and reporters, plus a per-role permissions matrix (admin, editor, reporter, author)
 - SEO Management: dashboard, sitemap files and regeneration, a robots.txt editor with validation, history and rollback, feed and Google News settings, canonical and indexing checks, validation reports and Search Console guidance
@@ -70,7 +70,7 @@ Ridhu CMS carries no website brand of its own. A fresh install is a neutral, emp
 | Editor | CKEditor 5 (vendored in `assets/vendor/ckeditor5`) |
 | Icons | Font Awesome Free 6.7.2, the one icon set for the whole CMS. Admin: self-hosted webfont in `assets/vendor/fontawesome`. Public site: the same glyphs inlined as SVG by `icon()` in `includes/helpers.php` (no font download) |
 | Fonts | Website: Montserrat (interface) and Faustina (headlines and article text), Google Fonts, configurable in Appearance; admin: Inter. Web stories keep Inter (designed text frames) |
-| PHP extensions | `pdo_mysql`, `mbstring`, `openssl` (web push signing), `dom`/`libxml` (HTML sanitiser) |
+| PHP extensions | `pdo_mysql`, `mbstring`, `openssl` (web push encryption and signing), `curl` (web push delivery), `dom`/`libxml` (HTML sanitiser) |
 
 There is no Composer or npm dependency to install.
 

@@ -279,6 +279,31 @@ final class SiteIcon
 
     // ------------------------------------------------------------------ composing
 
+    /**
+     * One square PNG from any image ImageEngine reads (also used for push notification icons and badges).
+     * $fit contain | cover, $bg '' (transparent) or #rrggbb, $pad percent of the side.
+     */
+    public static function square(string $source, string $out, int $size, string $fit = 'contain', string $bg = '', int $pad = 0): void
+    {
+        $tmp = $out . '.master.png';
+        $dec = ImageEngine::render($source, $tmp, 'png', ['max_width' => 1024], 100);
+        if (!$dec['ok']) {
+            @unlink($tmp);
+            throw new \RuntimeException('The image could not be decoded: ' . $dec['error']);
+        }
+        try {
+            if (extension_loaded('imagick') && in_array('PNG', \Imagick::queryFormats('PNG'), true)) {
+                self::composeImagick($tmp, $out, $size, $fit, $bg, $pad);
+            } elseif (function_exists('imagecreatefrompng')) {
+                self::composeGd($tmp, $out, $size, $fit, $bg, $pad);
+            } else {
+                throw new \RuntimeException('Neither Imagick nor GD is available to resize the image.');
+            }
+        } finally {
+            @unlink($tmp);
+        }
+    }
+
     /** Square size×size: contain (all of the image) or cover (fills, centred crop), padding in % of the side. */
     private static function box(int $w, int $h, int $size, string $fit, int $pad): array
     {

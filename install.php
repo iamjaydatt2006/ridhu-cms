@@ -64,7 +64,7 @@ $action = $method === 'POST' ? (string) ($_POST['action'] ?? '') : '';
 $fieldErr = [];
 $notice = null;               // [type ok|err|warn|info, text]
 
-function go(int $step): never
+function install_go(int $step): never
 {
     header('Location: install.php?step=' . $step, true, 303);
     exit;
@@ -163,14 +163,14 @@ if ($method === 'POST') {
             if (!$S['deleted']) {
                 error_log('[install] install.php could not be deleted');
             }
-            go(7);
+            install_go(7);
         }
     } else {
         switch ($action) {
             case 'requirements':
                 if (Installer::tally($inst->requirements())['fail'] === 0) {
                     $S['reached'] = max(2, (int) $S['reached']);
-                    go(2);
+                    install_go(2);
                 }
                 $notice = ['err', 'Some requirements are not met yet. Fix the items marked Failed, then check again.'];
                 break;
@@ -220,7 +220,7 @@ if ($method === 'POST') {
                     $S['options']['replace_confirmed'] = false;
                 }
                 $S['reached'] = max(3, (int) $S['reached']);
-                go(3);
+                install_go(3);
 
             case 'site_save':
                 [$site, $err] = Installer::validateSite(['name' => $_POST['site_name'] ?? '', 'url' => $_POST['site_url'] ?? '', 'timezone' => $_POST['timezone'] ?? '', 'lang' => $_POST['site_lang'] ?? '']);
@@ -234,7 +234,7 @@ if ($method === 'POST') {
                     break;
                 }
                 $S['reached'] = max(4, (int) $S['reached']);
-                go(4);
+                install_go(4);
 
             case 'admin_save':
                 $pass = (string) ($_POST['admin_pass'] ?? '');
@@ -258,7 +258,7 @@ if ($method === 'POST') {
                     reset_stages($S);
                 }
                 $S['reached'] = max(5, (int) $S['reached']);
-                go(5);
+                install_go(5);
 
             case 'options_save':
                 $demo = !empty($_POST['demo']);
@@ -276,13 +276,13 @@ if ($method === 'POST') {
                     break;
                 }
                 foreach (['db' => 2, 'site' => 3, 'admin' => 4] as $k => $st) {
-                    if (empty($S[$k])) { go($st); }
+                    if (empty($S[$k])) { install_go($st); }
                 }
                 $S['reached'] = max(6, (int) $S['reached']);
-                go(6);
+                install_go(6);
 
             case 'install':                                           // without JavaScript: all stages in this request
-                if ((int) $S['reached'] < 6) { go((int) $S['reached']); }
+                if ((int) $S['reached'] < 6) { install_go((int) $S['reached']); }
                 $h = stage_lock($ROOT);
                 if ($h === null) {
                     $notice = ['err', 'Another installation step is running (perhaps in another tab). Wait a moment, then retry.'];
@@ -296,10 +296,10 @@ if ($method === 'POST') {
                     if ($stage === 'finalize') {
                         complete($S);
                         flock($h, LOCK_UN); fclose($h); @unlink($ROOT . '/config/.install-running');
-                        go(7);
+                        install_go(7);
                     }
                 }
-                go(6);
+                install_go(6);
         }
     }
 }
@@ -318,7 +318,7 @@ if ($completed !== null) {
         $step = min($reached, 6);
     }
     if ($step > $reached) {
-        go($reached);
+        install_go($reached);
     }
 }
 

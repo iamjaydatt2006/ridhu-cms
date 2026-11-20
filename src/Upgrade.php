@@ -130,6 +130,10 @@ final class Upgrade
             if (!is_file(APP_ROOT . '/errors/500.html')) {
                 ErrorPages::writeStatic();   // generated from this site's identity (not shipped in the repository)
             }
+            if (Settings::get(Push\Schema::VERSION) === null) {
+                // Push notifications: subscriptions (classified), groups, templates, notifications and delivery logs
+                Push\Schema::ensure();
+            }
             if (Settings::get('analyzer_v1') === null) {
                 // SEO Analyzer reports: scores and findings only (no copy of the page)
                 Database::execute("CREATE TABLE IF NOT EXISTS seo_reports (

@@ -42,35 +42,24 @@ final class WebPush
         return ($p['scheme'] ?? '') === 'https' && preg_match(self::HOSTS, (string) $p['host']) === 1;
     }
 
-    // ------------------------------------------------------------------ storage
+    // ------------------------------------------------------------------ storage (schema: App\Push\Schema)
 
     public static function ensureTable(): void
     {
-        Database::execute(
-            'CREATE TABLE IF NOT EXISTS push_subscriptions (
-                id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-                endpoint_hash CHAR(64)     NOT NULL UNIQUE,
-                endpoint      TEXT         NOT NULL,
-                p256dh        VARCHAR(200) NOT NULL,
-                auth          VARCHAR(100) NOT NULL,
-                ua            VARCHAR(160) NULL,
-                created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                last_ok       DATETIME     NULL,
-                fails         TINYINT UNSIGNED NOT NULL DEFAULT 0
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
-        );
+        Push\Schema::ready();
     }
 
-    /** articles.push_sent_at remembers that a story has already been pushed (so it is never sent twice). */
+    /** articles.push_sent_at remembers that a story has already been queued (so it is never sent twice). */
     public static function ensureArticleColumn(): void
     {
-        $has = Database::selectOne("SHOW COLUMNS FROM articles LIKE 'push_sent_at'");
-        if ($has === null) {
-            Database::execute('ALTER TABLE articles ADD COLUMN push_sent_at DATETIME NULL DEFAULT NULL');
-        }
+        Push\Schema::ready();
     }
 
-    public static function subscribe(string $endpoint, string $p256dh, string $auth, string $ua = ''): bool
+    /**
+     * Store (or refresh) a browser subscription. The endpoint and keys are only ever read by Push\Sender.
+     * @param array{lang?:string,expires?:int|null,ua?:string} $meta
+     */
+    public static function subscribe(string $endpoint, string $p256dh, string $auth, string $ua = '', array $meta = []): bool
     {
         if (!self::endpointAllowed($endpoint) || strlen($endpoint) > 1000) {
             return false;
@@ -79,25 +68,35 @@ final class WebPush
         if (strlen(self::unb64u($p256dh)) !== 65 || strlen(self::unb64u($auth)) < 8) {
             return false;
         }
-        self::ensureTable();
+        Push\Schema::ready();
+        $c = Push\Subscribers::classify($ua, $endpoint);
+        $lang = preg_match('/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/', (string) ($meta['lang'] ?? '')) ? (string) $meta['lang'] : null;
+        $exp = isset($meta['expires']) && (int) $meta['expires'] > 0 ? date('Y-m-d H:i:s', (int) ((int) $meta['expires'] / 1000)) : null;
         Database::execute(
-            'INSERT INTO push_subscriptions (endpoint_hash, endpoint, p256dh, auth, ua) VALUES (:h, :e, :k, :a, :u)
-             ON DUPLICATE KEY UPDATE endpoint = VALUES(endpoint), p256dh = VALUES(p256dh), auth = VALUES(auth), fails = 0',
-            [':h' => hash('sha256', $endpoint), ':e' => $endpoint, ':k' => $p256dh, ':a' => $auth, ':u' => mb_substr($ua, 0, 160)]
+            "INSERT INTO push_subscriptions (endpoint_hash, endpoint, p256dh, auth, ua, browser, device, os, service, lang, expires_at, status, last_seen, created_at)
+             VALUES (:h, :e, :k, :a, :u, :b, :d, :o, :s, :l, :x, 'active', NOW(), NOW())
+             ON DUPLICATE KEY UPDATE endpoint = VALUES(endpoint), p256dh = VALUES(p256dh), auth = VALUES(auth), ua = VALUES(ua), browser = VALUES(browser),
+                device = VALUES(device), os = VALUES(os), service = VALUES(service), lang = COALESCE(VALUES(lang), lang), expires_at = VALUES(expires_at),
+                status = 'active', unsubscribed_at = NULL, fails = 0, last_seen = NOW()",
+            [':h' => hash('sha256', $endpoint), ':e' => $endpoint, ':k' => $p256dh, ':a' => $auth, ':u' => mb_substr($ua, 0, 160),
+             ':b' => $c['browser'], ':d' => $c['device'], ':o' => $c['os'], ':s' => $c['service'], ':l' => $lang, ':x' => $exp]
         );
         return true;
     }
 
+    /** The reader turned notifications off: kept (for statistics) as unsubscribed, never sent to again. */
     public static function unsubscribe(string $endpoint): void
     {
-        self::ensureTable();
-        Database::execute('DELETE FROM push_subscriptions WHERE endpoint_hash = :h', [':h' => hash('sha256', $endpoint)]);
+        Push\Schema::ready();
+        Database::execute("UPDATE push_subscriptions SET status = 'unsubscribed', unsubscribed_at = NOW() WHERE endpoint_hash = :h AND status <> 'unsubscribed'",
+            [':h' => hash('sha256', $endpoint)]);
     }
 
+    /** Active subscriptions. */
     public static function count(): int
     {
-        self::ensureTable();
-        return (int) (Database::selectOne('SELECT COUNT(*) AS c FROM push_subscriptions')['c'] ?? 0);
+        Push\Schema::ready();
+        return (int) Database::scalar("SELECT COUNT(*) FROM push_subscriptions WHERE status = 'active'");
     }
 
     // ------------------------------------------------------------------ VAPID keys (identify our server to the push service)
@@ -133,6 +132,11 @@ final class WebPush
     /** @return array{pem:string, public:string} the private key (PEM) and the public key (base64url, 65-byte point) */
     public static function keys(): array
     {
+        $cfg = (string) config('push.vapid_private', '');                  // optional: key kept in config/config.php
+        if ($cfg !== '' && @openssl_pkey_get_private($cfg) !== false) {
+            $d = openssl_pkey_get_details(openssl_pkey_get_private($cfg));
+            return ['pem' => $cfg, 'public' => self::b64u("\x04" . str_pad($d['ec']['x'], 32, "\0", STR_PAD_LEFT) . str_pad($d['ec']['y'], 32, "\0", STR_PAD_LEFT)), 'source' => 'config'];
+        }
         $pem = (string) (Settings::raw('vapid_private') ?? '');
         if ($pem === '' || @openssl_pkey_get_private($pem) === false) {
             $k = self::newEcKey();
@@ -142,7 +146,32 @@ final class WebPush
         }
         $d = openssl_pkey_get_details(openssl_pkey_get_private($pem));
         $pub = "\x04" . str_pad($d['ec']['x'], 32, "\0", STR_PAD_LEFT) . str_pad($d['ec']['y'], 32, "\0", STR_PAD_LEFT);
-        return ['pem' => $pem, 'public' => self::b64u($pub)];
+        return ['pem' => $pem, 'public' => self::b64u($pub), 'source' => 'database'];
+    }
+
+    /**
+     * Replace the server key pair. Every existing subscription was made for the old public key and stops working,
+     * so they are marked invalid; readers' browsers subscribe again with the new key on their next visit.
+     */
+    public static function regenerateKeys(): void
+    {
+        $k = self::newEcKey();
+        $exp = isset(self::ecOptions()['config']) ? ['config' => self::ecOptions()['config']] : [];
+        openssl_pkey_export($k, $pem, null, $exp);
+        Settings::set('vapid_private', $pem);
+        Push\Schema::ready();
+        Database::execute("UPDATE push_subscriptions SET status = 'invalid', last_status = 'invalid' WHERE status = 'active'");
+    }
+
+    /** Contact the push services see in the VAPID token (mailto: or https:). */
+    public static function subject(): string
+    {
+        $s = Push\Config::get('push_vapid_subject');
+        if ($s !== '') {
+            return $s;
+        }
+        $u = base_url('/');
+        return str_starts_with($u, 'https://') ? rtrim($u, '/') : 'mailto:' . (string) (setting('contact_email', '') ?: 'admin@' . (parse_url($u, PHP_URL_HOST) ?: 'localhost'));
     }
 
     /** Converts an OpenSSL (ASN.1/DER) ECDSA signature into the raw 64-byte R||S form JWT needs. */
@@ -169,7 +198,7 @@ final class WebPush
         $p = parse_url($endpoint);
         $aud = ($p['scheme'] ?? 'https') . '://' . ($p['host'] ?? '') . (isset($p['port']) ? ':' . $p['port'] : '');
         $head = self::b64u((string) json_encode(['typ' => 'JWT', 'alg' => 'ES256']));
-        $body = self::b64u((string) json_encode(['aud' => $aud, 'exp' => ($now ?? time()) + 12 * 3600, 'sub' => base_url()]));
+        $body = self::b64u((string) json_encode(['aud' => $aud, 'exp' => ($now ?? time()) + 12 * 3600, 'sub' => self::subject()]));
         openssl_sign($head . '.' . $body, $der, $k['pem'], OPENSSL_ALGO_SHA256);
         return 'vapid t=' . $head . '.' . $body . '.' . self::b64u(self::derToRaw($der)) . ', k=' . $k['public'];
     }
@@ -207,143 +236,36 @@ final class WebPush
         return $salt . pack('N', 4096) . chr(65) . $asPub . $cipher . $tag;
     }
 
-    // ------------------------------------------------------------------ sending
+    // ------------------------------------------------------------------ sending (queue: App\Push\Sender)
 
     /**
-     * Sends one message to everybody subscribed. Returns [sent, removed, failed].
+     * Send one message to every active subscriber now (kept for older callers). Creates a notification record and
+     * runs the queue for it in this request. Returns [sent, removed, failed].
      *
      * @param array{title:string, body?:string, url?:string, icon?:string, tag?:string} $msg
      * @return array{sent:int, removed:int, failed:int}
      */
     public static function broadcast(array $msg): array
     {
-        self::ensureTable();
-        @set_time_limit(120);
-        $payload = (string) json_encode($msg, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $rows = Database::select('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE fails < 5 ORDER BY id');
-        $out = ['sent' => 0, 'removed' => 0, 'failed' => 0];
-        $codes = [];
-        $sample = '';
-        foreach (array_chunk($rows, 20) as $batch) {
-            $mh = curl_multi_init();
-            $handles = [];
-            foreach ($batch as $r) {
-                try {
-                    $body = self::encrypt($payload, self::unb64u((string) $r['p256dh']), self::unb64u((string) $r['auth']));
-                } catch (\Throwable $e) {
-                    $out['failed']++;
-                    continue;
-                }
-                $ch = curl_init((string) $r['endpoint']);
-                curl_setopt_array($ch, [
-                    CURLOPT_POST           => true,
-                    CURLOPT_POSTFIELDS     => $body,
-                    CURLOPT_RETURNTRANSFER => true,
-                    CURLOPT_TIMEOUT        => 15,
-                    CURLOPT_CONNECTTIMEOUT => 6,
-                    CURLOPT_HTTPHEADER     => [
-                        'Authorization: ' . self::vapidHeader((string) $r['endpoint']),
-                        'Content-Encoding: aes128gcm',
-                        'Content-Type: application/octet-stream',
-                        'TTL: 86400',
-                        'Urgency: high',
-                    ],
-                ]);
-                curl_multi_add_handle($mh, $ch);
-                $handles[(int) $r['id']] = $ch;
-            }
-            do {
-                $status = curl_multi_exec($mh, $active);
-                if ($active) {
-                    curl_multi_select($mh, 1.0);
-                }
-            } while ($active && $status === CURLM_OK);
-            foreach ($handles as $id => $ch) {
-                $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                $codes[$code] = ($codes[$code] ?? 0) + 1;
-                if (($code < 200 || $code >= 300) && $sample === '') {
-                    $sample = mb_substr((string) curl_multi_getcontent($ch), 0, 200) ?: curl_error($ch);
-                }
-                if ($code >= 200 && $code < 300) {
-                    $out['sent']++;
-                    Database::execute('UPDATE push_subscriptions SET last_ok = NOW(), fails = 0 WHERE id = :i', [':i' => $id]);
-                } elseif ($code === 404 || $code === 410) {          // the reader removed us / unsubscribed
-                    $out['removed']++;
-                    Database::execute('DELETE FROM push_subscriptions WHERE id = :i', [':i' => $id]);
-                } else {
-                    $out['failed']++;
-                    Database::execute('UPDATE push_subscriptions SET fails = LEAST(fails + 1, 250) WHERE id = :i', [':i' => $id]);
-                }
-                curl_multi_remove_handle($mh, $ch);
-                curl_close($ch);
-            }
-            curl_multi_close($mh);
-        }
-        try {   // keep a short log so the admin can see why a send did not reach anyone
-            Settings::set('push_last', (string) json_encode(['at' => date('Y-m-d H:i:s'), 'title' => (string) ($msg['title'] ?? ''), 'subs' => count($rows)] + $out + ['codes' => $codes, 'err' => $sample], JSON_UNESCAPED_UNICODE));
-        } catch (\Throwable $e) {
-        }
-        return $out;
+        [$spec] = Push\Payload::clean(['title' => $msg['title'] ?? '', 'body' => $msg['body'] ?? '', 'url' => $msg['url'] ?? '', 'icon' => $msg['icon'] ?? '', 'options' => ['tag' => $msg['tag'] ?? '']]);
+        $id = Push\Notifications::create($spec, Push\Notifications::audience([]), 'now');
+        $r = Push\Sender::run(60.0, $id);
+        return ['sent' => $r['sent'], 'removed' => $r['expired'], 'failed' => $r['failed']];
     }
 
-    // ------------------------------------------------------------------ stories
-
-    public static function messageForArticle(array $a): array
-    {
-        $img = trim((string) ($a['featured_image'] ?? ''));
-        return [
-            'title' => ((int) ($a['is_breaking'] ?? 0) === 1 ? 'BREAKING • ' : '') . (string) ($a['category_name'] ?? site_name()),
-            'body'  => mb_substr((string) $a['title'], 0, 180),
-            'url'   => article_url((string) $a['slug']),
-            'icon'  => $img !== '' ? (preg_match('#^https?://#i', $img) ? $img : base_url(ltrim($img, '/'))) : base_url('assets/img/favicon-192.png'),
-            'tag'   => 'story-' . (int) $a['id'],
-        ];
-    }
-
-    /** 'all' (every newly published story), 'breaking' (only stories marked Breaking) or 'off'. Default: all. */
-    public static function mode(): string
-    {
-        $m = (string) setting('push_mode', '');
-        if (in_array($m, ['all', 'breaking', 'off'], true)) {
-            return $m;
-        }
-        return (string) setting('push_auto', '1') === '0' ? 'off' : 'all';
-    }
-
-    /**
-     * Called after a story is saved/approved: if it is published and marked Breaking and was not pushed yet
-     * (and automatic push is on), notify the readers. Never throws — saving a story must not depend on this.
-     */
-    public static function maybeNotifyArticle(int $id): ?array
+    /** Called when a story becomes published: the automatic notification (see Push\Notifications::forArticle). Never throws. */
+    public static function maybeNotifyArticle(int $id, string $trigger = 'publish'): ?int
     {
         try {
-            $mode = self::mode();
-            if ($mode === 'off') {
-                return null;
-            }
-            self::ensureArticleColumn();
-            $a = Database::selectOne(
-                "SELECT a.id, a.slug, a.title, a.featured_image, a.is_breaking, a.status, a.published_at, a.push_sent_at, c.name AS category_name
-                   FROM articles a LEFT JOIN categories c ON c.id = a.category_id WHERE a.id = :i",
-                [':i' => $id]
-            );
-            if ($a === null || $a['status'] !== 'published' || $a['push_sent_at'] !== null || ($mode === 'breaking' && (int) $a['is_breaking'] !== 1)) {
-                return null;
-            }
-            if (strtotime((string) $a['published_at']) > time() + 60) {      // scheduled for later
-                return null;
-            }
-            if ((int) $a['is_breaking'] !== 1 && strtotime((string) $a['published_at']) < time() - 6 * 3600) {   // editing an old story must not re-announce it
-                return null;
-            }
-            // claim it first so two requests can never both send
-            if (Database::execute('UPDATE articles SET push_sent_at = NOW() WHERE id = :i AND push_sent_at IS NULL', [':i' => $id]) !== 1) {
-                return null;
-            }
-            return self::broadcast(self::messageForArticle($a));
+            return Push\Notifications::forArticle($id, $trigger);
         } catch (\Throwable $e) {
             error_log('[push] ' . $e->getMessage());
             return null;
         }
+    }
+
+    public static function mode(): string
+    {
+        return Push\Config::mode();
     }
 }

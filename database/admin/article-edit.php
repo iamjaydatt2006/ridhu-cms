@@ -220,6 +220,16 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $id = Articles::create($form);
             App\Workflow::log((int) $id, 'create', 'draft', 'draft');
         }
+        if (App\Auth::can('push')) {                      // push notification choice for this story (before publishing)
+            App\Push\Schema::ready();
+            $po = (string) ($_POST['push_option'] ?? 'default');
+            App\Database::execute('UPDATE articles SET push_option = :o, push_title = :t, push_body = :b WHERE id = :id', [
+                ':o' => in_array($po, ['default', 'send', 'skip'], true) ? $po : 'default',
+                ':t' => mb_substr(trim(strip_tags((string) ($_POST['push_title'] ?? ''))), 0, 200) ?: null,
+                ':b' => mb_substr(trim(strip_tags((string) ($_POST['push_body'] ?? ''))), 0, 500) ?: null,
+                ':id' => (int) $id,
+            ]);
+        }
         Articles::setCategories((int) $id, $extraCats, (int) $form['category_id']);
         Articles::setSchemaType((int) $id, (string) $form['schema_type']);
         if ($form['type'] === 'live_blog' && is_array($_POST['live'] ?? null)) {
@@ -513,6 +523,37 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
         </details>
         <?php endif; ?>
       </section>
+
+      <?php if (App\Auth::can('push')):
+          App\Push\Schema::ready();
+          $pushRow = $editing ? App\Database::selectOne('SELECT push_option, push_title, push_body, push_sent_at FROM articles WHERE id = :i', [':i' => $id]) : null;
+          $pushOpt = (string) ($_POST['push_option'] ?? ($pushRow['push_option'] ?? 'default'));
+          $pushN = $editing ? App\Push\Notifications::ofArticle((int) $id) : null;
+          $pushMode = App\Push\Config::mode();
+          $pushDefault = !App\Push\Config::enabled() ? 'push notifications are off' : ['all' => 'sent for every new story', 'breaking' => 'sent only when marked Breaking', 'off' => 'not sent automatically'][$pushMode]; ?>
+      <section class="panel ae-sec" id="sec-push" aria-labelledby="h-push">
+        <h2 class="panel-title side-title" id="h-push"><i class="fa-solid fa-bell" aria-hidden="true"></i>Push notification</h2>
+        <?php if ($pushN !== null): ?>
+        <p class="hint"><?= App\Push\Notifications::STATUSES[$pushN['status']] ?? e($pushN['status']) ?> · <a href="push-history.php?id=<?= $pushN['id'] ?>">#<?= $pushN['id'] ?></a><?= $pushN['total'] ? ' · ' . number_format($pushN['delivered']) . ' of ' . number_format($pushN['total']) . ' accepted' : '' ?>. A story is announced once.</p>
+        <?php elseif (!empty($pushRow['push_sent_at'])): ?>
+        <p class="hint">Already announced <?= e(date('M j, H:i', strtotime((string) $pushRow['push_sent_at']))) ?>.</p>
+        <?php else: ?>
+        <p class="hint"><?= $status === 'published' ? 'Not announced. It was published without a notification; use “Compose for this story” to send one.' : ($status === 'scheduled' ? 'Not sent yet. It is sent when the story goes live on schedule.' : 'Not sent yet. Sent when the story is published; drafts are never sent.') ?><?= App\Push\Config::bool('push_require_approval') ? ' Needs approval in Push → History.' : '' ?></p>
+        <?php endif; ?>
+        <div class="field"><label for="f-push-opt">When this story is published</label>
+          <select id="f-push-opt" name="push_option">
+            <option value="default"<?= $pushOpt === 'default' ? ' selected' : '' ?>>Site setting (<?= e($pushDefault) ?>)</option>
+            <option value="send"<?= $pushOpt === 'send' ? ' selected' : '' ?>>Send a notification</option>
+            <option value="skip"<?= $pushOpt === 'skip' ? ' selected' : '' ?>>Do not send</option>
+          </select></div>
+        <details class="push-custom"<?= !empty($pushRow['push_title']) || !empty($pushRow['push_body']) ? ' open' : '' ?>><summary>Custom notification text</summary>
+          <div class="field"><label for="f-push-title">Title</label><input id="f-push-title" name="push_title" maxlength="200" value="<?= e((string) ($_POST['push_title'] ?? ($pushRow['push_title'] ?? ''))) ?>" placeholder="From the template (category name)"></div>
+          <div class="field"><label for="f-push-body">Message</label><textarea id="f-push-body" name="push_body" rows="2" maxlength="500" placeholder="From the template (headline)"><?= e((string) ($_POST['push_body'] ?? ($pushRow['push_body'] ?? ''))) ?></textarea></div>
+          <p class="hint">Placeholders such as {article_title} work here. Empty: the template's text.</p>
+        </details>
+        <?php if ($editing && $status === 'published'): ?><a class="btn sm ghost" href="push-compose.php?article=<?= (int) $id ?>"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i>Compose for this story</a><?php endif; ?>
+      </section>
+      <?php endif; ?>
 
       <section class="panel ae-sec an-side" id="sec-analyzer" aria-labelledby="h-an">
         <h2 class="panel-title side-title" id="h-an"><i class="fa-solid fa-magnifying-glass-chart" aria-hidden="true"></i>SEO analysis</h2>

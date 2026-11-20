@@ -204,7 +204,7 @@ final class Workflow
                 SitemapStore::dirtyArticle($id);
                 self::log($id, 'auto_publish', 'scheduled', 'published', 'Published on schedule');
                 IndexNow::notifyArticle($id);
-                WebPush::maybeNotifyArticle($id);
+                WebPush::maybeNotifyArticle($id, 'schedule');
             }
         }
         if ($done !== []) {
@@ -229,6 +229,15 @@ final class Workflow
             WebStories::publishDue();
             // without cron, page requests keep the media queue and the Trash retention moving: a small batch
             // after the response has been sent (PHP-FPM), so readers never wait for image processing
+            // push notifications without cron: send what is due after the response (cron normally does it)
+            if (PHP_SAPI !== 'cli' && strtotime((string) (Settings::raw('push_cron_last') ?? '')) < time() - 180) {
+                try {
+                    if (Push\Sender::due()) {
+                        Push\Sender::kick(8.0);
+                    }
+                } catch (\Throwable) {
+                }
+            }
             if (PHP_SAPI !== 'cli' && (MediaTrash::due() || (int) Database::scalar("SELECT COUNT(*) FROM media_jobs WHERE status = 'pending' AND available_at <= NOW()") > 0)) {
                 register_shutdown_function(static function (): void {
                     try {

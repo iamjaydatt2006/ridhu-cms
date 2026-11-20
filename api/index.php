@@ -91,6 +91,7 @@ function api_dispatch(string $method, array $p): void
             $r0 === 'contact'                        => api_contact(),
             $r0 === 'push' && $r1 === 'subscribe'    => api_push_subscribe(),
             $r0 === 'push' && $r1 === 'unsubscribe'  => api_push_unsubscribe(),
+            $r0 === 'push' && $r1 === 'event'        => api_push_event(),
             default                                  => api_error(404, 'not_found', 'Unknown endpoint.'),
         };
         return;
@@ -559,11 +560,15 @@ function api_push_subscribe(): never
     $in  = api_input();
     $sub = is_array($in['subscription'] ?? null) ? $in['subscription'] : $in;
     $keys = is_array($sub['keys'] ?? null) ? $sub['keys'] : [];
+    if (!App\Push\Config::enabled()) {
+        api_error(403, 'disabled', 'Notifications are switched off on this site.');
+    }
     $ok = App\WebPush::subscribe(
         trim((string) ($sub['endpoint'] ?? '')),
         trim((string) ($keys['p256dh'] ?? '')),
         trim((string) ($keys['auth'] ?? '')),
-        (string) ($_SERVER['HTTP_USER_AGENT'] ?? '')
+        (string) ($_SERVER['HTTP_USER_AGENT'] ?? ''),
+        ['lang' => (string) ($sub['lang'] ?? ''), 'expires' => is_numeric($sub['expirationTime'] ?? null) ? (int) $sub['expirationTime'] : null]
     );
     if (!$ok) {
         api_error(422, 'invalid', 'This browser subscription is not valid.');
@@ -579,6 +584,29 @@ function api_push_unsubscribe(): never
         App\WebPush::unsubscribe($endpoint);
     }
     api_send(['subscribed' => false]);
+}
+
+/**
+ * Receipt from the service worker: a notification was shown or clicked. Identified by the delivery id and its HMAC
+ * token from the encrypted message, so nobody can count clicks for deliveries they did not receive. Counted once.
+ */
+function api_push_event(): never
+{
+    api_rate_limit('push_event', 120, 600);
+    $in = api_input();
+    $d = (int) ($in['d'] ?? 0);
+    $type = (string) ($in['type'] ?? '');
+    if (!in_array($type, ['shown', 'click'], true) || !App\Push\Payload::checkToken($d, (string) ($in['k'] ?? ''))) {
+        api_error(422, 'invalid', 'Unknown notification.');
+    }
+    $col = $type === 'click' ? 'clicked_at' : 'shown_at';
+    $n = App\Database::execute("UPDATE push_deliveries SET $col = NOW()" . ($type === 'click' ? ', shown_at = COALESCE(shown_at, NOW())' : '') . " WHERE id = :d AND $col IS NULL", [':d' => $d]);
+    if ($n === 1) {
+        $nid = (int) App\Database::scalar('SELECT notification_id FROM push_deliveries WHERE id = :d', [':d' => $d]);
+        App\Database::execute('UPDATE push_notifications SET shown = (SELECT COUNT(*) FROM push_deliveries WHERE notification_id = :n AND shown_at IS NOT NULL),
+            clicks = (SELECT COUNT(*) FROM push_deliveries WHERE notification_id = :n2 AND clicked_at IS NOT NULL) WHERE id = :n3', [':n' => $nid, ':n2' => $nid, ':n3' => $nid]);
+    }
+    api_send(['recorded' => $n === 1]);
 }
 
 function api_contact(): never

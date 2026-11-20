@@ -4,6 +4,34 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (push notifications)
+
+- Push Notifications rebuilt as a complete system (Admin → Push Notifications, see `docs/PUSH.md`): overview,
+  composer with template and story placeholders, every notification option (icon, image, badge, two buttons, click
+  behaviour, priority, TTL, language, direction, tag, stay on screen, silent, metadata), audience by device, browser,
+  group or test devices, send now / schedule / draft / test, live previews for Chrome, Edge, Firefox, Android and
+  Safari, and a summary before sending.
+- Delivery queue (`App\Push\Sender`): cron-driven, rate-limited, parallel, one sender at a time, never twice
+  (unique delivery rows), retries with back-off for 429 / 5xx, expired (404 / 410) and invalid (400 / 403) handling.
+- History with recipients, accepted, failed, expired, shown and click receipts (HMAC-signed, counted once), filters,
+  date range, live progress, approve, cancel, retry, duplicate.
+- Subscribers: statistics, browsers, devices, growth, search, filters, CSV export without endpoints or keys, groups
+  (topic-ready), test devices.
+- Templates (six types, one default each), Icons & branding (generated icon, badge mask and image), Settings
+  (prompt position / delay / page views / re-ask, footer on / off button, defaults, approval, rate, retention, VAPID
+  subject, key replacement, test send).
+- Automatic article notifications per story (site setting / send / do not send, custom text), Breaking and Scheduled
+  templates, manual approval.
+- Website: configurable invitation, reader's on / off button in the footer, permission states respected; service
+  worker shows images, badges and buttons, follows the click behaviour and reports shown / clicked.
+- `tools/push-test.php` (62 checks, fake push service, decryption and VAPID verification, optional `http_ece`
+  cross-check); CI runs it.
+
+### Fixed
+
+- `install.php` no longer declares a global `go()` function, which clashed with the Swoole extension's `go()` on hosts
+  that load it.
+
 ### Changed (sign-in and installer)
 
 - Sign-in page redesigned with the website's design system (site.css tokens and components, Branding colours,

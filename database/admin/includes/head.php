@@ -49,7 +49,7 @@ $nav = [
     'engagement' => ['Engagement', [
         ['comments.php',     'comments',    'Comments',           'fa-comments', $can('comments'), $can('comments') ? (int) App\Database::scalar("SELECT COUNT(*) FROM comments WHERE status = 'pending'") : 0],
         ['messages.php',     'messages',    'Messages',           'fa-envelope', $can('messages'), $unreadMsgN],
-        ['push.php',         'push',        'Push Notifications', 'fa-bell',     $can('push'), 0],
+        ['push.php',         'push',        'Push Notifications', 'fa-bell',     $can('push'), $can('push') ? (static function (): int { try { return (int) App\Database::scalar("SELECT COUNT(*) FROM push_notifications WHERE status = 'pending_approval'"); } catch (Throwable) { return 0; } })() : 0],
     ]],
     'assets' => ['Assets', [
         ['media.php',           'media',           'Media Library',  'fa-images',       $can('media'), 0],

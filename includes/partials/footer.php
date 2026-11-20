@@ -128,7 +128,8 @@ $ftCols    = App\Appearance::on('ap_ft_show');
     <div class="wrap ft-bottom-in">
       <p class="ft-copy"><?= e($ftCopy) ?></p>
       <nav class="ft-legal" aria-label="Legal">
-        <ul><?php foreach ($ftLegal !== [] ? $ftLegal : $ftDefault('legal') as $l): ?><li><?= $ftLink($l) ?></li><?php endforeach; ?></ul>
+        <ul><?php foreach ($ftLegal !== [] ? $ftLegal : $ftDefault('legal') as $l): ?><li><?= $ftLink($l) ?></li><?php endforeach; ?>
+          <?php $pushCfg = App\Push\Config::publicPrompt(); if ($pushCfg['toggle']): /* reader's own on / off switch (assets/js/push.js) */ ?><li class="ft-push" hidden><button type="button" class="ft-push-btn" data-push-toggle aria-pressed="false"><?= icon('bell') ?><span data-push-label><?= e($pushCfg['text']['toggle_on']) ?></span></button></li><?php endif; ?></ul>
       </nav>
       <?php if (App\Appearance::on('ap_ft_credit')): ?><p class="ft-credit">Developed by <a href="https://jaydatt.pages.dev/" target="_blank" rel="noopener author">Jaydatt Khodave<span class="sr-only"> (opens in a new tab)</span></a></p><?php endif; ?>
     </div>
@@ -173,6 +174,9 @@ $ftCols    = App\Appearance::on('ap_ft_show');
 <button type="button" class="to-top" id="toTop" aria-label="Back to top" title="Back to top"><?= icon('arrow-up') ?></button>
 
 <script src="<?= asset('js/main.js') ?>?v=<?= $ver ?>" defer></script>
+<?php if (App\Push\Config::enabled()): ?>
+<script type="application/json" id="push-config"><?= json_encode($pushCfg ?? App\Push\Config::publicPrompt(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="<?= asset('js/push.js') ?>?v=<?= $ver ?>" defer></script>
+<?php endif; ?>
 </body>
 </html>

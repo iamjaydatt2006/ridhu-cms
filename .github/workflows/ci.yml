@@ -218,6 +218,8 @@ jobs:
           php /tmp/ci-admin.php
       - name: Bulk actions end to end (every action, permissions per record, failures and retry, concurrency, 3,000-record selection, HTTP security)
         run: php tools/bulk-test.php --yes --any-db --base=http://127.0.0.1:8099 --user=ci-backup --pass='CI-Backup-1!'
+      - name: Push notifications end to end (fake push service - delivery, encryption, VAPID, retries, expiry, scheduling, article automation, receipts)
+        run: php tools/push-test.php --yes --base=http://127.0.0.1:8099
       - name: Backup & Restore end to end (backup, restore, rollback at every stage, interrupted jobs, malicious archives, access control)
         run: |
           php tools/backup-test.php --yes --any-db --large --base=http://127.0.0.1:8099 --user=ci-backup --pass='CI-Backup-1!'
