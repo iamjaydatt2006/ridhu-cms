@@ -59,6 +59,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed (story page layout)
 
+- The story column fills its grid track (layout width minus the sidebar and gap): the separate 760px limit on the
+  story and the 720px limit on the text, source line, takeaways, corrections, channel box, contents and video embeds
+  are gone, so everything lines up with the headline and the hero image. From 1200px: 836px story, 32px gap, 300px
+  sidebar (was 760px + 108px of empty space); static pages keep their 720px reading measure.
 - Story and section pages show the sidebar beside the content from 900px (was 769px); 900–1199px uses a 260px
   sidebar. Below 900px the story uses the full width and the sidebar widgets follow it in two columns on tablets,
   one on phones, with no empty space under short widgets. The sidebar is sticky only from 900px.
