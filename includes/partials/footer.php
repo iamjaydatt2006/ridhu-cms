@@ -15,6 +15,7 @@ $ver = (string) (@max(
 $ftSite = site_name();
 ?>
 </main>
+<?php if ($adFoot = ad_slot('footer')): /* every page (Integrations & Monetization → Advertising) */ ?><aside class="wrap tp-ad" aria-label="Advertisement above the footer"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adFoot ?></aside><?php endif; ?>
 
 <!-- ====================  FOOTER  ==================== -->
 <?php
@@ -129,6 +130,7 @@ $ftCols    = App\Appearance::on('ap_ft_show');
       <p class="ft-copy"><?= e($ftCopy) ?></p>
       <nav class="ft-legal" aria-label="Legal">
         <ul><?php foreach ($ftLegal !== [] ? $ftLegal : $ftDefault('legal') as $l): ?><li><?= $ftLink($l) ?></li><?php endforeach; ?>
+          <?php if (App\Integrations\Config::consentOn() && App\Integrations\Render::enabled()): /* reopen the cookie banner (assets/js/integrations.js) */ ?><li><button type="button" class="ft-push-btn" data-rtc-open>Cookie preferences</button></li><?php endif; ?>
           <?php $pushCfg = App\Push\Config::publicPrompt(); if ($pushCfg['toggle']): /* reader's own on / off switch (assets/js/push.js) */ ?><li class="ft-push" hidden><button type="button" class="ft-push-btn" data-push-toggle aria-pressed="false"><?= icon('bell') ?><span data-push-label><?= e($pushCfg['text']['toggle_on']) ?></span></button></li><?php endif; ?></ul>
       </nav>
       <?php if (App\Appearance::on('ap_ft_credit')): ?><p class="ft-credit">Developed by <a href="https://jaydatt.pages.dev/" target="_blank" rel="noopener author">Jaydatt Khodave<span class="sr-only"> (opens in a new tab)</span></a></p><?php endif; ?>
@@ -178,5 +180,6 @@ $ftCols    = App\Appearance::on('ap_ft_show');
 <script type="application/json" id="push-config"><?= json_encode($pushCfg ?? App\Push\Config::publicPrompt(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="<?= asset('js/push.js') ?>?v=<?= $ver ?>" defer></script>
 <?php endif; ?>
+<?= App\Integrations\Render::bodyClose() /* cookie banner, "before </body>" code, AdSense loader when only units need it */ ?>
 </body>
 </html>

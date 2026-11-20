@@ -220,6 +220,8 @@ jobs:
         run: php tools/bulk-test.php --yes --any-db --base=http://127.0.0.1:8099 --user=ci-backup --pass='CI-Backup-1!'
       - name: Push notifications end to end (fake push service - delivery, encryption, VAPID, retries, expiry, scheduling, article automation, receipts)
         run: php tools/push-test.php --yes --base=http://127.0.0.1:8099
+      - name: Integrations and monetization end to end (AdSense, ads.txt, GA4, Tag Manager, consent, custom code targeting, CSP, log and restore, access control)
+        run: php tools/integrations-test.php --yes --base=http://127.0.0.1:8099
       - name: Live blogs end to end (coverage, quick-update tokens, order, states, JSON-LD, push, filters, bulk, feed and API)
         run: php tools/live-test.php --yes --base=http://127.0.0.1:8099 --user=ci-backup
       - name: Backup & Restore end to end (backup, restore, rollback at every stage, interrupted jobs, malicious archives, access control)

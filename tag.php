@@ -50,6 +50,7 @@ require __DIR__ . '/includes/partials/header.php';
   </nav>
   <?php endif; ?>
 
+  <?= ad_block('category_top', 'Advertisement above the stories') ?>
   <?php if ($results === []): ?>
     <div class="dyn-empty"><h2>No articles in this tag yet</h2><p>Articles will appear here soon.</p></div>
   <?php else: ?>

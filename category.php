@@ -68,6 +68,7 @@ require __DIR__ . '/includes/partials/header.php';
   <div class="dyn-layout">
     <!-- Main column -->
     <div class="dyn-main">
+      <?= ad_block('category_top', 'Advertisement above the stories') ?>
       <?php if ($items === []): ?>
       <div class="dyn-empty"><h2>No articles yet</h2><p>Check back soon for the latest <?= e($category['name']) ?> news, or <a href="<?= e(articles_archive_url()) ?>">browse all articles</a>.</p></div>
       <?php else: ?>
@@ -82,6 +83,7 @@ require __DIR__ . '/includes/partials/header.php';
 
     <!-- Sidebar -->
     <aside class="dyn-side-col">
+      <?= ad_block('sidebar_top', 'Advertisement at the top of the sidebar', 'dyn-widget ad-slot') ?>
       <?php if ($mostRead !== []): ?>
       <div class="dyn-widget">
         <h2 class="widget-title">Most Read</h2>
@@ -138,6 +140,7 @@ require __DIR__ . '/includes/partials/header.php';
         </ol>
       </div>
       <?php endif; ?>
+      <?= ad_block('sidebar_bottom', 'Advertisement at the bottom of the sidebar', 'dyn-widget ad-slot') ?>
     </aside>
   </div>
 </div>

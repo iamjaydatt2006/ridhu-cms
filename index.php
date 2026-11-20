@@ -117,5 +117,4 @@ require __DIR__ . '/includes/partials/header.php';
   <?php home_part('visual_stories', ['items' => array_slice($latestAll, 0, 10)]); ?>
 </div>
 <?php endif; ?>
-<?php if ($a = ad_slot('footer')): ?><aside class="wrap tp-ad" aria-label="Advertisement above the footer"><div class="lbl" aria-hidden="true">Advertisement</div><?= $a ?></aside><?php endif; ?>
 <?php require __DIR__ . '/includes/partials/footer.php';

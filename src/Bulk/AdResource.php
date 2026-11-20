@@ -57,10 +57,13 @@ final class AdResource extends Resource
         switch ($action) {
             case 'activate':
             case 'deactivate':
-                Database::execute('UPDATE advertisements SET is_active = :a WHERE id = :id', [':a' => $action === 'activate' ? 1 : 0, ':id' => $id]);
+                $ad = Ads::find($id);
+                if ($ad === null) { throw new \RuntimeException('the ad no longer exists.'); }
+                $ad['is_active'] = $action === 'activate' ? 1 : 0;
+                Ads::update($id, $ad, \App\Auth::id());       // logged in Integrations → Activity logs
                 return '';
             case 'delete':
-                Ads::delete($id);
+                Ads::delete($id, \App\Auth::id());
                 return 'deleted';
         }
         throw new \RuntimeException('unknown action.');

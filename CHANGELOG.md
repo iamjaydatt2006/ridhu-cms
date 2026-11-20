@@ -4,6 +4,34 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (integrations & monetization)
+
+- Admin → System → **Integrations & Monetization** (admins only): Overview with status, quick switches and **Test
+  configuration** (checks settings and fetches the live homepage, newest story and /ads.txt); Google AdSense (loader
+  once, account meta tag, Auto ads or units only, consent behaviour) with **ads.txt** editor, validation and publishing
+  at /ads.txt; Google Analytics 4; Google Tag Manager (head script, noscript after `<body>`, dataLayer values);
+  Search Console / Bing / Meta / Pinterest / Yandex verification tags and files; advertising rules; **custom code** for
+  `<head>`, after `<body>` and before `</body>` with page, story, category, device and consent targeting, priority,
+  script loading, versions; cookie consent banner with Google Consent Mode v2; advanced (emergency switch, previews,
+  error pages, Content-Security-Policy hosts); activity log with before / after and restore. See docs/INTEGRATIONS.md.
+- Ads: types (image, AdSense unit, custom HTML, third-party script, sandboxed iframe), devices, priority, reserved
+  height, per-visit cap; new placements (below the navigation, above / below the headline, below the photo, after the
+  story, sidebar top / bottom, category and tag pages, search page; footer ad on every page). “No ads on this story”.
+- Migration `integrations_v1`; `tools/integrations-test.php` (111 checks, in CI).
+
+### Changed (integrations & monetization)
+
+- The Content-Security-Policy is built by `App\Integrations\Csp` (same base policy; public pages add the hosts of
+  enabled integrations). Before, AdSense was blocked by the policy.
+- Analytics, Google Ads tag and verification fields moved from Site Settings → Tracking & Analytics to Integrations
+  (same settings keys, nothing lost).
+- Ad changes (also bulk on / off and delete) are logged.
+
+### Fixed (integrations & monetization)
+
+- The in-article ad could be placed inside a quote or list item (it split the story at any `</p>`); it now goes only
+  between two top-level paragraphs.
+
 ### Fixed (responsive layout)
 
 - Media Library list view overflowed at 320px: the desktop `min-width:200px` of the name column outranked the card

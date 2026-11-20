@@ -149,12 +149,6 @@ $fields = [
         'edition_en_url'     => ['English edition URL (blank = this site)', 'text'],
     ],
     'Tracking & Analytics' => [
-        'ga_measurement_id' => ['Google Analytics 4 — Measurement ID, e.g. G-XXXXXXXXXX (Admin → Data streams → your website). Blank = Analytics off', 'text'],
-        'ga_api_secret'     => ['Google Analytics — API secret key (optional; Data streams → Measurement Protocol API secrets). Kept private, never put on the website', 'password'],
-        'google_site_verification'     => ['Google Search Console — verification code (the content value of the google-site-verification tag; blank = off)', 'text'],
-        'bing_site_verification'       => ['Bing Webmaster Tools — verification code (msvalidate.01; blank = off)', 'text'],
-        'facebook_domain_verification' => ['Facebook / Meta — domain verification code (blank = off)', 'text'],
-        'google_ads_id' => ['Google Ads / gtag ID — e.g. AW-XXXXXXXXX or G-XXXXXXX (blank = disabled)', 'text'],
         'indexnow_enabled' => ['IndexNow — tell Bing / Yandex the moment a new article is published (on / off)', 'checkbox'],
         'indexnow_key'     => ['IndexNow key — 8–128 letters, digits or dashes (blank = made automatically). It is served at /<key>.txt. Last ping: ' . (\App\Settings::raw('indexnow_last') ?: 'none yet'), 'text'],
     ],
@@ -365,7 +359,7 @@ require __DIR__ . '/includes/head.php';
   <?= csrf_field() ?>
   <?php foreach ($fields as $group => $keys): ?>
   <div class="panel" style="margin-bottom:20px" id="<?= e(slugify($group)) ?>-settings">
-    <div class="panel-head"><h2 class="panel-title"><?= e($group) ?></h2><?php if ($group === 'Tracking & Analytics'): ?> <a href="help-google-analytics.php" style="margin-left:auto;font-size:var(--fs-sm);font-weight:600;color:var(--brand)">ID / key कैसे बनाएँ? (step-by-step help)</a><?php endif; ?></div>
+    <div class="panel-head"><h2 class="panel-title"><?= e($group) ?></h2><?php if ($group === 'Tracking & Analytics'): ?> <a href="integrations.php" style="margin-left:auto;font-size:var(--fs-sm);font-weight:600;color:var(--brand)">Analytics, AdSense, Tag Manager and verification: Integrations &amp; Monetization</a><?php endif; ?></div>
     <div class="panel-body set-grid">
       <?php foreach ($keys as $key => [$label, $type]): $val = (string) (\App\Settings::raw($key) ?? ''); $bDef = brand($key);
         // Comment options that were never saved show the value that is actually in effect, so saving this page cannot switch them off by accident.

@@ -232,6 +232,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         }
         Articles::setCategories((int) $id, $extraCats, (int) $form['category_id']);
         Articles::setSchemaType((int) $id, (string) $form['schema_type']);
+        // no advertisements (also no AdSense Auto ads) on this story
+        App\Database::execute('UPDATE articles SET ads_off = :o WHERE id = :id', [':o' => isset($_POST['ads_off']) ? 1 : 0, ':id' => (int) $id]);
         if ($form['type'] === 'live_blog' && is_array($_POST['live'] ?? null)) {
             $liveErrs = App\LiveBlogs::saveMeta((int) $id, $_POST['live']);
             if ($liveErrs !== []) {
@@ -507,6 +509,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
           <label class="check"><input type="checkbox" name="is_featured" value="1"<?= $form['is_featured'] ? ' checked' : '' ?>> Featured (hero)</label>
           <label class="check"><input type="checkbox" name="is_trending" value="1"<?= $form['is_trending'] ? ' checked' : '' ?>> Trending</label>
           <label class="check"><input type="checkbox" name="is_breaking" value="1"<?= $form['is_breaking'] ? ' checked' : '' ?>> Breaking news</label>
+          <label class="check"><input type="checkbox" name="ads_off" value="1"<?= !empty($_POST) ? (isset($_POST['ads_off']) ? ' checked' : '') : (!empty($article['ads_off']) ? ' checked' : '') ?>> No ads on this story</label>
         </fieldset>
         <?php if ($askDuplicate): ?><label class="check" style="color:var(--warning)"><input type="checkbox" name="confirm_duplicate" value="1"> This is a separate story</label><?php endif; ?>
         <?php if (in_array('reject', $wfAllowed, true) && $editing): ?>

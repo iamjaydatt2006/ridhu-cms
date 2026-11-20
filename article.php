@@ -148,6 +148,7 @@ require __DIR__ . '/includes/partials/header.php';
     <article class="dyn-article">
       <?= breadcrumb_html($meta['breadcrumbs']) ?>
 
+      <?= ad_block('above_title', 'Advertisement above the headline') ?>
       <header class="art-head">
         <div class="dyn-tags">
           <?php foreach ($articleCategories as $ac): ?>
@@ -194,6 +195,7 @@ require __DIR__ . '/includes/partials/header.php';
           <div class="art-share-top" role="group" aria-label="Share this story"><?= share_buttons($article) ?></div>
         </div>
       </header>
+      <?= ad_block('below_title', 'Advertisement below the headline') ?>
 
       <?php if (!empty($article['featured_image'])): $figCap = App\Seo::articleImageCaption($article); $figCredit = App\Seo::articleImageCredit($article); $figImg = App\Seo::image((string) $article['featured_image']); ?>
       <figure class="dyn-figure">
@@ -201,6 +203,7 @@ require __DIR__ . '/includes/partials/header.php';
         <?php if ($figCap !== '' || $figCredit !== ''): ?><figcaption><?= e($figCap) ?><?php if ($figCredit !== ''): ?> <span class="credit">Photo: <?= e($figCredit) ?></span><?php endif; ?></figcaption><?php endif; ?>
       </figure>
       <?php endif; ?>
+      <?= ad_block('below_image', 'Advertisement below the photo') ?>
 
       <?php if (($article['type'] ?? '') === 'video' && !empty($article['video_url'])): ?>
       <p class="dyn-video-link"><a class="btn btn-secondary" target="_blank" rel="noopener" href="<?= e($article['video_url']) ?>"><?= icon('play') ?>Watch video<span class="sr-only"> (opens in a new tab)</span></a></p>
@@ -213,11 +216,8 @@ require __DIR__ . '/includes/partials/header.php';
         <ol><?php foreach ($body['toc'] as $t): ?><li><a href="#<?= e($t['id']) ?>"><?= e($t['text']) ?></a><?php if (!empty($t['sub'])): ?><ol><?php foreach ($t['sub'] as $st): ?><li><a href="#<?= e($st['id']) ?>"><?= e($st['text']) ?></a></li><?php endforeach; ?></ol><?php endif; ?></li><?php endforeach; ?></ol>
       </nav>
       <?php endif; ?>
-      <?php $adMid = ad_slot('in_article', '728x90'); $bodyHtml = $body['html'];
-        if ($adMid !== '') {   // middle ad after the third paragraph, only in longer stories
-            $parts = preg_split('#(?<=</p>)#i', $bodyHtml, 4);
-            if (is_array($parts) && count($parts) === 4) { $bodyHtml = $parts[0] . $parts[1] . $parts[2] . '<aside class="ad-slot ad-inline" aria-label="Advertisement in the story"><span class="ad-tag" aria-hidden="true">Advertisement</span>' . $adMid . '</aside>' . $parts[3]; }
-        } ?>
+      <?php // automatic in-story ads: only between two top-level paragraphs, never inside quotes, lists, tables or embeds
+        $bodyHtml = App\Integrations\Render::inArticle($body['html']); ?>
       <div class="dyn-article-body" data-article-body>
         <?= $bodyHtml ?>
       </div>
@@ -225,6 +225,7 @@ require __DIR__ . '/includes/partials/header.php';
       <p class="art-source"><span class="art-source-l">Source</span> <?= e(trim((string) $article['source'])) ?></p>
       <?php endif; ?>
       <?php if ($isLive) { require __DIR__ . '/includes/partials/live-feed.php'; } ?>
+      <?= ad_block('after_article', 'Advertisement after the story') ?>
 
       <?php $tags = array_values(array_filter(array_map('trim', explode(',', (string) ($article['meta_keywords'] ?? ''))))); ?>
       <?php if ($tags !== []): ?>
@@ -294,6 +295,7 @@ require __DIR__ . '/includes/partials/header.php';
 
     <!-- Sidebar -->
     <aside class="dyn-side-col" aria-label="Story sidebar">
+      <?= ad_block('sidebar_top', 'Advertisement at the top of the sidebar', 'dyn-widget ad-slot') ?>
       <?php $relatedSide = array_slice($related, 3, 4); ?>
       <?php if ($relatedSide !== []): ?>
       <div class="dyn-widget">
@@ -353,6 +355,7 @@ require __DIR__ . '/includes/partials/header.php';
         <h2 class="widget-title">Follow Us</h2>
         <?= follow_icons() ?>
       </div>
+      <?= ad_block('sidebar_bottom', 'Advertisement at the bottom of the sidebar', 'dyn-widget ad-slot') ?>
     </aside>
   </div>
 </div>

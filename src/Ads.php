@@ -5,10 +5,38 @@ declare(strict_types=1);
 namespace App;
 
 /**
- * Advertisements — served from the `advertisements` table by placement.
+ * Advertisements — served from the `advertisements` table by placement (App\Integrations\Render::ad draws them).
+ * Types: image (one or more images, rotating), html (custom code), adsense (an AdSense ad unit: client + slot),
+ * script (third-party ad script), iframe (an https:// ad page in a sandboxed frame). Code types are admin-only.
  */
 final class Ads
 {
+    public const TYPES = ['image' => 'Image / banner', 'adsense' => 'Google AdSense ad unit', 'html' => 'Custom HTML', 'script' => 'Third-party ad script', 'iframe' => 'Ad page in an iframe'];
+    public const CODE_TYPES = ['html', 'script', 'adsense', 'iframe'];
+    public const FORMATS = ['auto' => 'Responsive (auto)', 'fluid' => 'In-article (fluid)', 'rectangle' => 'Rectangle', 'horizontal' => 'Horizontal', 'vertical' => 'Vertical'];
+
+    /** Active, date-valid ads of a placement for the visitor's page, highest priority first. */
+    public static function eligible(string $placement): array
+    {
+        static $memo = [];
+        if (!isset($memo[$placement])) {
+            try {
+                $memo[$placement] = Database::select(
+                    "SELECT id, title, ad_type, ad_client, ad_slot, ad_format, image, html_code, target_url, devices, priority, min_height, session_cap
+                       FROM advertisements
+                      WHERE placement = :p AND is_active = 1
+                        AND (start_date IS NULL OR start_date <= CURDATE())
+                        AND (end_date   IS NULL OR end_date   >= CURDATE())
+                   ORDER BY priority DESC, id DESC",
+                    [':p' => $placement]
+                );
+            } catch (\Throwable) {
+                $memo[$placement] = [];
+            }
+        }
+        return $memo[$placement];
+    }
+
     /** One active, date-valid ad for a placement (random pick if several). */
     public static function forPlacement(string $placement): ?array
     {
@@ -49,6 +77,7 @@ final class Ads
     /** placement => [area, label, preferred size] */
     public const PLACEMENTS = [
         'header_leaderboard' => ['Header', 'Header leaderboard (every page)', '970 × 90'],
+        'below_nav'          => ['Header', 'Below the navigation (every page)', '970 × 90'],
         'below_hero'         => ['Homepage', 'Homepage: below the top stories', '970 × 90'],
         'home_mid_1'         => ['Homepage', 'Homepage: after the 2nd section', '970 × 90'],
         'home_mid_2'         => ['Homepage', 'Homepage: after the 5th section', '970 × 90'],
@@ -57,11 +86,19 @@ final class Ads
         'home_box_2'         => ['Homepage', 'Homepage box 2', '300 × 250'],
         'home_box_3'         => ['Homepage', 'Homepage box 3', '300 × 250'],
         'showbiz_side'       => ['Homepage', 'Homepage: entertainment side box', '300 × 250'],
-        'article_top'        => ['Article', 'Article top (above the story)', '970 × 90'],
-        'in_article'         => ['Article', 'Article middle (after the 3rd paragraph)', '728 × 90'],
-        'sidebar_300x250'    => ['Sidebar', 'Sidebar rectangle', '300 × 250'],
+        'article_top'        => ['Article', 'Article top (above the story, full width)', '970 × 90'],
+        'above_title'        => ['Article', 'Above the headline', '728 × 90'],
+        'below_title'        => ['Article', 'Below the headline and byline', '728 × 90'],
+        'below_image'        => ['Article', 'Below the featured image', '728 × 90'],
+        'in_article'         => ['Article', 'Inside the story, between paragraphs (Integrations → Advertising)', '728 × 90'],
+        'after_article'      => ['Article', 'After the story', '728 × 90'],
+        'sidebar_top'        => ['Sidebar', 'Sidebar top (articles, categories)', '300 × 250'],
+        'sidebar_300x250'    => ['Sidebar', 'Sidebar middle (rectangle)', '300 × 250'],
+        'sidebar_bottom'     => ['Sidebar', 'Sidebar bottom (articles, categories)', '300 × 250'],
         'sidebar_300x600'    => ['Sidebar', 'Sidebar half page', '300 × 600'],
-        'footer'             => ['Footer', 'Above the footer', '970 × 90'],
+        'category_top'       => ['Lists', 'Category and tag pages: above the stories', '970 × 90'],
+        'search_top'         => ['Lists', 'Search page: above the results', '970 × 90'],
+        'footer'             => ['Footer', 'Above the footer (every page)', '970 × 90'],
         'sticky_mobile'      => ['Footer', 'Sticky bar on phones', '320 × 50'],
     ];
 
@@ -80,8 +117,8 @@ final class Ads
     public static function all(): array
     {
         return Database::select(
-            "SELECT id, title, placement, image, target_url, is_active, impressions, clicks, start_date, end_date, (html_code IS NOT NULL AND html_code <> '') AS has_code
-               FROM advertisements ORDER BY placement ASC, id DESC"
+            "SELECT id, title, ad_type, ad_slot, placement, image, target_url, devices, priority, is_active, impressions, clicks, start_date, end_date, updated_at, (html_code IS NOT NULL AND html_code <> '') AS has_code
+               FROM advertisements ORDER BY placement ASC, priority DESC, id DESC"
         );
     }
 
@@ -90,29 +127,85 @@ final class Ads
         return Database::selectOne('SELECT * FROM advertisements WHERE id = :id', [':id' => $id]);
     }
 
-    public static function create(array $d): int
+    private const SAVE_COLS = ['title', 'ad_type', 'ad_client', 'ad_slot', 'ad_format', 'placement', 'image', 'html_code', 'target_url', 'devices', 'priority', 'min_height', 'session_cap', 'start_date', 'end_date', 'is_active'];
+
+    /** @return array<string,mixed> PDO parameters from a form / log state */
+    private static function params(array $d): array
     {
-        Database::execute(
-            "INSERT INTO advertisements (title, placement, image, html_code, target_url, start_date, end_date, is_active, created_at)
-             VALUES (:t, :p, :img, :code, :url, :sd, :ed, :a, NOW())",
-            [':t' => $d['title'], ':p' => $d['placement'], ':img' => $d['image'] ?? '', ':code' => ($d['html_code'] ?? '') !== '' ? $d['html_code'] : null,
-             ':url' => $d['target_url'] ?? '', ':sd' => ($d['start_date'] ?? '') ?: null, ':ed' => ($d['end_date'] ?? '') ?: null, ':a' => (int) ($d['is_active'] ?? 1)]
-        );
-        return Database::lastInsertId();
+        $p = [];
+        foreach (self::SAVE_COLS as $c) {
+            $v = $d[$c] ?? null;
+            $p[':' . $c] = match ($c) {
+                'ad_type'    => isset(self::TYPES[(string) $v]) ? (string) $v : ((string) ($d['html_code'] ?? '') !== '' ? 'html' : 'image'),
+                'ad_format'  => isset(self::FORMATS[(string) $v]) ? (string) $v : 'auto',
+                'devices'    => (string) ($v ?: 'all'),
+                'priority'   => (int) ($v ?? 100),
+                'min_height', 'session_cap' => max(0, (int) $v),
+                'is_active'  => (int) ($v ?? 1),
+                'html_code', 'ad_client', 'ad_slot', 'start_date', 'end_date' => ($v ?? '') !== '' ? (string) $v : null,
+                default      => (string) ($v ?? ''),
+            };
+        }
+        return $p;
     }
 
-    public static function update(int $id, array $d): void
+    public static function create(array $d, ?int $userId = null): int
     {
         Database::execute(
-            "UPDATE advertisements SET title = :t, placement = :p, image = :img, html_code = :code, target_url = :url,
-                    start_date = :sd, end_date = :ed, is_active = :a WHERE id = :id",
-            [':t' => $d['title'], ':p' => $d['placement'], ':img' => $d['image'] ?? '', ':code' => ($d['html_code'] ?? '') !== '' ? $d['html_code'] : null,
-             ':url' => $d['target_url'] ?? '', ':sd' => ($d['start_date'] ?? '') ?: null, ':ed' => ($d['end_date'] ?? '') ?: null, ':a' => (int) ($d['is_active'] ?? 1), ':id' => $id]
+            'INSERT INTO advertisements (' . implode(', ', self::SAVE_COLS) . ', created_at, updated_at) VALUES (' . implode(', ', array_map(static fn ($c) => ':' . $c, self::SAVE_COLS)) . ', NOW(), NOW())',
+            self::params($d)
         );
+        $id = Database::lastInsertId();
+        self::log($userId, $id, 'created', null, self::find($id));
+        return $id;
     }
 
-    public static function delete(int $id): void
+    public static function update(int $id, array $d, ?int $userId = null): void
     {
+        $old = self::find($id);
+        Database::execute(
+            'UPDATE advertisements SET ' . implode(', ', array_map(static fn ($c) => $c . ' = :' . $c, self::SAVE_COLS)) . ', updated_at = NOW() WHERE id = :id',
+            self::params($d) + [':id' => $id]
+        );
+        $new = self::find($id);
+        $action = $old !== null && (int) $old['is_active'] !== (int) ($new['is_active'] ?? 0) ? ((int) $new['is_active'] === 1 ? 'enabled' : 'disabled') : 'updated';
+        self::log($userId, $id, $action, $old, $new);
+    }
+
+    /** Every change of an ad goes to the integrations activity log (Settings → Integrations → Activity logs). */
+    private static function log(?int $userId, int $id, string $action, ?array $before, ?array $after): void
+    {
+        try {
+            $strip = static fn (?array $r): ?array => $r === null ? null : array_intersect_key($r, array_flip(array_merge(['id'], self::SAVE_COLS)));
+            $title = (string) (($after ?? $before)['title'] ?? ('#' . $id));
+            Integrations\Log::write($userId, 'ad', $id, $action, 'Advertisement “' . $title . '” (' . (self::PLACEMENTS[(string) (($after ?? $before)['placement'] ?? '')][1] ?? '') . ')', $strip($before), $strip($after));
+            Cache::forget('integrations_csp');
+        } catch (\Throwable $e) {
+            error_log('[ads] log: ' . $e->getMessage());
+        }
+    }
+
+    /** Put an ad back to a logged version (re-creates a deleted one with its id). Restored ads start switched off. */
+    public static function restore(int $id, array $state, ?int $userId, int $fromLogId): string
+    {
+        $state['is_active'] = 0;
+        if (!isset(self::PLACEMENTS[(string) ($state['placement'] ?? '')])) {
+            return 'That placement no longer exists.';
+        }
+        if (self::find($id) === null) {
+            Database::execute("INSERT INTO advertisements (id, title, placement, created_at) VALUES (:i, :t, :p, NOW())", [':i' => $id, ':t' => (string) ($state['title'] ?? 'Restored ad'), ':p' => (string) $state['placement']]);
+        }
+        self::update($id, $state, $userId);
+        Integrations\Log::write($userId, 'ad', $id, 'restored', 'Advertisement #' . $id . ' restored from log entry #' . $fromLogId . ' (switched off: check it, then turn it on)', null, null);
+        return '';
+    }
+
+    public static function delete(int $id, ?int $userId = null): void
+    {
+        $old = self::find($id);
         Database::execute('DELETE FROM advertisements WHERE id = :id', [':id' => $id]);
+        if ($old !== null) {
+            self::log($userId, $id, 'deleted', $old, null);
+        }
     }
 }

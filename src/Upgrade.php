@@ -273,6 +273,10 @@ final class Upgrade
                 );
                 Settings::set('live_v1', date('c'));
             }
+            if (Settings::get(Integrations\Schema::VERSION) === null) {
+                Integrations\Schema::ensure();          // Settings → Integrations & Monetization
+                Settings::set(Integrations\Schema::VERSION, date('c'));
+            }
             if (Settings::get('live_v2') === null) {
                 self::liveV2();
                 Settings::set('live_v2', date('c'));

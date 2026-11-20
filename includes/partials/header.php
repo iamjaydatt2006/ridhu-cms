@@ -66,14 +66,6 @@ $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 <meta name="push-api" content="<?= e(base_url('api/v1/push')) ?>">
 <meta name="push-sw" content="<?= e(base_url('sw.js')) ?>">
 <?php endif; ?>
-<?php
-  // Search-engine / social site-ownership checks (Admin → Site Settings → Tracking & Analytics).
-  foreach (['google_site_verification' => 'google-site-verification', 'bing_site_verification' => 'msvalidate.01', 'facebook_domain_verification' => 'facebook-domain-verification'] as $vk => $vn) {
-      $vv = preg_replace('/[^A-Za-z0-9_\-]/', '', (string) setting($vk, ''));
-      if ($vv !== '') { echo '<meta name="' . $vn . '" content="' . e($vv) . '">' . "
-"; }
-  }
-?>
 
 <!-- Website icon: favicons, home-screen and tile icons, manifest, theme colour (Settings → Branding → Website icon) -->
 <?= App\SiteIcon::tags() ?>
@@ -88,31 +80,23 @@ $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 <?= App\Appearance::css() ?>
 
 
-<?php /* Google tag (gtag.js) — id managed in Admin → Site Settings → Tracking. Sanitised to [A-Za-z0-9-]. */ ?>
-<?php /* Analytics (ga_measurement_id) and Ads (google_ads_id) share one gtag.js; each ID is configured once. */ ?>
 <?php
-$gtagIds = [];
-foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
-    $gv = preg_replace('/[^A-Za-z0-9\-]/', '', (string) setting($gk, ''));
-    if ($gv !== '' && !in_array($gv, $gtagIds, true)) {
-        $gtagIds[] = $gv;
-    }
-}
+// Integrations & Monetization (Admin → Settings → Integrations): verification tags, consent defaults, Tag Manager,
+// Google tag, AdSense and <head> custom code, from one engine (src/Integrations/Render.php), each loaded once.
+App\Integrations\Render::context(
+    (string) ($seo['type'] ?? 'other'),
+    isset($article) && is_array($article) && ($seo['type'] ?? '') === 'article' ? $article : null,
+    array_merge(
+        isset($articleCategories) && is_array($articleCategories) && ($seo['type'] ?? '') === 'article' ? array_column($articleCategories, 'id') : [],
+        isset($category) && is_array($category) && ($seo['type'] ?? '') === 'category' ? [(int) ($category['id'] ?? 0)] : []
+    ),
+    !empty($isPreview) || !empty($GLOBALS['apPreview'])
+);
+echo App\Integrations\Render::head();
 ?>
-<?php if ($gtagIds !== []): ?>
-<!-- Google tag (gtag.js) -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=<?= $gtagIds[0] ?>"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-<?php foreach ($gtagIds as $gid): ?>
-  gtag('config', '<?= $gid ?>');
-<?php endforeach; ?>
-</script>
-<?php endif; ?>
 </head>
 <body>
+<?= App\Integrations\Render::bodyOpen() /* Tag Manager <noscript> and "after <body>" code: first in <body> */ ?>
 <a class="skip-link" href="#main-content">Skip to main content</a>
 
 <!-- ====================  HEADER: utility bar + masthead  ==================== -->
@@ -195,6 +179,8 @@ foreach (['ga_measurement_id', 'google_ads_id'] as $gk) {
   </div>
 </nav>
 <?php endif; ?>
+
+<?php if ($adNav = ad_slot('below_nav')): ?><aside class="wrap tp-ad" aria-label="Advertisement below the navigation"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adNav ?></aside><?php endif; ?>
 
 <!-- ====================  BREAKING / LATEST TICKER  ==================== -->
 <?php if ($bvTicker['items'] !== [] && App\Appearance::on('ap_show_breaking')): ?>

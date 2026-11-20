@@ -37,6 +37,7 @@ require __DIR__ . '/includes/partials/header.php';
   <?php elseif ($results === []): ?>
     <div class="dyn-empty"><h2>No results found for &ldquo;<?= e($q) ?>&rdquo;</h2><p>Try another word or check your spelling.</p></div>
   <?php else: ?>
+    <?= ad_block('search_top', 'Advertisement above the search results') ?>
     <p class="result-count"><?= number_format($total) ?> results for &ldquo;<strong><?= e($q) ?></strong>&rdquo;</p>
     <div class="dyn-grid" data-feed>
       <?php foreach ($results as $a) { card($a); } ?>

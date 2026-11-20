@@ -1221,14 +1221,23 @@ function ad_render(array $ad): string
  */
 function ad_slot(string $placement, string $fallbackSize = '970x90'): string
 {
-    $slides = [];
-    foreach (App\Ads::allForPlacement($placement) as $ad) {
-        if (!empty($ad['html_code'])) { $slides[] = (string) $ad['html_code']; continue; }
-        $url = (string) ($ad['target_url'] ?? '');
-        $alt = (string) ($ad['title'] ?? 'Advertisement');
-        foreach (ad_images($ad) as $src) { $slides[] = ad_img_link($src, $url, $alt); }
+    // Settings → Integrations & Monetization → Advertising decides (global switch, story / category exclusions,
+    // devices, priority, AdSense units); '' when nothing is shown here
+    return App\Integrations\Render::ad($placement);
+}
+
+/**
+ * A labelled advertisement block for a placement ('' when nothing is shown there). $class: "ad-slot ad-inline"
+ * inside a story column, "dyn-widget ad-slot" in a sidebar, "wrap tp-ad" full width.
+ */
+function ad_block(string $placement, string $ariaLabel, string $class = 'ad-slot ad-inline'): string
+{
+    $html = ad_slot($placement);
+    if ($html === '') {
+        return '';
     }
-    return ad_build_slider($slides); // '' when there are no active ads for this placement
+    $label = mb_substr(trim(strip_tags(App\Integrations\Config::get('int_ads_label'))), 0, 40);
+    return '<aside class="' . e($class) . '" aria-label="' . e($ariaLabel) . '">' . ($label !== '' ? '<span class="ad-tag" aria-hidden="true">' . e($label) . '</span>' : '') . $html . '</aside>';
 }
 
 /** Card footer: view / like / comment counts on the left, share buttons on the right. */
@@ -1383,6 +1392,9 @@ function seo_eager_first_image(string $html): string
  */
 function google_tag_html(): string
 {
+    if (!App\Integrations\Config::gaOn() && App\Integrations\Config::adsId() === '') {
+        return '';                                     // Analytics turned off in Integrations & Monetization
+    }
     $ids = [];
     foreach (['ga_measurement_id', 'google_ads_id'] as $k) {
         $v = preg_replace('/[^A-Za-z0-9\-]/', '', (string) setting($k, ''));

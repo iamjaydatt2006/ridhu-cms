@@ -129,6 +129,11 @@ if ($uri === '/article/') {
     require __DIR__ . '/search.php';
 } elseif (preg_match('#^/team(\.php)?/?$#', $uri)) {
     header('Location: /about-us.php', true, 301);
+} elseif ($uri === '/ads.txt') {                                                // Integrations → ads.txt
+    require __DIR__ . '/ads-txt.php';
+} elseif (preg_match('#^/(google[0-9a-f]{16}\.html|BingSiteAuth\.xml|pinterest-[0-9a-f]{5,40}\.html|yandex_[0-9a-f]{16}\.html)$#', $uri, $m)) {
+    $_GET['f'] = $_REQUEST['f'] = $m[1];
+    require __DIR__ . '/verify-file.php';
 } elseif (preg_match('#^/([A-Za-z0-9\-]{8,128})\.txt$#', $uri, $m)) {   // IndexNow key file
     $_GET['k'] = $_REQUEST['k'] = $m[1];
     require __DIR__ . '/indexnow-key.php';

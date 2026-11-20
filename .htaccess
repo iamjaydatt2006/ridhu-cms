@@ -78,6 +78,12 @@ ErrorDocument 504 /errors/504.html
   RewriteRule ^(src|includes|database|config|storage|lib|tools|composer\.(json|lock))(/|$) - [F,L]
   RewriteRule ^(_diag\.php|ok\.txt|lcj|.*\.sql)$ - [F,L]
 
+  # ads.txt and site-ownership files (Admin → Settings → Integrations); a real file in the folder wins
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^ads\.txt$ ads-txt.php [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^(google[0-9a-f]{16}\.html|BingSiteAuth\.xml|pinterest-[0-9a-f]{5,40}\.html|yandex_[0-9a-f]{16}\.html)$ verify-file.php?f=$1 [L]
+
   # IndexNow key file: /{key}.txt (answered only when it matches the saved key — see indexnow-key.php)
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteRule ^([A-Za-z0-9\-]{8,128})\.txt$ indexnow-key.php?k=$1 [L]
