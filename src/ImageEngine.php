@@ -42,6 +42,7 @@ final class ImageEngine
 
     // ------------------------------------------------------------------ capabilities
 
+    /** A program installed on the system; for ffmpeg / ffprobe also the copy installed by the CMS (FfmpegInstaller). */
     public static function bin(string $name): string
     {
         foreach (['/usr/bin/', '/usr/local/bin/', '/opt/homebrew/bin/'] as $d) {
@@ -49,7 +50,7 @@ final class ImageEngine
                 return $d . $name;
             }
         }
-        return '';
+        return in_array($name, ['ffmpeg', 'ffprobe'], true) ? FfmpegInstaller::path($name) : '';
     }
 
     /**

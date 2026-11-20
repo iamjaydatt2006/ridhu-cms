@@ -68,6 +68,16 @@ map and pixel-area limits and with the decoder fixed to the verified format, and
 
 `php tools/image-test.php` runs real conversions with engines switched off one by one (CI runs it with Imagick installed).
 
+### ffmpeg inside the CMS
+
+Web story videos need `ffmpeg` and `ffprobe`; images use them as a third engine. When the server has none (most shared
+hosting), Media Settings → **Install ffmpeg** downloads the static Linux build pinned in `App\FfmpegInstaller`
+(ffmpeg-static release b6.1.1: FFmpeg 7.0.2 by John Van Sickle, GPL; x86_64 and arm64), checks the SHA-256 of each
+file, runs `-version`, and installs both into `storage/bin/` (about 160 MB). A system copy in /usr/bin or /usr/local/bin
+is always preferred. `storage/bin` is denied to the web, ignored by Git, kept by deployments and not part of backups.
+It needs Linux, PHP `proc_open` and `curl`, and a host that allows running programs from the account; the page says
+which of these is missing. **Remove** deletes the CMS copy.
+
 ## Trash and retention
 
 `storage/media-trash/` (not web-accessible). Two kinds: replaced originals and deleted library files. Default retention

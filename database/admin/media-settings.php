@@ -55,8 +55,17 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             foreach (Database::select("SELECT id FROM media WHERE status = 'active' AND type = 'image' AND optimize_status IN ('none','failed') AND COALESCE(format, '') <> 'svg' AND COALESCE(animated, 0) = 0") as $r) { MediaJobs::enqueue('optimize', (int) $r['id'], [], 'opt-all', Auth::id()); $n++; }
             $msg = 'Optimisation queued for ' . $n . ' image(s).';
             break;
+        case 'ffmpeg_install':                                   // download (pinned, checksum-verified), test, install
+            $r = App\FfmpegInstaller::install();
+            if (!$r['ok']) { $_SESSION['_admin_flash_err'] = 'ffmpeg was not installed: ' . $r['message']; }
+            $msg = $r['ok'] ? $r['message'] . ' Video processing for web stories and the ffmpeg image fallback are now available.' : '';
+            break;
+        case 'ffmpeg_remove':
+            App\FfmpegInstaller::remove();
+            $msg = 'The ffmpeg copy installed by the CMS was removed.';
+            break;
     }
-    $_SESSION['_admin_flash'] = $msg;
+    if ($msg !== '') { $_SESSION['_admin_flash'] = $msg; }
     redirect(base_url('admin/media-settings.php'));
 }
 
@@ -85,6 +94,7 @@ require __DIR__ . '/includes/head.php';
 <div class="page-head"><div><h1>Media Settings</h1><p>Changes apply to new uploads and jobs. Existing files, their addresses and their sizes are never rewritten because a setting changed.</p></div></div>
 <?= media_tabs('settings') ?>
 <?php if ($flash): ?><div class="alert alert-success" role="status"><?= e((string) $flash) ?></div><?php endif; ?>
+<?php $ffErr = $_SESSION['_admin_flash_err'] ?? null; unset($_SESSION['_admin_flash_err']); if ($ffErr): ?><div class="alert alert-danger" role="alert"><?= e((string) $ffErr) ?></div><?php endif; ?>
 
 <section class="panel" aria-labelledby="hEng">
   <div class="panel-head"><h2 class="panel-title" id="hEng">Image processing on this server</h2></div>
@@ -100,6 +110,17 @@ require __DIR__ . '/includes/head.php';
       <dt>AVIF output</dt><dd><?= ImageEngine::canWrite('avif') ? '<span class="pill p-pub">Available</span>' : '<span class="pill p-draft">Not available</span>' ?></dd>
       <?php $wmc = App\Watermark::capabilities(); ?>
       <dt>Watermark</dt><dd><?php if (!MediaSettings::on('media_wm_enabled')): ?><span class="pill p-draft">Off</span><?php elseif (!App\Watermark::enabled()): ?><span class="pill p-pend">On, nothing to draw</span> Choose a logo (set one in Settings) or enter a text below.<?php else: ?><span class="pill p-pub">On</span> <?= e(implode(' + ', array_filter([App\Watermark::logoFile() !== '' ? 'logo' : '', App\Watermark::text() !== '' ? 'text' : '']))) ?><?php endif; ?><?= $wmc['note'] !== '' ? ' · ' . e(ucfirst($wmc['note'])) . '.' : '' ?><?= !$wmc['video'] ? ' · Videos cannot be watermarked here (ffmpeg with the overlay filter is needed).' : '' ?></dd>
+      <?php $ff = App\FfmpegInstaller::status(); ?>
+      <dt>ffmpeg program</dt><dd class="ml-ff">
+        <?php if (isset($ff['system']['ffmpeg'], $ff['system']['ffprobe'])): ?>Installed on the server: <code><?= e($ff['system']['ffmpeg']) ?></code>, <code><?= e($ff['system']['ffprobe']) ?></code><?= $ff['bundled']['ffmpeg'] !== '' ? ' · a copy installed by the CMS is also in <code>storage/bin</code> (used only if the server\'s copy disappears)' : '' ?>
+        <?php elseif ($ff['bundled']['ffmpeg'] !== '' && $ff['bundled']['ffprobe'] !== ''): ?><span class="pill p-pub">Installed by the CMS</span> <?= e((string) ($ff['meta']['version'] ?? 'ffmpeg')) ?> in <code>storage/bin</code>
+          <form method="post" class="inline-form"><?= csrf_field() ?><button class="btn sm ghost danger" name="action" value="ffmpeg_remove" data-confirm="Remove the ffmpeg copy installed by the CMS? Web story videos can then no longer be processed.">Remove</button></form>
+        <?php else: ?><span class="pill p-draft">Not installed</span> Needed for web story videos (and as a third image engine).
+          <?php if ($ff['problems'] === []): ?>
+          <form method="post" class="inline-form" data-ff-install><?= csrf_field() ?><button class="btn sm" name="action" value="ffmpeg_install" data-confirm="Download ffmpeg and ffprobe (about 56 MB, static Linux build of FFmpeg 7.0.2, GPL licence) into storage/bin? This can take a few minutes." data-busy-label="Installing ffmpeg…"><i class="fa-solid fa-download" aria-hidden="true"></i>Install ffmpeg</button></form>
+          <span class="hint">Downloads the pinned <a href="https://github.com/eugeneware/ffmpeg-static/releases/tag/<?= e(App\FfmpegInstaller::RELEASE) ?>" target="_blank" rel="noopener">ffmpeg-static <?= e(App\FfmpegInstaller::RELEASE) ?></a> build, checks its SHA-256 checksum and that it runs here, then keeps it in storage/bin (deployments do not remove it).</span>
+          <?php else: ?><span class="hint">Can not be installed here: <?= e(implode(' ', $ff['problems'])) ?></span><?php endif; ?>
+        <?php endif; ?></dd>
       <dt>EXIF reading</dt><dd><?= $caps['exif'] ? 'Available (orientation, camera and copyright fields)' : 'Not available: the PHP exif extension is missing' ?></dd>
       <dt>Upload limit</dt><dd><?= e(Media::humanBytes(MediaSettings::maxBytes())) ?> per file (setting <?= (int) MediaSettings::int('media_max_upload_mb') ?> MB; server allows <?= e(Media::humanBytes(MediaSettings::serverLimitBytes())) ?>: upload_max_filesize <?= e((string) ini_get('upload_max_filesize')) ?>, post_max_size <?= e((string) ini_get('post_max_size')) ?>)</dd>
       <dt>Cron</dt><dd><?= $cronLast !== '' ? 'Last run ' . e(fmt_date($cronLast, 'j M Y, H:i')) : 'No run recorded. Add <code>* * * * * php ' . e(APP_ROOT) . '/tools/cron.php</code>; until then page requests run the jobs and the cleanup.' ?></dd>

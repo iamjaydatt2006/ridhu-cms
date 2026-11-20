@@ -4,6 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (ffmpeg)
+
+- Media Settings → Install ffmpeg: downloads pinned, SHA-256-verified static ffmpeg and ffprobe builds into
+  `storage/bin` (for hosts without ffmpeg), tests them, and the image engine and web story video processing use them
+  when the system has no copy. Remove button; problems (no Linux, no proc_open, no curl, no disk space) are explained.
+
 ### Fixed (Media Library)
 
 - Selecting a file collapsed its card (and broke the row in list view): the selection class `.sel` was also the admin's

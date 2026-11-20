@@ -17,12 +17,7 @@ final class StoryMedia
 
     private static function bin(string $name): string
     {
-        foreach (['/usr/bin/', '/usr/local/bin/', '/opt/homebrew/bin/'] as $d) {
-            if (is_file($d . $name) && is_executable($d . $name)) {
-                return $d . $name;
-            }
-        }
-        return '';
+        return ImageEngine::bin($name);                    // system copy, or the one installed by the CMS
     }
 
     /** @return array{ok:bool,reason:string} */

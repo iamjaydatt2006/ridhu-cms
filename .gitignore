@@ -89,3 +89,6 @@ assets/uploads/brand_*
 
 # upload packages built by tools/package.sh
 /dist/
+
+# ffmpeg / ffprobe installed by the CMS (Media Settings → Install ffmpeg)
+/storage/bin/
