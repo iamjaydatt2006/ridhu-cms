@@ -139,6 +139,12 @@ try {
     $check(!str_contains($p, 'ak-author-cred') && !preg_match('/Ph\.?D|award/i', (string) preg_replace('#<script.*?</script>#s', '', substr($p, strpos($p, 'ak-author') ?: 0, 3000))), 'author box invents nothing (no credentials that were not entered)');
     $check(str_contains($p, 'class="ak-tools"') && str_contains($p, 'data-font="1"') && str_contains($p, 'class="ak-audio ak-wait" data-speech') && str_contains($p, 'not a recorded narration'), 'text size buttons and the speech player (hidden until the browser can speak)');
     $check(str_contains($p, 'class="read-progress"') && str_contains($p, 'js/article.js'), 'progress bar and article script');
+    // page structure: every <div> closed once, and the sidebar still inside the two-column layout
+    $dom = new DOMDocument();
+    @$dom->loadHTML('<?xml encoding="utf-8"?>' . $p);
+    $side = (new DOMXPath($dom))->query('//aside[contains(@class,"dyn-side-col")]')->item(0);
+    $check(substr_count($p, '<div') === substr_count($p, '</div>'), 'every <div> on the story page is closed exactly once', substr_count($p, '<div') . ' vs ' . substr_count($p, '</div>'));
+    $check($side !== null && str_contains((string) $side->parentNode->getAttribute('class'), 'dyn-layout'), 'the sidebar sits in the two-column layout beside the story');
     $nodes = $ld($p);
     $types = array_column($nodes, '@type');
     $na = array_values(array_filter($nodes, static fn ($n) => ($n['@type'] ?? '') === 'NewsArticle'));

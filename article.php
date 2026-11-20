@@ -272,7 +272,6 @@ require __DIR__ . '/includes/partials/header.php';
       <?php endif; ?>
 
       <?= $kit['author_bio'] ? App\ArticleKit\View::authorBox($article) /* from People & Reporters: only filled-in fields */ : '' ?>
-      </div>
 
       <?php
         $stripStories = App\WebStories::published(6, (int) $article['category_id']);
