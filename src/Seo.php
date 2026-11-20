@@ -458,7 +458,7 @@ final class Seo
      * @param array $sections category names (primary first)
      * @param array $parents  [[name, url], …] parent categories of the primary category (outermost first)
      */
-    public static function forArticle(array $a, array $tags, array $sections, array $parents = [], bool $preview = false, ?array $comments = null, ?array $live = null): array
+    public static function forArticle(array $a, array $tags, array $sections, array $parents = [], bool $preview = false, ?array $comments = null, ?array $live = null, array $corrections = []): array
     {
         $own   = self::canonical(article_url((string) $a['slug']));
         $canon = $own;
@@ -556,6 +556,20 @@ final class Seo
                 $article['dateModified'] = $lastIso;
             }
             unset($article['wordCount']);
+        }
+        // published corrections and clarifications (the public log on the page): schema.org CorrectionComment
+        $cc = [];
+        foreach ($corrections as $c) {
+            if (!in_array($c['kind'] ?? '', ['correction', 'clarification'], true) || empty($c['is_visible'])) {
+                continue;
+            }
+            $txt = self::plain(trim((string) $c['title'] . (trim((string) ($c['body'] ?? '')) !== '' ? '. ' . $c['body'] : '')));
+            if ($txt !== '' && ($d = self::iso((string) $c['occurred_at'])) !== null) {
+                $cc[] = ['@type' => 'CorrectionComment', 'text' => self::trim($txt, 500), 'datePublished' => $d];
+            }
+        }
+        if ($cc !== []) {
+            $article['correction'] = $cc;
         }
         if ($comments !== null && $comments['items'] !== []) {
             $article['commentCount'] = (int) $comments['count'];   // readers can see these; pending / spam / removed are excluded

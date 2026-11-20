@@ -77,6 +77,7 @@ $nav = [
     'system' => ['System', [
         ['settings.php',            'settings',       'Site Settings',    'fa-gear',                 $isAdmin, 0],
         ['integrations.php',        'integrations',   'Integrations & Monetization', 'fa-plug',      $isAdmin, 0],
+        ['article-experience.php',  'article-experience', 'Article Experience', 'fa-book-open-reader', $isAdmin, 0],
         ['appearance.php',          'appearance',     'Appearance',       'fa-palette',              $can('appearance'), 0],
         ['appearance.php?tab=nav',  'appearance-nav', 'Navigation Menus', 'fa-bars-staggered',       $can('appearance'), 0],
         ['pages.php',               'pages',          'Pages',            'fa-file-lines',           $can('pages'), 0],

@@ -92,6 +92,7 @@ final class Ads
         'below_image'        => ['Article', 'Below the featured image', '728 × 90'],
         'in_article'         => ['Article', 'Inside the story, between paragraphs (Integrations → Advertising)', '728 × 90'],
         'after_article'      => ['Article', 'After the story', '728 × 90'],
+        'related'            => ['Article', 'Above the related stories', '728 × 90'],
         'sidebar_top'        => ['Sidebar', 'Sidebar top (articles, categories)', '300 × 250'],
         'sidebar_300x250'    => ['Sidebar', 'Sidebar middle (rectangle)', '300 × 250'],
         'sidebar_bottom'     => ['Sidebar', 'Sidebar bottom (articles, categories)', '300 × 250'],

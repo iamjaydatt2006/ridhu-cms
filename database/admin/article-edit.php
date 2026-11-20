@@ -69,6 +69,8 @@ $form = [
 
 $extraCats = ($article['id'] ?? 0) ? Articles::additionalCategoryIds((int) $article['id']) : [];
 $live      = App\LiveBlogs::meta($editing ? $id : 0);   // coverage fields (only used for live blogs)
+$kitX      = App\ArticleKit\Extras::load($editing ? $id : 0);              // Article experience: switches, takeaways, audio, ads
+$kitCor    = App\ArticleKit\Extras::corrections($editing ? $id : 0, false); // corrections & updates log (all, also hidden)
 $liveErrs  = [];
 $askDuplicate = false;
 
@@ -163,6 +165,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             }
         }
     }
+    // Article experience fields: validated with the story, saved after it in one transaction
+    [$kitIn, $kitCorIn, $kitErr] = App\ArticleKit\Extras::fromPost($_POST, (int) App\Auth::id());
+    $errors = array_merge($errors, $kitErr);
+    $kitX = $kitIn;
+    $kitCor = array_map(static fn (array $c): array => $c + ['editor_name' => ''], $kitCorIn);
+
     // Only allow http(s) video URLs — blocks javascript:/data: scheme injection.
     if ($form['video_url'] !== '' && !preg_match('#^https?://#i', (string) $form['video_url'])) {
         $errors[] = 'Video URL must start with http:// or https://.';
@@ -175,7 +183,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 
     if ($wfAction === 'preview') {
         $tok = bin2hex(random_bytes(12));
-        $_SESSION['_preview'] = array_slice((array) ($_SESSION['_preview'] ?? []), -4, null, true) + [$tok => $form + ['_id' => $editing ? $id : 0]];
+        $_SESSION['_preview'] = array_slice((array) ($_SESSION['_preview'] ?? []), -4, null, true) + [$tok => $form + ['_id' => $editing ? $id : 0, '_kit' => [$kitIn, $kitCor]]];
         redirect(article_url($editing ? (string) $article['slug'] : 'preview') . '?preview=' . $tok);
     }
 
@@ -234,6 +242,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         Articles::setSchemaType((int) $id, (string) $form['schema_type']);
         // no advertisements (also no AdSense Auto ads) on this story
         App\Database::execute('UPDATE articles SET ads_off = :o WHERE id = :id', [':o' => isset($_POST['ads_off']) ? 1 : 0, ':id' => (int) $id]);
+        App\ArticleKit\Extras::save((int) $id, $kitIn, $kitCorIn, (int) App\Auth::id());   // takeaways, corrections, switches
         if ($form['type'] === 'live_blog' && is_array($_POST['live'] ?? null)) {
             $liveErrs = App\LiveBlogs::saveMeta((int) $id, $_POST['live']);
             if ($liveErrs !== []) {
@@ -382,6 +391,72 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
         <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-caption">Image caption</label><input id="f-image-caption" type="text" name="image_caption" maxlength="255" value="<?= e($form['image_caption']) ?>"></div>
         <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-credit">Image credit</label><input id="f-image-credit" type="text" name="image_credit" maxlength="160" value="<?= e($form['image_credit']) ?>" placeholder="e.g. PTI / Photographer name"></div>
         <button type="button" class="btn ghost sm" id="altSuggest"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>Suggest alt text and caption</button>
+      </section>
+
+      <?php /* ============ Article experience & engagement (src/ArticleKit; site defaults in Settings → Article Experience) ============ */
+        $axFeat = App\ArticleKit\Config::FEATURES; $axOv = $kitX['settings']; $axCanSite = App\Auth::isAdmin(); ?>
+      <section class="panel ae-sec" id="sec-kit" aria-labelledby="h-kit">
+        <h2 class="panel-title" id="h-kit"><i class="fa-solid fa-book-open-reader" aria-hidden="true"></i>Article experience &amp; engagement</h2>
+        <p class="hint">Each part follows the site setting<?= $axCanSite ? ' (<a href="article-experience.php">Settings → Article Experience</a>)' : '' ?> unless you choose On or Off for this story.</p>
+        <div class="kit-grid">
+          <?php foreach ($axFeat as $fk => [$fl, $fh]): $site = App\ArticleKit\Config::site($fk); $cur = $axOv[$fk] ?? ''; ?>
+          <div class="field kit-f"><label class="f-label-above" for="ax-<?= $fk ?>"><?= e($fl) ?></label>
+            <select id="ax-<?= $fk ?>" name="ax[<?= $fk ?>]" title="<?= e($fh) ?>"<?= $cur !== '' ? ' class="kit-over"' : '' ?>>
+              <option value=""<?= $cur === '' ? ' selected' : '' ?>>Site setting (<?= $site ? 'on' : 'off' ?>)</option>
+              <option value="on"<?= $cur === 'on' ? ' selected' : '' ?>>On for this story</option>
+              <option value="off"<?= $cur === 'off' ? ' selected' : '' ?>>Off for this story</option>
+            </select></div>
+          <?php endforeach; ?>
+        </div>
+
+        <fieldset class="kit-fs" id="kit-take"><legend>Key takeaways (up to 5)</legend>
+          <p class="hint">Short, factual points from the story, shown near the top. Write them yourself or start from a suggestion; suggestions only appear on the website after you tick the check below.</p>
+          <ol class="kit-take" data-kit-take>
+            <?php $axT = $kitX['takeaways'] ?: ['']; foreach ($axT as $ti => $tv): ?>
+            <li class="kit-take-i"><label class="sr-only" for="ax-take-<?= $ti ?>">Takeaway <?= $ti + 1 ?></label><input id="ax-take-<?= $ti ?>" name="ax_take[]" maxlength="220" value="<?= e($tv) ?>">
+              <span class="kit-take-b"><button type="button" class="btn sm ghost" data-take="up" aria-label="Move up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button><button type="button" class="btn sm ghost" data-take="down" aria-label="Move down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button><button type="button" class="btn sm ghost danger" data-take="remove" aria-label="Remove this point"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></span></li>
+            <?php endforeach; ?>
+          </ol>
+          <div class="kit-row"><button type="button" class="btn sm ghost" data-take="add"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add point</button>
+            <button type="button" class="btn sm ghost" data-take="suggest"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>Suggest from the story</button></div>
+          <input type="hidden" name="ax_take_suggested" value="<?= $kitX['takeaways_reviewed'] ? '' : '1' ?>" data-take-suggested>
+          <label class="ep-check kit-review" data-take-review<?= $kitX['takeaways_reviewed'] ? ' hidden' : '' ?>><input type="checkbox" name="ax_take_reviewed" value="1"> I checked these points against the story (only then are they shown)</label>
+          <div class="kit-prev" aria-live="polite"><p class="kit-prev-h">Preview</p><div data-take-preview></div></div>
+        </fieldset>
+
+        <fieldset class="kit-fs" id="kit-ra"><legend>Read Also card</legend>
+          <p class="hint">Places a card for another published story between paragraphs. Put the cursor in the story text, choose the story, then insert. The card disappears by itself if that story is unpublished.</p>
+          <div class="kit-ra-grid">
+            <div class="field"><label class="f-label-above" for="kit-ra-q">Find a story (headline or ID)</label><input id="kit-ra-q" type="search" autocomplete="off" aria-controls="kit-ra-list" aria-describedby="kit-ra-sel"><ul class="kit-ra-list" id="kit-ra-list" role="listbox" aria-label="Stories" hidden></ul><p class="hint" id="kit-ra-sel">No story chosen.</p></div>
+            <div class="field"><label class="f-label-above" for="kit-ra-title">Custom headline (optional)</label><input id="kit-ra-title" maxlength="160"></div>
+            <div class="field"><label class="f-label-above" for="kit-ra-label">Label (optional, default: its section)</label><input id="kit-ra-label" maxlength="40"></div>
+            <label class="ep-check"><input type="checkbox" id="kit-ra-thumb" checked> Show its picture</label>
+          </div>
+          <div class="kit-row"><button type="button" class="btn sm" data-ra-insert disabled><i class="fa-solid fa-plus" aria-hidden="true"></i>Insert at the cursor</button><code class="kit-code" data-ra-code></code></div>
+        </fieldset>
+
+        <fieldset class="kit-fs" id="kit-cor"><legend>Corrections &amp; updates</legend>
+          <p class="hint">Shown at the end of the story with their time and editor. A visible entry also updates the story's “Updated” time.</p>
+          <div data-cor-list>
+          <?php $corRows = $kitCor ?: []; foreach ($corRows as $ci => $c): ?>
+            <?php require __DIR__ . '/includes/kit-cor-row.php'; ?>
+          <?php endforeach; ?>
+          </div>
+          <template data-cor-tpl><?php $ci = '__I__'; $c = ['id' => 0, 'kind' => 'update', 'title' => '', 'body' => '', 'occurred_at' => date('Y-m-d H:i:s'), 'editor_id' => (int) App\Auth::id(), 'is_visible' => 1]; require __DIR__ . '/includes/kit-cor-row.php'; ?></template>
+          <div class="kit-row"><button type="button" class="btn sm ghost" data-cor-add><i class="fa-solid fa-plus" aria-hidden="true"></i>Add correction or update</button></div>
+        </fieldset>
+
+        <fieldset class="kit-fs"><legend>Audio</legend>
+          <p class="hint">Without a recording, “Listen to this story” uses the reader's browser voice (marked as a computer voice). A recording replaces it.</p>
+          <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap"><div class="field" style="flex:1 1 260px;margin:0"><label class="f-label-above" for="ax-audio">Recorded audio (optional)</label><input id="ax-audio" name="ax_audio_url" maxlength="255" value="<?= e((string) $kitX['audio_url']) ?>" placeholder="https://…/story.mp3 or /assets/uploads/…mp3"></div></div>
+        </fieldset>
+
+        <fieldset class="kit-fs"><legend>Advertisements on this story</legend>
+          <p class="hint">“No ads on this story” (Publish panel) removes every ad. Here you can switch off single places.<?= App\ArticleKit\Config::siteAdsOff() ? ' Already off for every story: ' . e(implode(', ', array_map(static fn ($p) => App\Ads::PLACEMENTS[$p][1] ?? $p, App\ArticleKit\Config::siteAdsOff()))) . '.' : '' ?></p>
+          <div class="kit-ads"><?php foreach (App\ArticleKit\Config::AD_PLACEMENTS as $pl): ?><label class="ep-check"><input type="checkbox" name="ax_ads_off[]" value="<?= e($pl) ?>"<?= in_array($pl, $kitX['ads_off'], true) ? ' checked' : '' ?>> No ad: <?= e(App\Ads::PLACEMENTS[$pl][1] ?? $pl) ?></label><?php endforeach; ?></div>
+        </fieldset>
+        <p class="kit-row"><button class="btn ghost" type="submit" name="wf_action" value="preview" formtarget="_blank" formnovalidate><i class="fa-solid fa-eye" aria-hidden="true"></i>Preview the article experience</button>
+          <span class="hint">Opens the story with your unsaved changes; ads are shown as labelled boxes, no view is counted.</span></p>
       </section>
 
       <section class="panel ae-sec seo-box" aria-labelledby="seoHead">
@@ -842,6 +917,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
 })();
 </script>
 <script src="seo-analyzer.js?v=<?= filemtime(__DIR__ . '/seo-analyzer.js') ?>"></script>
+<script src="article-kit.js?v=<?= filemtime(__DIR__ . '/article-kit.js') ?>" defer></script>
 <script>
 /* Live SEO analysis of the unsaved draft (debounced; nothing is stored). */
 (function(){

@@ -273,6 +273,10 @@ final class Upgrade
                 );
                 Settings::set('live_v1', date('c'));
             }
+            if (Settings::get(ArticleKit\Schema::VERSION) === null) {
+                ArticleKit\Schema::ensure();           // Settings → Article Experience
+                Settings::set(ArticleKit\Schema::VERSION, date('c'));
+            }
             if (Settings::get(Integrations\Schema::VERSION) === null) {
                 Integrations\Schema::ensure();          // Settings → Integrations & Monetization
                 Settings::set(Integrations\Schema::VERSION, date('c'));

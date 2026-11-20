@@ -229,13 +229,13 @@ try {
     $ap = $page($art['path']);
     $body = preg_match('#data-article-body>(.*?)</div>\s*<#s', $ap, $mm) ? $mm[1] : '';
     // paragraph 2 is followed by a quote, so the first gap between two paragraphs after it is after paragraph 4
-    $check((bool) preg_match('#<p>Delta four\.</p><aside class="ad-slot ad-inline"#', $body) && substr_count($body, 'ad-inline') === 1, 'in-article ad at the first gap between two paragraphs after paragraph 2', mb_substr($body, 0, 400));
+    $check((bool) preg_match('#<p>Delta four\.</p><aside class="ad-slot ad-inline[ "]#', $body) && substr_count($body, 'ad-inline') === 1, 'in-article ad at the first gap between two paragraphs after paragraph 2', mb_substr($body, 0, 400));
     $check(!preg_match('#<blockquote>(?:(?!</blockquote>).)*ad-inline#s', $body) && !preg_match('#<li>(?:(?!</li>).)*ad-inline#s', $body), 'never inside a quote or a list');
     $check(str_contains($ap, 'rt-dev rt-dev-m') && str_contains($ap, 'min-height:100px'), 'device classes and reserved height on the unit');
     $breaks = Render::paragraphBreaks('<p>a</p><p>b</p><blockquote><p>c</p><p>d</p></blockquote><p>e</p><h2>x</h2><p>f</p><p>g</p>');
     $check(array_keys($breaks) === [1, 4], 'only top-level paragraph pairs count', json_encode(array_keys($breaks)));
     $set('ads', ['int_ads_inarticle_every' => '2', 'int_ads_inarticle_max' => '3', 'int_ads_inarticle_after' => '1']);
-    $check(substr_count($page($art['path']), 'class="ad-slot ad-inline"') === 2, 'repeat rule: after paragraph 1, then the next gap 2 or more paragraphs later (2 ads)');
+    $check(substr_count($page($art['path']), 'class="ad-slot ad-inline') === 2, 'repeat rule: after paragraph 1, then the next gap 2 or more paragraphs later (2 ads)');
     $set('ads', ['int_ads_inarticle_words' => '500']);
     $check(!str_contains($page($art['path']), 'ad-inline'), 'short story (under the word minimum): no in-article ad');
     $set('ads', ['int_ads_inarticle_words' => '0']);

@@ -15,24 +15,10 @@ ob_start('seo_eager_first_image');   // first picture = LCP element: load it at 
 // og:image must be an absolute URL for social scrapers (uploaded images are root-relative).
 $navCats  = App\Categories::menu();
 $navSubs  = App\Categories::menuChildren();
-// Breaking-news ticker: stories marked "Breaking" in the admin; with none marked, the latest headlines
-// (labelled "ताज़ा खबरें"); with no stories at all the ticker is hidden. Cached for a minute.
-$bvTicker = App\Cache::remember('breaking_ticker_v2', 60, static function (): array {
-    $rows = App\Articles::breaking(10);
-    $live = $rows !== [];
-    if (!$live) {
-        $rows = App\Articles::latest(8);
-    }
-    $newest = App\Articles::latest(1)[0]['published_at'] ?? null;
-    return ['live' => $live, 'updated' => $newest ? (string) $newest : '', 'items' => array_map(
-        static fn (array $a): array => ['slug' => (string) $a['slug'], 'title' => (string) $a['title']],
-        $rows
-    )];
-});
-if ($bvTicker['items'] === []) {
-    // no stories yet: keep the bar in place with a plain line (no link, not labelled as breaking)
-    $bvTicker = ['live' => false, 'updated' => '', 'items' => [['slug' => '', 'title' => (trim((string) setting('site_tagline', '')) ?: 'Latest updates from ' . site_name())]]];
-}
+// Breaking-news ticker (src/ArticleKit/Ticker.php): headlines from Settings → Article Experience in their time
+// window, else stories marked "Breaking" from the last 24 hours (configurable), else the latest headlines labelled
+// "Latest" (optional). Never an old breaking story. Cached for a minute.
+$bvTicker = App\ArticleKit\Ticker::forHeader();
 // Cache-busting asset version = newest mtime of the CSS/JS bundle, so any edit
 // auto-busts the browser cache (no more manually bumping a hard-coded number).
 $ver = (string) (@max(
@@ -184,19 +170,22 @@ echo App\Integrations\Render::head();
 
 <!-- ====================  BREAKING / LATEST TICKER  ==================== -->
 <?php if ($bvTicker['items'] !== [] && App\Appearance::on('ap_show_breaking')): ?>
-<div class="wrap">
+<div class="wrap bv-wrap" id="bv-ticker" data-sig="<?= e($bvTicker['sig']) ?>">
   <div class="bv-breaking<?= $bvTicker['live'] ? ' is-live' : '' ?>" role="region" aria-label="<?= $bvTicker['live'] ? 'Breaking News' : 'Latest News' ?>">
     <button type="button" class="bv-br-pause" aria-pressed="false" aria-label="Pause the headline ticker" title="Pause"><span class="i-pause" aria-hidden="true">&#10074;&#10074;</span><span class="i-play" aria-hidden="true">&#9654;</span></button>
     <span class="bv-br-label"><?= $bvTicker['live'] ? 'Breaking' : 'Latest' ?></span>
     <div class="bv-br-view">
       <div class="bv-br-track" style="--bv-dur:<?= max(30, count($bvTicker['items']) * 9) ?>s">
         <?php for ($s = 0; $s < 2; $s++): ?>
-        <span class="bv-br-set"<?= $s ? ' aria-hidden="true"' : '' ?>><?php foreach ($bvTicker['items'] as $it): ?><?php if ($it['slug'] !== ''): ?><a href="<?= e(article_url($it['slug'])) ?>"<?= $s ? ' tabindex="-1"' : '' ?>><?= e($it['title']) ?></a><?php else: ?><span class="bv-br-plain"><?= e($it['title']) ?></span><?php endif; ?><?php endforeach; ?></span>
+        <span class="bv-br-set"<?= $s ? ' aria-hidden="true"' : '' ?>><?php foreach ($bvTicker['items'] as $it): ?><?php if ($it['url'] !== ''): ?><a href="<?= e($it['url']) ?>"<?= $s ? ' tabindex="-1"' : '' ?>><?= e($it['title']) ?></a><?php else: ?><span class="bv-br-plain"><?= e($it['title']) ?></span><?php endif; ?><?php endforeach; ?></span>
         <?php endfor; ?>
       </div>
     </div>
+    <button type="button" class="bv-br-close" aria-label="Hide these headlines" title="Hide"><?= icon('close') ?></button>
   </div>
 </div>
+<?php /* hidden before the first paint when the reader closed the same headlines in this visit (no layout shift) */ ?>
+<script>(function(){try{var t=document.getElementById('bv-ticker');if(t&&sessionStorage.getItem('rt-ticker-closed')===t.getAttribute('data-sig')){t.hidden=true;}}catch(e){}})();</script>
 <?php endif; ?>
 
 <!-- ====================  LEADERBOARD AD  ==================== -->

@@ -4,6 +4,31 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (article experience)
+
+- Admin → System → **Article Experience**: site switches for reading progress, reading time, word count, key takeaways,
+  “Listen to this story”, text size, share, author box, corrections log, related stories, Read Also cards,
+  WhatsApp / Telegram channel box, relative times and click-to-load embeds; channel box settings; breaking-ticker
+  headlines with time windows and priority; ad placements off on every story. See docs/ARTICLE-EXPERIENCE.md.
+- Article editor → **Article experience & engagement**: per-story overrides (site value shown), key takeaways (add,
+  reorder, live preview, suggestions that need an editor's check), Read Also picker that inserts a card at the cursor,
+  corrections & updates log, recorded audio, ad placements off, “Preview the article experience”.
+- Story page: takeaways, speech player (Web Speech API, chunked, pause / resume / stop / speed, page-language voice,
+  hidden where unsupported), A− / A+ / Reset (story text only, remembered without layout shift), author box from the
+  author record, corrections log, Read Also cards, channel box, relative times with exact `datetime`, click-to-load
+  YouTube / Vimeo / Dailymotion / X / Instagram / TikTok.
+- NewsArticle `correction` (CorrectionComment) for visible corrections and clarifications.
+- Ad placement “Above the related stories”; ad containers carry `.ad-slot-leaderboard`, `.ad-slot-in-article`,
+  `.ad-slot-sidebar`, `.ad-slot-responsive`; previews show placeholders instead of ads.
+- Migration `article_kit_v1`; `tools/article-kit-test.php` (65 checks, in CI).
+
+### Changed (article experience)
+
+- Breaking ticker: stories marked “Breaking” leave it after 24 hours (configurable), headlines can be scheduled, and
+  readers can close it. Before, a story marked “Breaking” stayed in the bar forever.
+- Reading time is counted from the story body on every page view.
+- Phones: focused items stay clear of the bottom navigation bar (`scroll-padding-bottom`).
+
 ### Added (integrations & monetization)
 
 - Admin → System → **Integrations & Monetization** (admins only): Overview with status, quick switches and **Test

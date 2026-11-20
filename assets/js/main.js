@@ -365,4 +365,16 @@
     apply();
   })();
 
+  /* Breaking ticker: close for this visit (comes back when the headlines change) */
+  (function () {
+    const wrap = document.getElementById('bv-ticker'), x = wrap && wrap.querySelector('.bv-br-close');
+    if (!x) return;
+    x.addEventListener('click', () => {
+      try { sessionStorage.setItem('rt-ticker-closed', wrap.getAttribute('data-sig')); } catch (e) {}
+      const next = document.getElementById('main-content');
+      wrap.hidden = true;
+      if (next) { next.setAttribute('tabindex', '-1'); next.focus({ preventScroll: true }); }
+    });
+  })();
+
 })();

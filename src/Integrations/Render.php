@@ -28,12 +28,21 @@ final class Render
     private static bool $needJs = false;
     private static bool $adsenseUnits = false;
     private static bool $adsenseLoader = false;
+    /** @var array<string,true> placements switched off for this page (a story's own choice, Article Experience) */
+    private static array $off = [];
 
     public const MEDIA = ['mobile' => '(max-width: 767.98px)', 'tablet' => '(min-width: 768px) and (max-width: 1023.98px)', 'desktop' => '(min-width: 1024px)'];
+
+    /** Placements not to fill on this page. */
+    public static function disablePlacements(array $placements): void
+    {
+        foreach ($placements as $p) { self::$off[(string) $p] = true; }
+    }
 
     /** Forget what this request has printed (tests, previews). */
     public static function reset(): void
     {
+        self::$off = [];
         self::$loaded = [];
         self::$needJs = self::$adsenseUnits = self::$adsenseLoader = false;
         self::$ctx = ['type' => 'other', 'article_id' => 0, 'category_ids' => [], 'preview' => false, 'ads_off' => false];
@@ -297,6 +306,12 @@ final class Render
      */
     public static function ad(string $placement, bool $repeat = false): string
     {
+        if (isset(self::$off[$placement])) {
+            return '';
+        }
+        if (self::$ctx['preview']) {
+            return self::previewBox($placement);                // previews never request a real ad
+        }
         if (!self::adsAllowed()) {
             return '';
         }
@@ -337,10 +352,23 @@ final class Render
         return self::unit($inner, $placement, (string) $top['devices'], (int) $top['min_height'], (int) $top['id']);
     }
 
+    /** Placeholder in previews: where an ad would go, and which one. */
+    private static function previewBox(string $placement): string
+    {
+        if (self::$ctx['ads_off'] || !Config::on('int_ads_on')) {
+            return '';
+        }
+        $rows = Ads::eligible($placement);
+        $label = Ads::PLACEMENTS[$placement][1] ?? $placement;
+        $top = $rows[0] ?? null;
+        return '<div class="ad-unit ad-preview" data-ad-preview="' . e($placement) . '" style="min-height:' . max(60, (int) ($top['min_height'] ?? 0)) . 'px">'
+            . '<span><b>Ad placement:</b> ' . e($label) . '<br>' . ($top !== null ? 'Would show: ' . e((string) $top['title']) . ' (' . e(Ads::TYPES[(string) $top['ad_type']] ?? '') . ')' : 'No active ad here') . '</span></div>';
+    }
+
     /** The unit box: device classes (CSS hides the whole labelled block elsewhere) and reserved height (no layout shift). */
     private static function unit(string $inner, string $placement, string $devices, int $minHeight, int $id): string
     {
-        $cls = 'ad-unit ad-p-' . preg_replace('/[^a-z0-9_]/', '', $placement);
+        $cls = 'ad-unit ad-slot-responsive ad-p-' . preg_replace('/[^a-z0-9_]/', '', $placement);
         if ($devices !== '' && $devices !== 'all' && self::media($devices) !== '') {
             $cls .= ' rt-dev';
             foreach (explode(',', $devices) as $d) { $cls .= ' rt-dev-' . substr($d, 0, 1); }
@@ -383,7 +411,7 @@ final class Render
      */
     public static function inArticle(string $html, string $label = 'Advertisement in the story'): string
     {
-        if (!Config::on('int_ads_inarticle_on') || !self::adsAllowed()) {
+        if (!Config::on('int_ads_inarticle_on') || isset(self::$off['in_article']) || (!self::adsAllowed() && !(self::$ctx['preview'] && Config::on('int_ads_on') && !self::$ctx['ads_off']))) {
             return $html;
         }
         if (text_word_count(strip_tags($html)) < (int) Config::get('int_ads_inarticle_words')) {
@@ -411,7 +439,7 @@ final class Render
         foreach ($points as $i => $pos) {
             $unit = self::ad('in_article', $i > 0);
             if ($unit === '') { break; }
-            $out .= substr($html, $prev, $pos - $prev) . '<aside class="ad-slot ad-inline" aria-label="' . e($label) . '">'
+            $out .= substr($html, $prev, $pos - $prev) . '<aside class="ad-slot ad-inline ad-slot-in-article" aria-label="' . e($label) . '">'
                 . ($tag !== '' ? '<span class="ad-tag" aria-hidden="true">' . e($tag) . '</span>' : '') . $unit . '</aside>';
             $prev = $pos;
         }

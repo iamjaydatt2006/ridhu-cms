@@ -132,7 +132,21 @@ if ($isLive) {
     $liveFeed  = App\LiveBlogs::feed($articleId, $liveOrder, $liveOffset);
     $liveSchema = ['meta' => $liveMeta, 'updates' => App\LiveBlogs::forSchema($articleId), 'last' => App\LiveBlogs::lastChange($articleId)];
 }
-$meta = App\Seo::forArticle($article, $tags, array_column($articleCategories, 'name'), $parents, $isPreview, $commentLd, $liveSchema);
+/* ---- Article experience (Settings → Article Experience, overridable per story): switches, takeaways, corrections ---- */
+$kitX = App\ArticleKit\Extras::load($articleId);
+$kitCor = App\ArticleKit\Extras::corrections($articleId);
+if ($isPreview && isset($draft) && is_array($draft) && isset($draft['_kit'])) {
+    [$kitX, $kitCor] = $draft['_kit'];                 // the editor's unsaved values
+    $kitCor = array_values(array_filter($kitCor, static fn (array $c): bool => !empty($c['is_visible'])));
+}
+$kit = App\ArticleKit\Config::effective($kitX['settings']);
+if (!$kit['corrections']) {
+    $kitCor = [];
+}
+App\Integrations\Render::disablePlacements(array_merge(App\ArticleKit\Config::siteAdsOff(), $kitX['ads_off']));
+$kitStats = App\ArticleKit\View::readingStats((string) $article['content']);
+
+$meta = App\Seo::forArticle($article, $tags, array_column($articleCategories, 'name'), $parents, $isPreview, $commentLd, $liveSchema, $kitCor);
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
@@ -141,14 +155,14 @@ require __DIR__ . '/includes/partials/header.php';
   Preview &mdash; <?= isset($draft) && is_array($draft) ? 'unsaved changes, ' : '' ?>status <strong><?= e(App\Workflow::STATUSES[(string) $article['status']] ?? (string) $article['status']) ?></strong>. Only signed-in editors can see this page.<?php if ((int) $article['id'] > 0): ?> <a href="<?= e(base_url('admin/article-edit.php?id=' . (int) $article['id'])) ?>">Back to editor</a><?php endif; ?>
 </div>
 <?php endif; ?>
-<div class="read-progress" aria-hidden="true"><span></span></div>
+<?php if ($kit['progress']): ?><div class="read-progress" aria-hidden="true"><span></span></div><?php endif; ?>
 <div class="wrap dyn">
-  <?php if ($adTop = ad_slot('article_top', '970x90')): ?><aside class="tp-ad" aria-label="Advertisement above the story"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adTop ?></aside><?php endif; ?>
+  <?php if ($adTop = ad_slot('article_top', '970x90')): ?><aside class="tp-ad ad-slot-leaderboard" aria-label="Advertisement above the story"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adTop ?></aside><?php endif; ?>
   <div class="dyn-layout">
     <article class="dyn-article">
       <?= breadcrumb_html($meta['breadcrumbs']) ?>
 
-      <?= ad_block('above_title', 'Advertisement above the headline') ?>
+      <?= ad_block('above_title', 'Advertisement above the headline', 'ad-slot ad-inline ad-slot-leaderboard') ?>
       <header class="art-head">
         <div class="dyn-tags">
           <?php foreach ($articleCategories as $ac): ?>
@@ -170,7 +184,7 @@ require __DIR__ . '/includes/partials/header.php';
           $pubIso          = (string) ($meta['article']['published'] ?? '');
           $modIso          = (string) ($meta['article']['modified'] ?? '');
           $showUpdated     = $pubIso !== '' && $modIso !== '' && strtotime($modIso) - strtotime($pubIso) > 600;   // edited after publishing
-          $readMins        = max(1, (int) ($article['reading_time'] ?? 0) ?: (int) ceil(text_word_count((string) $article['content']) / 200));
+          $readMins        = $kitStats['minutes'];   // from the story text itself (200 words a minute)
           $tz              = date('T');
           $bylineAv        = !empty($article['author_avatar'])
               ? '<img src="' . e((string) $article['author_avatar']) . '" alt="" width="40" height="40" loading="lazy">'
@@ -182,20 +196,22 @@ require __DIR__ . '/includes/partials/header.php';
             <div class="art-by-tx">
               <p class="art-author">By <?php if ($bylineAuthorUrl !== ''): ?><a rel="author" href="<?= e($bylineAuthorUrl) ?>"><?= e($article['author_name']) ?></a><?php else: ?><span><?= e($article['author_name']) ?></span><?php endif; ?><?php if (!empty($article['author_designation'])): ?><span class="art-desig">, <?= e((string) $article['author_designation']) ?></span><?php endif; ?></p>
               <p class="art-dates">
-                <?php if ($pubIso !== ''): ?><span>Published <time datetime="<?= e($pubIso) ?>"><?= e(date('M j, Y, H:i', strtotime($pubIso))) ?> <?= e($tz) ?></time></span><?php endif; ?>
-                <?php if ($showUpdated): ?><span>Updated <time datetime="<?= e($modIso) ?>"><?= e(date('M j, Y, H:i', strtotime($modIso))) ?> <?= e($tz) ?></time></span><?php endif; ?>
+                <?php if ($pubIso !== ''): ?><span>Published <?= App\ArticleKit\View::time($pubIso, 'M j, Y, H:i T', $kit['relative_time']) ?></span><?php endif; ?>
+                <?php if ($showUpdated): ?><span>Updated <?= App\ArticleKit\View::time($modIso, 'M j, Y, H:i T', $kit['relative_time']) ?></span><?php endif; ?>
                 <?php if (!empty($isLive)): $lvLast = App\LiveBlogs::lastChange($articleId); ?>
                 <?php if ($lvLast): ?><span class="lb-updated">Updated <time id="lb-updated" datetime="<?= e(date('c', (int) strtotime($lvLast))) ?>"><?= e(date('M j, Y, g:i A', (int) strtotime($lvLast))) ?> <?= e($tz) ?></time></span><?php endif; ?>
                 <?php else: ?>
-                <span><?= icon('clock') ?><?= $readMins ?> min read</span>
+                <?php if ($kit['reading_time']): ?><span><?= icon('clock') ?><?= $readMins ?> min read<?= $kit['word_count'] ? ' · ' . number_format($kitStats['words']) . ' words' : '' ?></span><?php endif; ?>
                 <?php endif; ?>
               </p>
             </div>
           </div>
-          <div class="art-share-top" role="group" aria-label="Share this story"><?= share_buttons($article) ?></div>
+          <?php if ($kit['share']): ?><div class="art-share-top" role="group" aria-label="Share this story"><?= share_buttons($article) ?></div><?php endif; ?>
         </div>
+        <?php if ($kit['font_controls']): /* the reader's text size, before the story is drawn (no layout shift) */ ?><script>try{var s=parseFloat(localStorage.getItem('rt-font-scale'));if(s>=0.85&&s<=1.4){document.documentElement.style.setProperty('--ak-fs',s);}}catch(e){}</script><?php endif; ?>
+        <?= App\ArticleKit\View::tools($kit['font_controls'], $kit['audio'] && !$isLive, (string) $kitX['audio_url']) ?>
       </header>
-      <?= ad_block('below_title', 'Advertisement below the headline') ?>
+      <?= ad_block('below_title', 'Advertisement below the headline', 'ad-slot ad-inline ad-slot-leaderboard') ?>
 
       <?php if (!empty($article['featured_image'])): $figCap = App\Seo::articleImageCaption($article); $figCredit = App\Seo::articleImageCredit($article); $figImg = App\Seo::image((string) $article['featured_image']); ?>
       <figure class="dyn-figure">
@@ -203,7 +219,8 @@ require __DIR__ . '/includes/partials/header.php';
         <?php if ($figCap !== '' || $figCredit !== ''): ?><figcaption><?= e($figCap) ?><?php if ($figCredit !== ''): ?> <span class="credit">Photo: <?= e($figCredit) ?></span><?php endif; ?></figcaption><?php endif; ?>
       </figure>
       <?php endif; ?>
-      <?= ad_block('below_image', 'Advertisement below the photo') ?>
+      <?= ad_block('below_image', 'Advertisement below the photo', 'ad-slot ad-inline ad-slot-in-article') ?>
+      <?= $kit['takeaways'] && $kitX['takeaways_reviewed'] ? App\ArticleKit\View::takeaways($kitX['takeaways']) : '' ?>
 
       <?php if (($article['type'] ?? '') === 'video' && !empty($article['video_url'])): ?>
       <p class="dyn-video-link"><a class="btn btn-secondary" target="_blank" rel="noopener" href="<?= e($article['video_url']) ?>"><?= icon('play') ?>Watch video<span class="sr-only"> (opens in a new tab)</span></a></p>
@@ -216,8 +233,18 @@ require __DIR__ . '/includes/partials/header.php';
         <ol><?php foreach ($body['toc'] as $t): ?><li><a href="#<?= e($t['id']) ?>"><?= e($t['text']) ?></a><?php if (!empty($t['sub'])): ?><ol><?php foreach ($t['sub'] as $st): ?><li><a href="#<?= e($st['id']) ?>"><?= e($st['text']) ?></a></li><?php endforeach; ?></ol><?php endif; ?></li><?php endforeach; ?></ol>
       </nav>
       <?php endif; ?>
-      <?php // automatic in-story ads: only between two top-level paragraphs, never inside quotes, lists, tables or embeds
-        $bodyHtml = App\Integrations\Render::inArticle($body['html']); ?>
+      <?php // Read Also cards and click-to-load embeds, then the automatic in-story ads (only between two top-level
+        // paragraphs, never inside quotes, lists, tables or embeds), then the channel box when it goes inside the story
+        $bodyHtml = App\ArticleKit\View::body((string) $body['html'], $kit['read_also'], $kit['embed_facade'], $articleId);
+        $bodyHtml = App\Integrations\Render::inArticle($bodyHtml);
+        $kitChannel = $kit['channel'] ? App\ArticleKit\View::channel() : '';
+        if ($kitChannel !== '' && App\ArticleKit\Config::option('ax_channel_position') === 'in_content') {
+            $chAt = App\Integrations\Render::paragraphBreaks($bodyHtml);
+            $chN = (int) App\ArticleKit\Config::option('ax_channel_after');
+            $chPos = null;
+            foreach ($chAt as $n => $pos) { if ($n >= $chN) { $chPos = $pos; break; } }
+            if ($chPos !== null) { $bodyHtml = substr($bodyHtml, 0, $chPos) . $kitChannel . substr($bodyHtml, $chPos); $kitChannel = ''; }
+        } ?>
       <div class="dyn-article-body" data-article-body>
         <?= $bodyHtml ?>
       </div>
@@ -225,7 +252,9 @@ require __DIR__ . '/includes/partials/header.php';
       <p class="art-source"><span class="art-source-l">Source</span> <?= e(trim((string) $article['source'])) ?></p>
       <?php endif; ?>
       <?php if ($isLive) { require __DIR__ . '/includes/partials/live-feed.php'; } ?>
-      <?= ad_block('after_article', 'Advertisement after the story') ?>
+      <?= App\ArticleKit\View::corrections($kitCor, $kit['relative_time']) ?>
+      <?= $kitChannel /* after the story (or '' when it went inside it) */ ?>
+      <?= ad_block('after_article', 'Advertisement after the story', 'ad-slot ad-inline ad-slot-in-article') ?>
 
       <?php $tags = array_values(array_filter(array_map('trim', explode(',', (string) ($article['meta_keywords'] ?? ''))))); ?>
       <?php if ($tags !== []): ?>
@@ -235,23 +264,14 @@ require __DIR__ . '/includes/partials/header.php';
       </div>
       <?php endif; ?>
 
+      <?php if ($kit['share']): ?>
       <div class="dyn-share">
         <h2 class="dyn-share-lbl">Share this story</h2>
         <?= share_buttons($article) ?>
       </div>
+      <?php endif; ?>
 
-      <?php $auMore = !empty($article['author_username']) ? author_url((string) $article['author_username']) : ''; ?>
-      <div class="dyn-author">
-        <?php $auAv = !empty($article['author_avatar']) ? '<img loading="lazy" src="' . e((string) $article['author_avatar']) . '" alt="' . e((string) $article['author_name']) . '" title="' . e((string) $article['author_name']) . '">' : e(mb_strtoupper(mb_substr((string) $article['author_name'], 0, 1))); ?>
-        <?php if ($auMore !== ''): ?><a class="av" href="<?= e($auMore) ?>"><?= $auAv ?></a>
-        <?php else: ?><div class="av"><?= $auAv ?></div><?php endif; ?>
-        <div>
-          <?php if ($auMore !== ''): ?><a href="<?= e($auMore) ?>"><b><?= e($article['author_name']) ?></b></a>
-          <?php else: ?><b><?= e($article['author_name']) ?></b><?php endif; ?>
-          <?php if (!empty($article['author_designation'])): ?> &middot; <span class="dyn-author-desig"><?= e($article['author_designation']) ?></span><?php endif; ?>
-          <?php if (!empty($article['author_bio'])): ?><p><?= e(excerpt((string) $article['author_bio'], 34)) ?></p><?php endif; ?>
-          <?php if ($auMore !== ''): ?><a class="author-more" href="<?= e($auMore) ?>">More by <?= e($article['author_name']) ?><?= icon('arrow-right') ?></a><?php endif; ?>
-        </div>
+      <?= $kit['author_bio'] ? App\ArticleKit\View::authorBox($article) /* from People & Reporters: only filled-in fields */ : '' ?>
       </div>
 
       <?php
@@ -260,10 +280,11 @@ require __DIR__ . '/includes/partials/header.php';
         $stripTitle = 'Web Stories'; $stripId = 'sec-art-stories';
         if (!$isPreview) { require __DIR__ . '/includes/partials/story-strip.php'; }
       ?>
-      <?php $moreCards = array_slice($related, 0, 3); ?>
+      <?php $moreCards = $kit['related'] ? array_slice($related, 0, 3) : []; ?>
+      <?= $moreCards !== [] ? ad_block('related', 'Advertisement above related stories') : '' ?>
       <?php if ($moreCards !== []): ?>
       <section class="bv-related" aria-labelledby="read-also">
-        <header class="sec-head"><h2 class="sec-title" id="read-also">Read Also</h2><a class="sec-more" href="<?= e(category_url((string) $article['category_slug'])) ?>">More <?= e($article['category_name']) ?> news<?= icon('chevron-right') ?></a></header>
+        <header class="sec-head"><h2 class="sec-title" id="read-also">Related stories</h2><a class="sec-more" href="<?= e(category_url((string) $article['category_slug'])) ?>">More <?= e($article['category_name']) ?> news<?= icon('chevron-right') ?></a></header>
         <div class="grid3">
           <?php foreach ($moreCards as $a): ?>
           <article class="tile">
@@ -295,7 +316,7 @@ require __DIR__ . '/includes/partials/header.php';
 
     <!-- Sidebar -->
     <aside class="dyn-side-col" aria-label="Story sidebar">
-      <?= ad_block('sidebar_top', 'Advertisement at the top of the sidebar', 'dyn-widget ad-slot') ?>
+      <?= ad_block('sidebar_top', 'Advertisement at the top of the sidebar', 'dyn-widget ad-slot ad-slot-sidebar') ?>
       <?php $relatedSide = array_slice($related, 3, 4); ?>
       <?php if ($relatedSide !== []): ?>
       <div class="dyn-widget">
@@ -334,7 +355,7 @@ require __DIR__ . '/includes/partials/header.php';
       <?php endif; ?>
 
       <?php if ($adHtml = ad_slot('sidebar_300x250', '300x250')): ?>
-      <div class="dyn-widget ad-slot">
+      <div class="dyn-widget ad-slot ad-slot-sidebar">
         <span class="ad-tag">Advertisement</span>
         <?= $adHtml ?>
       </div>
@@ -355,8 +376,9 @@ require __DIR__ . '/includes/partials/header.php';
         <h2 class="widget-title">Follow Us</h2>
         <?= follow_icons() ?>
       </div>
-      <?= ad_block('sidebar_bottom', 'Advertisement at the bottom of the sidebar', 'dyn-widget ad-slot') ?>
+      <?= ad_block('sidebar_bottom', 'Advertisement at the bottom of the sidebar', 'dyn-widget ad-slot ad-slot-sidebar') ?>
     </aside>
   </div>
 </div>
+<script src="<?= e(asset('js/article.js')) ?>?v=<?= (int) @filemtime(APP_ROOT . '/assets/js/article.js') ?>" defer></script>
 <?php require __DIR__ . '/includes/partials/footer.php';

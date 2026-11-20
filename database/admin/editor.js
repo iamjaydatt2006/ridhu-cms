@@ -333,11 +333,23 @@
     CK.ClassicEditor.create(ta, config(setCount)).then(function(ed){
       editor = ed;
       ta.ridhuGetHtml = function(){ return mode === 'source' && cm ? cm.getValue() : editor.getData(); };   /* live SEO analysis reads unsaved text */
+      /* insert HTML at the cursor (Article experience → Read Also card); works in both modes */
+      ta.ridhuInsertHtml = function(html){
+        if (mode === 'source' && cm) { cm.replaceSelection(html); cm.focus(); return; }
+        editor.model.change(function(){ editor.model.insertContent(editor.data.toModel(editor.data.processor.toView(html))); });
+        editor.editing.view.focus();
+      };
       if (ta.form) ta.form.addEventListener('submit', function(){
         if (mode === 'source' && cm) ta.value = cm.getValue(); else editor.updateSourceElement();
       });
       attachEmbedTool(editor);
       attachSizeTool(editor);
+      /* CKEditor's built-in video previews come without a title: give screen readers a name for each frame */
+      (function(root){
+        if (!root || !window.MutationObserver) return;
+        var name = function(){ root.querySelectorAll('iframe:not([title])').forEach(function(f){ f.setAttribute('title', 'Embedded media preview'); }); };
+        new MutationObserver(name).observe(root, { childList: true, subtree: true }); name();
+      })(editor.ui.view.editable && editor.ui.view.editable.element);
       attachResizeHandles(editor);
       editor.ui.focusTracker.on('change:isFocused', function(evt, name, focused){
         if (focused) return;
