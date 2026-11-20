@@ -34,17 +34,43 @@ final class Manager
         return Database::selectOne('SELECT * FROM backups WHERE id = :id', [':id' => $id]);
     }
 
-    /** New backup record (queued). The password is not stored: it is given again to run(). */
-    public static function create(string $type, string $name, ?int $by, bool $encrypted = false): int
+    /**
+     * New backup record (queued). The password is not stored: it is given again to run().
+     * @param list<string>|null $parts what to include (Catalog::PARTS); null = everything
+     */
+    public static function create(string $type, string $name, ?int $by, bool $encrypted = false, ?array $parts = null): int
     {
         if (!isset(self::TYPES[$type])) {
             throw new BackupException('Unknown backup type.');
         }
-        $name = trim($name) !== '' ? mb_substr(trim($name), 0, 120) : self::TYPES[$type] . ' backup ' . date('Y-m-d H:i');
-        Database::execute("INSERT INTO backups (uid, name, type, status, stage, progress, encrypted, created_by, created_at, heartbeat_at)
-                           VALUES (:u, :n, :t, 'queued', 'queued', 0, :e, :by, NOW(), NOW())",
-            [':u' => bin2hex(random_bytes(8)), ':n' => $name, ':t' => $type, ':e' => $encrypted ? 1 : 0, ':by' => $by]);
+        $parts = $parts === null ? Catalog::PRESETS['full'][1] : Catalog::normaliseParts($parts);
+        if ($parts === []) {
+            throw new BackupException('Choose at least one part to back up.');
+        }
+        if (in_array($type, ['pre-restore', 'pre-update'], true)) {
+            $parts = Catalog::PRESETS['full'][1];          // recovery points are always complete
+        }
+        $name = trim($name) !== '' ? mb_substr(trim($name), 0, 120)
+            : (Catalog::scopeName($parts) === 'full' ? self::TYPES[$type] : self::TYPES[$type] . ' ' . strtolower(Catalog::scopeLabel($parts))) . ' backup ' . date('Y-m-d H:i');
+        Database::execute("INSERT INTO backups (uid, name, type, scope, status, stage, progress, encrypted, created_by, created_at, heartbeat_at)
+                           VALUES (:u, :n, :t, :sc, 'queued', 'queued', 0, :e, :by, NOW(), NOW())",
+            [':u' => bin2hex(random_bytes(8)), ':n' => $name, ':t' => $type, ':sc' => implode(',', $parts), ':e' => $encrypted ? 1 : 0, ':by' => $by]);
         return Database::lastInsertId();
+    }
+
+    /** @return list<string> parts of a backup record */
+    public static function parts(array $b): array
+    {
+        $p = Catalog::normaliseParts((string) ($b['scope'] ?? ''));
+        return $p !== [] ? $p : Catalog::PRESETS['full'][1];
+    }
+
+    /** ridhu-full-backup-2026-11-20-143000.zip (the readable name, only used in the download header) */
+    public static function downloadName(array $b): string
+    {
+        $product = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower(\App\Cms::PRODUCT === 'ridhu-cms' ? 'ridhu' : \App\Cms::PRODUCT)), '-') ?: 'site';
+        return $product . '-' . Catalog::scopeName(self::parts($b)) . '-backup-' . date('Y-m-d-His', (int) strtotime((string) $b['created_at']))
+            . ((int) $b['encrypted'] === 1 ? '-encrypted' : '') . '.zip';
     }
 
     public static function progress(int $id, string $stage, int $pct, string $msg = ''): void
@@ -79,33 +105,49 @@ final class Manager
             if (!@mkdir($work, 0700)) {
                 throw new BackupException('The work folder could not be created.');
             }
-            $dbSize = DatabaseDump::size();
-            $filesSize = self::folderBytes();
+            $parts = self::parts($b);
+            $withDb = in_array('database', $parts, true);
+            $dbSize = $withDb ? DatabaseDump::size() : 0;
+            $filesSize = self::folderBytes($parts);
             $free = Paths::free($work);
             $need = (int) (($dbSize * 1.5 + $filesSize) * 2.1);      // dump + archive, both in the work folder
             if ($free !== null && $free < $need) {
                 throw new BackupException('Not enough free disk space: about ' . Validator::human($need) . ' is needed, ' . Validator::human($free) . ' is free.');
             }
 
-            self::progress($id, 'database', 5, 'Exporting database');
-            $dump = DatabaseDump::export($work . '/database.sql', static function (string $t, int $i, int $n) use ($id): void {
-                if ($i % 3 === 0) { self::progress($id, 'database', 5 + (int) (30 * $i / max(1, $n)), 'Exporting table ' . $t); }
-            });
+            // credentials (Catalog::SECRET_PATTERN) travel only inside encrypted archives, unless the site chose otherwise
+            $secretKeys = $withDb ? Catalog::secretKeys() : [];
+            $withhold = $password === null && Settings::get('backup_secrets', 'withhold') !== 'include' ? $secretKeys : [];
+            $dump = ['tables' => [], 'bytes' => 0, 'sha256' => ''];
+            if ($withDb) {
+                self::progress($id, 'database', 5, 'Exporting database');
+                $dump = DatabaseDump::export($work . '/database.sql', static function (string $t, int $i, int $n) use ($id): void {
+                    if ($i % 3 === 0) { self::progress($id, 'database', 5 + (int) (28 * $i / max(1, $n)), 'Exporting table ' . $t); }
+                }, $withhold);
+                self::progress($id, 'database', 33, 'Checking the database dump');
+                $chk = DatabaseDump::check($work . '/database.sql', array_keys($dump['tables']));   // readable, every statement allowed
+                foreach ($dump['tables'] as $t => $n) {
+                    if (($chk['tables'][$t] ?? -1) !== $n) { throw new BackupException("The database dump is inconsistent for table $t."); }
+                }
+            }
 
             self::progress($id, 'files', 36, 'Collecting media files');
             $last = 0;
             $files = Catalog::files(static function (int $n, int $bytes) use ($id, &$last): void {
                 if ($n - $last >= 200) { $last = $n; self::progress($id, 'files', 36, 'Collecting media files: ' . number_format($n) . ' files, ' . Validator::human($bytes)); }
-            });
+            }, $parts);
 
             self::progress($id, 'checksums', 52, 'Generating checksums');
             $settings = json_encode(self::configurationSummary(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            $sums = ['database/database.sql' => $dump['sha256'], 'configuration/settings.json' => hash('sha256', (string) $settings)];
-            $brand = self::brandDefaults();
+            $sums = ['configuration/settings.json' => hash('sha256', (string) $settings)];
+            if ($withDb) {
+                $sums['database/database.sql'] = $dump['sha256'];
+            }
+            $brand = in_array('configuration', $parts, true) ? self::brandDefaults() : null;
             if ($brand !== null) {
                 $sums['configuration/brand.json'] = hash('sha256', $brand);
             }
-            $disk = ['database/database.sql' => $work . '/database.sql'];
+            $disk = $withDb ? ['database/database.sql' => $work . '/database.sql'] : [];
             $kinds = [];
             $perComponent = [];
             foreach ($files['files'] as $f) {
@@ -120,7 +162,8 @@ final class Manager
             ksort($sums);
             $list = '';
             foreach ($sums as $e => $h) { $list .= $h . '  ' . $e . "\n"; }
-            $manifest = self::manifest($b, $dump, $files, $perComponent, $kinds, $list, $password !== null);
+            $manifest = self::manifest($b, $dump, $files, $perComponent, $kinds, $list, $password !== null, $parts,
+                ['policy' => !$withDb ? 'none' : ($password !== null ? 'included-encrypted' : ($withhold !== [] ? 'withheld' : 'included')), 'keys' => $secretKeys]);
             $strings = ['manifest.json' => json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                         'configuration/settings.json' => (string) $settings, 'integrity/checksums.sha256' => $list];
             if ($brand !== null) {
@@ -148,17 +191,20 @@ final class Manager
                 throw new BackupException('The finished archive could not be moved into the backup folder.');
             }
             @chmod(Paths::dir('archives') . '/' . $final, 0600);
+            $report = self::creationReport($check, $withDb, $dump, count($files['files']));
             Database::execute("UPDATE backups SET status = 'completed', stage = 'done', progress = 100, message = 'Backup completed', file = :f, bytes = :b,
                 db_bytes = :db, files_bytes = :fb, files_count = :fc, tables_count = :tc, rows_count = :rc, manifest = :m,
-                verify_status = 'ok', verified_at = NOW(), finished_at = NOW(), heartbeat_at = NOW(), error = NULL WHERE id = :id", [
-                ':f' => $final, ':b' => (int) filesize(Paths::dir('archives') . '/' . $final), ':db' => $dump['bytes'], ':fb' => $files['bytes'],
+                verify_status = 'ok', verified_at = NOW(), verify_report = :vr, finished_at = NOW(), heartbeat_at = NOW(), error = NULL WHERE id = :id", [
+                ':vr' => json_encode($report, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ':f' => $final, ':b' => (int) filesize(Paths::dir('archives') . '/' . $final), ':db' => $dump['bytes'], ':fb' => $files['bytes'],
                 ':fc' => count($files['files']), ':tc' => count($dump['tables']), ':rc' => array_sum($dump['tables']), ':m' => $strings['manifest.json'], ':id' => $id]);
-            SeoLog::add('success', 'backup', 'Backup #' . $id . ' created (' . Validator::human((int) filesize(Paths::dir('archives') . '/' . $final)) . ', ' . count($files['files']) . ' files, ' . count($dump['tables']) . ' tables' . ($password !== null ? ', encrypted' : '') . ')');
+            SeoLog::add('success', 'backup', 'Backup #' . $id . ' (' . Catalog::scopeLabel($parts) . ') created (' . Validator::human((int) filesize(Paths::dir('archives') . '/' . $final)) . ', ' . count($files['files']) . ' files, ' . count($dump['tables']) . ' tables' . ($password !== null ? ', encrypted' : '') . ($withhold !== [] ? ', ' . count($withhold) . ' secrets withheld' : '') . ')');
             return ['ok' => true, 'error' => ''];
         } catch (\Throwable $e) {
             $msg = $e instanceof BackupException ? $e->getMessage() : 'Unexpected error: ' . mb_substr($e->getMessage(), 0, 200);
-            Database::execute("UPDATE backups SET status = 'failed', stage = 'failed', message = 'Failed', error = :e, finished_at = NOW() WHERE id = :id", [':e' => $msg, ':id' => $id]);
-            SeoLog::add('error', 'backup', 'Backup #' . $id . ' failed: ' . $msg);
+            $stage = (string) (Database::scalar('SELECT stage FROM backups WHERE id = :id', [':id' => $id]) ?: 'prepare');
+            Database::execute("UPDATE backups SET status = 'failed', stage = 'failed', message = :st, error = :e, finished_at = NOW() WHERE id = :id",
+                [':st' => 'Failed at: ' . (self::STAGES[$stage] ?? $stage), ':e' => $msg, ':id' => $id]);
+            SeoLog::add('error', 'backup', 'Backup #' . $id . ' failed at “' . (self::STAGES[$stage] ?? $stage) . '”: ' . $msg);
             return ['ok' => false, 'error' => $msg];
         } finally {
             if ($work !== null && is_dir($work)) { Paths::rmTree($work); }
@@ -166,30 +212,61 @@ final class Manager
         }
     }
 
-    private static function manifest(array $b, array $dump, array $files, array $perComponent, array $kinds, string $list, bool $encrypted): array
+    private static function manifest(array $b, array $dump, array $files, array $perComponent, array $kinds, string $list, bool $encrypted, array $parts, array $secrets): array
     {
+        $withDb = in_array('database', $parts, true);
         $srv = DatabaseDump::server();
         $migrations = array_values(array_filter(array_map(static fn ($r) => (string) $r['setting_key'], Database::select("SELECT setting_key FROM settings WHERE setting_key REGEXP '_(v[0-9]+|20[0-9]{2}_[0-9]{2}(_[0-9]{2})?)$' ORDER BY setting_key"))));
-        $components = ['database' => ['file' => 'database/database.sql', 'tables' => count($dump['tables']), 'rows' => array_sum($dump['tables']), 'bytes' => $dump['bytes']]];
+        $components = $withDb ? ['database' => ['file' => 'database/database.sql', 'tables' => count($dump['tables']), 'rows' => array_sum($dump['tables']), 'bytes' => $dump['bytes']]] : [];
         foreach (Catalog::components() as $prefix => $def) {
+            if (!in_array(Catalog::prefixPart($prefix), $parts, true)) { continue; }
             $components[$prefix] = ['description' => $def[1], 'files' => (int) ($perComponent[$prefix]['files'] ?? 0), 'bytes' => (int) ($perComponent[$prefix]['bytes'] ?? 0)];
         }
+        $left = array_values(array_diff(array_keys(Catalog::PARTS), $parts));
         return [
             'format' => Archive::FORMAT, 'format_version' => Archive::FORMAT_VERSION,
             'backup_id' => $b['uid'], 'name' => $b['name'], 'type' => $b['type'],
             'product' => Cms::PRODUCT, 'cms' => ['name' => cms_name(), 'version' => Cms::VERSION],
             'created_at' => date('c'), 'timezone' => date_default_timezone_get(),
+            'scope' => ['name' => Catalog::scopeName($parts), 'label' => Catalog::scopeLabel($parts), 'parts' => $parts, 'not_included' => $left],
+            'secrets' => ['policy' => $secrets['policy'], 'keys' => array_values($secrets['keys']),
+                          'note' => match ($secrets['policy']) {
+                              'withheld' => 'The values of these settings are empty in this backup. On restore, the restored site keeps its own values.',
+                              'included-encrypted' => 'The values of these settings are inside the encrypted archive.',
+                              'included' => 'The values of these settings are in the database dump (the site chose to include them in unencrypted backups).',
+                              default => 'This backup has no database.',
+                          }],
             'site' => ['name' => site_name(), 'url' => base_url(), 'install_profile' => Settings::profile()],
             'php' => ['version' => PHP_VERSION, 'required_extensions' => Validator::REQUIRED_EXT],
-            'database' => ['engine' => $srv['engine'], 'version' => $srv['version'], 'charset' => 'utf8mb4', 'dump_format' => DatabaseDump::FORMAT,
-                           'file' => 'database/database.sql', 'bytes' => $dump['bytes'], 'sha256' => $dump['sha256'], 'tables' => $dump['tables'], 'migrations' => $migrations],
+            'database' => $withDb ? ['included' => true, 'engine' => $srv['engine'], 'version' => $srv['version'], 'charset' => 'utf8mb4', 'dump_format' => DatabaseDump::FORMAT,
+                           'file' => 'database/database.sql', 'bytes' => $dump['bytes'], 'sha256' => $dump['sha256'], 'tables' => $dump['tables'], 'migrations' => $migrations]
+                         : ['included' => false, 'engine' => $srv['engine'], 'version' => $srv['version'], 'tables' => [], 'bytes' => 0, 'migrations' => $migrations],
             'components' => $components,
             'files' => ['count' => count($files['files']), 'bytes' => $files['bytes'], 'by_kind' => $kinds, 'skipped' => $files['skipped']],
             'encryption' => ['enabled' => $encrypted, 'method' => $encrypted ? 'AES-256 (ZIP AE-2), entry contents; entry names stay readable' : 'none', 'check' => 'integrity/password-check'],
             'integrity' => ['algorithm' => 'sha256', 'checksums' => 'integrity/checksums.sha256', 'checksums_sha256' => hash('sha256', $list), 'entries' => substr_count($list, "\n")],
             'compatibility' => ['restorable_into' => 'Ridhu CMS ' . (int) Cms::VERSION . '.x, version ' . Cms::VERSION . ' or newer (older backups are upgraded by the normal migrations)'],
             'contains' => ['user accounts with password hashes', 'API keys and tokens saved in Settings'],
-            'excludes' => ['config/config.php (database credentials: environment-specific)', 'code, caches, sessions, logs, generated error pages', 'the backup history itself'],
+            'excludes' => array_merge(['config/config.php (database credentials: environment-specific)', 'code, caches, sessions, logs, generated error pages', 'the ffmpeg binary (storage/bin)', 'the backup history itself'],
+                array_map(static fn (string $p): string => Catalog::PARTS[$p][0] . ' (not chosen for this backup)', $left)),
+        ];
+    }
+
+    /** What was checked when the backup was created (the same report a later "Verify" refreshes). */
+    private static function creationReport(array $check, bool $withDb, array $dump, int $files): array
+    {
+        $ok = static fn (string $detail): array => ['status' => 'ok', 'detail' => $detail];
+        return [
+            'at' => date('c'), 'by' => 'creation',
+            'checks' => [
+                'archive' => $ok('ZIP structure, entry names and manifest checked'),
+                'checksums' => $ok('SHA-256 of all ' . number_format(count($check['checksums'])) . ' entries match'),
+                'database' => $withDb ? $ok('Dump read line by line: ' . count($dump['tables']) . ' tables, ' . number_format(array_sum($dump['tables'])) . ' rows, every statement allowed') : ['status' => 'skipped', 'detail' => 'No database in this backup'],
+                'files' => $ok(number_format($files) . ' files, counts and sizes match the manifest'),
+                'metadata' => $ok('Manifest, checksum list and dump headers agree'),
+                'restorable' => $check['ok'] ? $ok('Compatible with this CMS; disk space and PHP extensions available') : ['status' => 'failed', 'detail' => implode(' ', $check['errors'])],
+                'test_restore' => ['status' => $withDb ? 'not_run' : 'skipped', 'detail' => $withDb ? 'Run “Verify” for a test restore into isolated tables' : 'No database in this backup'],
+            ],
         ];
     }
 
@@ -222,10 +299,11 @@ final class Manager
     }
 
     /** Bytes of the backed-up folders (no hashing). */
-    public static function folderBytes(): int
+    public static function folderBytes(?array $parts = null): int
     {
         $n = 0;
-        foreach (Catalog::components() as $def) {
+        foreach (Catalog::components() as $prefix => $def) {
+            if ($parts !== null && !in_array(Catalog::prefixPart($prefix), $parts, true)) { continue; }
             [$base] = $def;
             if (isset($def[2])) {
                 foreach ($def[2] as $f) { $n += (int) @filesize($base . '/' . $f); }
@@ -258,10 +336,10 @@ final class Manager
         @chmod($dest, 0600);
         $verified = $inspect['encrypted'] && $inspect['password_ok'] !== true ? 'unverified' : 'ok';
         $name = trim($name) !== '' ? $name : 'Imported: ' . (string) ($m['name'] ?? 'backup') . ' (' . substr((string) ($m['created_at'] ?? ''), 0, 10) . ')';
-        Database::execute("INSERT INTO backups (uid, name, type, status, stage, progress, message, file, bytes, db_bytes, files_bytes, files_count, tables_count, rows_count,
+        Database::execute("INSERT INTO backups (uid, name, type, scope, status, stage, progress, message, file, bytes, db_bytes, files_bytes, files_count, tables_count, rows_count,
                 encrypted, verify_status, verified_at, manifest, created_by, created_at, started_at, finished_at, heartbeat_at)
-            VALUES (:u, :n, 'imported', 'completed', 'done', 100, 'Imported and checked', :f, :b, :db, :fb, :fc, :tc, :rc, :e, :v, " . ($verified === 'ok' ? 'NOW()' : 'NULL') . ", :m, :by, NOW(), NOW(), NOW(), NOW())", [
-            ':u' => bin2hex(random_bytes(8)), ':n' => mb_substr($name, 0, 120), ':f' => $final, ':b' => (int) filesize($dest),
+            VALUES (:u, :n, 'imported', :sc, 'completed', 'done', 100, 'Imported and checked', :f, :b, :db, :fb, :fc, :tc, :rc, :e, :v, " . ($verified === 'ok' ? 'NOW()' : 'NULL') . ", :m, :by, NOW(), NOW(), NOW(), NOW())", [
+            ':sc' => implode(',', Catalog::manifestParts($m)), ':u' => bin2hex(random_bytes(8)), ':n' => mb_substr($name, 0, 120), ':f' => $final, ':b' => (int) filesize($dest),
             ':db' => (int) ($m['database']['bytes'] ?? 0), ':fb' => (int) ($m['files']['bytes'] ?? 0), ':fc' => (int) ($m['files']['count'] ?? 0),
             ':tc' => count((array) ($m['database']['tables'] ?? [])), ':rc' => array_sum(array_map('intval', (array) ($m['database']['tables'] ?? []))),
             ':e' => $inspect['encrypted'] ? 1 : 0, ':v' => $verified, ':m' => json_encode($m, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ':by' => $by]);
@@ -288,32 +366,145 @@ final class Manager
             'encrypted' => (bool) $r['encrypted'], 'password_ok' => $r['password_ok'], 'checksums_verified' => $r['ok'] && $r['checksums'] !== [],
             'migrations' => (bool) ($r['compat']['migrations'] ?? false),
             'space_need' => (int) ($r['space']['need'] ?? 0), 'space_free' => $r['space']['free'] ?? null,
+            'parts' => $r['parts'] ?? Catalog::manifestParts($m), 'scope_label' => Catalog::scopeLabel($r['parts'] ?? Catalog::manifestParts($m)),
+            'secrets' => ['policy' => (string) ($m['secrets']['policy'] ?? ((int) ($m['format_version'] ?? 1) < 2 ? 'included' : 'none')), 'count' => count((array) ($m['secrets']['keys'] ?? []))],
+            'migration' => $r['migration'] ?? null, 'limits' => $r['limits'] ?? [],
+            'components' => array_map(static fn ($c) => ['files' => (int) ($c['files'] ?? 0), 'bytes' => (int) ($c['bytes'] ?? 0)], array_filter((array) ($m['components'] ?? []), static fn ($k) => str_starts_with((string) $k, 'files/'), ARRAY_FILTER_USE_KEY)),
         ];
     }
 
-    /** Re-check a stored backup (every checksum). */
-    public static function verify(int $id, ?string $password = null): array
+    public const CHECKS = ['archive' => 'Archive valid', 'checksums' => 'Checksums valid', 'database' => 'Database dump valid', 'files' => 'Files complete',
+        'metadata' => 'Metadata consistent', 'test_restore' => 'Test restore', 'restorable' => 'Backup restorable'];
+
+    /**
+     * Independent verification of a stored backup. Every check is reported on its own; the backup counts as verified
+     * only when all of them pass:
+     *   archive       ZIP structure, entry names, manifest (Validator)
+     *   checksums     the SHA-256 of every entry, read back from the archive
+     *   database      the dump read line by line: header, only allowed statements, plain values, end marker
+     *   files         per area: number of files and bytes equal the manifest
+     *   metadata      manifest, checksum list and the dump's own table headers agree
+     *   test_restore  the dump loaded into isolated _vt_ tables (never renamed into place), row counts compared, dropped
+     *   restorable    compatible with this CMS, PHP extensions, disk space, writable folders
+     * @return array{ok:bool,errors:list<string>,warnings:list<string>,report?:array,need_password?:bool}
+     */
+    public static function verify(int $id, ?string $password = null, bool $testRestore = true): array
     {
         $b = self::find($id);
         if ($b === null || $b['status'] !== 'completed' || $b['file'] === null) {
-            return ['ok' => false, 'errors' => ['Only completed backups can be verified.']];
+            return ['ok' => false, 'errors' => ['Only completed backups can be verified.'], 'warnings' => []];
         }
         $path = Paths::archive((string) $b['file']);
         if (!is_file($path)) {
             Database::execute("UPDATE backups SET verify_status = 'failed', verified_at = NOW(), error = 'The archive file is missing.' WHERE id = :id", [':id' => $id]);
-            return ['ok' => false, 'errors' => ['The archive file is missing from the backup folder.']];
+            return ['ok' => false, 'errors' => ['The archive file is missing from the backup folder.'], 'warnings' => []];
         }
         if ((int) $b['encrypted'] === 1 && ($password === null || $password === '')) {
-            return ['ok' => false, 'errors' => ['This backup is encrypted: its checksums can only be verified with the password.'], 'need_password' => true];
+            return ['ok' => false, 'errors' => ['This backup is encrypted: its checksums can only be verified with the password.'], 'warnings' => [], 'need_password' => true];
         }
-        $r = Validator::inspect($path, $password, true, null, false);
+        $checks = array_fill_keys(array_keys(self::CHECKS), ['status' => 'not_run', 'detail' => '']);
+        $set = static function (string $k, string $st, string $d) use (&$checks): void { $checks[$k] = ['status' => $st, 'detail' => $d]; };
+        $r = Validator::inspect($path, $password, true, null, true);
         if ($r['password_ok'] === false) {
             return $r;                                    // a wrong password says nothing about the archive: status unchanged
         }
-        $status = $r['ok'] ? 'ok' : 'failed';
-        Database::execute('UPDATE backups SET verify_status = :s, verified_at = NOW() WHERE id = :id', [':s' => $status, ':id' => $id]);
-        SeoLog::add($r['ok'] ? 'info' : 'warning', 'backup', 'Backup #' . $id . ' verification: ' . ($r['ok'] ? 'intact' : implode(' ', array_slice($r['errors'], 0, 2))));
-        return $r;
+        $m = (array) ($r['manifest'] ?? []);
+        $stage = (string) ($r['stage'] ?? 'archive');
+        $errs = implode(' ', array_slice($r['errors'], 0, 3));
+        $structural = !$r['ok'] && in_array($stage, ['archive'], true);
+        $set('archive', $structural ? 'failed' : 'ok', $structural ? $errs : 'ZIP structure, ' . number_format((int) $r['entries']) . ' entry names and the manifest are valid');
+        $sumsOk = $r['checksums'] !== [] && !($stage === 'checksums' && !$r['ok']);
+        $set('checksums', $structural ? 'not_run' : ($sumsOk ? 'ok' : 'failed'), $sumsOk ? 'SHA-256 of all ' . number_format(count($r['checksums'])) . ' entries match' : ($structural ? '' : $errs));
+        $parts = Catalog::manifestParts($m);
+        $withDb = in_array('database', $parts, true);
+        $work = null;
+        $lockHeld = false;
+        try {
+            if ($sumsOk) {
+                // files: counts and sizes per area, from the archive's own entries
+                $z = new \ZipArchive();
+                $z->open($path, \ZipArchive::RDONLY);
+                $per = [];
+                foreach (array_keys($r['checksums']) as $e) {
+                    if (!str_starts_with($e, 'files/')) { continue; }
+                    $pre = (string) preg_replace('#^(files/[^/]+/).*#', '$1', $e);
+                    $st = $z->statName($e);
+                    $per[$pre]['files'] = ($per[$pre]['files'] ?? 0) + 1;
+                    $per[$pre]['bytes'] = ($per[$pre]['bytes'] ?? 0) + (int) ($st['size'] ?? 0);
+                }
+                $fileProblems = [];
+                foreach ((array) ($m['components'] ?? []) as $pre => $c) {
+                    if (!str_starts_with((string) $pre, 'files/')) { continue; }
+                    if ((int) ($per[$pre]['files'] ?? 0) !== (int) ($c['files'] ?? 0) || (int) ($per[$pre]['bytes'] ?? 0) !== (int) ($c['bytes'] ?? 0)) {
+                        $fileProblems[] = $pre . ': ' . (int) ($per[$pre]['files'] ?? 0) . ' files / ' . Validator::human((int) ($per[$pre]['bytes'] ?? 0)) . ' in the archive, the manifest lists ' . (int) ($c['files'] ?? 0) . ' / ' . Validator::human((int) ($c['bytes'] ?? 0));
+                    }
+                }
+                $nFiles = array_sum(array_column($per, 'files'));
+                if ($nFiles !== (int) ($m['files']['count'] ?? -1)) { $fileProblems[] = "$nFiles files in the archive, the manifest counts " . (int) ($m['files']['count'] ?? 0); }
+                $set('files', $fileProblems === [] ? 'ok' : 'failed', $fileProblems === [] ? number_format($nFiles) . ' files (' . Validator::human(array_sum(array_column($per, 'bytes'))) . '); counts and sizes match the manifest' : implode('; ', $fileProblems));
+                // database: the dump read without executing anything, then loaded into isolated tables
+                if ($withDb) {
+                    $work = Paths::dir('work') . '/v' . $b['uid'] . '-' . bin2hex(random_bytes(3));
+                    @mkdir($work, 0700);
+                    if ($password !== null && $password !== '') { $z->setPassword($password); }
+                    Archive::extract($z, 'database/database.sql', $work . '/database.sql', $r['checksums']['database/database.sql'], (int) ($m['database']['bytes'] ?? 0) + 1);
+                    $expected = array_keys((array) $m['database']['tables']);
+                    try {
+                        $chk = DatabaseDump::check($work . '/database.sql', $expected);
+                        $set('database', 'ok', 'Read line by line: ' . count($expected) . ' tables, every statement is an allowed CREATE TABLE or INSERT with plain values, end marker present');
+                        $meta = [];
+                        foreach ((array) $m['database']['tables'] as $t => $n) {
+                            if (($chk['tables'][$t] ?? -1) !== (int) $n) { $meta[] = "table $t: the dump header says " . ($chk['tables'][$t] ?? '—') . " rows, the manifest $n"; }
+                        }
+                        if ((int) ($m['database']['bytes'] ?? -1) !== (int) filesize($work . '/database.sql')) { $meta[] = 'the dump size differs from the manifest'; }
+                        $set('metadata', $meta === [] ? 'ok' : 'failed', $meta === [] ? 'Manifest, checksum list and the dump\'s table headers agree' : implode('; ', array_slice($meta, 0, 4)));
+                    } catch (BackupException $e) {
+                        $set('database', 'failed', $e->getMessage());
+                        $set('metadata', 'not_run', '');
+                    }
+                    if ($testRestore && $checks['database']['status'] === 'ok') {
+                        Lock::acquire('verify', $id);
+                        $lockHeld = true;
+                        try {
+                            $imp = DatabaseDump::importToStaging($work . '/database.sql', $expected, null, DatabaseDump::TEST);
+                            $bad = [];
+                            foreach ((array) $m['database']['tables'] as $t => $n) {
+                                if (($imp['rows'][$t] ?? -1) !== (int) $n) { $bad[] = "$t: " . ($imp['rows'][$t] ?? 0) . " rows loaded, $n expected"; }
+                            }
+                            $fkTotal = array_sum(array_map('count', $imp['fks']));
+                            $set('test_restore', $bad === [] ? 'ok' : 'failed', $bad === [] ? 'Loaded into isolated tables: ' . count($expected) . ' tables, ' . number_format(array_sum(array_map('intval', (array) $m['database']['tables']))) . ' rows, ' . $fkTotal . ' foreign keys read; the live site was not touched' : implode('; ', array_slice($bad, 0, 4)));
+                        } catch (BackupException $e) {
+                            $set('test_restore', 'failed', $e->getMessage());
+                        } finally {
+                            DatabaseDump::dropPrefixed(DatabaseDump::TEST);
+                        }
+                    } elseif ($checks['database']['status'] === 'ok') {
+                        $set('test_restore', 'not_run', 'Skipped on request');
+                    }
+                } else {
+                    $set('database', 'skipped', 'No database in this backup (' . Catalog::scopeLabel($parts) . ')');
+                    $set('test_restore', 'skipped', 'No database in this backup');
+                    $set('metadata', 'ok', 'Manifest and checksum list agree');
+                }
+                $z->close();
+            }
+        } catch (BackupException $e) {
+            $r['errors'][] = $e->getMessage();
+            if ($checks['database']['status'] === 'not_run') { $set('database', 'failed', $e->getMessage()); }
+        } finally {
+            if ($work !== null && is_dir($work)) { Paths::rmTree($work); }
+            if ($lockHeld) { Lock::release(); }
+        }
+        $envErr = array_values(array_filter($r['errors'], static fn ($e) => str_contains($e, 'disk space') || str_contains($e, 'extension') || str_contains($e, 'writable') || str_contains($e, 'CMS ')));
+        $set('restorable', $structural || !$sumsOk ? 'failed' : ($envErr === [] ? 'ok' : 'failed'), $envErr === [] && $sumsOk && !$structural ? 'Compatible with CMS ' . \App\Cms::VERSION . '; PHP extensions, free disk space and folders are ready' : ($envErr !== [] ? implode(' ', $envErr) : 'The archive itself did not pass'));
+        $failedChecks = array_keys(array_filter($checks, static fn ($c) => $c['status'] === 'failed'));
+        $ok = $failedChecks === [] && $checks['archive']['status'] === 'ok' && $checks['checksums']['status'] === 'ok';
+        $report = ['at' => date('c'), 'by' => 'verify', 'checks' => $checks];
+        Database::execute('UPDATE backups SET verify_status = :s, verified_at = NOW(), verify_report = :r WHERE id = :id',
+            [':s' => $ok ? 'ok' : 'failed', ':r' => json_encode($report, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ':id' => $id]);
+        SeoLog::add($ok ? 'info' : 'warning', 'backup', 'Backup #' . $id . ' verification: ' . ($ok ? 'every check passed' : 'failed: ' . implode(', ', array_map(static fn ($k) => self::CHECKS[$k], $failedChecks))));
+        $errors = $ok ? [] : array_values(array_unique(array_merge($r['errors'], array_map(static fn ($k) => self::CHECKS[$k] . ': ' . $checks[$k]['detail'], $failedChecks))));
+        return ['ok' => $ok, 'errors' => $errors, 'warnings' => $r['warnings'], 'report' => $report] + $r;
     }
 
     /** Why a backup may not be deleted ('' = it may). */
@@ -329,11 +520,18 @@ final class Manager
         if ($last !== null && (int) $last['snapshot_id'] === (int) $b['id']) {
             return 'it is the recovery snapshot taken before the last restore';
         }
-        if ($b['status'] === 'completed' && $b['verify_status'] === 'ok' && $b['type'] !== 'imported') {
-            // the newest verified backup made by this site (an imported archive is not a recovery point of this site)
-            $newest = (int) Database::scalar("SELECT id FROM backups WHERE status = 'completed' AND verify_status = 'ok' AND type <> 'imported' ORDER BY created_at DESC, id DESC LIMIT 1");
-            if ($newest === (int) $b['id']) {
-                return 'it is the latest verified recovery point';
+        if ($b['status'] === 'completed' && $b['verify_status'] === 'ok') {
+            $full = implode(',', Catalog::PRESETS['full'][1]);
+            // the newest verified full backup made by this site (or, when there is none, the newest verified full import):
+            // a complete recovery point always remains
+            $own = (int) Database::scalar("SELECT id FROM backups WHERE status = 'completed' AND verify_status = 'ok' AND type <> 'imported' AND scope = :f ORDER BY created_at DESC, id DESC LIMIT 1", [':f' => $full]);
+            $point = $own ?: (int) Database::scalar("SELECT id FROM backups WHERE status = 'completed' AND verify_status = 'ok' AND scope = :f ORDER BY created_at DESC, id DESC LIMIT 1", [':f' => $full]);
+            if ($point === (int) $b['id']) {
+                return 'it is the latest verified full recovery point';
+            }
+            // the only verified backup of any kind is never deleted
+            if ((int) Database::scalar("SELECT COUNT(*) FROM backups WHERE status = 'completed' AND verify_status = 'ok'") === 1) {
+                return 'it is the only verified backup';
             }
         }
         return '';
@@ -359,17 +557,36 @@ final class Manager
         return ['ok' => true, 'error' => ''];
     }
 
-    /** Retention: keep the newest N automatic backups (scheduled / before updates / before restores); manual and imported ones are kept. */
+    /**
+     * Retention of automatic backups (scheduled, before updates, before restores); manual and imported backups are kept
+     * until an administrator deletes them. Protected backups (protectedReason) are never removed. Rules, in order:
+     *   backup_keep            keep the newest N of each automatic type
+     *   backup_max_age_days    remove automatic backups older than N days (0 = off)
+     *   backup_max_storage_gb  while all backups together use more than N GB, remove the oldest automatic one (0 = off)
+     * Failed attempts older than 30 days are removed from the history.
+     */
     public static function prune(): int
     {
         $keep = max(1, (int) (Settings::get('backup_keep', '7') ?: 7));
         $n = 0;
+        $del = static function (array $b) use (&$n): void {
+            if (self::protectedReason($b) === '' && self::delete((int) $b['id'], null)['ok']) { $n++; }
+        };
         foreach (['scheduled', 'pre-update', 'pre-restore'] as $type) {
-            $old = Database::select("SELECT * FROM backups WHERE type = :t AND status IN ('completed','failed') ORDER BY created_at DESC, id DESC LIMIT 1000 OFFSET " . $keep, [':t' => $type]);
-            foreach ($old as $b) {
-                if (self::protectedReason($b) === '' && self::delete((int) $b['id'], null)['ok']) { $n++; }
+            foreach (Database::select("SELECT * FROM backups WHERE type = :t AND status IN ('completed','failed') ORDER BY created_at DESC, id DESC LIMIT 1000 OFFSET " . $keep, [':t' => $type]) as $b) { $del($b); }
+        }
+        $age = (int) (Settings::get('backup_max_age_days', '0') ?: 0);
+        if ($age > 0) {
+            foreach (Database::select("SELECT * FROM backups WHERE type IN ('scheduled','pre-update','pre-restore') AND status = 'completed' AND created_at < NOW() - INTERVAL " . $age . " DAY ORDER BY created_at ASC LIMIT 500") as $b) { $del($b); }
+        }
+        $cap = (float) (Settings::get('backup_max_storage_gb', '0') ?: 0) * 1073741824;
+        if ($cap > 0) {
+            foreach (Database::select("SELECT * FROM backups WHERE type IN ('scheduled','pre-update','pre-restore') AND status = 'completed' ORDER BY created_at ASC, id ASC LIMIT 500") as $b) {
+                if ((int) Database::scalar("SELECT COALESCE(SUM(bytes), 0) FROM backups WHERE status = 'completed'") <= $cap) { break; }
+                $del($b);
             }
         }
+        foreach (Database::select("SELECT * FROM backups WHERE status = 'failed' AND created_at < NOW() - INTERVAL 30 DAY LIMIT 500") as $b) { $del($b); }
         return $n;
     }
 
@@ -393,10 +610,16 @@ final class Manager
         return $n;
     }
 
-    /** @return array{count:int,last:?array,db_bytes:int,files_bytes:int,free:?int,running:?array,archive_bytes:int} */
+    /** @return array<string,mixed> dashboard figures */
     public static function stats(): array
     {
+        $cap = (float) (Settings::get('backup_max_storage_gb', '0') ?: 0) * 1073741824;
         return [
+            'failures_30d' => (int) Database::scalar("SELECT COUNT(*) FROM backups WHERE status = 'failed' AND created_at >= NOW() - INTERVAL 30 DAY")
+                + (int) Database::scalar("SELECT COUNT(*) FROM backup_restores WHERE status IN ('failed','rolled_back') AND created_at >= NOW() - INTERVAL 30 DAY"),
+            'next' => Scheduler::next(),
+            'storage_cap' => (int) $cap,
+            'by_scope' => array_column(Database::select("SELECT scope, COUNT(*) n FROM backups WHERE status = 'completed' GROUP BY scope"), 'n', 'scope'),
             'count' => (int) Database::scalar("SELECT COUNT(*) FROM backups WHERE status = 'completed'"),
             'last' => Database::selectOne("SELECT * FROM backups WHERE status = 'completed' ORDER BY created_at DESC, id DESC LIMIT 1"),
             'archive_bytes' => (int) Database::scalar("SELECT COALESCE(SUM(bytes), 0) FROM backups WHERE status = 'completed'"),

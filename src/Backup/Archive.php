@@ -23,7 +23,7 @@ use ZipArchive;
 final class Archive
 {
     public const FORMAT = 'ridhu-cms-backup';
-    public const FORMAT_VERSION = 1;
+    public const FORMAT_VERSION = 2;   // 2: scope (parts), secrets policy; version 1 archives are read as full backups
     public const PASSWORD_CHECK = 'ridhu-cms backup password check';
     public const MIN_PASSWORD = 10;
 

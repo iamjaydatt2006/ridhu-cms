@@ -24,6 +24,7 @@ require dirname(__DIR__) . '/includes/bootstrap.php';
 
 use App\Backup\Archive;
 use App\Backup\Catalog;
+use App\Backup\Scheduler;
 use App\Backup\DatabaseDump;
 use App\Backup\Lock;
 use App\Backup\Manager;
@@ -305,7 +306,7 @@ $test(2, 'Downloaded ZIP integrity', static function () use ($check, $haveHttp, 
     $check(hash_file('sha256', $file) === hash_file('sha256', $archiveOf($B1)), 'downloaded file is byte-identical to the stored archive (sha256)');
     $v = Validator::inspect($file, null, true);
     $check($v['ok'], 'downloaded file passes every check (structure, manifest, every checksum)');
-    $check((bool) preg_match('/content-disposition: attachment; filename="backup-[a-z0-9-]+-\d{4}-\d{2}-\d{2}-\d{6}-' . $B1 . '\.zip"/i', $h['headers']), 'readable file name in Content-Disposition; no server path in the URL');
+    $check((bool) preg_match('/content-disposition: attachment; filename="ridhu-full-backup-\d{4}-\d{2}-\d{2}-\d{6}\.zip"/i', $h['headers']), 'descriptive file name (ridhu-full-backup-YYYY-MM-DD-HHMMSS.zip) in Content-Disposition; no server path in the URL');
 });
 
 $test(17, 'Unauthorized access', static function () use ($check, $haveHttp, $http, $jar, $tmp, $login, &$B1, &$csrf, &$skipped): void {
@@ -701,6 +702,320 @@ $test(21, 'Website defaults (config/brand.php) are restored as data, never as co
     $check(!$r['ok'] && $diff($state(), $S) === '', 'a non-scalar value is refused before anything changes (' . mb_substr($r['error'], 0, 60) . ')');
     $r = $restore($B1);
     $check($r['ok'], 'original defaults restored');
+    $clean();
+});
+
+// ===================================================================================================== v2: scope, secrets, moving, reports
+$restoreP = static function (int $backupId, ?array $parts, ?bool $keepEnv = null, ?string $pw = null, ?string $failAt = null): array {
+    Restore::$failAt = $failAt;
+    $rid = Restore::start($backupId, null, $parts, $keepEnv);
+    $r = Restore::run($rid, $pw);
+    Restore::$failAt = null;
+    Settings::flush();
+    return $r + ['rid' => $rid];
+};
+$backupP = static function (string $name, array $parts, ?string $pw = null): int {
+    $id = Manager::create('manual', $name, null, $pw !== null, $parts);
+    $r = Manager::run($id, $pw);
+    if (!$r['ok']) { throw new RuntimeException('backup failed: ' . $r['error']); }
+    return $id;
+};
+$entries = static function (string $zip, ?string $pw = null): array {
+    $z = new ZipArchive(); $z->open($zip, ZipArchive::RDONLY); if ($pw !== null) { $z->setPassword($pw); }
+    $out = [];
+    for ($i = 0; $i < $z->numFiles; $i++) { $out[] = (string) $z->getNameIndex($i); }
+    $z->close();
+    return $out;
+};
+$dumpOf = static function (string $zip, ?string $pw = null): string {
+    $z = new ZipArchive(); $z->open($zip, ZipArchive::RDONLY); if ($pw !== null) { $z->setPassword($pw); }
+    $d = (string) $z->getFromName('database/database.sql'); $z->close();
+    return $d;
+};
+$setting = static fn (string $k): ?string => ($v = Database::scalar('SELECT setting_value FROM settings WHERE setting_key = :k', [':k' => $k])) === false ? null : (string) $v;
+$put = static function (string $k, string $v): void { Settings::set($k, $v); Settings::flush(); };
+
+$test(22, 'Database-only backup and restore (files untouched)', static function () use ($check, $backupP, $restoreP, $archiveOf, $entries, $state, $diff, $mutate, $clean): void {
+    $S = $state();
+    $id = $backupP('db only', ['database']);
+    $b = Manager::find($id);
+    $m = json_decode((string) $b['manifest'], true);
+    $names = $entries($archiveOf($id));
+    $check($b['verify_status'] === 'ok' && $m['format_version'] === 2 && $m['scope']['parts'] === ['database'] && $m['scope']['name'] === 'database', 'manifest format 2 records the scope “database”');
+    $check(in_array('database/database.sql', $names, true) && !array_filter($names, static fn ($n) => str_starts_with($n, 'files/')) && !in_array('configuration/brand.json', $names, true), 'the archive holds the dump and no media files or website defaults');
+    $check((int) $b['files_count'] === 0 && (int) $b['db_bytes'] > 0 && Manager::downloadName($b) === 'ridhu-database-backup-' . date('Y-m-d-His', strtotime((string) $b['created_at'])) . '.zip', 'download name ridhu-database-backup-…zip; files 0, database ' . Validator::human((int) $b['db_bytes']));
+    $mutate('db22');
+    $afterFiles = $state()['files'];
+    $r = $restoreP($id, null);
+    $now = $state();
+    $check($r['ok'] && $diff(['db' => $now['db'], 'files' => []], ['db' => $S['db'], 'files' => []]) === '', 'database restored exactly' . ($r['ok'] ? '' : ': ' . $r['error']));
+    $check($now['files'] === $afterFiles, 'media files were not touched (the changes made after the backup are still there)');
+    @unlink(APP_ROOT . '/assets/uploads/test-added-db22.txt');
+    $clean();
+});
+
+$test(23, 'Files-only backup and restore (database untouched)', static function () use ($check, $backupP, $restoreP, $archiveOf, $entries, $state, $diff, $mutate, $clean): void {
+    $S = $state();
+    $id = $backupP('files only', ['uploads', 'media-trash']);
+    $b = Manager::find($id);
+    $names = $entries($archiveOf($id));
+    $check(!in_array('database/database.sql', $names, true) && (int) $b['files_count'] > 0 && (int) $b['tables_count'] === 0, 'no database dump; ' . $b['files_count'] . ' files');
+    $v = Validator::inspect($archiveOf($id), null, true);
+    $check($v['ok'] && $v['parts'] === ['uploads', 'media-trash'], 'it passes every check as a files-only backup');
+    $mutate('f23');
+    $afterDb = $state()['db'];
+    $r = $restoreP($id, null);
+    $now = $state();
+    unset($now['files']['config/brand.php'], $S['files']['config/brand.php']);
+    $check($r['ok'] && $now['files'] === $S['files'], 'files restored exactly (added files removed, changed ones put back)' . ($r['ok'] ? '' : ': ' . $r['error']));
+    $check($diff(['db' => $now['db'], 'files' => []], ['db' => $afterDb, 'files' => []]) === '', 'the database was not touched');
+    $clean();
+});
+
+$test(24, 'Custom backup, and partial restore of a full backup', static function () use ($check, $backupP, $backup, $restoreP, $state, $diff, $mutate, $clean): void {
+    $id = $backupP('uploads only', ['uploads']);
+    $m = json_decode((string) Manager::find($id)['manifest'], true);
+    $check($m['scope']['name'] === 'custom' && $m['scope']['parts'] === ['uploads'] && !isset($m['components']['files/media-trash/']), 'custom backup: only uploaded media (' . Catalog::scopeLabel(['uploads']) . ')');
+    $S = $state();
+    $full = $backup('full for partial');
+    $mutate('p24');
+    $mutated = $state();
+    $r = $restoreP($full, ['database']);
+    $now = $state();
+    $check($r['ok'] && $diff(['db' => $now['db'], 'files' => []], ['db' => $S['db'], 'files' => []]) === '' && $now['files'] === $mutated['files'], 'full backup, database only: database as at backup time, files as they were');
+    $r = $restoreP($full, ['uploads', 'media-trash']);
+    $now = $state();
+    $check($r['ok'] && $diff($now, $S) === '', 'then files only: the whole site equals the backup' . ($r['ok'] ? '' : ': ' . $r['error']));
+    $rr = Restore::find($r['rid']);
+    $rep = json_decode((string) $rr['report'], true);
+    $check(($rep['parts'] ?? []) === ['uploads', 'media-trash'] && Restore::options($rr)['parts'] === ['uploads', 'media-trash'], 'the restore records which parts it replaced');
+    $snap = Manager::find((int) $rr['snapshot_id']);
+    $check(Manager::parts($snap) === Catalog::PRESETS['full'][1], 'the recovery snapshot before a partial restore is still a full backup');
+    $clean();
+});
+
+$test(25, 'Format 1 backups and scope rules', static function () use ($check, $craft, $rejects, $backup, $backupP, $archiveOf): void {
+    $full = $backup('for v1');
+    $v1 = $craft($archiveOf($full), static function (array &$e, array &$m): void { $m['format_version'] = 1; unset($m['scope'], $m['secrets']); });
+    $r = Validator::inspect($v1, null, true);
+    $check($r['ok'] && $r['parts'] === Catalog::PRESETS['full'][1], 'a format 1 backup (no scope in the manifest) is accepted as a full backup');
+    $db = $backupP('db for scope', ['database']);
+    $rejects($craft($archiveOf($db), static function (array &$e, array &$m): void { $e['files/uploads/extra.jpg'] = 'x'; $m['files']['count'] = 1; }), 'outside its declared contents', 'database-only archive with a media file added');
+    $rejects($craft($archiveOf($full), static function (array &$e, array &$m): void { $m['scope']['parts'][] = 'plugins'; }), 'part this CMS does not know', 'unknown part in the scope');
+    $rejects($craft($archiveOf($full), static function (array &$e, array &$m): void { $m['scope']['parts'] = ['uploads', 'media-trash', 'configuration']; }), 'database dump although|lists database tables', 'a dump in an archive that claims to have no database');
+    $rejects($craft($archiveOf($db), static function (array &$e, array &$m): void { $m['format_version'] = 3; }), 'format version 3', 'format version 3 (newer than this CMS)');
+});
+
+$test(26, 'Credentials: withheld from unencrypted backups, kept on restore, inside encrypted ones', static function () use ($check, $backup, $restore, $archiveOf, $dumpOf, $setting, $put, $clean): void {
+    $put('ga_api_secret', 'S3CRET-original-value-26');
+    $put('youtube_api_key', 'AIzaSy-original-26');
+    $plain = $backup('secrets plain');
+    $m = json_decode((string) Manager::find($plain)['manifest'], true);
+    $dump = $dumpOf($archiveOf($plain));
+    $check(!str_contains($dump, 'S3CRET-original') && !str_contains($dump, 'AIzaSy-original') && str_contains($dump, "'ga_api_secret',''") || (!str_contains($dump, 'S3CRET-original') && !str_contains($dump, 'AIzaSy-original') && str_contains($dump, "'ga_api_secret'")), 'the unencrypted dump keeps the rows but not the secret values');
+    $check(($m['secrets']['policy'] ?? '') === 'withheld' && in_array('ga_api_secret', $m['secrets']['keys'], true) && in_array('vapid_private', $m['secrets']['keys'], true), 'manifest: policy “withheld”, key names listed (' . count($m['secrets']['keys']) . '), no values');
+    $check(!str_contains(json_encode($m), 'S3CRET'), 'no secret value anywhere in the manifest');
+    $vapid = $setting('vapid_private');
+    $put('ga_api_secret', 'S3CRET-rotated-26');
+    $r = $restore($plain);
+    $check($r['ok'] && $setting('ga_api_secret') === 'S3CRET-rotated-26' && $setting('vapid_private') === $vapid && $setting('youtube_api_key') === 'AIzaSy-original-26', 'restore keeps this server\'s credentials (never blanked)' . ($r['ok'] ? '' : ': ' . $r['error']));
+    $pw = 'correct horse battery 26';
+    $enc = $backup('secrets encrypted', $pw);
+    $em = json_decode((string) Manager::find($enc)['manifest'], true);
+    $check(($em['secrets']['policy'] ?? '') === 'included-encrypted' && str_contains($dumpOf($archiveOf($enc), $pw), 'S3CRET-rotated-26'), 'an encrypted backup carries the credentials inside the encrypted dump');
+    $check($dumpOf($archiveOf($enc)) === '', 'without the password they cannot be read');
+    $put('ga_api_secret', 'S3CRET-later-26');
+    $r = $restore($enc, $pw);
+    $check($r['ok'] && $setting('ga_api_secret') === 'S3CRET-rotated-26', 'restoring the encrypted backup brings its credentials back');
+    $put('backup_secrets', 'include');
+    $inc = $backup('secrets included');
+    $check(str_contains($dumpOf($archiveOf($inc)), 'S3CRET-rotated-26') && json_decode((string) Manager::find($inc)['manifest'], true)['secrets']['policy'] === 'included', 'with “Include them” an unencrypted backup carries them (the administrator\'s choice)');
+    $put('backup_secrets', 'withhold');
+    $put('ga_api_secret', ''); $put('youtube_api_key', '');
+    $clean();
+});
+
+$test(27, 'Moving a site: a backup from another address', static function () use ($check, $backup, $craft, $archiveOf, $importFile, $restoreP, $setting, $put, $clean): void {
+    $put('seo_host_pref', 'www');
+    $put('seo_redirect_host', '1');
+    $src = $backup('from the old server');
+    $other = $craft($archiveOf($src), static function (array &$e, array &$m): void { $m['site']['url'] = 'https://old-host.example.org/'; });
+    $id = $importFile($other);
+    $pre = Validator::inspect($archiveOf($id), null, true);
+    $check($pre['ok'] && ($pre['migration']['from'] ?? '') === 'https://old-host.example.org/' && str_contains(implode(' ', $pre['warnings']), 'another address'), 'preflight: “This backup comes from another address”');
+    $put('seo_host_pref', 'non-www'); $put('seo_redirect_host', '0');
+    $put('ga_api_secret', 'THIS-SERVER-27');
+    $r = $restoreP($id, null);
+    $check($r['ok'] && $setting('seo_host_pref') === 'non-www' && $setting('seo_redirect_host') === '0' && $setting('ga_api_secret') === 'THIS-SERVER-27', 'by default the restore keeps this server\'s address settings and credentials' . ($r['ok'] ? '' : ': ' . $r['error']));
+    $rep = json_decode((string) Restore::find($r['rid'])['report'], true);
+    $check(in_array('seo_host_pref', $rep['kept_settings'] ?? [], true) && ($rep['keep_env'] ?? null) === true, 'the report lists the settings kept from this server');
+    $r = $restoreP($id, null, false);
+    $check($r['ok'] && $setting('seo_host_pref') === 'www' && $setting('seo_redirect_host') === '1', 'when the administrator chooses to take them from the backup, they are restored');
+    $check(str_contains(implode(' ', $r['warnings']), 'address settings were taken from the backup'), 'and the result reminds them to check the address settings');
+    $check($setting('ga_api_secret') === 'THIS-SERVER-27', 'withheld credentials stay this server\'s even then (the backup has no values for them)');
+    $put('seo_host_pref', ''); $put('seo_redirect_host', ''); $put('ga_api_secret', '');
+    $clean();
+});
+
+$test(28, 'Independent verification report (with an isolated test restore)', static function () use ($check, $backup, $backupP, $craft, $archiveOf, $importFile, $state, $diff): void {
+    $id = $backup('to verify');
+    $S = $state();
+    $v = Manager::verify($id, null, true);
+    $c = $v['report']['checks'] ?? [];
+    $all = array_map(static fn ($x) => $x['status'], $c);
+    $check($v['ok'] && $all === ['archive' => 'ok', 'checksums' => 'ok', 'database' => 'ok', 'files' => 'ok', 'metadata' => 'ok', 'test_restore' => 'ok', 'restorable' => 'ok'], 'every check passes: ' . json_encode($all));
+    $check(str_contains((string) $c['test_restore']['detail'], 'live site was not touched') && (int) Database::scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name LIKE '\\_vt\\_%'") === 0, 'the test restore used isolated tables and removed them');
+    $check($diff($state(), $S) === '' && Lock::state() === null, 'the live site is unchanged and no lock is left');
+    $stored = json_decode((string) Manager::find($id)['verify_report'], true);
+    $check(($stored['by'] ?? '') === 'verify' && Manager::find($id)['verify_status'] === 'ok', 'the report is stored with the backup');
+    // checksums correct, dump loads fewer rows than the manifest says: not "verified" just because the ZIP opens
+    $short = $craft($archiveOf($id), static function (array &$e, array &$m): void {
+        $lines = explode("\n", $e['database/database.sql']);
+        foreach ($lines as $i => $l) { if (str_starts_with($l, 'INSERT INTO `tags`')) { unset($lines[$i]); break; } }
+        $e['database/database.sql'] = implode("\n", $lines);
+    });
+    $x = $importFile($short);
+    $v = Manager::verify($x, null, true);
+    $st = array_map(static fn ($y) => $y['status'], $v['report']['checks']);
+    $check(!$v['ok'] && $st['archive'] === 'ok' && $st['checksums'] === 'ok' && $st['database'] === 'ok' && $st['test_restore'] === 'failed' && Manager::find($x)['verify_status'] === 'failed', 'archive and checksums valid, but the test restore finds missing rows → not verified (' . json_encode($st) . ')');
+    $bad = $craft($archiveOf($id), static function (array &$e, array &$m): void { $e['database/database.sql'] = str_replace("-- end ", "DROP TABLE `users`;\n-- end ", $e['database/database.sql']); });
+    $y = $importFile($bad);
+    $v = Manager::verify($y, null, true);
+    $check(!$v['ok'] && $v['report']['checks']['database']['status'] === 'failed' && $v['report']['checks']['test_restore']['status'] === 'not_run', 'a dump with a forbidden statement → “Database dump valid” fails, nothing is executed');
+    $f = $backupP('files to verify', ['uploads', 'media-trash']);
+    $v = Manager::verify($f, null, true);
+    $check($v['ok'] && $v['report']['checks']['database']['status'] === 'skipped' && $v['report']['checks']['files']['status'] === 'ok', 'files-only backup: database checks “not applicable”, files complete');
+    $created = json_decode((string) Manager::find($f)['verify_report'], true);
+    $check(isset($created['checks']['archive']), 'a new backup already has a report from its creation');
+    foreach ([$x, $y] as $z) { Manager::delete($z, null); }
+});
+
+$test(29, 'A backup without an active administrator is refused', static function () use ($check, $backupP, $restoreP, $state, $diff, $clean): void {
+    $admins = array_map(static fn ($r) => (int) $r['id'], Database::select("SELECT id FROM users WHERE role = 'admin' AND status = 'active'"));
+    Database::execute("UPDATE users SET status = 'suspended' WHERE role = 'admin'");
+    $id = $backupP('no admin', ['database']);
+    Database::execute('UPDATE users SET status = \'active\' WHERE id IN (' . implode(',', $admins) . ')');
+    $S = $state();
+    $r = $restoreP($id, null);
+    $check(!$r['ok'] && str_contains($r['error'], 'no active administrator') && $diff($state(), $S) === '', 'restore refused before anything was replaced: ' . mb_substr($r['error'], 0, 90));
+    $rep = json_decode((string) Restore::find($r['rid'])['report'], true);
+    $check(($rep['failed_stage'] ?? '') === Restore::STAGES['staging'] && in_array(Restore::STAGES['snapshot'], $rep['completed_stages'] ?? [], true) && str_contains((string) ($rep['next'] ?? ''), 'administrator'), 'failure report: stage, completed stages, recovery and next step');
+    Manager::delete($id, null);
+    $clean();
+});
+
+$test(30, 'Failure reports name the stage, what was done and what to do', static function () use ($check, $backup, $restore, $state, $diff, $clean): void {
+    $id = $backup('for failure reports');
+    $S = $state();
+    $r = $restore($id, null, 'tables-swapped');
+    $rr = Restore::find($r['rid']);
+    $rep = json_decode((string) $rr['report'], true);
+    $check(!$r['ok'] && $rr['failed_stage'] === 'restore' && ($rep['site_changed'] ?? false) === true && str_starts_with((string) $rep['recovery'], 'Rolled back') && $diff($state(), $S) === '', 'failure after the swap: “' . ($rep['failed_stage'] ?? '?') . '”, ' . ($rep['recovery'] ?? '?'));
+    $check(($rep['completed_stages'] ?? []) === [Restore::STAGES['preflight'], Restore::STAGES['snapshot'], Restore::STAGES['staging']] && (int) $rep['snapshot_id'] > 0, 'completed stages and the recovery snapshot are listed');
+    $r = $restore($id, null, 'preflight');
+    $rep = json_decode((string) Restore::find($r['rid'])['report'], true);
+    $check(($rep['recovery'] ?? '') === 'Nothing had been changed yet.' && ($rep['site_changed'] ?? true) === false, 'failure in the preflight: “Nothing had been changed yet”');
+    $b = Manager::find(Manager::create('manual', 'will fail', null));
+    Paths::$freeOverride = 1024;
+    $res = Manager::run((int) $b['id']);
+    Paths::$freeOverride = null;
+    $fb = Manager::find((int) $b['id']);
+    $check(!$res['ok'] && str_contains((string) $fb['message'], 'Failed at: ') && str_contains((string) $fb['error'], 'disk space'), 'a failed backup records the stage it failed at: ' . $fb['message']);
+    $clean();
+});
+
+$test(31, 'Scheduling: time of day, weekday, month day, custom interval; notifications', static function () use ($check, $put): void {
+    $put('backup_time', '03:15'); $put('backup_schedule', 'daily');
+    $t = mktime(10, 0, 0, 6, 10, 2030);
+    $check(Scheduler::slotBefore($t) === mktime(3, 15, 0, 6, 10, 2030) && Scheduler::slotBefore(mktime(2, 0, 0, 6, 10, 2030)) === mktime(3, 15, 0, 6, 9, 2030), 'daily at 03:15: the slot of the day, or of yesterday before 03:15');
+    $put('backup_schedule', 'weekly'); $put('backup_weekday', '1');
+    $check(date('w H:i', (int) Scheduler::slotBefore($t)) === '1 03:15' && Scheduler::slotBefore($t) <= $t && Scheduler::slotBefore($t) > $t - 7 * 86400, 'weekly on Monday 03:15');
+    $put('backup_schedule', 'monthly'); $put('backup_monthday', '15');
+    $check(Scheduler::slotBefore($t) === mktime(3, 15, 0, 5, 15, 2030) && Scheduler::slotBefore(mktime(4, 0, 0, 6, 15, 2030)) === mktime(3, 15, 0, 6, 15, 2030), 'monthly on the 15th');
+    $put('backup_schedule', 'custom'); $put('backup_every_hours', '6');
+    $check(Scheduler::slotBefore($t) === mktime(9, 15, 0, 6, 10, 2030) && Scheduler::slotBefore(mktime(1, 0, 0, 6, 10, 2030)) === mktime(21, 15, 0, 6, 9, 2030), 'every 6 hours from 03:15 (03:15, 09:15, 15:15, 21:15)');
+    $put('backup_schedule', 'daily'); $put('backup_scope', 'database'); $put('backup_notify', 'all');
+    $put('backup_schedule_saved_at', date('c', time() - 3 * 86400));
+    Database::execute("UPDATE backups SET created_at = created_at - INTERVAL 5 DAY WHERE type = 'scheduled'");
+    $check(Scheduler::due() && Scheduler::next() !== null, 'due when no scheduled backup was made in the current slot; next run ' . date('Y-m-d H:i', (int) Scheduler::next()));
+    $before = (int) Database::scalar("SELECT COUNT(*) FROM article_notifications WHERE type = 'backup'");
+    $out = Scheduler::tick();
+    $sb = Manager::find((int) ($out['backup']['id'] ?? 0));
+    $check($sb !== null && $sb['type'] === 'scheduled' && $sb['status'] === 'completed' && Manager::parts($sb) === ['database'], 'the cron tick made a scheduled database-only backup (#' . ($sb['id'] ?? '?') . ')');
+    $check(!Scheduler::due() && Scheduler::next() > time(), 'the slot runs once; the next run is in the future (' . date('Y-m-d H:i', (int) Scheduler::next()) . ')');
+    $check((int) Database::scalar("SELECT COUNT(*) FROM article_notifications WHERE type = 'backup'") > $before, 'administrators got a CMS notification (“every automatic backup”)');
+    $put('backup_notify', 'failures');
+    Database::execute("UPDATE backups SET created_at = created_at - INTERVAL 5 DAY WHERE type = 'scheduled'");
+    Paths::$freeOverride = 1024;
+    $out = Scheduler::tick();
+    Paths::$freeOverride = null;
+    $failedNote = Database::selectOne("SELECT title, body FROM article_notifications WHERE type = 'backup' ORDER BY id DESC LIMIT 1");
+    $check(($out['backup']['ok'] ?? true) === false && str_contains((string) ($failedNote['title'] ?? ''), 'failed') && str_contains((string) $failedNote['body'], 'disk space'), 'a failed scheduled backup notifies the administrators with the reason');
+    $put('backup_schedule', 'off'); $put('backup_scope', 'full');
+    $check(Scheduler::next() === null && !Scheduler::due(), 'schedule off: no next run');
+});
+
+$test(32, 'Retention by count, age and storage; the only valid backup is never removed', static function () use ($check, $backup, $put): void {
+    $ids = [];
+    for ($i = 0; $i < 3; $i++) { $ids[] = Manager::create('scheduled', 'ret ' . $i, null, false, ['database']); Manager::run(end($ids)); }
+    Database::execute('UPDATE backups SET created_at = NOW() - INTERVAL 40 DAY WHERE id = :i', [':i' => $ids[0]]);
+    $put('backup_keep', '50'); $put('backup_max_age_days', '30');
+    Manager::prune();
+    $check(Manager::find($ids[0]) === null && Manager::find($ids[1]) !== null, 'an automatic backup older than 30 days is removed, newer ones stay');
+    $put('backup_max_age_days', '0');
+    $used = (int) Database::scalar("SELECT COALESCE(SUM(bytes), 0) FROM backups WHERE status = 'completed'");
+    $put('backup_max_storage_gb', '1');
+    Database::execute("UPDATE backups SET bytes = bytes + 1073741824 WHERE id = :i", [':i' => $ids[1]]);   // pretend it is large
+    Manager::prune();
+    $check(Manager::find($ids[1]) === null, 'over the storage limit, the oldest automatic backup is removed first');
+    $put('backup_max_storage_gb', '0'); $put('backup_keep', '7');
+    $full = Database::selectOne("SELECT * FROM backups WHERE status = 'completed' AND verify_status = 'ok' AND type <> 'imported' AND scope = :f ORDER BY created_at DESC, id DESC LIMIT 1", [':f' => implode(',', Catalog::PRESETS['full'][1])]);
+    $why = $full !== null ? Manager::protectedReason($full) : '';
+    $check($why !== '', 'the latest verified full backup is protected even when newer partial backups exist (' . $why . ')');
+    $newestDb = Manager::find((int) $ids[2]);
+    $check(Manager::protectedReason($newestDb) === '', 'a newer database-only backup is not a full recovery point (it may be deleted)');
+});
+
+$test(33, 'Admin API: scope, verification report, partial restore, duplicate request, resumable upload', static function () use ($check, $haveHttp, $apiPost, $http, $jar, $archiveOf, $tmp, &$csrf, $state, $diff, $clean): void {
+    if (!$haveHttp) { echo "    skipped (no HTTP)\n"; return; }
+    $r = $apiPost(['action' => 'create', 'preset' => 'database', 'name' => 'api db']);
+    $b = $r['json']['backup'] ?? [];
+    $check(($r['json']['ok'] ?? false) && ($b['scope'] ?? '') === 'database' && str_starts_with((string) ($b['file_name'] ?? ''), 'ridhu-database-backup-'), 'create “Database only” through the API: ' . ($b['file_name'] ?? '?'));
+    $r = $apiPost(['action' => 'create', 'preset' => 'custom', 'parts' => ['uploads']]);
+    $check(($r['json']['backup']['scope'] ?? '') === 'custom' && ($r['json']['backup']['parts'] ?? []) === ['uploads'], 'create a custom backup (uploads) through the API');
+    $r = $apiPost(['action' => 'create', 'preset' => 'custom', 'parts' => []]);
+    $check($r['code'] === 422, 'a custom backup without parts is refused (422)');
+    $v = $apiPost(['action' => 'verify', 'id' => (string) $b['id']]);
+    $check(($v['json']['ok'] ?? false) && ($v['json']['report']['checks']['test_restore']['status'] ?? '') === 'ok' && isset($v['json']['labels']['test_restore']), 'verify returns the report per check (test restore ' . ($v['json']['report']['checks']['test_restore']['status'] ?? '?') . ')');
+    $full = (int) Database::scalar("SELECT id FROM backups WHERE status = 'completed' AND scope = :f AND type = 'manual' ORDER BY id DESC LIMIT 1", [':f' => implode(',', Catalog::PRESETS['full'][1])]);
+    $p = $apiPost(['action' => 'preflight', 'id' => (string) $full]);
+    $check(($p['json']['ok'] ?? false) && ($p['json']['summary']['parts'] ?? []) === Catalog::PRESETS['full'][1] && isset($p['json']['summary']['limits']['memory_limit']), 'preflight shows the parts and the PHP limits');
+    $S = $state();
+    file_put_contents(APP_ROOT . '/assets/uploads/api33.txt', 'x');
+    $x = $apiPost(['action' => 'restore', 'id' => (string) $full, 'confirm' => 'RESTORE', 'parts' => ['database']]);
+    $check(($x['json']['ok'] ?? false) && is_file(APP_ROOT . '/assets/uploads/api33.txt') && ($x['json']['restore']['report']['parts'] ?? []) === ['database'], 'restore only the database through the API (the extra file stays)');
+    @unlink(APP_ROOT . '/assets/uploads/api33.txt');
+    $id = Restore::start($full, null);
+    $dup = null;
+    try { Restore::start($full, null); } catch (\App\Backup\BackupException $e) { $dup = $e->getMessage(); }
+    $check($dup !== null && str_contains($dup, 'already waiting'), 'a second restore request while one is waiting is refused');
+    Database::execute("UPDATE backup_restores SET status = 'failed' WHERE id = :i", [':i' => $id]);
+    // resumable upload: part of the file, a "reload", the same file again → continues from the server's offset
+    $file = $archiveOf((int) $b['id']);
+    $size = filesize($file);
+    $st = $apiPost(['action' => 'upload-start', 'name' => 'resume.zip', 'size' => (string) $size]);
+    $token = (string) ($st['json']['token'] ?? '');
+    $half = (int) floor($size / 2);
+    $c = $http('POST', '/admin/backups-api.php?action=upload-chunk&token=' . $token . '&offset=0', file_get_contents($file, false, null, 0, $half), ['X-CSRF: ' . $csrf, 'Content-Type: application/octet-stream'], $jar);
+    $s1 = $apiPost(['action' => 'upload-status', 'token' => $token, 'name' => 'resume.zip', 'size' => (string) $size]);
+    $check(($s1['json']['received'] ?? -1) === $half, 'after an interruption the server reports what it has (' . ($s1['json']['received'] ?? '?') . ' of ' . $size . ' bytes)');
+    $wrong = $apiPost(['action' => 'upload-status', 'token' => $token, 'name' => 'other.zip', 'size' => (string) $size]);
+    $check($wrong['code'] === 409, 'a different file cannot continue that upload (409)');
+    $c = $http('POST', '/admin/backups-api.php?action=upload-chunk&token=' . $token . '&offset=' . $half, file_get_contents($file, false, null, $half), ['X-CSRF: ' . $csrf, 'Content-Type: application/octet-stream'], $jar);
+    $f = $apiPost(['action' => 'upload-finish', 'token' => $token]);
+    $check(($f['json']['ok'] ?? false) && ($f['json']['summary']['parts'] ?? []) === ['database'], 'the resumed upload completes and is validated as a database backup');
+    $page = $http('GET', '/admin/backups.php', null, [], $jar);
+    $check($page['code'] === 200 && str_contains($page['body'], 'Next automatic backup') && str_contains($page['body'], 'data-bk-drop') && str_contains($page['body'], 'Database only'), 'the dashboard shows next run, failures, contents filters, drop zone and backup types');
     $clean();
 });
 

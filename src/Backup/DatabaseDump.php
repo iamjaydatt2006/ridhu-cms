@@ -28,6 +28,8 @@ final class DatabaseDump
     public const FORMAT = 1;
     public const STAGE = '_rs_';
     public const OLD = '_old_';
+    /** isolated test restore of a verification (never renamed into place, always dropped) */
+    public const TEST = '_vt_';
     private const BATCH_BYTES = 1048576;
 
     private static function connect(bool $buffered): PDO
@@ -64,8 +66,9 @@ final class DatabaseDump
      * @param callable(string,int,int):void|null $tick (table, tables done, total tables)
      * @return array{tables:array<string,int>,bytes:int,sha256:string}
      */
-    public static function export(string $file, ?callable $tick = null): array
+    public static function export(string $file, ?callable $tick = null, array $withhold = []): array
     {
+        $withhold = array_fill_keys($withhold, true);              // settings rows written with an empty value (secrets)
         $tables = Catalog::tables();
         $out = fopen($file, 'xb');
         if ($out === false) {
@@ -98,7 +101,12 @@ final class DatabaseDump
                     if (is_int($v) || is_float($v)) { return (string) $v; }
                     return $pdo->quote((string) $v);
                 };
+                $keyCol = $t === 'settings' && $withhold !== [] ? array_search('setting_key', $cols, true) : false;
+                $valCol = $keyCol !== false ? array_search('setting_value', $cols, true) : false;
                 while (($r = $st->fetch()) !== false) {
+                    if ($keyCol !== false && $valCol !== false && isset($withhold[(string) $r[$keyCol]])) {
+                        $r[$valCol] = '';                         // the row stays (same row count), its secret value does not
+                    }
                     $tuple = '(' . implode(',', array_map($quote, $r)) . ')';
                     $buf .= ($buf === '' ? '' : ',') . $tuple;
                     $seen++;
@@ -135,8 +143,11 @@ final class DatabaseDump
      * @param callable(string,int):void|null $tick
      * @return array{rows:array<string,int>,fks:array<string,list<string>>} foreign keys per table, to add after the swap
      */
-    public static function importToStaging(string $file, array $expected, ?callable $tick = null): array
+    public static function importToStaging(string $file, array $expected, ?callable $tick = null, string $prefix = self::STAGE): array
     {
+        if (!in_array($prefix, [self::STAGE, self::TEST], true)) {
+            throw new BackupException('Unknown staging prefix.');
+        }
         $in = fopen($file, 'rb');
         if ($in === false) {
             throw new BackupException('The database file of the backup cannot be read.');
@@ -145,7 +156,7 @@ final class DatabaseDump
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         $pdo->exec("SET SESSION sql_mode = 'NO_AUTO_VALUE_ON_ZERO'");
         $allowed = array_fill_keys($expected, true);
-        self::dropPrefixed(self::STAGE, $pdo);
+        self::dropPrefixed($prefix, $pdo);
         $fks = [];
         $declared = [];
         $line = 0;
@@ -190,7 +201,7 @@ final class DatabaseDump
                     if (preg_match('/\bFOREIGN KEY\b/i', $ddl)) {
                         throw new BackupException("A foreign key of table $t could not be read.");
                     }
-                    $ddl = '`' . str_replace('`', '``', self::STAGE . $t) . '`' . substr($ddl, strlen($m[0]) - 2);   // keeps ' (' and the column list
+                    $ddl = '`' . str_replace('`', '``', $prefix . $t) . '`' . substr($ddl, strlen($m[0]) - 2);   // keeps ' (' and the column list
                     $pdo->exec('CREATE TABLE ' . $ddl);
                     if ($tick !== null) { $tick($t, count($declared)); }
                 } elseif (preg_match('/^INSERT INTO `((?:[^`]|``)+)` \(/', $l, $m)) {
@@ -201,7 +212,7 @@ final class DatabaseDump
                     if (!self::literalValues($l, strlen($m[0]) - 1)) {
                         throw new BackupException("Line $line of the database file contains something other than plain values.");
                     }
-                    $pdo->exec('INSERT INTO `' . str_replace('`', '``', self::STAGE . $t) . '` ' . substr($l, strlen($m[0]) - 1));
+                    $pdo->exec('INSERT INTO `' . str_replace('`', '``', $prefix . $t) . '` ' . substr($l, strlen($m[0]) - 1));
                 } else {
                     throw new BackupException("The database file contains a statement that is not allowed (line $line).");
                 }
@@ -223,9 +234,68 @@ final class DatabaseDump
         }
         $rows = [];
         foreach (array_keys($declared) as $t) {
-            $rows[$t] = (int) $pdo->query('SELECT COUNT(*) FROM `' . str_replace('`', '``', self::STAGE . $t) . '`')->fetchColumn();
+            $rows[$t] = (int) $pdo->query('SELECT COUNT(*) FROM `' . str_replace('`', '``', $prefix . $t) . '`')->fetchColumn();
         }
         return ['rows' => $rows, 'fks' => $fks];
+    }
+
+    /**
+     * Read the whole dump without executing anything: header, one statement per line, only CREATE TABLE / INSERT for
+     * the expected tables, plain literal values, row counts in the "-- table … rows N" lines, end marker.
+     * @param list<string> $expected
+     * @return array{tables:array<string,int>,lines:int}
+     */
+    public static function check(string $file, array $expected): array
+    {
+        $in = @fopen($file, 'rb');
+        if ($in === false) {
+            throw new BackupException('The database file of the backup cannot be read.');
+        }
+        $first = fgets($in);
+        if ($first === false || !str_starts_with($first, '-- ridhu-cms-dump ')) {
+            fclose($in);
+            throw new BackupException('The database file is not a Ridhu CMS dump.');
+        }
+        if ((int) substr($first, 18) > self::FORMAT) {
+            fclose($in);
+            throw new BackupException('The database dump uses a newer format than this CMS supports.');
+        }
+        $allowed = array_fill_keys($expected, true);
+        $declared = [];
+        $headerRows = [];
+        $line = 1;
+        $ended = null;
+        while (($l = fgets($in)) !== false) {
+            $line++;
+            $l = rtrim($l, "\r\n");
+            if ($l === '') { continue; }
+            if ($ended !== null) { fclose($in); throw new BackupException("The database file has content after its end marker (line $line)."); }
+            if (str_starts_with($l, '-- ')) {
+                if (preg_match('/^-- end (\d+) tables$/', $l, $em)) { $ended = (int) $em[1]; }
+                elseif (preg_match('/^-- table `((?:[^`]|``)+)` rows (\d+)$/', $l, $hm)) { $headerRows[str_replace('``', '`', $hm[1])] = (int) $hm[2]; }
+                continue;
+            }
+            if (!str_ends_with($l, ';')) { fclose($in); throw new BackupException("The database file is damaged (line $line is incomplete)."); }
+            if (preg_match('/^CREATE TABLE `((?:[^`]|``)+)` \(/', $l, $m)) {
+                $t = str_replace('``', '`', $m[1]);
+                if (!isset($allowed[$t]) || isset($declared[$t])) { fclose($in); throw new BackupException("The database file contains an unexpected table definition ($t)."); }
+                if (!self::safeDdl($l)) { fclose($in); throw new BackupException("The table definition of $t contains clauses that are not allowed (line $line)."); }
+                $declared[$t] = true;
+            } elseif (preg_match('/^INSERT INTO `((?:[^`]|``)+)` \(/', $l, $m)) {
+                $t = str_replace('``', '`', $m[1]);
+                if (!isset($declared[$t])) { fclose($in); throw new BackupException("The database file inserts into an undeclared table ($t)."); }
+                if (!self::literalValues($l, strlen($m[0]) - 1)) { fclose($in); throw new BackupException("Line $line of the database file contains something other than plain values."); }
+            } else {
+                fclose($in);
+                throw new BackupException("The database file contains a statement that is not allowed (line $line).");
+            }
+        }
+        fclose($in);
+        if ($ended === null) { throw new BackupException('The database file is truncated (its end marker is missing).'); }
+        if ($ended !== count($declared)) { throw new BackupException("The database file's end marker counts $ended tables, but it defines " . count($declared) . '.'); }
+        $missing = array_diff($expected, array_keys($declared));
+        if ($missing !== []) { throw new BackupException('The database file lacks tables listed in the manifest: ' . implode(', ', $missing) . '.'); }
+        return ['tables' => $headerRows, 'lines' => $line];
     }
 
     /** String literals as MySQL writes them ('…' with backslash or doubled-quote escapes), matched without backtracking. */

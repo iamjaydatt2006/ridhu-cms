@@ -124,6 +124,21 @@ final class Upgrade
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
                 Settings::set('backup_v1', date('c'));
             }
+            if (Settings::get('backup_v2') === null) {
+                // Backup & Restore v2: what a backup contains (scope), the verification report, which parts a restore
+                // replaced, and the stage a failed restore stopped at (columns of the backup system's own tables only)
+                $col = static function (string $t, string $c, string $ddl): void {
+                    if ((int) Database::scalar('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = :t AND column_name = :c', [':t' => $t, ':c' => $c]) === 0) {
+                        Database::execute("ALTER TABLE $t ADD COLUMN $ddl");
+                    }
+                };
+                $col('backups', 'scope', "scope VARCHAR(80) NOT NULL DEFAULT 'database,uploads,media-trash,configuration' AFTER type");
+                $col('backups', 'verify_report', 'verify_report MEDIUMTEXT NULL AFTER verified_at');
+                $col('backup_restores', 'parts', 'parts VARCHAR(160) NULL AFTER backup_name');
+                $col('backup_restores', 'failed_stage', 'failed_stage VARCHAR(20) NULL AFTER stage');
+                $col('backup_restores', 'report', 'report MEDIUMTEXT NULL AFTER log');
+                Settings::set('backup_v2', date('c'));
+            }
             if (PHP_SAPI === 'cli' || !Backup\Lock::active()) {
                 Backup\Scheduler::beforeUpdate();   // a full backup before a new CMS version migrates the database
             }

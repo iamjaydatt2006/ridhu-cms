@@ -8,24 +8,26 @@ declare(strict_types=1);
  * session is released first so the page can poll "status" at the same time.
  *
  *   status                         running job, lock and maintenance state, the latest restore
- *   create     name, password      build a full backup (password = optional AES-256)
- *   verify     id, password        re-check every checksum of a stored backup
+ *   create     name, password, preset (full|database|files|custom), parts[]   build a backup (password = optional AES-256)
+ *   verify     id, password, test_restore   independent verification (report per check; test restore into isolated tables)
  *   delete     id                  delete a backup (refused for protected ones)
  *   details    id                  manifest summary of a backup
  *   preflight  id, password        every restore check, without changing anything (the summary shown before restoring)
- *   restore    id, password, confirm="RESTORE"   staged restore with rollback (after a passed preflight)
+ *   restore    id, password, confirm="RESTORE", parts[], keep_env   staged restore with rollback (after a passed preflight)
  *   upload-start  name, size       begin a chunked import upload
  *   upload-chunk  ?token&offset    raw body: the next part of the file
  *   upload-finish token, password  validate the archive; if it passes, add it to the history as "imported"
+ *   upload-status token            bytes the server already has (resume after an interruption or a reload)
  *   upload-cancel token
  *   recover                        roll back an interrupted restore, discard interrupted backups
- *   settings   schedule, keep, before_update
+ *   settings   schedule, time, weekday, monthday, every_hours, scope, keep, max_age_days, max_storage_gb, notify, secrets, before_update
  *   download   GET ?id             the archive, under a readable file name
  */
 require dirname(__DIR__) . '/includes/bootstrap.php';
 
 use App\Auth;
 use App\Backup\BackupException;
+use App\Backup\Catalog;
 use App\Backup\Lock;
 use App\Backup\Manager;
 use App\Backup\Paths;
@@ -66,7 +68,7 @@ if ($action === 'download' && $method === 'GET') {
         $out(['ok' => false, 'error' => 'The archive file is missing.'], 404);
     }
     $slug = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower(site_name())), '-') ?: 'site';
-    $name = 'backup-' . $slug . '-' . date('Y-m-d-His', strtotime((string) $b['created_at'])) . '-' . (int) $b['id'] . ((int) $b['encrypted'] === 1 ? '-encrypted' : '') . '.zip';
+    $name = Manager::downloadName($b);   // ridhu-full-backup-2026-11-20-143000.zip
     App\SeoLog::add('info', 'backup', 'Backup #' . (int) $b['id'] . ' downloaded', ['by' => $uid]);
     session_write_close();
     @set_time_limit(0);
@@ -101,7 +103,9 @@ $row = static function (array $b): array {
         'stage' => (string) $b['stage'], 'stage_label' => Manager::STAGES[$b['stage']] ?? (string) $b['stage'], 'progress' => (int) $b['progress'],
         'message' => (string) ($b['message'] ?? ''), 'error' => (string) ($b['error'] ?? ''), 'bytes' => (int) $b['bytes'],
         'encrypted' => (int) $b['encrypted'] === 1, 'verify_status' => (string) $b['verify_status'], 'created_at' => (string) $b['created_at'],
-        'protected' => $why];
+        'protected' => $why, 'parts' => Manager::parts($b), 'scope' => Catalog::scopeName(Manager::parts($b)), 'scope_label' => Catalog::scopeLabel(Manager::parts($b)),
+        'db_bytes' => (int) $b['db_bytes'], 'files_bytes' => (int) $b['files_bytes'], 'file_name' => $b['status'] === 'completed' ? Manager::downloadName($b) : '',
+        'report' => json_decode((string) ($b['verify_report'] ?? ''), true)];
 };
 $restoreRow = static function (?array $r): ?array {
     if ($r === null) {
@@ -110,7 +114,8 @@ $restoreRow = static function (?array $r): ?array {
     return ['id' => (int) $r['id'], 'backup_id' => (int) $r['backup_id'], 'backup_name' => (string) $r['backup_name'], 'status' => (string) $r['status'],
         'stage' => (string) $r['stage'], 'stage_label' => Restore::STAGES[$r['stage']] ?? (string) $r['stage'], 'progress' => (int) $r['progress'],
         'message' => (string) ($r['message'] ?? ''), 'error' => (string) ($r['error'] ?? ''), 'snapshot_id' => $r['snapshot_id'] !== null ? (int) $r['snapshot_id'] : null,
-        'log' => (string) ($r['log'] ?? ''), 'created_at' => (string) $r['created_at']];
+        'log' => (string) ($r['log'] ?? ''), 'created_at' => (string) $r['created_at'], 'failed_stage' => (string) ($r['failed_stage'] ?? ''),
+        'options' => Restore::options($r), 'report' => json_decode((string) ($r['report'] ?? ''), true)];
 };
 /** Jobs below run long: release the session so "status" polls are not blocked by the session lock. */
 $long = static function (): void {
@@ -140,7 +145,12 @@ try {
             if (Lock::active()) {
                 $out(['ok' => false, 'error' => 'Another backup or restore is running. Wait until it has finished.'], 409);
             }
-            $id = Manager::create('manual', mb_substr(trim(strip_tags((string) ($_POST['name'] ?? ''))), 0, 120), $uid, $pw !== null);
+            $preset = (string) ($_POST['preset'] ?? 'full');
+            $parts = isset(Catalog::PRESETS[$preset]) ? Catalog::PRESETS[$preset][1] : Catalog::normaliseParts((array) ($_POST['parts'] ?? []));
+            if ($parts === []) {
+                $out(['ok' => false, 'error' => 'Choose at least one part to back up.'], 422);
+            }
+            $id = Manager::create('manual', mb_substr(trim(strip_tags((string) ($_POST['name'] ?? ''))), 0, 120), $uid, $pw !== null, $parts);
             $long();
             $r = Manager::run($id, $pw);
             $b = Manager::find($id);
@@ -154,9 +164,12 @@ try {
                 $out(['ok' => false, 'error' => 'This backup is encrypted: enter its password to verify every checksum.', 'need_password' => true], 422);
             }
             $long();
-            $r = Manager::verify($id, $password());
+            if (Lock::active()) {
+                $out(['ok' => false, 'error' => 'A backup or restore is running. Verify when it has finished.'], 409);
+            }
+            $r = Manager::verify($id, $password(), ($_POST['test_restore'] ?? '1') !== '0');
             $out(['ok' => $r['ok'], 'errors' => array_slice($r['errors'], 0, 20), 'warnings' => array_slice($r['warnings'] ?? [], 0, 10),
-                  'entries' => (int) ($r['entries'] ?? 0), 'backup' => ($b = Manager::find($id)) !== null ? $row($b) : null]);
+                  'entries' => (int) ($r['entries'] ?? 0), 'report' => $r['report'] ?? null, 'labels' => Manager::CHECKS, 'backup' => ($b = Manager::find($id)) !== null ? $row($b) : null]);
 
         case 'delete':
             $r = Manager::delete((int) ($_POST['id'] ?? 0), $uid);
@@ -175,8 +188,10 @@ try {
                       'timezone' => $m['timezone'] ?? '', 'site' => $m['site'] ?? [], 'php' => $m['php'] ?? [],
                       'database' => array_intersect_key((array) ($m['database'] ?? []), array_flip(['engine', 'version', 'charset', 'dump_format', 'bytes', 'sha256', 'tables'])),
                       'components' => $m['components'] ?? [], 'files' => $m['files'] ?? [], 'encryption' => $m['encryption'] ?? [], 'integrity' => $m['integrity'] ?? [],
-                      'excludes' => $m['excludes'] ?? [],
+                      'excludes' => $m['excludes'] ?? [], 'scope' => $m['scope'] ?? ['label' => 'Full website'],
+                      'secrets' => ['policy' => $m['secrets']['policy'] ?? 'included', 'count' => count((array) ($m['secrets']['keys'] ?? []))],
                   ] : null,
+                  'labels' => Manager::CHECKS,
                   'restores' => array_map($restoreRow, $restores)]);
 
         case 'preflight':
@@ -208,7 +223,10 @@ try {
                 $out(['ok' => false, 'error' => Lock::stale() ? 'An interrupted job must be recovered first.' : 'Another backup or restore is running.'], 409);
             }
             unset($_SESSION['_bk_preflight'][$id]);
-            $rid = Restore::start($id, $uid);
+            $want = isset($_POST['parts']) ? Catalog::normaliseParts((array) $_POST['parts']) : null;
+            $keepEnv = isset($_POST['keep_env']) ? $_POST['keep_env'] === '1' : null;
+            $rid = Restore::start($id, $uid, $want, $keepEnv);
+            App\SeoLog::add('info', 'backup', 'Restore #' . $rid . ' of backup #' . $id . ' started (' . Catalog::scopeLabel($want ?? Manager::parts((array) Manager::find($id))) . ')', ['by' => $uid]);
             $long();
             $r = Restore::run($rid, $password());
             $out(['ok' => $r['ok'], 'error' => $r['error'], 'warnings' => $r['warnings'], 'rolled_back' => $r['rolled_back'], 'restore' => $restoreRow(Restore::find($rid))], $r['ok'] ? 200 : 422);
@@ -287,6 +305,19 @@ try {
             $id = Manager::import($file, $r, '', $uid);
             $out(['ok' => true, 'id' => $id, 'summary' => $sum, 'backup' => $row((array) Manager::find($id))]);
 
+        case 'upload-status':
+            $token = (string) ($_POST['token'] ?? '');
+            $up = $_SESSION['_bk_up'][$token] ?? null;
+            $file = Paths::dir('incoming') . '/' . $token . '.part';
+            if (!preg_match('/^[a-f0-9]{32}$/', $token) || !is_array($up) || !is_file($file)) {
+                $out(['ok' => false, 'error' => 'That upload cannot be resumed; start it again.'], 404);
+            }
+            if ((int) $up['size'] !== (int) ($_POST['size'] ?? -1) || (string) $up['name'] !== mb_substr(basename((string) ($_POST['name'] ?? '')), 0, 100)) {
+                $out(['ok' => false, 'error' => 'This is not the file of the interrupted upload.'], 409);
+            }
+            clearstatcache(true, $file);
+            $out(['ok' => true, 'received' => (int) filesize($file), 'size' => (int) $up['size']]);
+
         case 'upload-cancel':
             $token = (string) ($_POST['token'] ?? '');
             if (preg_match('/^[a-f0-9]{32}$/', $token) && isset($_SESSION['_bk_up'][$token])) {
@@ -303,14 +334,35 @@ try {
 
         case 'settings':
             $sch = (string) ($_POST['schedule'] ?? 'off');
-            if (!in_array($sch, ['off', 'daily', 'weekly', 'monthly'], true)) { $out(['ok' => false, 'error' => 'Unknown schedule.'], 422); }
-            $keep = (int) ($_POST['keep'] ?? 7);
-            if ($keep < 1 || $keep > 100) { $out(['ok' => false, 'error' => 'Keep between 1 and 100 automatic backups.'], 422); }
-            Settings::set('backup_schedule', $sch);
-            Settings::set('backup_keep', (string) $keep);
-            Settings::set('backup_before_update', !empty($_POST['before_update']) ? '1' : '0');
-            App\SeoLog::add('info', 'backup', 'Backup settings changed: schedule ' . $sch . ', keep ' . $keep . ', before updates ' . (!empty($_POST['before_update']) ? 'on' : 'off'), ['by' => $uid]);
-            $out(['ok' => true, 'message' => 'Backup settings saved.']);
+            if (!isset(App\Backup\Scheduler::KINDS[$sch])) { $out(['ok' => false, 'error' => 'Unknown schedule.'], 422); }
+            $time = (string) ($_POST['time'] ?? '02:30');
+            if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time)) { $out(['ok' => false, 'error' => 'Enter the time as HH:MM (24 hours).'], 422); }
+            $int = static function (string $k, int $min, int $max, int $def, string $label) use ($out): int {
+                $v = isset($_POST[$k]) && $_POST[$k] !== '' ? (int) $_POST[$k] : $def;
+                if ($v < $min || $v > $max) { $out(['ok' => false, 'error' => "$label must be between $min and $max."], 422); }
+                return $v;
+            };
+            $keep = $int('keep', 1, 100, 7, 'Backups to keep');
+            $weekday = $int('weekday', 0, 6, 0, 'The weekday');
+            $monthday = $int('monthday', 1, 28, 1, 'The day of the month');
+            $every = $int('every_hours', 1, 168, 6, 'The interval');
+            $age = $int('max_age_days', 0, 3650, 0, 'The maximum age');
+            $gb = $int('max_storage_gb', 0, 100000, 0, 'The storage limit');
+            $scope = ($_POST['scope'] ?? 'full') === 'database' ? 'database' : 'full';
+            $notify = in_array($_POST['notify'] ?? 'failures', ['failures', 'all', 'off'], true) ? (string) $_POST['notify'] : 'failures';
+            $secrets = ($_POST['secrets'] ?? 'withhold') === 'include' ? 'include' : 'withhold';
+            if ($sch !== (string) Settings::get('backup_schedule', 'off') || $time !== (string) Settings::get('backup_time', '02:30')) {
+                Settings::set('backup_schedule_saved_at', date('c'));   // a changed schedule starts with its next slot
+            }
+            foreach (['backup_schedule' => $sch, 'backup_time' => $time, 'backup_weekday' => (string) $weekday, 'backup_monthday' => (string) $monthday,
+                      'backup_every_hours' => (string) $every, 'backup_scope' => $scope, 'backup_keep' => (string) $keep, 'backup_max_age_days' => (string) $age,
+                      'backup_max_storage_gb' => (string) $gb, 'backup_notify' => $notify, 'backup_secrets' => $secrets,
+                      'backup_before_update' => !empty($_POST['before_update']) ? '1' : '0'] as $k => $v) {
+                Settings::set($k, $v);
+            }
+            $next = App\Backup\Scheduler::next();
+            App\SeoLog::add('info', 'backup', 'Backup settings changed: schedule ' . $sch . ($sch !== 'off' ? ' at ' . $time . ', ' . $scope : '') . ', keep ' . $keep . ', secrets ' . $secrets, ['by' => $uid]);
+            $out(['ok' => true, 'message' => 'Backup settings saved.' . ($next !== null ? ' Next automatic backup: ' . date('D, M j, H:i', $next) . '.' : ''), 'next' => $next !== null ? date('c', $next) : null]);
 
         default:
             $out(['ok' => false, 'error' => 'Unknown action.'], 400);

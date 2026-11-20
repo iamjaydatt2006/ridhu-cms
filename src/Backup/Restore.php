@@ -44,16 +44,40 @@ final class Restore
         return Database::selectOne('SELECT * FROM backup_restores WHERE id = :id', [':id' => $id]);
     }
 
-    public static function start(int $backupId, ?int $by): int
+    /**
+     * @param list<string>|null $parts what to restore (Catalog::PARTS); null = everything the backup contains
+     * @param bool|null $keepEnv keep this server's address settings and credentials; null = only when the backup comes
+     *                           from another address
+     */
+    public static function start(int $backupId, ?int $by, ?array $parts = null, ?bool $keepEnv = null): int
     {
         $b = Manager::find($backupId);
         if ($b === null || $b['status'] !== 'completed' || $b['file'] === null) {
             throw new BackupException('Only a completed backup can be restored.');
         }
-        Database::execute("INSERT INTO backup_restores (backup_id, backup_name, status, stage, created_by, created_at, heartbeat_at) VALUES (:b, :n, 'queued', 'queued', :by, NOW(), NOW())",
-            [':b' => $backupId, ':n' => $b['name'], ':by' => $by]);
+        $have = Manager::parts($b);
+        $want = $parts === null ? $have : array_values(array_intersect(Catalog::normaliseParts($parts), $have));
+        if ($want === []) {
+            throw new BackupException('Choose at least one part of the backup to restore.');
+        }
+        if (Database::scalar("SELECT COUNT(*) FROM backup_restores WHERE status IN ('queued','running') AND heartbeat_at > NOW() - INTERVAL 10 MINUTE")) {
+            throw new BackupException('A restore is already waiting or running.');   // a double click never starts two
+        }
+        Database::execute("INSERT INTO backup_restores (backup_id, backup_name, parts, status, stage, created_by, created_at, heartbeat_at) VALUES (:b, :n, :p, 'queued', 'queued', :by, NOW(), NOW())",
+            [':b' => $backupId, ':n' => $b['name'], ':p' => json_encode(['parts' => $want, 'keep_env' => $keepEnv]), ':by' => $by]);
         return Database::lastInsertId();
     }
+
+    /** @return array{parts:list<string>,keep_env:?bool} */
+    public static function options(array $r): array
+    {
+        $o = json_decode((string) ($r['parts'] ?? ''), true);
+        return ['parts' => Catalog::normaliseParts((array) ($o['parts'] ?? Catalog::PRESETS['full'][1])) ?: Catalog::PRESETS['full'][1],
+                'keep_env' => isset($o['keep_env']) ? (bool) $o['keep_env'] : null];
+    }
+
+    /** Stage order, for the failure report (which stages were completed). */
+    private const ORDER = ['preflight', 'snapshot', 'staging', 'restore', 'verify', 'done'];
 
     private static function step(string $stage, int $pct, string $msg): void
     {
@@ -90,7 +114,9 @@ final class Restore
         @ignore_user_abort(true);
         self::$rid = $rid;
         $warnings = [];
+        $kept = [];
         $b = Manager::find((int) $r['backup_id']);
+        $opt = self::options($r);
         try {
             Lock::acquire('restore', $rid, false);
         } catch (BackupException $e) {
@@ -121,6 +147,13 @@ final class Restore
             }
             $warnings = $pre['warnings'];
             $m = $pre['manifest'];
+            $parts = array_values(array_intersect($opt['parts'], (array) $pre['parts']));
+            if ($parts === []) {
+                throw new BackupException('Preflight failed: the backup does not contain the parts chosen for this restore.');
+            }
+            $withDb = in_array('database', $parts, true);
+            $keepEnv = $opt['keep_env'] ?? ($pre['migration'] !== null);
+            self::journal('parts', $parts);
             self::fail('preflight');
 
             // ---------------------------------------------------------------- 2 recovery snapshot
@@ -149,25 +182,29 @@ final class Restore
             if ($password !== null && $password !== '') { $z->setPassword($password); }
             $sums = $pre['checksums'];
             // the database dump
-            Archive::extract($z, 'database/database.sql', $work . '/database.sql', $sums['database/database.sql'], (int) ($m['database']['bytes'] ?? 0) + 1);
-            // files: each component into a staging folder on the same disk as its target (so the swap is a rename)
-            $targets = self::targets();
+            if ($withDb) {
+                Archive::extract($z, 'database/database.sql', $work . '/database.sql', $sums['database/database.sql'], (int) ($m['database']['bytes'] ?? 0) + 1);
+            }
+            // files: each chosen component into a staging folder on the same disk as its target (so the swap is a rename)
+            $targets = array_filter(self::targets(), static fn ($k) => in_array(Catalog::prefixPart((string) $k), $parts, true), ARRAY_FILTER_USE_KEY);
             $staged = [];
             foreach ($targets as $prefix => $t) {
                 $staged[$prefix] = self::stagingDir($t['path'], $work, $prefix);
                 self::journal('staging_dirs', array_values($staged));
             }
             $count = 0;
-            $total = (int) ($m['files']['count'] ?? 0);
+            $total = 0;
+            foreach (array_keys($targets) as $prefix) { $total += (int) ($m['components'][$prefix]['files'] ?? 0); }
             foreach ($sums as $entry => $sha) {
                 if (!str_starts_with($entry, 'files/')) { continue; }
                 if (Validator::badName($entry) !== null) {
                     throw new BackupException('Refused an unsafe entry while unpacking.');
                 }
                 $prefix = (string) preg_replace('#^(files/[^/]+/).*#', '$1', $entry);
-                if (!isset($staged[$prefix])) {
+                if (Catalog::prefixPart($prefix) === null) {
                     throw new BackupException('The backup contains files for an unknown area: ' . $prefix);
                 }
+                if (!isset($staged[$prefix])) { continue; }          // an area that is not being restored
                 $rel = substr($entry, strlen($prefix));
                 $dest = $staged[$prefix] . '/' . $rel;
                 $st = $z->statName($entry);
@@ -181,7 +218,7 @@ final class Restore
                 if (++$count % 100 === 0) { self::step('staging', 30 + (int) (20 * $count / max(1, $total)), 'Unpacked ' . number_format($count) . ' of ' . number_format($total) . ' files'); }
             }
             $brandPhp = null;                                    // website defaults: data in the backup, PHP written by the CMS
-            if (isset($sums['configuration/brand.json'])) {
+            if (in_array('configuration', $parts, true) && isset($sums['configuration/brand.json'])) {
                 Archive::extract($z, 'configuration/brand.json', $work . '/brand.json', $sums['configuration/brand.json'], 1048576);
                 $brandPhp = self::brandPhp((string) file_get_contents($work . '/brand.json'));
                 $currentBrand = Manager::brandDefaults();
@@ -194,24 +231,58 @@ final class Restore
                 throw new BackupException("Unpacked $count files, the manifest lists $total.");
             }
             self::fail('staging-files');
-            self::step('staging', 52, 'Loading the database into staging tables');
-            $expected = array_keys((array) $m['database']['tables']);
-            self::journal('staging_tables', true);
-            $imp = DatabaseDump::importToStaging($work . '/database.sql', $expected, static function (string $t, int $i) use ($expected): void {
-                if ($i % 5 === 0) { self::step('staging', 52 + (int) (14 * $i / max(1, count($expected))), 'Loaded table ' . $t); }
-            });
-            foreach ((array) $m['database']['tables'] as $t => $rows) {
-                if (($imp['rows'][$t] ?? -1) !== (int) $rows) {
-                    throw new BackupException("Table $t: " . ($imp['rows'][$t] ?? 0) . " rows staged, the backup has $rows.");
+            $expected = $withDb ? array_keys((array) $m['database']['tables']) : [];
+            $imp = ['rows' => [], 'fks' => []];
+            if ($withDb) {
+                self::step('staging', 52, 'Loading the database into staging tables');
+                self::journal('staging_tables', true);
+                $imp = DatabaseDump::importToStaging($work . '/database.sql', $expected, static function (string $t, int $i) use ($expected): void {
+                    if ($i % 5 === 0) { self::step('staging', 52 + (int) (14 * $i / max(1, count($expected))), 'Loaded table ' . $t); }
+                });
+                foreach ((array) $m['database']['tables'] as $t => $rows) {
+                    if (($imp['rows'][$t] ?? -1) !== (int) $rows) {
+                        throw new BackupException("Table $t: " . ($imp['rows'][$t] ?? 0) . " rows staged, the backup has $rows.");
+                    }
                 }
+                // nobody can sign in afterwards without an active administrator: refuse before anything is replaced
+                if (in_array('users', $expected, true) && (int) Database::scalar('SELECT COUNT(*) FROM `' . DatabaseDump::STAGE . "users` WHERE role = 'admin' AND status = 'active'") === 0) {
+                    throw new BackupException('The backup has no active administrator account; after restoring it nobody could sign in to the CMS.');
+                }
+                // settings kept from this server: withheld secrets always, address settings and every credential when moving the site
+                $keepKeys = (string) ($m['secrets']['policy'] ?? '') === 'withheld' ? (array) ($m['secrets']['keys'] ?? []) : [];
+                if ($keepEnv) {
+                    $keepKeys = array_merge($keepKeys, Catalog::ENVIRONMENT_KEYS, Catalog::secretKeys(), (array) ($m['secrets']['keys'] ?? []));
+                }
+                $keepKeys = array_values(array_unique(array_filter(array_map('strval', $keepKeys), static fn ($k) => preg_match('/^[a-z0-9_.-]{1,100}$/i', $k))));
+                if ($keepKeys !== []) {
+                    $in = implode(',', array_fill(0, count($keepKeys), '?'));
+                    foreach (Database::select("SELECT setting_key, setting_value FROM settings WHERE setting_key IN ($in)", $keepKeys) as $row) {
+                        $k = (string) $row['setting_key'];
+                        // an empty credential here means "this server has none": the backup's value (if it has one) is used
+                        if ((string) $row['setting_value'] === '' && !in_array($k, Catalog::ENVIRONMENT_KEYS, true)) { continue; }
+                        $kept[$k] = (string) $row['setting_value'];
+                    }
+                }
+                // credentials the backup left out and this server does not have either: say so (e.g. a fresh install)
+                if ((string) ($m['secrets']['policy'] ?? '') === 'withheld') {
+                    $none = [];
+                    foreach ((array) ($m['secrets']['keys'] ?? []) as $k) {
+                        if (($kept[$k] ?? '') === '' && Database::scalar('SELECT COUNT(*) FROM `' . DatabaseDump::STAGE . 'settings` WHERE setting_key = :k', [':k' => (string) $k])) { $none[] = (string) $k; }
+                    }
+                    if ($none !== []) {
+                        $warnings[] = 'This backup was made without credentials and this server has none for: ' . implode(', ', $none) . '. Enter the API keys again in Settings'
+                            . (in_array('vapid_private', $none, true) ? '; a new push key is created, so readers have to allow notifications again' : '') . '. Use an encrypted backup to move credentials.';
+                    }
+                }
+                self::fail('staging-db');
             }
-            self::fail('staging-db');
 
             // ---------------------------------------------------------------- 4 restoration (maintenance window)
-            self::step('restore', 68, 'Maintenance mode on: replacing the database and files');
+            self::step('restore', 68, 'Maintenance mode on: replacing ' . ($withDb && $targets !== [] ? 'the database and files' : ($withDb ? 'the database' : 'the files')));
             Lock::setMaintenance(true);
             self::journal('state', 'swapping');
             if (PHP_SAPI !== 'cli') { sleep(2); }                    // let requests that started before maintenance finish
+            if ($withDb) {
             $live = Catalog::tables();
             $liveFks = [];
             foreach ($live as $t) { $liveFks[$t] = DatabaseDump::foreignKeys($t); }
@@ -246,7 +317,8 @@ final class Restore
                 }
             }
             $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-            self::step('restore', 76, 'Database replaced; replacing files');
+            }
+            self::step('restore', 76, ($withDb ? 'Database replaced; ' : '') . ($targets !== [] ? 'replacing files' : 'no files to replace'));
             $swapped = [];
             foreach ($targets as $prefix => $t) {
                 $old = $staged[$prefix] . '.old';
@@ -283,16 +355,24 @@ final class Restore
             self::fail('files-swapped');
             Settings::flush();
             // ---------------------------------------------------------------- 5 verification
-            self::step('verify', 82, 'Verifying row counts');
-            foreach ((array) $m['database']['tables'] as $t => $rows) {
-                $got = (int) Database::scalar('SELECT COUNT(*) FROM `' . $t . '`');
-                if ($got !== (int) $rows) { throw new BackupException("Verification: table $t has $got rows, the backup has $rows."); }
+            if ($withDb) {
+                self::step('verify', 82, 'Verifying row counts');
+                foreach ((array) $m['database']['tables'] as $t => $rows) {
+                    $got = (int) Database::scalar('SELECT COUNT(*) FROM `' . $t . '`');
+                    if ($got !== (int) $rows) { throw new BackupException("Verification: table $t has $got rows, the backup has $rows."); }
+                }
+                // this server's values back in place (withheld secrets; address and credentials when moving the site)
+                foreach ($kept as $k => $v) {
+                    Database::execute('INSERT INTO settings (setting_key, setting_value) VALUES (:k, :v) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)', [':k' => $k, ':v' => $v]);
+                }
+                Settings::flush();
             }
             self::step('verify', 85, 'Verifying every restored file (SHA-256)');
             $n = 0;
             foreach ($sums as $entry => $sha) {
                 if (!str_starts_with($entry, 'files/')) { continue; }
                 $prefix = (string) preg_replace('#^(files/[^/]+/).*#', '$1', $entry);
+                if (!isset($targets[$prefix])) { continue; }
                 $t = $targets[$prefix];
                 $file = $t['path'] . '/' . substr($entry, strlen($prefix));
                 if (!is_file($file) || !hash_equals($sha, (string) hash_file('sha256', $file))) {
@@ -311,11 +391,29 @@ final class Restore
             }
             self::fail('verify');
             self::step('verify', 90, 'Applying database migrations and checking the site');
-            \App\Upgrade::run();                                   // an older backup is brought up to this version
-            Settings::flush();
-            self::journal('migrated', true);
-            if (Settings::get('site_name', '') !== (string) ($m['site']['name'] ?? Settings::get('site_name', ''))) {
-                $warnings[] = 'The restored site name (' . Settings::get('site_name', '') . ') differs from the name recorded in the backup.';
+            if ($withDb) {
+                \App\Upgrade::run();                               // an older backup is brought up to this version
+                Settings::flush();
+                self::journal('migrated', true);
+                if (Settings::get('site_name', '') !== (string) ($m['site']['name'] ?? Settings::get('site_name', ''))) {
+                    $warnings[] = 'The restored site name (' . Settings::get('site_name', '') . ') differs from the name recorded in the backup.';
+                }
+                if ((int) Database::scalar("SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active'") === 0) {
+                    throw new BackupException('Verification: the restored site has no active administrator.');
+                }
+                if ($r['created_by'] !== null && (int) Database::scalar("SELECT COUNT(*) FROM users WHERE id = :u AND role = 'admin' AND status = 'active'", [':u' => (int) $r['created_by']]) === 0) {
+                    $warnings[] = 'Your account is not an active administrator in the restored site: sign in with an administrator account from the backup.';
+                }
+                if ($pre['migration'] !== null && !$keepEnv) {
+                    $warnings[] = 'The address settings were taken from the backup (' . (string) $pre['migration']['from'] . '); check Settings and SEO → Canonical URL for this server.';
+                }
+            }
+            foreach ($targets as $t) {
+                if (!is_writable($t['path'])) { $warnings[] = 'The restored folder ' . $t['label'] . ' is not writable by PHP; uploads will fail until its permissions are fixed.'; }
+            }
+            $cronLast = strtotime((string) (Settings::raw('seo_cron_last') ?? '')) ?: 0;
+            if ($cronLast < time() - 86400) {
+                $warnings[] = 'The cron job (tools/cron.php) has not run in the last 24 hours: scheduled stories, sitemaps and automatic backups need it.';
             }
             Database::scalar('SELECT COUNT(*) FROM articles');
             Database::scalar('SELECT COUNT(*) FROM users');
@@ -329,18 +427,25 @@ final class Restore
             Lock::setMaintenance(false);
             self::cleanup(true);
             self::clearCaches();
-            Database::execute("UPDATE backup_restores SET status = 'completed', stage = 'done', progress = 100, message = 'Restore completed and verified', finished_at = NOW() WHERE id = :id", [':id' => $rid]);
-            self::step('done', 100, 'Restore completed: ' . count($expected) . ' tables, ' . number_format($n) . ' files verified');
+            $report = ['result' => 'completed', 'parts' => $parts, 'scope' => Catalog::scopeLabel($parts), 'tables' => count($expected), 'files' => $n,
+                'kept_settings' => array_keys($kept), 'keep_env' => $keepEnv, 'migration' => $pre['migration'], 'warnings' => $warnings, 'snapshot_id' => $snap];
+            Database::execute("UPDATE backup_restores SET status = 'completed', stage = 'done', progress = 100, message = 'Restore completed and verified', report = :rp, finished_at = NOW() WHERE id = :id",
+                [':rp' => json_encode($report, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ':id' => $rid]);
+            self::step('done', 100, 'Restore completed (' . Catalog::scopeLabel($parts) . '): ' . count($expected) . ' tables, ' . number_format($n) . ' files verified' . ($kept !== [] ? '; ' . count($kept) . ' settings kept from this server' : ''));
             SeoLog::add('success', 'backup', 'Backup “' . $b['name'] . '” restored (restore #' . $rid . ', recovery snapshot #' . $snap . ')');
             Lock::release();
             @unlink(self::$journalFile);
             return ['ok' => true, 'error' => '', 'warnings' => $warnings, 'rolled_back' => false];
         } catch (\Throwable $e) {
             $msg = $e instanceof BackupException ? $e->getMessage() : 'Unexpected error: ' . mb_substr($e->getMessage(), 0, 240);
+            $failedStage = 'preflight';
+            try { $failedStage = (string) (Database::scalar('SELECT stage FROM backup_restores WHERE id = :id', [':id' => $rid]) ?: 'preflight'); } catch (\Throwable) {}
             $rb = self::rollback();
             try {
-                Database::execute("UPDATE backup_restores SET status = :s, stage = :st, error = :e, finished_at = NOW() WHERE id = :id",
-                    [':s' => $rb === '' ? 'rolled_back' : 'failed', ':st' => $rb === '' ? 'rolled_back' : 'failed', ':e' => $msg . ($rb === '' ? ' The site was returned to its state before the restore.' : ' ROLLBACK INCOMPLETE: ' . $rb), ':id' => $rid]);
+                $report = self::failureReport($failedStage, $msg, $rb, (int) (self::$journal['snapshot_id'] ?? 0));
+                Database::execute("UPDATE backup_restores SET status = :s, stage = :st, failed_stage = :fs, report = :rp, error = :e, finished_at = NOW() WHERE id = :id",
+                    [':s' => $rb === '' ? 'rolled_back' : 'failed', ':st' => $rb === '' ? 'rolled_back' : 'failed', ':fs' => $failedStage, ':rp' => json_encode($report, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                     ':e' => $msg . ($rb === '' ? ' The site was returned to its state before the restore.' : ' ROLLBACK INCOMPLETE: ' . $rb), ':id' => $rid]);
                 SeoLog::add('error', 'backup', 'Restore #' . $rid . ' failed: ' . $msg . ($rb === '' ? ' (rolled back)' : ' (rollback incomplete: ' . $rb . ')'));
             } catch (\Throwable) {
                 // the history could not be updated; the rollback result below still decides the lock
@@ -351,6 +456,25 @@ final class Restore
             }
             return ['ok' => false, 'error' => $msg, 'warnings' => $warnings, 'rolled_back' => $rb === ''];
         }
+    }
+
+    /** Failed stage, its reason, what was completed, the recovery result and what to do next. */
+    public static function failureReport(string $stage, string $reason, string $rollback, int $snapshot): array
+    {
+        $i = array_search($stage, self::ORDER, true);
+        $completed = $i === false ? [] : array_map(static fn ($s) => self::STAGES[$s], array_slice(self::ORDER, 0, (int) $i));
+        $changed = in_array($stage, ['restore', 'verify'], true);
+        $next = match (true) {
+            $rollback !== '' => 'The site stays in maintenance mode. Press “Roll back now” on the Backup & Restore page, or run php tools/backup.php recover. If that fails, restore the recovery snapshot' . ($snapshot ? ' (#' . $snapshot . ')' : '') . ' as described in docs/BACKUPS.md.',
+            str_contains($reason, 'password') => 'Enter the correct password of the backup and start the restore again.',
+            str_contains($reason, 'disk space') => 'Free disk space (or delete old backups) and start the restore again.',
+            str_contains($reason, 'checksum') || str_contains($reason, 'damaged') || str_contains($reason, 'not plain values') || str_contains($reason, 'not allowed') => 'This backup is damaged or was modified. Use another backup; run “Verify” to see which check fails.',
+            str_contains($reason, 'administrator') => 'Restore a backup that has an active administrator account, or restore only the files.',
+            default => 'Nothing needs to be done: the site is as it was before. Fix the cause shown above and try again.',
+        };
+        return ['result' => $rollback === '' ? 'rolled_back' : 'rollback_incomplete', 'failed_stage' => self::STAGES[$stage] ?? $stage, 'reason' => $reason,
+            'completed_stages' => $completed, 'site_changed' => $changed, 'recovery' => $rollback === '' ? ($changed ? 'Rolled back: every change was undone.' : 'Nothing had been changed yet.') : 'Rollback incomplete: ' . $rollback,
+            'snapshot_id' => $snapshot ?: null, 'next' => $next];
     }
 
     /** Undo what the journal lists, newest first. Returns '' on success, else what could not be undone. */

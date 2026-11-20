@@ -7,6 +7,69 @@ command line (`tools/backup.php`) and run on a schedule from `tools/cron.php`.
 Code: `src/Backup/` (`Manager`, `DatabaseDump`, `Catalog`, `Archive`, `Validator`, `Restore`, `Scheduler`, `Lock`,
 `Paths`), `database/admin/backups.php`, `backups-api.php`, `backups.js`. Tests: `tools/backup-test.php`.
 
+## Backup types (contents)
+
+| Type | Parts | Download name |
+|---|---|---|
+| Full website | database, uploaded media, Media Trash, website defaults | `ridhu-full-backup-2026-11-20-143000.zip` |
+| Database only | database | `ridhu-database-backup-…zip` |
+| Files only | uploaded media, Media Trash | `ridhu-files-backup-…zip` |
+| Custom | any of the four parts | `ridhu-custom-backup-…zip` |
+
+Recovery snapshots (before a restore, before an update) are always full. A restore can replace everything in a backup,
+only its database, or only its files. The site's tables are found from the CMS code (every `CREATE TABLE` in
+`database/install.sql` and `src/`), so new modules are included without a list to maintain.
+
+## Credentials (secret settings)
+
+Settings whose names look like credentials (`secret`, `private`, `token`, `password`, `api_key`, `…_key`; for example
+`vapid_private`, `push_event_secret`, `ga_api_secret`, `youtube_api_key`) are handled separately:
+
+- **Unencrypted backups** (default *Leave them out*): the rows are kept, their values are empty. The manifest lists the
+  key names, never values. A restore keeps the values of the server being restored, so credentials are never blanked.
+- **Encrypted backups** always carry them, inside the AES-256 archive.
+- *Include them* (Automatic backups → Credentials) puts them into unencrypted backups too.
+
+Restoring an unencrypted backup onto a server that has none of these values (a fresh install) leaves them empty: the
+restore says which ones, the API keys must be entered again, and a new push key means readers allow notifications
+again. **To move a site or recover a lost server, use an encrypted backup.**
+
+## Moving a site to another server or address
+
+The preflight compares the backup's address (host and port) with this server's. When they differ, the restore offers
+*Keep this server's address settings and credentials* (on by default): `site_url`, `seo_host_pref`, `seo_redirect_host`,
+`seo_force_https` and every credential keep this server's values (an empty credential here takes the backup's value).
+Unticked, they come from the backup and the result reminds you to check them. `config/config.php` (database credentials,
+base URL) is never part of a backup.
+
+## Verification report
+
+*Verify* (and `tools/backup.php verify ID`) reports each check on its own; a backup counts as verified only when all
+pass:
+
+| Check | What is done |
+|---|---|
+| Archive valid | ZIP structure, entry names, manifest |
+| Checksums valid | SHA-256 of every entry |
+| Database dump valid | the dump read line by line: header, only `CREATE TABLE` / `INSERT` with plain values, end marker |
+| Files complete | per area, file count and bytes equal the manifest |
+| Metadata consistent | manifest, checksum list and the dump's table headers agree |
+| Test restore | the dump loaded into isolated `_vt_` tables (never renamed into place, always dropped); row counts compared |
+| Backup restorable | CMS version, PHP extensions, disk space, writable folders |
+
+A new backup gets the same report from its creation (the test restore is run by *Verify*). The report is stored with
+the backup and shown in *Details*.
+
+## Failure reports
+
+A failed restore records the stage it stopped at, the reason, the stages completed before it, the recovery result
+(*Nothing had been changed yet* / *Rolled back* / *Rollback incomplete*), the recovery snapshot and what to do next. It
+is shown after the attempt and in *Details*. A failed backup records the stage in its history entry.
+
+Before a restore the preflight also refuses a backup without an active administrator account (nobody could sign in
+afterwards), and shows the PHP limits that matter (memory, time limit, upload size: uploads are sent in parts, so
+`upload_max_filesize` does not apply).
+
 ## What a backup contains
 
 | Part | Source | In the archive |
@@ -34,7 +97,12 @@ Not included:
 
 The CMS has no themes or plugins folder; everything that customises the site lives in the database and the folders above.
 
-## Archive format (format version 1)
+## Archive format (format version 2)
+
+Version 2 adds `scope` (`name`, `label`, `parts`, `not_included`) and `secrets` (`policy`: withheld / included-encrypted /
+included / none, `keys`: names only) to the manifest. A backup without a database has no `database/database.sql` and
+`database.included = false`. The reader rejects anything outside the declared scope. Version 1 archives (no scope) are
+read as full backups.
 
 A standard ZIP file:
 
@@ -103,7 +171,9 @@ checksums, Creating ZIP archive, Verifying archive, Backup completed.
 
 ## Importing a backup
 
-*Import backup ZIP* uploads the file in chunks (each below `post_max_size`, so `upload_max_filesize` does not limit it) into
+*Import backup ZIP* (drag and drop or choose the file) uploads it in chunks; the progress shows the bytes the server
+confirmed, the speed and the time left. A lost connection is retried with back-off; an upload interrupted by a reload or
+a closed tab continues from the server's last byte when the same file is chosen again (same session). It uploads the file in chunks (each below `post_max_size`, so `upload_max_filesize` does not limit it) into
 `storage/backups/incoming/`. The archive is then checked as untrusted input:
 
 - It must be a ZIP whose structure is consistent (`ZipArchive::CHECKCONS`).
@@ -196,7 +266,12 @@ header), *Verify*, *Restore* and *Delete*.
 A backup cannot be deleted while it is being created or restored, if it is the recovery snapshot of the last restore, or if
 it is the latest verified backup made by this site (the last verified recovery point).
 
-*Automatic backups* (schedule off / daily / weekly / monthly, keep the latest N) run from cron:
+*Automatic backups* run from cron, never from the browser. Schedule: off, daily, weekly (weekday), monthly (day 1–28),
+or every N hours, at a time of day (site time zone); contents full website or database only. A slot runs once (a failed
+attempt is reported, not repeated in the same slot); a schedule that is switched on starts with its next slot.
+Retention: keep the newest N automatic backups, optionally remove automatic ones older than N days and keep all backups
+under N GB (oldest automatic first). Administrators get a CMS notification (and email, per their notification
+preferences) about failures and low storage, or about every automatic backup. Run cron every minute:
 
 ```
 * * * * * php /path/to/site/tools/cron.php >/dev/null 2>&1
@@ -206,16 +281,21 @@ Retention removes only older automatic backups (scheduled, before updates, befor
 Manual and imported backups are kept until deleted. With *Back up before the CMS updates its database* on, a full backup is
 made the first time a new CMS version runs, before its migrations. Cron also removes temporary files older than 24 hours.
 
-Settings keys: `backup_schedule`, `backup_keep` (7), `backup_before_update` (1), `backup_max_unpacked_gb` (50).
+Never deleted automatically: manual and imported backups, the latest verified full backup (a newer partial backup is
+not a full recovery point), the only verified backup, the recovery snapshot of the last restore.
+
+Settings keys: `backup_schedule`, `backup_time`, `backup_weekday`, `backup_monthday`, `backup_every_hours`,
+`backup_scope`, `backup_keep` (7), `backup_max_age_days` (0), `backup_max_storage_gb` (0), `backup_notify` (failures),
+`backup_secrets` (withhold), `backup_before_update` (1), `backup_max_unpacked_gb` (50).
 
 ## Command line
 
 ```
 php tools/backup.php list | status
-php tools/backup.php create [--name="…"] [--encrypt]
-php tools/backup.php verify ID | details ID | delete ID
+php tools/backup.php create [--name="…"] [--encrypt] [--scope=full|database|files] [--parts=database,uploads,media-trash,configuration]
+php tools/backup.php verify ID [--quick] | details ID | delete ID
 php tools/backup.php import FILE.zip [--name="…"]
-php tools/backup.php restore ID --yes
+php tools/backup.php restore ID --yes [--parts=database] [--keep-env | --take-env]
 php tools/backup.php recover
 php tools/backup.php tick
 ```
@@ -269,10 +349,17 @@ before and after. They do not rely on the backup code to check itself. Covered:
 - ZIP Slip, symlinks, executables, ZIP bombs, duplicates and injection attempts;
 - version compatibility;
 - protection and retention;
-- `brand.json` code injection.
+- `brand.json` code injection;
+- database-only, files-only and custom backups and partial restores; format 1 archives and scope rules;
+- credentials withheld, kept on restore, carried by encrypted backups; moving a site (address settings kept or taken);
+- the verification report (a damaged dump whose checksums are valid fails the test restore);
+- a backup without an active administrator; failure reports; scheduling (time, weekday, month day, interval),
+  notifications, retention by age and storage; the admin API (scope, report, partial restore, duplicate requests,
+  resumable upload).
 
 CI runs the suite on every push.
 
-Not covered by the automated tests: the 500,000-entry limit (only the code path exists), MariaDB, and servers whose
+Not covered by the automated tests: the database server becoming unreachable during a job, the 500,000-entry limit
+(only the code path exists), MariaDB, and servers whose
 `storage/` and `assets/` are on different disks. That last case uses dot-named staging folders next to the target, which
 the code supports.

@@ -29,6 +29,24 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Reading time is counted from the story body on every page view.
 - Phones: focused items stay clear of the bottom navigation bar (`scroll-padding-bottom`).
 
+### Added (backup & restore v2)
+
+- Backup types: full website, database only, files only, custom parts; descriptive download names
+  (`ridhu-full-backup-2026-11-20-143000.zip`); restore everything in a backup, only its database or only its files.
+- Credentials (API keys, tokens, private keys) left out of unencrypted backups by default and kept from the server on
+  restore; carried inside encrypted backups. Moving a site: a backup from another address keeps this server's address
+  settings and credentials unless the administrator chooses otherwise.
+- Independent verification report: archive, checksums, dump readable, files complete, metadata, a test restore into
+  isolated tables, restorable; stored with the backup and shown in Details.
+- Failure reports (failed stage, completed stages, recovery result, next step); refusal of a backup without an active
+  administrator; PHP limits in the preflight; warnings about credentials a fresh server lacks.
+- Scheduling: time of day, weekday, month day, every N hours, contents; retention by age and total storage; CMS/email
+  notifications to administrators about failures, low storage or every automatic backup.
+- Import: drag and drop, real speed and time left, automatic retries, resume after an interruption or a reload.
+- Dashboard: next automatic backup, failures in 30 days, storage against its limit, contents filter and column.
+- Manifest format 2 (scope, secrets policy); format 1 archives are still read. Migration backup_v2 (columns of the
+  backup tables only). tools/backup-test.php: 259 checks.
+
 ### Added (newsroom collaboration)
 
 - Several authors per story: byline picker in the editor (search active staff, roles, drag-and-drop or arrow ordering,

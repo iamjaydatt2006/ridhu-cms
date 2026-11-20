@@ -29,6 +29,93 @@ final class Catalog
         ];
     }
 
+    /**
+     * The parts a backup can contain (its scope). part => [label, archive prefix or entry]. A full backup has all of
+     * them; "Database only", "Files only" and custom backups have a subset (manifest format 2: "scope").
+     */
+    public const PARTS = [
+        'database'      => ['Database', 'database/'],
+        'uploads'       => ['Uploaded media', 'files/uploads/'],
+        'media-trash'   => ['Media Trash', 'files/media-trash/'],
+        'configuration' => ['Website defaults (config/brand.php)', 'configuration/brand.json'],
+    ];
+
+    /** Presets shown when creating a backup. preset => [label, parts] */
+    public const PRESETS = [
+        'full'     => ['Full website', ['database', 'uploads', 'media-trash', 'configuration']],
+        'database' => ['Database only', ['database']],
+        'files'    => ['Files only', ['uploads', 'media-trash']],
+    ];
+
+    /** @param list<string>|string $parts @return list<string> known parts in canonical order (unknown names dropped) */
+    public static function normaliseParts(array|string $parts): array
+    {
+        $list = is_string($parts) ? explode(',', $parts) : $parts;
+        $list = array_map(static fn ($p): string => trim((string) $p), $list);
+        return array_values(array_filter(array_keys(self::PARTS), static fn (string $p): bool => in_array($p, $list, true)));
+    }
+
+    /** full | database | files | custom */
+    public static function scopeName(array $parts): string
+    {
+        $parts = self::normaliseParts($parts);
+        foreach (self::PRESETS as $k => [, $p]) {
+            if ($parts === $p) { return $k; }
+        }
+        return 'custom';
+    }
+
+    public static function scopeLabel(array|string $parts): string
+    {
+        $parts = self::normaliseParts($parts);
+        $k = self::scopeName($parts);
+        return $k === 'custom' ? 'Custom: ' . implode(', ', array_map(static fn (string $p): string => self::PARTS[$p][0], $parts)) : self::PRESETS[$k][0];
+    }
+
+    /** Parts in a backup, from its manifest (format 1 backups are always full). @return list<string> */
+    public static function manifestParts(array $m): array
+    {
+        if ((int) ($m['format_version'] ?? 1) < 2 || !isset($m['scope']['parts'])) {
+            return self::PRESETS['full'][1];
+        }
+        return self::normaliseParts((array) $m['scope']['parts']);
+    }
+
+    /** archive prefix => part, for the file areas */
+    public static function prefixPart(string $prefix): ?string
+    {
+        foreach (self::PARTS as $p => [, $pre]) {
+            if ($pre === $prefix) { return $p; }
+        }
+        return null;
+    }
+
+    /**
+     * Settings that hold credentials (API keys, tokens, private keys, passwords). Unencrypted backups leave their values
+     * out by default (the rows stay, with an empty value); encrypted backups carry them. On restore a withheld value
+     * keeps the value of the server being restored, so credentials are never blanked or taken from another server.
+     */
+    public const SECRET_PATTERN = '/(secret|private|token|passw|api_?key|apikey|credential|_key$|smtp_pass|license)/i';
+
+    /** @return list<string> setting keys that are secrets, present in the current database */
+    public static function secretKeys(): array
+    {
+        $out = [];
+        foreach (Database::select('SELECT setting_key FROM settings') as $r) {
+            $k = (string) $r['setting_key'];
+            if (preg_match(self::SECRET_PATTERN, $k) && !preg_match('/^(backup|seo_cron|push_cron)_/', $k)) { $out[] = $k; }
+        }
+        sort($out);
+        return $out;
+    }
+
+    /**
+     * Settings that describe this server rather than the site's content: its address and canonical host. When a backup
+     * comes from another address, the restore keeps these (and every secret) from the current server unless the
+     * administrator chooses to take them from the backup.
+     */
+    public const ENVIRONMENT_KEYS = ['site_url', 'seo_host_pref', 'seo_redirect_host', 'seo_force_https'];
+
     /** Never copied into or out of a backup. */
     public const CONTROL_FILES = ['.htaccess', '.user.ini', 'web.config', '.gitkeep', 'index.html'];
 
@@ -69,12 +156,15 @@ final class Catalog
      * @param callable(int,int):void|null $tick (files done, bytes done)
      * @return array{files:list<array{entry:string,path:string,size:int,mode:int,mtime:int,sha256:string}>,skipped:list<string>,bytes:int}
      */
-    public static function files(?callable $tick = null): array
+    public static function files(?callable $tick = null, ?array $parts = null): array
     {
         $files = [];
         $skipped = [];
         $bytes = 0;
         foreach (self::components() as $prefix => $def) {
+            if ($parts !== null && !in_array(self::prefixPart($prefix), $parts, true)) {
+                continue;                                 // not in this backup's scope
+            }
             [$base] = $def;
             $only = $def[2] ?? null;
             if (!is_dir($base)) {

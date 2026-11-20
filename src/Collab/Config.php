@@ -44,6 +44,7 @@ final class Config
         'updated'    => ['A collaborator updates a story I work on', false],
         'comment'    => ['New comments on a story I work on', false],
         'deadline'   => ['A deadline is approaching', true],
+        'backup'     => ['Backup results and storage warnings (administrators)', true],
     ];
 
     /** @return list<string> credit roles shown on the site and in structured data */

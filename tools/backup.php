@@ -7,11 +7,12 @@ declare(strict_types=1);
  *
  *   php tools/backup.php list
  *   php tools/backup.php status
- *   php tools/backup.php create [--name="Before the redesign"] [--encrypt]
+ *   php tools/backup.php create [--name="Before the redesign"] [--encrypt] [--scope=full|database|files] [--parts=database,uploads,media-trash,configuration]
+ *   php tools/backup.php verify ID [--quick]      every check; --quick skips the test restore into isolated tables
  *   php tools/backup.php verify ID
  *   php tools/backup.php details ID
  *   php tools/backup.php import FILE.zip [--name=...]
- *   php tools/backup.php restore ID --yes
+ *   php tools/backup.php restore ID --yes [--parts=database|uploads,media-trash] [--keep-env|--take-env]
  *   php tools/backup.php delete ID
  *   php tools/backup.php recover            roll back an interrupted restore, discard interrupted backups
  *   php tools/backup.php tick               what cron runs: recovery, cleanup, due scheduled backup, retention
@@ -89,7 +90,10 @@ switch ($cmd) {
     case 'create':
         $pw = isset($opt['encrypt']) ? $password(true) : null;
         if (isset($opt['encrypt']) && $pw === null) { $fail('--encrypt needs a password (RIDHU_BACKUP_PASSWORD or the terminal).', 2); }
-        $id = Manager::create('manual', (string) ($opt['name'] ?? ''), null, $pw !== null);
+        $parts = isset($opt['parts']) ? App\Backup\Catalog::normaliseParts((string) $opt['parts'])
+            : (App\Backup\Catalog::PRESETS[(string) ($opt['scope'] ?? 'full')][1] ?? null);
+        if ($parts === null || $parts === []) { $fail('Unknown --scope or --parts.', 2); }
+        $id = Manager::create('manual', (string) ($opt['name'] ?? ''), null, $pw !== null, $parts);
         $say('Creating backup #' . $id . '…');
         $r = Manager::run($id, $pw);
         if (!$r['ok']) { $fail($r['error']); }
@@ -100,9 +104,12 @@ switch ($cmd) {
     case 'verify':
         $b = $needId();
         $pw = (int) $b['encrypted'] === 1 ? $password() : null;
-        $r = Manager::verify((int) $b['id'], $pw);
+        $r = Manager::verify((int) $b['id'], $pw, !isset($opt['quick']));
+        foreach ((array) ($r['report']['checks'] ?? []) as $k => $c) {
+            $say(sprintf('  %-22s %-14s %s', Manager::CHECKS[$k] ?? $k, strtoupper(str_replace('_', ' ', (string) $c['status'])), (string) $c['detail']));
+        }
         if (!$r['ok']) { $fail("Backup #{$b['id']} failed verification:\n  " . implode("\n  ", $r['errors'])); }
-        $say("Backup #{$b['id']} is intact: every checksum matches ({$r['entries']} entries).");
+        $say("Backup #{$b['id']} passed every check ({$r['entries']} entries).");
         break;
 
     case 'details':
@@ -126,7 +133,8 @@ switch ($cmd) {
         $b = $needId();
         if (!isset($opt['yes'])) { $fail('Restoring replaces the whole site. Add --yes to confirm.', 2); }
         $pw = (int) $b['encrypted'] === 1 ? $password() : null;
-        $rid = Restore::start((int) $b['id'], null);
+        $rid = Restore::start((int) $b['id'], null, isset($opt['parts']) ? App\Backup\Catalog::normaliseParts((string) $opt['parts']) : null,
+            isset($opt['keep-env']) ? true : (isset($opt['take-env']) ? false : null));
         $say('Restore #' . $rid . ' of backup #' . $b['id'] . ' (' . $b['name'] . ')…');
         $r = Restore::run($rid, $pw);
         foreach ($r['warnings'] as $w) { $say('Note: ' . $w); }

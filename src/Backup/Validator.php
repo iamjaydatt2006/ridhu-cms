@@ -29,7 +29,8 @@ final class Validator
     public static function inspect(string $file, ?string $password = null, bool $deep = true, ?callable $tick = null, bool $environment = true): array
     {
         $r = ['ok' => false, 'errors' => [], 'warnings' => [], 'manifest' => null, 'encrypted' => false, 'password_ok' => null,
-              'entries' => 0, 'bytes' => (int) @filesize($file), 'uncompressed' => 0, 'checksums' => [], 'compat' => [], 'space' => []];
+              'entries' => 0, 'bytes' => (int) @filesize($file), 'uncompressed' => 0, 'checksums' => [], 'compat' => [], 'space' => [],
+              'parts' => [], 'migration' => null, 'limits' => [], 'stage' => 'archive'];
         $err = static function (string $m) use (&$r): array { $r['errors'][] = $m; return $r; };
         $head = (string) @file_get_contents($file, false, null, 0, 4);
         if ($head !== "PK\x03\x04" && $head !== "PK\x05\x06") {
@@ -110,6 +111,7 @@ final class Validator
             $r['ok'] = $r['errors'] === [];
             return $environment ? self::finish($r, $m) : $r;
         }
+        $r['stage'] = 'checksums';
         $listText = (string) @$z->getFromName($listName);
         if (!hash_equals((string) ($m['integrity']['checksums_sha256'] ?? ''), hash('sha256', $listText))) {
             $z->close(); $r['errors'][] = 'The checksum list does not match the manifest (the backup was modified or is damaged).'; return $r;
@@ -125,12 +127,25 @@ final class Validator
             if (!isset($names[$e])) { $r['errors'][] = 'Missing from the archive: ' . self::printable($e) . '.'; }
             if (count($r['errors']) > 30) { break; }
         }
-        $db = (string) ($m['database']['file'] ?? '');
-        if (!isset($sums[$db])) { $r['errors'][] = 'The database dump is missing.'; }
+        // scope: exactly the parts the manifest declares, nothing outside them
+        $parts = Catalog::manifestParts($m);
+        $r['parts'] = $parts;
+        $withDb = in_array('database', $parts, true);
+        $db = (string) ($m['database']['file'] ?? 'database/database.sql');
+        if ($withDb && !isset($sums[$db])) { $r['errors'][] = 'The database dump is missing.'; }
+        if (!$withDb && isset($names['database/database.sql'])) { $r['errors'][] = 'The archive contains a database dump although its manifest says it has no database.'; }
+        if (!in_array('configuration', $parts, true) && isset($names['configuration/brand.json'])) { $r['errors'][] = 'The archive contains website defaults although its manifest does not include them.'; }
+        foreach (array_keys($sums) as $e) {
+            if (str_starts_with($e, 'files/')) {
+                $part = Catalog::prefixPart((string) preg_replace('#^(files/[^/]+/).*#', '$1', $e));
+                if ($part === null || !in_array($part, $parts, true)) { $r['errors'][] = 'The archive contains files outside its declared contents: ' . self::printable($e) . '.'; break; }
+            }
+        }
         $expectedFiles = (int) ($m['files']['count'] ?? -1);
         $listedFiles = count(array_filter(array_keys($sums), static fn ($e) => str_starts_with($e, 'files/')));
         if ($expectedFiles !== $listedFiles) { $r['errors'][] = "The manifest lists $expectedFiles files but the archive has $listedFiles."; }
         if ($r['errors'] === [] && $deep) {
+            $r['stage'] = 'checksums';
             foreach (Archive::verify($file, $sums, $password, $tick) as $p) { $r['errors'][] = $p; }
         } elseif (!$deep) {
             $r['warnings'][] = 'Checksums were not verified yet.';
@@ -142,6 +157,35 @@ final class Validator
 
     private static function finish(array $r, array $m): array
     {
+        $r['stage'] = 'environment';
+        // ---- a backup from another address (moving the site): the restore keeps this server's address and credentials
+        $hostPort = static function (string $u): string {
+            $h = strtolower((string) parse_url($u, PHP_URL_HOST));
+            $p = parse_url($u, PHP_URL_PORT);
+            return $h === '' ? '' : $h . ($p !== null && !in_array((int) $p, [80, 443], true) ? ':' . $p : '');
+        };
+        $from = $hostPort((string) ($m['site']['url'] ?? ''));
+        $to = $hostPort(base_url());
+        if ($from !== '' && $to !== '' && $from !== $to) {
+            $r['migration'] = ['from' => (string) ($m['site']['url'] ?? ''), 'to' => base_url()];
+            $r['warnings'][] = 'This backup comes from another address (' . $from . '). This server\'s address settings and credentials are kept unless you choose otherwise.';
+        }
+        // ---- PHP limits that matter for a long job (web requests; the command line has none)
+        $toBytes = static function (string $v): int { $n = (int) $v; return match (strtolower(substr(trim($v), -1))) { 'g' => $n << 30, 'm' => $n << 20, 'k' => $n << 10, default => $n }; };
+        $disabled = array_map('trim', explode(',', (string) ini_get('disable_functions')));
+        $r['limits'] = [
+            'max_execution_time' => (int) ini_get('max_execution_time'), 'memory_limit' => (string) ini_get('memory_limit'),
+            'upload_max_filesize' => (string) ini_get('upload_max_filesize'), 'post_max_size' => (string) ini_get('post_max_size'),
+            'set_time_limit' => function_exists('set_time_limit') && !in_array('set_time_limit', $disabled, true),
+            'ignore_user_abort' => function_exists('ignore_user_abort') && !in_array('ignore_user_abort', $disabled, true),
+        ];
+        if (!$r['limits']['set_time_limit'] && $r['limits']['max_execution_time'] > 0 && $r['limits']['max_execution_time'] < 600 && PHP_SAPI !== 'cli') {
+            $r['warnings'][] = 'PHP limits a request to ' . $r['limits']['max_execution_time'] . ' seconds and the limit cannot be raised here. For a large restore use the command line: php tools/backup.php restore ID --yes.';
+        }
+        $mem = $toBytes((string) $r['limits']['memory_limit']);
+        if ($mem > 0 && $mem < 64 * 1048576) {
+            $r['warnings'][] = 'PHP memory_limit is ' . $r['limits']['memory_limit'] . '; at least 64M is recommended.';
+        }
         // ---- environment: extensions, disk space, writable folders
         foreach (array_unique(array_merge(self::REQUIRED_EXT, (array) ($m['php']['required_extensions'] ?? []))) as $ext) {
             if (!extension_loaded((string) $ext)) { $r['errors'][] = 'The PHP extension ' . $ext . ' is required for restoring.'; }
@@ -171,7 +215,11 @@ final class Validator
         foreach (['backup_id', 'created_at', 'cms', 'database', 'files', 'integrity'] as $k) {
             if (!array_key_exists($k, $m)) { $p[] = 'The manifest lacks “' . $k . '”.'; }
         }
-        if (!isset($m['database']['tables']) || !is_array($m['database']['tables']) || $m['database']['tables'] === []) { $p[] = 'The manifest lists no database tables.'; }
+        $withDb = in_array('database', Catalog::manifestParts($m), true);
+        if ($fv >= 2 && (Catalog::manifestParts($m) === [] || !is_array($m['scope']['parts'] ?? null))) { $p[] = 'The manifest does not say what the backup contains.'; }
+        if ($fv >= 2 && is_array($m['scope']['parts'] ?? null) && count(Catalog::normaliseParts((array) $m['scope']['parts'])) !== count((array) $m['scope']['parts'])) { $p[] = 'The manifest names a part this CMS does not know.'; }
+        if ($withDb && (!isset($m['database']['tables']) || !is_array($m['database']['tables']) || $m['database']['tables'] === [])) { $p[] = 'The manifest lists no database tables.'; }
+        if (!$withDb && !empty($m['database']['tables'])) { $p[] = 'The manifest lists database tables although the backup has no database.'; }
         foreach (array_keys((array) ($m['database']['tables'] ?? [])) as $t) {
             if (!preg_match('/^[a-z0-9_]{1,59}$/', (string) $t) || in_array($t, Catalog::OWN_TABLES, true)) { $p[] = 'The manifest names an invalid table: ' . self::printable((string) $t) . '.'; break; }
         }
