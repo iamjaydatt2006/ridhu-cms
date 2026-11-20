@@ -267,7 +267,7 @@ try {
             $d = json_decode(html_entity_decode($blob), true) ?? json_decode($blob, true);
             foreach ((array) ($d['@graph'] ?? [$d]) as $g) { $nodes[] = $g['@type'] ?? ''; }
         }
-        $check(count(array_keys($nodes, 'LiveBlogPosting', true)) === 1 && !in_array('NewsArticle', $nodes, true) && in_array('BreadcrumbList', $nodes, true) && in_array('Organization', $nodes, true),
+        $check(count(array_keys($nodes, 'LiveBlogPosting', true)) === 1 && !in_array('NewsArticle', $nodes, true) && in_array('BreadcrumbList', $nodes, true) && array_intersect(['Organization', 'NewsMediaOrganization'], $nodes) !== [],
             'page JSON-LD: one LiveBlogPosting, BreadcrumbList and Organization, no NewsArticle', json_encode($nodes));
     } else {
         echo "SKIP HTTP checks (no --base)\n";
