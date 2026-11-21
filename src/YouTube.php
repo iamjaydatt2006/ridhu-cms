@@ -189,7 +189,7 @@ final class YouTube
         $params['key'] = self::apiKey();
         $url = self::API . $endpoint . '?' . http_build_query($params);
 
-        if (function_exists('curl_init')) {
+        if (Http::curlUsable()) {
             $ch = curl_init($url);
             curl_setopt_array($ch, [
                 CURLOPT_RETURNTRANSFER => true,

@@ -69,8 +69,8 @@ final class IndexNow
         $code = 0;
         $note = '';
         try {
-            if (!function_exists('curl_init')) {
-                return self::remember(['ok' => false, 'code' => 0, 'note' => 'PHP curl is not available'], count($urls));
+            if (!Http::curlUsable()) {
+                return self::remember(['ok' => false, 'code' => 0, 'note' => 'PHP cURL is not available (missing or disabled)'], count($urls));
             }
             $ch = curl_init(self::ENDPOINT);
             curl_setopt_array($ch, [

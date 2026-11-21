@@ -182,6 +182,9 @@ final class Notify
 
     private static function post(string $url, string $body, array $headers): int
     {
+        if (!\App\Http::curlUsable(['curl_init', 'curl_setopt_array', 'curl_exec', 'curl_getinfo', 'curl_close'])) {
+            return 0;                                            // network error: the notification itself is kept, only the push is not sent
+        }
         $ch = curl_init($url);
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_HTTPHEADER => $headers, CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS]);

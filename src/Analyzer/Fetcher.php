@@ -190,6 +190,9 @@ final class Fetcher
         $body = '';
         $truncated = false;
         $loc = '';
+        if (!\App\Http::curlUsable()) {
+            return ['error' => 'The page could not be loaded: PHP cURL is not available on this server (missing or disabled).', 'status' => 0, 'location' => '', 'body' => '', 'truncated' => false, 'type' => ''];
+        }
         $c = curl_init($url);
         $opts = [
             CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => self::$timeout, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,

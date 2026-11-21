@@ -4,25 +4,162 @@ declare(strict_types=1);
 
 namespace App;
 
-/** Small HTTP client for checks (status codes, page bodies). Never follows redirects silently; short timeouts. */
+/**
+ * Small HTTP client for checks (status codes, page bodies). Never follows redirects silently; short timeouts.
+ *
+ * Transport: cURL when every cURL function it needs can be called, otherwise PHP's http/https stream wrapper.
+ * Shared hosts often keep the cURL extension loaded but list single functions (curl_exec, curl_multi_exec) in
+ * disable_functions; PHP 8 then removes exactly those functions, so checking curl_init alone is not enough.
+ */
 final class Http
 {
-    /** @return array{code:int,headers:array<string,string>,body:string}|null null when nothing answered */
-    public static function get(string $url, string $method = 'GET', int $timeout = 8): ?array
+    /** cURL functions get() calls; all of them must exist. */
+    private const CURL_FUNCTIONS = ['curl_init', 'curl_setopt_array', 'curl_exec', 'curl_getinfo', 'curl_errno', 'curl_error', 'curl_close'];
+
+    /** Why the last get() returned null: no transport, timed out, refused, invalid response… ('' after an answer). */
+    private static string $lastError = '';
+
+    /** Tests only: force a transport ('curl', 'stream' or 'none') instead of detecting it. */
+    public static ?string $forceTransport = null;
+
+    /** Every named function exists and is not listed in disable_functions (older PHP keeps disabled functions defined). */
+    public static function callable(string ...$functions): bool
     {
+        static $disabled = null;
+        $disabled ??= array_filter(array_map('trim', explode(',', strtolower((string) ini_get('disable_functions')))));
+        foreach ($functions as $f) {
+            if (!\function_exists($f) || in_array(strtolower($f), $disabled, true)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The cURL extension is loaded and every function in $functions (default: what get() needs) can be called. */
+    public static function curlUsable(array $functions = self::CURL_FUNCTIONS): bool
+    {
+        if (self::$forceTransport !== null) {
+            return self::$forceTransport === 'curl';
+        }
+        return \extension_loaded('curl') && self::callable(...$functions);
+    }
+
+    /** PHP streams can fetch this scheme: allow_url_fopen on, the wrapper registered (https needs OpenSSL). */
+    public static function streamsUsable(string $scheme = 'http'): bool
+    {
+        if (self::$forceTransport !== null) {
+            return self::$forceTransport === 'stream';
+        }
+        $scheme = strtolower($scheme);
+        return filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOL)
+            && in_array($scheme, stream_get_wrappers(), true)
+            && ($scheme !== 'https' || \extension_loaded('openssl'))
+            && self::callable('stream_context_create', 'file_get_contents');
+    }
+
+    /** 'curl', 'stream' or '' (no way to make a request) for a URL. */
+    public static function transport(string $url = 'https://x'): string
+    {
+        if (self::curlUsable()) {
+            return 'curl';
+        }
+        return self::streamsUsable((string) parse_url($url, PHP_URL_SCHEME)) ? 'stream' : '';
+    }
+
+    /** Human-readable: why no request can be made, '' when one can. */
+    public static function unavailableReason(string $url = 'https://x'): string
+    {
+        if (self::transport($url) !== '') {
+            return '';
+        }
+        $curl = !\extension_loaded('curl') ? 'the PHP cURL extension is not installed' : 'cURL functions are disabled (disable_functions)';
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        $stream = match (true) {
+            !filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOL) => 'allow_url_fopen is off',
+            $scheme === 'https' && !\extension_loaded('openssl') => 'the OpenSSL extension is missing for https',
+            default => 'the ' . $scheme . ' stream wrapper is not available',
+        };
+        return 'No HTTP client is available: ' . $curl . ' and ' . $stream . '.';
+    }
+
+    public static function lastError(): string
+    {
+        return self::$lastError;
+    }
+
+    /**
+     * @param array{headers?:list<string>,verify_tls?:bool} $opts extra request headers; verify_tls (default true)
+     * @return array{code:int,headers:array<string,string>,body:string,transport:string}|null null when nothing answered (see lastError())
+     */
+    public static function get(string $url, string $method = 'GET', int $timeout = 8, array $opts = []): ?array
+    {
+        self::$lastError = '';
         if (!preg_match('#^https?://#i', $url)) {
+            self::$lastError = 'not an http(s) address';
             return null;
         }
-        if (function_exists('curl_init')) {
-            return self::curl($url, $method, $timeout);
+        $headers = array_values(array_filter((array) ($opts['headers'] ?? []), static fn ($h) => is_string($h) && !preg_match('/[\r\n]/', $h)));
+        $verify = (bool) ($opts['verify_tls'] ?? true);
+        $r = match (self::transport($url)) {
+            'curl' => self::curl($url, $method, $timeout, $headers, $verify),
+            'stream' => self::stream($url, $method, $timeout, $headers, $verify),
+            default => null,
+        };
+        if ($r === null && self::$lastError === '') {
+            self::$lastError = self::unavailableReason($url) ?: 'no answer';
         }
-        $ctx = stream_context_create([
-            'http' => ['method' => $method, 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => $timeout, 'header' => "User-Agent: RidhuCheck/1.0\r\nAccept: */*\r\n"],
-            'ssl'  => ['verify_peer' => true, 'verify_peer_name' => true],
+        return $r;
+    }
+
+    /** cURL with IPv4: some networks advertise IPv6 that does not work, and PHP's stream wrapper then fails. */
+    private static function curl(string $url, string $method, int $timeout, array $headers, bool $verify): ?array
+    {
+        $h = [];
+        $c = \curl_init($url);
+        if ($c === false) {
+            self::$lastError = 'cURL could not start a request';
+            return null;
+        }
+        \curl_setopt_array($c, [
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => min(5, $timeout),
+            CURLOPT_NOBODY => $method === 'HEAD', CURLOPT_CUSTOMREQUEST => $method, CURLOPT_USERAGENT => 'RidhuCheck/1.0 (+' . Seo::origin() . ')',
+            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4, CURLOPT_SSL_VERIFYPEER => $verify, CURLOPT_SSL_VERIFYHOST => $verify ? 2 : 0,
+            CURLOPT_MAXFILESIZE => 4 * 1024 * 1024, CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS, CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use (&$h): int {
+                if (preg_match('#^HTTP/\S+\s+\d{3}#', $line)) { $h = []; }        // a 100 Continue before the real answer
+                elseif (str_contains($line, ':')) { [$k, $v] = explode(':', $line, 2); $h[strtolower(trim($k))] = trim($v); }
+                return strlen($line);
+            },
         ]);
-        $body = @file_get_contents($url, false, $ctx, 0, 4 * 1024 * 1024);
-        $lines = $http_response_header ?? [];
+        $body = \curl_exec($c);
+        $code = (int) \curl_getinfo($c, CURLINFO_HTTP_CODE);
+        $errno = \curl_errno($c);
+        $err = \curl_error($c);
+        \curl_close($c);
+        if ($code === 0) {
+            self::$lastError = $errno === 28 ? 'timed out after ' . $timeout . ' s' : 'cURL error ' . $errno . ($err !== '' ? ': ' . $err : '');
+            return null;
+        }
+        return ['code' => $code, 'headers' => $h, 'body' => is_string($body) ? $body : '', 'transport' => 'curl'];
+    }
+
+    /** PHP's http/https stream wrapper: the fallback where cURL is missing or disabled. */
+    private static function stream(string $url, string $method, int $timeout, array $headers, bool $verify): ?array
+    {
+        $ctx = \stream_context_create([
+            'http' => ['method' => $method, 'ignore_errors' => true, 'follow_location' => 0, 'max_redirects' => 1, 'timeout' => (float) $timeout,
+                'protocol_version' => 1.1, 'header' => implode("\r\n", array_merge(['User-Agent: RidhuCheck/1.0', 'Accept: */*', 'Connection: close'], $headers)) . "\r\n"],
+            'ssl'  => ['verify_peer' => $verify, 'verify_peer_name' => $verify, 'allow_self_signed' => !$verify],
+        ]);
+        $t = microtime(true);
+        error_clear_last();
+        $body = @\file_get_contents($url, false, $ctx, 0, 4 * 1024 * 1024);
+        $lines = \function_exists('http_get_last_response_headers') ? (\http_get_last_response_headers() ?? []) : ($http_response_header ?? []);
         if ($lines === []) {
+            $e = (string) (error_get_last()['message'] ?? '');
+            self::$lastError = (str_contains(strtolower($e), 'timed out') || microtime(true) - $t >= $timeout - 0.5)
+                ? 'timed out after ' . $timeout . ' s'
+                : 'no answer' . ($e !== '' ? ': ' . preg_replace('/^file_get_contents\([^)]*\):\s*/', '', $e) : '');
             return null;
         }
         $code = 0;
@@ -31,28 +168,11 @@ final class Http
             if (preg_match('#^HTTP/\S+\s+(\d{3})#', $l, $m)) { $code = (int) $m[1]; $h = []; }
             elseif (str_contains($l, ':')) { [$k, $v] = explode(':', $l, 2); $h[strtolower(trim($k))] = trim($v); }
         }
-        return ['code' => $code, 'headers' => $h, 'body' => (string) $body];
-    }
-
-    /** cURL with IPv4: some networks advertise IPv6 that does not work, and PHP's stream wrapper then fails. */
-    private static function curl(string $url, string $method, int $timeout): ?array
-    {
-        $h = [];
-        $c = curl_init($url);
-        curl_setopt_array($c, [
-            CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 4,
-            CURLOPT_NOBODY => $method === 'HEAD', CURLOPT_CUSTOMREQUEST => $method, CURLOPT_USERAGENT => 'RidhuCheck/1.0 (+' . Seo::origin() . ')',
-            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4, CURLOPT_SSL_VERIFYPEER => true, CURLOPT_MAXFILESIZE => 4 * 1024 * 1024,
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
-            CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use (&$h): int {
-                if (str_contains($line, ':')) { [$k, $v] = explode(':', $line, 2); $h[strtolower(trim($k))] = trim($v); }
-                return strlen($line);
-            },
-        ]);
-        $body = curl_exec($c);
-        $code = (int) curl_getinfo($c, CURLINFO_HTTP_CODE);
-        curl_close($c);
-        return $code === 0 ? null : ['code' => $code, 'headers' => $h, 'body' => is_string($body) ? $body : ''];
+        if ($code < 100 || $code > 599) {
+            self::$lastError = 'invalid response (no HTTP status line)';
+            return null;
+        }
+        return ['code' => $code, 'headers' => $h, 'body' => is_string($body) ? $body : '', 'transport' => 'stream'];
     }
 
     /** Final status of a URL after at most 3 redirects, 0 when unreachable. HEAD first, GET when HEAD is refused. */
@@ -67,12 +187,23 @@ final class Http
                 return 0;
             }
             if ($r['code'] >= 300 && $r['code'] < 400 && !empty($r['headers']['location'])) {
-                $loc = $r['headers']['location'];
-                $url = preg_match('#^https?://#', $loc) ? $loc : (string) preg_replace('#^(https?://[^/]+).*$#', '$1', $url) . '/' . ltrim($loc, '/');
+                $url = self::resolve($url, $r['headers']['location']);
                 continue;
             }
             return $r['code'];
         }
         return 0;
+    }
+
+    /** An absolute URL for a Location header (absolute, protocol-relative or a path). */
+    public static function resolve(string $base, string $location): string
+    {
+        if (preg_match('#^https?://#i', $location)) {
+            return $location;
+        }
+        if (str_starts_with($location, '//')) {
+            return (string) parse_url($base, PHP_URL_SCHEME) . ':' . $location;
+        }
+        return (string) preg_replace('#^(https?://[^/]+).*$#', '$1', $base) . '/' . ltrim($location, '/');
     }
 }

@@ -219,8 +219,20 @@ have to type `RESTORE`. The restore runs in six stages:
    - One atomic `RENAME TABLE` moves every live table to `_old_*` and every staged table into place.
    - The backup's foreign keys are added with their original names.
    - The folders are swapped with `rename()`; the CMS's own `.htaccess` files are kept.
-5. **Verification.** Row counts of every table, the SHA-256 of every restored file, no extra files, migrations for an
-   older backup, test queries, and a request to the home page.
+5. **Verification.** Row counts of every table, the SHA-256 of every restored file, every restored folder present and
+   readable, no extra files, migrations for an older backup, queries on the core tables, the entry files and a restored
+   `config/brand.php` loading, and a request to the home page.
+
+   The home page request uses cURL when every cURL function it needs can be called, otherwise PHP's http/https
+   streams (`allow_url_fopen`). Hosts often disable single functions such as `curl_exec` in `disable_functions`;
+   the restore then uses streams. It sends the restore token (passes maintenance mode), waits at most 15 seconds,
+   follows up to 3 redirects on the site's own host and never sends the token to another host.
+   - A server error (HTTP 5xx) or a PHP error page fails the verification: the restore is rolled back.
+   - No HTTP client at all, a timeout, a 4xx answer or no answer: the restore completes with a warning, because every
+     other check passed and many hosts cannot request their own address. Open the site to check it.
+   The restore log (history → details) records which client was used and its answer, e.g.
+   `Home page check (stream): ok - answers HTTP 200`. An unexpected PHP error is logged with its class, file and
+   line in the restore log, the activity log (with stage, recovery snapshot and HTTP client) and the PHP error log.
 6. **Completion.** Old tables and folders are removed, caches cleared, sitemaps marked for rebuilding, maintenance mode
    turned off, and the history and activity log updated.
 

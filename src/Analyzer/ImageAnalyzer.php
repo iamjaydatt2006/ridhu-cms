@@ -130,7 +130,7 @@ final class ImageAnalyzer
     private static function head(string $url): array
     {
         $chk = Fetcher::check($url);
-        if ($chk['error'] !== '') {
+        if ($chk['error'] !== '' || !\App\Http::curlUsable()) {
             return [0, 0];
         }
         $c = curl_init($chk['url']);

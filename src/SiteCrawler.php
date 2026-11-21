@@ -19,6 +19,9 @@ final class SiteCrawler
      */
     public static function run(string $base, array $o = []): array
     {
+        if (!Http::curlUsable()) {
+            throw new \RuntimeException('The site crawler needs PHP cURL (missing or disabled on this server).');
+        }
         $start = microtime(true);
         $base = rtrim($base, '/');
         $max = (int) ($o['max'] ?? 3000);

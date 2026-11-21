@@ -85,6 +85,12 @@ final class Restore
             [':s' => $stage, ':p' => $pct, ':m' => mb_substr($msg, 0, 255), ':l' => date('H:i:s') . ' ' . $msg . "\n", ':id' => self::$rid]);
     }
 
+    /** A line in the restore's log without changing its stage or progress (details for debugging). */
+    private static function note(string $msg): void
+    {
+        Database::execute('UPDATE backup_restores SET log = CONCAT(COALESCE(log, \'\'), :l) WHERE id = :id', [':l' => date('H:i:s') . ' ' . mb_substr($msg, 0, 500) . "\n", ':id' => self::$rid]);
+    }
+
     private static function fail(string $at): void
     {
         TestHook::pause($at);
@@ -381,7 +387,9 @@ final class Restore
                 $n++;
             }
             foreach ($targets as $prefix => $t) {               // nothing extra beyond the backup (and the CMS's own control files)
-                if (!is_dir($t['path'])) { continue; }
+                if (!is_dir($t['path']) || !is_readable($t['path'])) {   // every restored folder was put in place above
+                    throw new BackupException("Verification: the restored folder {$t['label']} is missing or cannot be read.");
+                }
                 $listed = (int) (($m['components'][$prefix]['files'] ?? 0));
                 $found = 0;
                 foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($t['path'], \FilesystemIterator::SKIP_DOTS)) as $f) {
@@ -415,11 +423,12 @@ final class Restore
             if ($cronLast < time() - 86400) {
                 $warnings[] = 'The cron job (tools/cron.php) has not run in the last 24 hours: scheduled stories, sitemaps and automatic backups need it.';
             }
-            Database::scalar('SELECT COUNT(*) FROM articles');
-            Database::scalar('SELECT COUNT(*) FROM users');
+            self::integrityCheck($brandPhp !== null);           // in-process: needs no HTTP client
+            self::fail('home-check');
             $http = self::homeCheck();
-            if ($http === 'fail') { throw new BackupException('Verification: the home page answers with a server error after the restore.'); }
-            if ($http === 'skip') { $warnings[] = 'The home page could not be requested from the server itself; open the site to check it.'; }
+            self::note('Home page check (' . ($http['transport'] ?: 'no HTTP client') . '): ' . $http['result'] . ' - ' . $http['detail']);
+            if ($http['result'] === 'fail') { throw new BackupException('Verification: the home page ' . $http['detail'] . ' after the restore.'); }
+            if ($http['result'] !== 'ok') { $warnings[] = 'The home page could not be checked from the server itself (' . $http['detail'] . '); every other check passed. Open the site to check it.'; }
             self::fail('final');
 
             // ---------------------------------------------------------------- 6 completion
@@ -440,13 +449,19 @@ final class Restore
             $msg = $e instanceof BackupException ? $e->getMessage() : 'Unexpected error: ' . mb_substr($e->getMessage(), 0, 240);
             $failedStage = 'preflight';
             try { $failedStage = (string) (Database::scalar('SELECT stage FROM backup_restores WHERE id = :id', [':id' => $rid]) ?: 'preflight'); } catch (\Throwable) {}
+            $where = get_class($e) . ' at ' . str_replace(APP_ROOT . '/', '', $e->getFile()) . ':' . $e->getLine();
+            if (!$e instanceof BackupException) {                 // a PHP error, not a refused check: keep where it happened for debugging
+                error_log('[backup] Restore #' . $rid . ' failed at stage ' . $failedStage . ': ' . $where . ': ' . $e->getMessage());
+                try { self::note('Unexpected error (' . $where . '): ' . mb_substr($e->getMessage(), 0, 240)); } catch (\Throwable) {}
+            }
             $rb = self::rollback();
             try {
                 $report = self::failureReport($failedStage, $msg, $rb, (int) (self::$journal['snapshot_id'] ?? 0));
                 Database::execute("UPDATE backup_restores SET status = :s, stage = :st, failed_stage = :fs, report = :rp, error = :e, finished_at = NOW() WHERE id = :id",
                     [':s' => $rb === '' ? 'rolled_back' : 'failed', ':st' => $rb === '' ? 'rolled_back' : 'failed', ':fs' => $failedStage, ':rp' => json_encode($report, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                      ':e' => $msg . ($rb === '' ? ' The site was returned to its state before the restore.' : ' ROLLBACK INCOMPLETE: ' . $rb), ':id' => $rid]);
-                SeoLog::add('error', 'backup', 'Restore #' . $rid . ' failed: ' . $msg . ($rb === '' ? ' (rolled back)' : ' (rollback incomplete: ' . $rb . ')'));
+                SeoLog::add('error', 'backup', 'Restore #' . $rid . ' failed: ' . $msg . ($rb === '' ? ' (rolled back)' : ' (rollback incomplete: ' . $rb . ')'),
+                    ['stage' => $failedStage, 'error' => $where, 'snapshot_id' => (int) (self::$journal['snapshot_id'] ?? 0), 'php' => PHP_VERSION, 'http' => \App\Http::transport(base_url()) ?: 'none']);
             } catch (\Throwable) {
                 // the history could not be updated; the rollback result below still decides the lock
             }
@@ -672,17 +687,80 @@ final class Restore
         try { \App\ErrorPages::writeStatic(); } catch (\Throwable) {}
     }
 
-    /** 'ok', 'fail' (5xx) or 'skip' (the server cannot reach itself). */
-    private static function homeCheck(): string
+    /**
+     * Checks run inside PHP (no HTTP): the database answers for the tables every page reads, the site's entry files are
+     * readable, a restored config/brand.php loads as an array. Throws on a failure, so the restore is rolled back.
+     */
+    private static function integrityCheck(bool $brandRestored): void
     {
-        if (!function_exists('curl_init')) {
-            return 'skip';
+        foreach (['settings', 'users', 'articles', 'categories'] as $t) {
+            try {
+                Database::scalar('SELECT COUNT(*) FROM `' . $t . '`');
+            } catch (\Throwable $e) {
+                throw new BackupException('Verification: the database does not answer for the table ' . $t . ' (' . mb_substr($e->getMessage(), 0, 160) . ').');
+            }
         }
-        $c = curl_init(base_url());
-        curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_SSL_VERIFYPEER => false, CURLOPT_HTTPHEADER => ['X-Ridhu-Restore-Check: ' . Lock::token()]]);   // passes maintenance mode
-        curl_exec($c);
-        $code = (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE);
-        return $code === 0 ? 'skip' : ($code >= 500 ? 'fail' : 'ok');
+        foreach (['index.php', 'includes/bootstrap.php'] as $f) {
+            if (!is_file(APP_ROOT . '/' . $f) || !is_readable(APP_ROOT . '/' . $f)) {
+                throw new BackupException('Verification: ' . $f . ' is missing or cannot be read.');
+            }
+        }
+        if ($brandRestored) {
+            $file = APP_ROOT . '/config/brand.php';
+            $loaded = is_readable($file) ? (static fn (string $f): mixed => include $f)($file) : null;   // written with var_export by brandPhp()
+            if (!is_array($loaded)) {
+                throw new BackupException('Verification: the restored config/brand.php does not load.');
+            }
+        }
+    }
+
+    /**
+     * A request to the home page through Http (cURL, else PHP streams), with the restore token that passes maintenance
+     * mode. Redirects on this site's own host are followed (at most 3); the token is never sent to another host.
+     * result: 'ok'; 'fail' (server error or a PHP error page: the restore is rolled back); 'warn' (it answered, but
+     * not with a page); 'skip' (no HTTP client, timeout, the server cannot reach itself).
+     *
+     * @return array{result:string,detail:string,transport:string}
+     */
+    private static function homeCheck(): array
+    {
+        $url = base_url();
+        $transport = \App\Http::transport($url);
+        if ($transport === '') {
+            return ['result' => 'skip', 'detail' => \App\Http::unavailableReason($url), 'transport' => ''];
+        }
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        for ($hop = 0; $hop <= 3; $hop++) {
+            $r = \App\Http::get($url, 'GET', 15, ['headers' => ['X-Ridhu-Restore-Check: ' . Lock::token()], 'verify_tls' => false]);   // this server itself
+            if ($r === null) {
+                return ['result' => 'skip', 'detail' => 'no answer: ' . \App\Http::lastError(), 'transport' => $transport];
+            }
+            $code = $r['code'];
+            if ($code >= 300 && $code < 400 && !empty($r['headers']['location'])) {
+                $next = \App\Http::resolve($url, $r['headers']['location']);
+                if (strtolower((string) parse_url($next, PHP_URL_HOST)) !== $host) {   // http → https on this host is followed
+                    return ['result' => 'ok', 'detail' => 'answers ' . $code . ', a redirect to ' . (string) parse_url($next, PHP_URL_HOST) . ' (not followed)', 'transport' => $transport];
+                }
+                $url = $next;
+                continue;
+            }
+            if ($code >= 500) {
+                return ['result' => 'fail', 'detail' => 'answers with a server error (HTTP ' . $code . ')', 'transport' => $transport];
+            }
+            if ($code >= 200 && $code < 300) {
+                $body = $r['body'];
+                $phpError = preg_match('#<b>(?:Fatal|Parse) error</b>:#i', $body)           // display_errors, HTML
+                    || (stripos($body, '<html') === false && preg_match('#^(?:PHP )?(?:Fatal|Parse) error: #mi', $body));   // plain text, no page at all
+                if ($phpError) {
+                    return ['result' => 'fail', 'detail' => 'shows a PHP error (HTTP ' . $code . ')', 'transport' => $transport];
+                }
+                if (trim($body) === '') {
+                    return ['result' => 'warn', 'detail' => 'answers HTTP ' . $code . ' with an empty page', 'transport' => $transport];
+                }
+                return ['result' => 'ok', 'detail' => 'answers HTTP ' . $code, 'transport' => $transport];
+            }
+            return ['result' => 'warn', 'detail' => 'answers HTTP ' . $code, 'transport' => $transport];
+        }
+        return ['result' => 'warn', 'detail' => 'redirects more than 3 times', 'transport' => $transport];
     }
 }

@@ -231,6 +231,13 @@ final class Sender
             }
             return $out;
         }
+        if (!\App\Http::curlUsable(['curl_multi_init', 'curl_multi_add_handle', 'curl_multi_exec', 'curl_multi_select', 'curl_multi_getcontent',
+            'curl_multi_remove_handle', 'curl_multi_close', 'curl_init', 'curl_setopt_array', 'curl_getinfo', 'curl_error', 'curl_close'])) {
+            foreach (array_keys($jobs) as $did) {                // a network error per delivery: retried later like any other
+                $out[$did] = [0, 'PHP cURL is not available on this server (missing or disabled)', null];
+            }
+            return $out;
+        }
         $mh = curl_multi_init();
         $handles = [];
         $retry = [];

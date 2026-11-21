@@ -4,6 +4,23 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (backup restore on hosts with cURL functions disabled)
+
+- A restore failed in stage 5/6 and was rolled back with “Call to undefined function App\Backup\curl_exec()” on
+  hosts that list `curl_exec` in `disable_functions` while `curl_init` stays available. The home page check
+  only tested `curl_init`. It now uses `App\Http`, which picks cURL only when every function it needs can be called,
+  falls back to PHP streams, and reports why when neither is available (the restore then completes with a warning).
+- Verification also fails on a missing restored folder (it was skipped), checks the core tables, the entry files and
+  a restored `config/brand.php` without HTTP, fails on a PHP error page, follows redirects on the site's own host and
+  reports timeouts by name.
+- Every other cURL caller (notifications, push, IndexNow, SEO analyzer, site crawler, YouTube, ffmpeg installer)
+  checks the functions it uses and reports “cURL is not available” instead of a fatal error.
+- Failed restores log the error's class, file and line, the stage, the recovery snapshot and the HTTP client.
+- `tools/backup-test.php` group 34 (44 checks): cURL enabled, `curl_exec` disabled, all cURL disabled, no
+  `allow_url_fopen`, timeouts, HTTP 500 and PHP error pages over both clients, redirects, a deleted file or folder
+  before verification, a real database failure, a corrupted archive; each failure rolled back with the snapshot kept.
+- `tools/analyzer-test.php`: the timeout check waits until its test server listens (it raced a 0.4 s sleep).
+
 ### Added (article experience)
 
 - Admin → System → **Article Experience**: site switches for reading progress, reading time, word count, key takeaways,

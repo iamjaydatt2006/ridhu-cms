@@ -186,6 +186,11 @@ final class Validator
         if ($mem > 0 && $mem < 64 * 1048576) {
             $r['warnings'][] = 'PHP memory_limit is ' . $r['limits']['memory_limit'] . '; at least 64M is recommended.';
         }
+        // the home page check after a restore uses cURL or PHP streams; without either it is skipped (never a failure)
+        $r['http'] = \App\Http::transport(base_url()) ?: 'none';
+        if ($r['http'] === 'none') {
+            $r['warnings'][] = \App\Http::unavailableReason(base_url()) . ' The restore still checks files and the database; the request to the home page is skipped.';
+        }
         // ---- environment: extensions, disk space, writable folders
         foreach (array_unique(array_merge(self::REQUIRED_EXT, (array) ($m['php']['required_extensions'] ?? []))) as $ext) {
             if (!extension_loaded((string) $ext)) { $r['errors'][] = 'The PHP extension ' . $ext . ' is required for restoring.'; }

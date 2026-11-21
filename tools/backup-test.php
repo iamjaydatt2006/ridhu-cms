@@ -43,9 +43,16 @@ if (isset($opts['child'])) {
         $r = Manager::run($id, $pw);
         echo "\nRESULT:" . json_encode(['id' => $id, 'ok' => $r['ok'], 'error' => $r['error'], 'peak' => memory_get_peak_usage(true)]);
     } elseif ($kind === 'restore') {
-        $rid = Restore::start((int) $arg, null);
+        $ke = getenv('RIDHU_TEST_KEEP_ENV');
+        $rid = Restore::start((int) $arg, null, null, $ke === false || $ke === '' ? null : $ke === '1');
         $r = Restore::run($rid, $pw);
-        echo "\nRESULT:" . json_encode(['rid' => $rid, 'ok' => $r['ok'], 'error' => $r['error'], 'peak' => memory_get_peak_usage(true)]);
+        echo "\nRESULT:" . json_encode(['rid' => $rid, 'ok' => $r['ok'], 'error' => $r['error'], 'warnings' => $r['warnings'], 'rolled_back' => $r['rolled_back'], 'peak' => memory_get_peak_usage(true)]);
+    } elseif ($kind === 'http') {                            // App\Http under this process's PHP settings (-d disable_functions, allow_url_fopen)
+        $url = (string) getenv('RIDHU_TEST_URL');
+        $t = microtime(true);
+        $g = App\Http::get($url, 'GET', (int) (getenv('RIDHU_TEST_TIMEOUT') ?: 8));
+        echo "\nRESULT:" . json_encode(['transport' => App\Http::transport($url), 'reason' => App\Http::unavailableReason($url), 'code' => $g['code'] ?? 0,
+            'via' => $g['transport'] ?? '', 'error' => App\Http::lastError(), 'seconds' => round(microtime(true) - $t, 1)]);
     }
     exit(0);
 }
@@ -1017,6 +1024,181 @@ $test(33, 'Admin API: scope, verification report, partial restore, duplicate req
     $page = $http('GET', '/admin/backups.php', null, [], $jar);
     $check($page['code'] === 200 && str_contains($page['body'], 'Next automatic backup') && str_contains($page['body'], 'data-bk-drop') && str_contains($page['body'], 'Database only'), 'the dashboard shows next run, failures, contents filters, drop zone and backup types');
     $clean();
+});
+
+// ===================================================================================================== HTTP transports in the verification stage
+$test(34, 'Restore without cURL: home page check over cURL or PHP streams, timeouts, errors, rollback', static function () use ($check, $backup, $state, $diff, $clean, $result, $tmp, $put, $setting, $base): void {
+    if ($base === '') { echo "    skipped (needs --base: the home page check requests this server)\n"; return; }
+    $CURL = 'curl_init,curl_exec,curl_setopt,curl_setopt_array,curl_getinfo,curl_errno,curl_error,curl_close,curl_multi_init,curl_multi_exec,'
+        . 'curl_multi_add_handle,curl_multi_select,curl_multi_getcontent,curl_multi_remove_handle,curl_multi_close';
+    // PHP 8 removes the functions listed in disable_functions, exactly as on a host that disables them
+    $ENV = ['cURL enabled' => [], 'curl_exec disabled (as reported)' => ['disable_functions' => 'curl_exec'], 'every cURL function disabled' => ['disable_functions' => $CURL],
+        'no cURL and allow_url_fopen off' => ['disable_functions' => $CURL, 'allow_url_fopen' => '0']];
+    $WANT = ['cURL enabled' => 'curl', 'curl_exec disabled (as reported)' => 'stream', 'every cURL function disabled' => 'stream', 'no cURL and allow_url_fopen off' => ''];
+    /** A child process with its own PHP settings; optionally paused at a restore step while $whilePaused changes something. */
+    $child = static function (string $kind, array $ini, array $env = [], string $pauseAt = '', ?callable $whilePaused = null) use ($tmp, $result): array {
+        $cmd = [PHP_BINARY];
+        foreach ($ini as $k => $v) { array_push($cmd, '-d', $k . '=' . $v); }
+        array_push($cmd, __FILE__, '--child=' . $kind);
+        $flag = $tmp . '/pause-' . bin2hex(random_bytes(3));
+        $errFile = $tmp . '/child-err-' . bin2hex(random_bytes(3));
+        if ($pauseAt !== '') { $env += ['RIDHU_TEST_PAUSE_AT' => $pauseAt, 'RIDHU_TEST_PAUSE_FILE' => $flag]; }
+        $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']], $pipes, APP_ROOT, $env + getenv());
+        $paused = false;
+        if ($pauseAt !== '') {
+            for ($i = 0; $i < 900 && !is_file($flag); $i++) { usleep(100000); }
+            $paused = is_file($flag);
+            if ($paused && $whilePaused !== null) { $whilePaused(); }
+            @unlink($flag);
+        }
+        $out = (string) stream_get_contents($pipes[1]);
+        proc_close($p);
+        Settings::flush();
+        $r = $result($out) ?? ['ok' => false, 'error' => 'no result: ' . mb_substr(trim($out . ' ' . (string) @file_get_contents($errFile)), 0, 300)];
+        @unlink($errFile);
+        if (isset($r['rid'])) {
+            $row = Restore::find((int) $r['rid']);
+            $r['log'] = (string) ($row['log'] ?? '');
+            $r['report'] = json_decode((string) ($row['report'] ?? ''), true) ?: [];
+            $r['failed_stage'] = $row['failed_stage'] ?? null;
+        }
+        return $r + ['paused' => $paused];
+    };
+    $warned = static fn (array $r, string $s): bool => (bool) array_filter((array) ($r['warnings'] ?? []), static fn ($w) => str_contains((string) $w, $s));
+
+    // ---- the HTTP client itself under each PHP configuration
+    foreach ($ENV as $label => $ini) {
+        $h = $child('http', $ini, ['RIDHU_TEST_URL' => $base . '/']);
+        if ($WANT[$label] === '') {
+            $check(($h['transport'] ?? 'x') === '' && ($h['code'] ?? 1) === 0 && str_contains((string) ($h['reason'] ?? ''), 'allow_url_fopen is off'),
+                "HTTP client, $label: none, with the reason: " . ($h['reason'] ?? ($h['error'] ?? '?')));
+        } else {
+            $check(($h['transport'] ?? '') === $WANT[$label] && ($h['via'] ?? '') === $WANT[$label] && ($h['code'] ?? 0) === 200,
+                "HTTP client, $label: uses " . ($h['via'] ?? '?') . ', home page HTTP ' . ($h['code'] ?? 0) . (($h['error'] ?? '') !== '' ? ' (' . $h['error'] . ')' : ''));
+        }
+    }
+    foreach (['cURL' => [], 'PHP streams' => ['disable_functions' => $CURL]] as $label => $ini) {
+        $h = $child('http', $ini, ['RIDHU_TEST_URL' => 'http://127.0.0.1:9/']);
+        $check(($h['code'] ?? 1) === 0 && ($h['error'] ?? '') !== '', "$label: a closed port is no answer, with a reason (" . ($h['error'] ?? '?') . ')');
+    }
+
+    // ---- 1-3, 8: a complete restore under each configuration (the reported failure was configuration 2)
+    $id = $backup('transport tests');
+    foreach ($ENV as $label => $ini) {
+        $S = $state();
+        $r = $child('restore:' . $id, $ini);
+        $line = $WANT[$label] === '' ? 'Home page check (no HTTP client): skip' : 'Home page check (' . $WANT[$label] . '): ok';
+        $d = $diff($state(), $S);
+        $check(($r['ok'] ?? false) === true && $d === '' && str_contains((string) ($r['log'] ?? ''), $line) && !str_contains(($r['log'] ?? '') . ($r['error'] ?? ''), 'undefined function'),
+            "restore, $label: completed, data identical, log “{$line}”" . (($r['ok'] ?? false) ? '' : ' - ERROR ' . ($r['error'] ?? '?')) . ($d !== '' ? ' DIFFERS ' . $d : ''));
+        if ($WANT[$label] === '') {
+            $check($warned($r, 'No HTTP client is available') && $warned($r, 'every other check passed'), 'without any HTTP client: completed with a warning that names the cause');
+        }
+        $clean();
+    }
+
+    // ---- 7 and error answers: the home page on a stand-in server (the backup's address, restored with --take-env)
+    $port = 8189;
+    file_put_contents($tmp . '/stand.php', <<<'PHP'
+<?php
+$mode = trim((string) @file_get_contents(__DIR__ . '/stand-mode'));
+$path = (string) parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+if ($mode === 'sleep') { sleep(25); echo '<html><body>late</body></html>'; return true; }
+if ($mode === '500') { http_response_code(500); echo '<html><body>Internal Server Error</body></html>'; return true; }
+if ($mode === 'fatal') { echo "<br />\n<b>Fatal error</b>:  Uncaught Error: Call to undefined function x() in /site/index.php:3"; return true; }
+if ($mode === 'redirect' && $path === '/') { header('Location: /home', true, 302); return true; }
+if ($mode === 'offsite') { header('Location: https://elsewhere.invalid/', true, 301); return true; }
+echo '<html><body>Home</body></html>';
+return true;
+PHP);
+    $sp = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, $tmp . '/stand.php'], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $spPipes, $tmp, ['PHP_CLI_SERVER_WORKERS' => '4'] + getenv());
+    for ($i = 0; $i < 50 && !@fsockopen('127.0.0.1', $port); $i++) { usleep(100000); }
+    $mode = static fn (string $m) => file_put_contents($tmp . '/stand-mode', $m);
+    $orig = (string) ($setting('site_url') ?? '');
+    $put('site_url', 'http://127.0.0.1:' . $port);
+    $idS = $backup('home page on a stand-in server');
+    $put('site_url', $orig);
+    try {
+        foreach ([['500', 'cURL', [], 'server error (HTTP 500)'], ['500', 'PHP streams', ['disable_functions' => $CURL], 'server error (HTTP 500)'],
+                  ['fatal', 'cURL', [], 'shows a PHP error'], ['fatal', 'PHP streams', ['disable_functions' => $CURL], 'shows a PHP error']] as [$m, $label, $ini, $expect]) {
+            $mode($m);
+            $S = $state();
+            $r = $child('restore:' . $idS, $ini, ['RIDHU_TEST_KEEP_ENV' => '0']);
+            $snap = (int) ($r['report']['snapshot_id'] ?? 0);
+            $sb = $snap > 0 ? Manager::find($snap) : null;
+            $d = $diff($state(), $S);
+            $check(($r['ok'] ?? true) === false && ($r['rolled_back'] ?? false) === true && str_contains((string) ($r['error'] ?? ''), $expect)
+                && ($r['failed_stage'] ?? '') === 'verify' && $d === '' && (string) ($setting('site_url') ?? '') === $orig,
+                "9: home page “{$m}” over $label: " . mb_substr((string) ($r['error'] ?? '?'), 0, 90) . ' → rolled back, site unchanged' . ($d !== '' ? ' DIFFERS ' . $d : ''));
+            $check($sb !== null && $sb['status'] === 'completed' && is_file(Paths::archive((string) $sb['file'])), "the recovery snapshot #$snap is kept after the rollback");
+            $clean();
+        }
+        foreach ([['redirect', 'answers HTTP 200'], ['offsite', 'not followed']] as [$m, $expect]) {
+            $mode($m);
+            $r = $child('restore:' . $idS, ['disable_functions' => 'curl_exec'], ['RIDHU_TEST_KEEP_ENV' => '0']);
+            $check(($r['ok'] ?? false) === true && str_contains((string) ($r['log'] ?? ''), $expect), "home page “{$m}”: completed, log “{$expect}”" . (($r['ok'] ?? false) ? '' : ' - ERROR ' . ($r['error'] ?? '?')));
+            $put('site_url', $orig);
+            $clean();
+        }
+        foreach (['cURL' => [], 'PHP streams' => ['disable_functions' => $CURL]] as $label => $ini) {
+            $mode('sleep');
+            $t = microtime(true);
+            $r = $child('restore:' . $idS, $ini, ['RIDHU_TEST_KEEP_ENV' => '0']);
+            $sec = microtime(true) - $t;
+            $check(($r['ok'] ?? false) === true && str_contains((string) ($r['log'] ?? ''), 'timed out after 15 s') && $warned($r, 'timed out'),
+                sprintf('7: home page timeout over %s: completed after %.0f s with the warning “timed out after 15 s”', $label, $sec) . (($r['ok'] ?? false) ? '' : ' - ERROR ' . ($r['error'] ?? '?')));
+            $put('site_url', $orig);
+            $clean();
+        }
+    } finally {
+        $put('site_url', $orig);
+        proc_terminate($sp);
+        proc_close($sp);
+    }
+
+    // ---- 4-6, 9: real failures on the reported configuration (curl_exec disabled), each rolled back completely
+    $H = ['disable_functions' => 'curl_exec'];
+    $restoredFile = null;
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(APP_ROOT . '/assets/uploads', FilesystemIterator::SKIP_DOTS)) as $f) {
+        if ($f->isFile() && !in_array($f->getFilename(), Catalog::CONTROL_FILES, true)) { $restoredFile = substr($f->getPathname(), strlen(APP_ROOT . '/assets/uploads')); break; }
+    }
+    if ($restoredFile !== null) {
+        $S = $state();
+        $r = $child('restore:' . $id, $H, [], 'files-swapped', static function () use ($restoredFile): void { @unlink(APP_ROOT . '/assets/uploads' . $restoredFile); });
+        $d = $diff($state(), $S);
+        $check(($r['paused'] ?? false) && ($r['ok'] ?? true) === false && ($r['rolled_back'] ?? false) && str_contains((string) ($r['error'] ?? ''), 'missing or different') && $d === '',
+            '5: a restored file deleted before verification: ' . mb_substr((string) ($r['error'] ?? '?'), 0, 90) . ' → rolled back, site unchanged' . ($d !== '' ? ' DIFFERS ' . $d : ''));
+        $clean();
+    }
+    $gone = APP_ROOT . '/assets/.gone-test-' . bin2hex(random_bytes(3));
+    $S = $state();
+    $r = $child('restore:' . $id, $H, [], 'files-swapped', static function () use ($gone): void { @rename(APP_ROOT . '/assets/uploads', $gone); });
+    if (is_dir($gone)) { Paths::rmTree($gone); }
+    $d = $diff($state(), $S);
+    $check(($r['ok'] ?? true) === false && ($r['rolled_back'] ?? false) && str_contains((string) ($r['error'] ?? ''), 'missing') && is_dir(APP_ROOT . '/assets/uploads') && $d === '',
+        '5: the restored uploads folder removed before verification: ' . mb_substr((string) ($r['error'] ?? '?'), 0, 90) . ' → rolled back, folder back' . ($d !== '' ? ' DIFFERS ' . $d : ''));
+    $clean();
+    $S = $state();
+    $r = $child('restore:' . $id, $H, [], 'staging-db', static function (): void { Database::execute('DROP TABLE IF EXISTS `' . DatabaseDump::STAGE . 'tags`'); });
+    $d = $diff($state(), $S);
+    $check(($r['ok'] ?? true) === false && ($r['rolled_back'] ?? false) && $d === '',
+        '6: a real database failure (a staged table dropped before the swap): ' . mb_substr((string) ($r['error'] ?? '?'), 0, 90) . ' → rolled back, site unchanged' . ($d !== '' ? ' DIFFERS ' . $d : ''));
+    $clean();
+    $idC = $backup('to be corrupted');
+    $file = Paths::archive((string) Manager::find($idC)['file']);
+    $fh = fopen($file, 'r+b');
+    fseek($fh, (int) (filesize($file) / 2));
+    fwrite($fh, random_bytes(64));
+    fclose($fh);
+    $S = $state();
+    $r = $child('restore:' . $idC, $H);
+    $check(($r['ok'] ?? true) === false && ($r['report']['site_changed'] ?? true) === false && $diff($state(), $S) === '',
+        '4: a corrupted archive: ' . mb_substr((string) ($r['error'] ?? '?'), 0, 90) . ' → refused, ' . ($r['report']['recovery'] ?? '?'));
+    $clean();
+    Manager::delete($idC, null);                          // later runs and groups pick the newest full backup: never this one
+    $log = (string) Database::scalar("SELECT context FROM seo_log WHERE event = 'backup' AND level = 'error' ORDER BY id DESC LIMIT 1");
+    $ctx = json_decode($log, true) ?: [];
+    $check(isset($ctx['stage'], $ctx['error'], $ctx['snapshot_id'], $ctx['http']) && $ctx['http'] === 'stream', 'the activity log records the stage, error location, snapshot and HTTP client of a failed restore: ' . $log);
 });
 
 $test(3, 'Large database and large media (memory stays flat)', static function () use ($check, $large, $state, $diff, $clean, $tmp, $result, &$skipped): void {

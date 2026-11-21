@@ -161,7 +161,8 @@ $sleeper = APP_ROOT . '/storage/cache/an-sleep.php';
 file_put_contents($sleeper, '<?php sleep(4); echo "late";');
 $port = 8199;
 $proc = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, $sleeper], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
-usleep(400000);
+for ($i = 0; $i < 100 && !($probe = @fsockopen('127.0.0.1', $port, $eno, $estr, 0.2)); $i++) { usleep(50000); }   // up to 5 s for the server to listen
+if ($probe ?? false) { fclose($probe); }
 Fetcher::$timeout = 2;
 $m = new ReflectionMethod(Fetcher::class, 'request');
 $m->setAccessible(true);

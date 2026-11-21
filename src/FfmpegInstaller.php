@@ -87,8 +87,8 @@ final class FfmpegInstaller
         if (!function_exists('proc_open')) {
             $p[] = 'PHP may not start programs here (proc_open is disabled), so ffmpeg could not be used even if installed.';
         }
-        if (self::$source === null && !function_exists('curl_init')) {
-            $p[] = 'The PHP curl extension is needed to download it.';
+        if (self::$source === null && !Http::curlUsable()) {
+            $p[] = 'The PHP cURL extension (with curl_exec allowed) is needed to download it.';
         }
         if (!is_dir(self::dir()) ? !is_writable(dirname(self::dir())) : !is_writable(self::dir())) {
             $p[] = 'The folder storage/ is not writable.';
