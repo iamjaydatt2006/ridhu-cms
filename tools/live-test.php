@@ -256,8 +256,9 @@ try {
         $check(($j['data']['latest']['url'] ?? '') !== '' && str_contains((string) $j['data']['latest']['url'], '#update-') && !str_contains($body, 'SECRET DRAFT'), 'API: latest update with its #update-N url, no drafts');
         [$code] = $get($base . '/api/v1/live/' . $c);
         $check($code === 404, 'API: a draft live blog is not found');
-        [$code, $body] = $get($base . '/article/' . $tag . '-0');
-        if ($code === 404) { [$code, $body] = $get(article_url($tag . '-0')); }
+        [$code] = $get($base . '/article/' . $tag . '-0');
+        $check($code === 301, 'the old /article/ address of a live blog redirects to /live/', "HTTP $code");
+        [$code, $body] = $get($base . '/live/' . $tag . '-0');
         $check($code === 200 && str_contains($body, 'id="update-' . $ids[1] . '"'), 'article page shows the updates with anchors', "HTTP $code");
         $check(str_contains($body, 'Election results: live updates') && str_contains($body, 'id="lb-jump"') && str_contains($body, 'class="lb-live"'), 'coverage title, tools and LIVE badge on the page');
         $check(!str_contains($body, 'SECRET DRAFT'), 'no draft on the page');

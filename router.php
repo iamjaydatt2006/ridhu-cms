@@ -72,11 +72,20 @@ $moved = static function (string $to) use ($qs): bool {
 if (preg_match('#^/(article|category|tag)$#', $uri)) {
     return $moved($uri . '/');
 }
-if (preg_match('#^/(article|category|tag)/([A-Za-z0-9][A-Za-z0-9_.-]*)/$#', $uri, $m)) {
+if ($uri === '/live') {
+    return $moved('/live/');
+}
+if (preg_match('#^/(article|category|tag|live)/([A-Za-z0-9][A-Za-z0-9_.-]*)/$#', $uri, $m)) {
     return $moved('/' . $m[1] . '/' . $m[2]);
 }
 
-if ($uri === '/article/') {
+if ($uri === '/live/') {
+    require __DIR__ . '/live.php';
+} elseif (preg_match('#^/live/([A-Za-z0-9][A-Za-z0-9_-]*)$#', $uri, $m)) {   // live blogs only (article.php checks the type)
+    $_GET['slug'] = $_REQUEST['slug'] = $m[1];
+    $_GET['live'] = $_REQUEST['live'] = '1';
+    require __DIR__ . '/article.php';
+} elseif ($uri === '/article/') {
     require __DIR__ . '/article-archive.php';
 } elseif ($uri === '/category/') {
     require __DIR__ . '/category-archive.php';

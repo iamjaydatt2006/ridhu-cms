@@ -36,8 +36,18 @@ if ($isPreview) {
     header('X-Robots-Tag: noindex, nofollow');
 }
 
+// /live/{slug} is only for live blogs, /article/{slug} only for other stories: a live blog opened at its old /article/
+// address moves to /live/ (301, links shared before keep working); /live/ never shows an ordinary article.
+$liveRoute = ($_GET['live'] ?? '') === '1';
+if ($article !== null && $liveRoute && ($article['type'] ?? '') !== 'live_blog') {
+    $article = null;
+}
+if ($article !== null && !$liveRoute && ($article['type'] ?? '') === 'live_blog') {
+    $qs = array_diff_key($_GET, ['slug' => 1, 'live' => 1]);
+    redirect(article_url((string) $article['slug'], 'live_blog') . ($qs !== [] ? '?' . http_build_query($qs) : ''), 301);
+}
 if ($article === null) {
-    http_response_code(App\Gone::has('/article/' . $slug) ? 410 : 404);
+    http_response_code(App\Gone::has(($liveRoute ? '/live/' : '/article/') . $slug) ? 410 : 404);
     require __DIR__ . '/404.php';
     exit;
 }
@@ -127,6 +137,9 @@ $liveSchema = null;
 if ($isLive) {
     $liveMeta  = App\LiveBlogs::meta($articleId);
     $liveDefaultOrder = ($liveMeta['default_order'] ?? '') === 'oldest' ? 'oldest' : 'newest';
+    if (($liveMeta['state'] ?? '') === 'ended' && App\LiveBlogs::settings()['completed_order'] === 'oldest') {
+        $liveDefaultOrder = 'oldest';                     // Settings: completed coverage reads from the start
+    }
     $liveOrder = in_array($_GET['order'] ?? '', ['oldest', 'newest'], true) ? (string) $_GET['order'] : $liveDefaultOrder;
     $liveOffset = max(0, (int) ($_GET['offset'] ?? 0));
     $liveFeed  = App\LiveBlogs::feed($articleId, $liveOrder, $liveOffset);
@@ -177,9 +190,16 @@ require __DIR__ . '/includes/partials/header.php';
         </div>
         <?php if ($isLive): $lvState = (string) $liveMeta['state']; ?>
         <p class="lb-status" id="lb-status" data-state="<?= e($lvState) ?>">
-          <?php if ($lvState === 'live' && !empty($liveMeta['show_badge'])): ?><span class="lb-live"><span class="lb-dot" aria-hidden="true"></span>Live</span><?php endif; ?>
+          <?php if ($lvState === 'live' && !empty($liveMeta['show_badge'])): ?><span class="lb-live<?= App\LiveBlogs::settings()['badge_style'] === 'brand' ? ' is-brand' : '' ?>"><span class="lb-dot" aria-hidden="true"></span>Live</span><?php endif; ?>
           <span class="lb-state-t"<?= $lvState === 'live' && !empty($liveMeta['show_badge']) ? ' hidden' : '' ?>><?= e(App\LiveBlogs::PUBLIC_STATES[$lvState] ?? '') ?></span>
           <?php if (!empty($liveMeta['location'])): ?><span class="lb-loc"><?= icon('location-dot') ?><?= e((string) $liveMeta['location']) ?></span><?php endif; ?>
+        </p>
+        <?php $lvTeams = App\EditorialTeams::forBlog($articleId); $lvStart = (string) ($liveMeta['coverage_start'] ?: ($article['published_at'] ?? ''));
+          $lvT = static fn (string $d): string => '<time datetime="' . e(date('c', (int) strtotime($d))) . '">' . e(date('j M Y, g:i A', (int) strtotime($d))) . ' ' . e(date('T')) . '</time>'; ?>
+        <p class="lb-cov">
+          <?php if ($lvStart !== ''): ?><span><?= icon('calendar-check') ?><?= $lvState === 'upcoming' ? 'Starts ' : 'Started ' ?><?= $lvT($lvStart) ?></span><?php endif; ?>
+          <?php if ($lvState === 'ended' && !empty($liveMeta['coverage_end'])): ?><span>Ended <?= $lvT((string) $liveMeta['coverage_end']) ?></span><?php endif; ?>
+          <?php if ($lvTeams !== []): ?><span class="lb-team">Coverage by <?= e(implode(', ', array_column($lvTeams, 'name'))) ?></span><?php endif; ?>
         </p>
         <?php endif; ?>
         <h1><?= e($article['title']) ?></h1>
@@ -232,7 +252,7 @@ require __DIR__ . '/includes/partials/header.php';
               <?php endif; ?>
               <p class="art-dates">
                 <?php if ($pubIso !== ''): ?><span>Published <?= App\ArticleKit\View::time($pubIso, 'M j, Y, H:i T', $kit['relative_time']) ?></span><?php endif; ?>
-                <?php if ($showUpdated): ?><span>Updated <?= App\ArticleKit\View::time($modIso, 'M j, Y, H:i T', $kit['relative_time']) ?></span><?php endif; ?>
+                <?php if ($showUpdated && empty($isLive)): ?><span>Updated <?= App\ArticleKit\View::time($modIso, 'M j, Y, H:i T', $kit['relative_time']) ?></span><?php endif; ?>
                 <?php if (!empty($isLive)): $lvLast = App\LiveBlogs::lastChange($articleId); ?>
                 <?php if ($lvLast): ?><span class="lb-updated">Updated <time id="lb-updated" datetime="<?= e(date('c', (int) strtotime($lvLast))) ?>"><?= e(date('M j, Y, g:i A', (int) strtotime($lvLast))) ?> <?= e($tz) ?></time></span><?php endif; ?>
                 <?php else: ?>

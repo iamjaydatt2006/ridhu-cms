@@ -44,7 +44,7 @@ final class IndexNow
             if ($row === null || (string) $row['status'] !== 'published' || strtotime((string) $row['published_at']) > time()) {
                 return;
             }
-            self::submit([\base_url('article/' . rawurlencode((string) $row['slug']))]);
+            self::submit([\article_url((string) $row['slug'])]);
         } catch (\Throwable $e) {
             error_log('[IndexNow] ' . $e->getMessage());
         }

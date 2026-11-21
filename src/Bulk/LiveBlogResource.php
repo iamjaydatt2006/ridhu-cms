@@ -62,7 +62,7 @@ final class LiveBlogResource extends Resource
         );
         if (Auth::isContributor()) {
             $me = (int) Auth::id();
-            $rows = array_filter($rows, static fn (array $r): bool => (int) $r['author_id'] === $me || in_array($me, array_map('intval', explode(',', (string) $r['team'])), true));
+            $rows = array_filter($rows, static fn (array $r): bool => (int) $r['author_id'] === $me || \App\EditorialTeams::isMember((int) $r['id'], $me));
         }
         return $rows;
     }

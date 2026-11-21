@@ -202,9 +202,43 @@ function brand_asset_abs(string $settingKey, string $fallbackAsset): string
     return base_url(ltrim($u, '/')); // root-relative → prefix site base URL
 }
 
-function article_url(string $slug): string
+/**
+ * Public address of a story: /article/{slug}, or /live/{slug} for a live blog. Pass $type when the row is at hand;
+ * without it the live blog slugs are looked up once per request (live_slugs()).
+ */
+function article_url(string $slug, ?string $type = null): string
 {
-    return base_url('article/' . rawurlencode($slug));
+    $live = $type !== null ? $type === 'live_blog' : isset(live_slugs()[$slug]);
+    return base_url(($live ? 'live/' : 'article/') . rawurlencode($slug));
+}
+
+/** /live/ (the Live Updates page) or /live/{slug}. */
+function live_url(string $slug = ''): string
+{
+    return base_url('live/' . ($slug !== '' ? rawurlencode($slug) : ''));
+}
+
+/**
+ * slug => true for every live blog (any status, so previews and admin links point to /live/ too). Cached for the
+ * request; $reset after a story's type or slug changed. Slugs are unique across all stories, so /live/ and /article/
+ * can never name two different stories.
+ * @return array<string,true>
+ */
+function live_slugs(bool $reset = false): array
+{
+    static $slugs = null;
+    if ($reset) {
+        $slugs = null;
+        return [];
+    }
+    if ($slugs === null) {
+        try {
+            $slugs = array_fill_keys(array_map('strval', array_column(App\Database::select("SELECT slug FROM articles WHERE type = 'live_blog'"), 'slug')), true);
+        } catch (\Throwable) {
+            $slugs = [];                                      // no database (error pages, installer)
+        }
+    }
+    return $slugs;
 }
 
 function category_url(string $slug): string
@@ -533,8 +567,9 @@ function pager_summary(array $pg, string $noun = 'items'): string
     if ($pg['total'] === 0) {
         return '';
     }
+    $pages = (int) ($pg['pages'] ?? 0);
     return '<p class="pg-summary" aria-live="polite">Showing ' . number_format($pg['from']) . '&ndash;' . number_format($pg['to'])
-        . ' of ' . number_format($pg['total']) . ' ' . e($noun) . '</p>';
+        . ' of ' . number_format($pg['total']) . ' ' . e($noun) . ($pages > 1 ? ' · page ' . number_format((int) $pg['page']) . ' of ' . number_format($pages) : '') . '</p>';
 }
 
 /**

@@ -37,11 +37,11 @@
   /* ---------- relative times (same rules as App\LiveView::ago) ---------- */
   var DAY = 86400;
   function fmt(ts, opts) {
-    try { return new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: st.tz }, opts)).format(new Date(ts * 1000)); }
+    try { return new Intl.DateTimeFormat('en-GB', Object.assign(st.tz ? { timeZone: st.tz } : {}, opts)).format(new Date(ts * 1000)); }   // no tz: the reader's own
     catch (e) { return new Date(ts * 1000).toLocaleString(); }
   }
   function clock(ts) {
-    try { return new Intl.DateTimeFormat('en-US', { timeZone: st.tz, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(ts * 1000)); }
+    try { return new Intl.DateTimeFormat('en-US', Object.assign(st.tz ? { timeZone: st.tz } : {}, { hour: 'numeric', minute: '2-digit', hour12: true })).format(new Date(ts * 1000)); }
     catch (e) { return ''; }
   }
   function ago(ts) {

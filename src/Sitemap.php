@@ -549,6 +549,12 @@ final class Sitemap
         $lastPub = Seo::iso((string) Database::scalar("SELECT MAX(COALESCE(modified_at, published_at)) FROM articles WHERE status = 'published' AND published_at <= NOW()") ?: null);
         if ($lastPub !== null) {
             $rows[] = [Seo::canonical(articles_archive_url()), $lastPub];
+            // /live/ (Live Updates) once a live blog is public; lastmod = the newest public update or live blog
+            $liveLm = Database::scalar("SELECT MAX(GREATEST(COALESCE(a.modified_at, a.published_at), COALESCE((SELECT MAX(GREATEST(x.published_at, COALESCE(x.modified_at, x.published_at))) FROM live_updates x WHERE x.article_id = a.id AND x.status = 'published'), a.published_at)))
+                FROM articles a WHERE " . LiveBlogs::PUBLIC_SQL);
+            if ($liveLm) {
+                $rows[] = [Seo::canonical(\live_url()), Seo::iso((string) $liveLm)];
+            }
             $rows[] = [Seo::canonical(categories_url()), $lastPub];
             if (Database::scalar("SELECT 1 FROM article_tag at JOIN articles a ON a.id = at.article_id WHERE a.status = 'published' AND a.published_at <= NOW() LIMIT 1")) {
                 $rows[] = [Seo::canonical(tags_url()), $lastPub];

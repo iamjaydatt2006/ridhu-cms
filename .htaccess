@@ -106,8 +106,11 @@ ErrorDocument 504 /errors/504.html
   # /article/{slug}
   # Archive directories (/article/, /category/, /tag/) resolve before the detail pages; the bare
   # names get their trailing slash and detail pages lose theirs, so every page has one address.
-  RewriteRule ^(article|category|tag)$ /$1/ [R=301,L]
-  RewriteRule ^(article|category|tag)/([A-Za-z0-9][A-Za-z0-9_.-]*)/$ /$1/$2 [R=301,L]
+  RewriteRule ^(article|category|tag|live)$ /$1/ [R=301,L]
+  RewriteRule ^(article|category|tag|live)/([A-Za-z0-9][A-Za-z0-9_.-]*)/$ /$1/$2 [R=301,L]
+  # /live/ (Live Updates: every public live blog) and /live/{slug} (one live blog; only live blogs resolve here)
+  RewriteRule ^live/$ live.php [L,QSA]
+  RewriteRule ^live/([A-Za-z0-9][A-Za-z0-9_-]*)$ article.php?slug=$1&live=1 [L,QSA]
   RewriteRule ^article/$ article-archive.php [L,QSA]
   RewriteRule ^category/$ category-archive.php [L,QSA]
   RewriteRule ^tag/$ tag-archive.php [L,QSA]

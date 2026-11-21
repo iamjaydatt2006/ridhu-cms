@@ -21,7 +21,7 @@ if ($blog === null || ($blog['type'] ?? '') !== 'live_blog') {
     $adminTitle = 'Live Updates';
     $adminActive = 'live-updates';
     require __DIR__ . '/includes/head.php';
-    $rows = LiveBlogs::adminList('');
+    $rows = array_values(array_filter(LiveBlogs::adminList(''), static fn (array $r): bool => lu_can_write($r, [])));   // reporters: their own and their teams' only
     ?>
 <div class="page-head"><div><h1>Live Updates</h1><p>Choose a live blog to write updates for.</p></div>
   <a class="btn" href="article-edit.php?type=live_blog"><i class="fa-solid fa-plus" aria-hidden="true"></i>Create live blog</a></div>

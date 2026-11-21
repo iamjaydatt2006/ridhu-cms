@@ -478,6 +478,7 @@ final class Articles
     {
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
         Cache::forget('home_data_v1');
+        \live_slugs(true);                  // a live blog's address is /live/{slug}
         if (!in_array($status, ['draft', 'pending', 'published', 'scheduled', 'trash'], true)) {
             return;
         }
@@ -574,6 +575,7 @@ final class Articles
     public static function create(array $d): int
     {
         Cache::forget('home_data_v1');
+        \live_slugs(true);                  // a live blog's address is /live/{slug}
         Database::execute(
             "INSERT INTO articles
                 (title, slug, subtitle, content, featured_image, image_caption,
@@ -606,6 +608,7 @@ final class Articles
     {
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
         Cache::forget('home_data_v1');
+        \live_slugs(true);                  // a live blog's address is /live/{slug}
         $old    = Database::selectOne('SELECT * FROM articles WHERE id = :id', [':id' => $id]) ?? [];
         $params = self::bindParams($d);
         $params[':id'] = $id;
@@ -652,11 +655,14 @@ final class Articles
     {
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
         Cache::forget('home_data_v1');
-        $slug = (string) Database::scalar("SELECT slug FROM articles WHERE id = :id AND status IN ('published','archived')", [':id' => $id]);
+        \live_slugs(true);                  // a live blog's address is /live/{slug}
+        $gone = Database::selectOne("SELECT slug, type FROM articles WHERE id = :id AND status IN ('published','archived')", [':id' => $id]);
+        $slug = (string) ($gone['slug'] ?? '');
+        $type = (string) ($gone['type'] ?? 'article');
         Database::execute('DELETE FROM article_category WHERE article_id = :id', [':id' => $id]);
         Database::execute('DELETE FROM articles WHERE id = :id', [':id' => $id]);
         if ($slug !== '') {
-            Gone::add('/article/' . $slug, 'article deleted');   // it was public: answer 410 from now on
+            Gone::add((string) parse_url(\article_url($slug, $type), PHP_URL_PATH), 'article deleted');   // it was public: answer 410 from now on
         }
     }
 

@@ -177,7 +177,9 @@ if ($editing && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST
     $form['is_trending'] = isset($_POST['is_trending']) ? 1 : 0;
     $extraCats           = array_values(array_diff($picked, [$form['category_id']]));
     if (is_array($_POST['live'] ?? null)) {
-        $live = array_merge($live, $_POST['live'], ['team' => implode(',', array_map('intval', (array) ($_POST['live']['team'] ?? [])))]);
+        $live = array_merge($live, $_POST['live']);
+        unset($live['team']);                                  // the legacy column is never changed from this form
+        $liveTeams = array_values(array_filter((array) ($_POST['live']['teams'] ?? []), 'is_scalar'));
     }
 
     // Without the "Publish directly" right (Admin → Permissions) nobody can publish, only save a draft or send it
@@ -188,6 +190,10 @@ if ($editing && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST
     $form['status'] = $status;   // status only changes through a workflow action (below)
 
     // ---- Validation ----
+    if ($form['type'] === 'live_blog' && isset($liveTeams)) {
+        [, $teamErrs] = App\EditorialTeams::setForBlog($editing ? (int) $id : 0, $liveTeams, false);   // check only
+        foreach ($teamErrs as $te) { $errors[] = $te; }
+    }
     if ($form['title'] === '') {
         $errors[] = 'Title is required.';
     }
@@ -377,7 +383,10 @@ if ($editing && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST
                     $skipped[] = 'live coverage details';
                 }
                 if ($form['type'] === 'live_blog' && $livePost !== null && $liveFree) {
+                    unset($livePost['team'], $livePost['teams']);
                     $liveErrs = App\LiveBlogs::saveMeta((int) $id, $livePost);
+                    [, $teamErrs] = App\EditorialTeams::setForBlog((int) $id, $liveTeams ?? []);   // validated before saving (below)
+                    $liveErrs = array_merge($liveErrs, $teamErrs);
                     if ($liveErrs !== []) {
                         $_SESSION['_admin_flash_err'] = 'Coverage details not saved: ' . implode(' ', $liveErrs);
                     }
@@ -502,7 +511,7 @@ $wfBtn    = static function (string $action, string $icon, string $cls = '', str
         . e(App\Workflow::ACTIONS[$action][3]) . '</button>';
 };
 $history  = $editing ? App\Workflow::history($id, 6) : [];
-$siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
+$siteUrl  = rtrim(App\Seo::origin(), '/') . (($form['type'] ?? '') === 'live_blog' ? '/live/' : '/article/');   // live blogs: /live/{slug}
 ?>
 <?php require __DIR__ . '/includes/collab-ui.php'; /* toolbar, conflict panel, recovery notice (newsroom collaboration) */ ?>
 <nav class="ae-jump" aria-label="Editor sections">
@@ -543,7 +552,11 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
         <textarea id="f-content" data-richtext name="content" style="min-height:340px;line-height:1.6"><?= e($form['content']) ?></textarea>
       </section>
 
-      <?php $lv = static fn ($v): string => $v ? date('Y-m-d\\TH:i', (int) strtotime((string) $v)) : ''; $teamIds = array_map('intval', array_filter(explode(',', (string) ($live['team'] ?? '')))); ?>
+      <?php $lv = static fn ($v): string => $v ? date('Y-m-d\\TH:i', (int) strtotime((string) $v)) : '';
+        $linkedTeams = $editing ? App\EditorialTeams::forBlog((int) $id) : [];
+        $teamIds = isset($liveTeams) ? array_map('intval', $liveTeams) : array_column($linkedTeams, 'id');
+        $teamOpts = [];
+        foreach (App\EditorialTeams::all() as $t) { if ($t['status'] === 'active' || in_array($t['id'], $teamIds, true)) { $teamOpts[] = $t; } } ?>
       <section class="panel ae-sec" id="sec-live" aria-labelledby="h-live" data-type="live_blog">
         <h2 class="panel-title" id="h-live"><i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i>Live coverage</h2>
         <p class="hint">This story is a live blog because its <strong>Type</strong> (Advanced, below) is “Live Blog”; changing the type turns it back into a normal article with the same address. The text above is the summary at the top of the live blog. Updates are written in <?php if ($editing): ?><a href="live-updates.php?id=<?= (int) $id ?>">Live updates</a> or in the <a href="#lq-h">Quick update</a> box at the bottom of this page<?php else: ?>Live updates, after the first save<?php endif; ?>.</p>
@@ -568,8 +581,16 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
           <div class="field"><label class="f-label-above" for="lv-loc">Location</label><input id="lv-loc" name="live[location]" maxlength="120" value="<?= e((string) ($live['location'] ?? '')) ?>" placeholder="e.g. New Delhi"></div>
           <div class="field"><label class="f-label-above" for="lv-lang">Language</label><input id="lv-lang" name="live[language]" maxlength="12" value="<?= e((string) ($live['language'] ?? '')) ?>" placeholder="<?= e(App\Seo::inLanguage()) ?> (site default)"></div>
         </div>
-        <div class="field"><label class="f-label-above" for="lv-team">Editorial team</label>
-          <select id="lv-team" name="live[team][]" multiple size="4"><?php foreach ($authors as $au): ?><option value="<?= (int) $au['id'] ?>"<?= in_array((int) $au['id'], $teamIds, true) ? ' selected' : '' ?>><?= e((string) $au['name']) ?></option><?php endforeach; ?></select></div>
+        <div class="field"><label class="f-label-above" for="lv-team">Editorial teams</label>
+          <input type="hidden" name="live[teams][]" value="">
+          <?php if ($teamOpts === []): ?>
+          <p class="ms-empty" id="lv-team">No editorial teams yet.<?= App\Auth::can('live_publish') && !App\Auth::isContributor() ? ' <a href="editorial-teams.php">Create a team</a> (desks, bureaus); reporters on a team can then write on its live blogs.' : ' An editor can create them.' ?></p>
+          <?php else: ?>
+          <select id="lv-team" name="live[teams][]" multiple size="<?= min(6, max(3, count($teamOpts))) ?>" class="ms-native" data-multiselect data-ms-placeholder="Search teams…" aria-describedby="lv-team-h">
+            <?php foreach ($teamOpts as $t): ?><option value="<?= $t['id'] ?>"<?= in_array($t['id'], $teamIds, true) ? ' selected' : '' ?><?= $t['status'] !== 'active' ? ' data-inactive="1"' : '' ?>><?= e($t['name']) ?><?= $t['status'] !== 'active' ? ' (inactive)' : '' ?></option><?php endforeach; ?>
+          </select>
+          <p class="hint" id="lv-team-h">The desks covering this story. Their members (reporters and authors) can write updates; the byline and the author stay as set under Authors. <?= App\Auth::can('live_publish') && !App\Auth::isContributor() ? '<a href="editorial-teams.php">Manage teams</a>' : '' ?></p>
+          <?php endif; ?></div>
         <div class="field"><label class="f-label-above" for="lv-rel">Related stories (article IDs, comma separated)</label><input id="lv-rel" name="live[related]" value="<?= e((string) ($live['related'] ?? '')) ?>" placeholder="e.g. 45, 61"></div>
         <label style="display:flex;gap:8px;align-items:center;font-weight:500;min-height:32px"><input type="checkbox" name="live[show_badge]" value="1"<?= !empty($live['show_badge']) ? ' checked' : '' ?>> Show the red LIVE label while coverage is live</label>
         <label style="display:flex;gap:8px;align-items:center;font-weight:500;min-height:32px;margin-top:4px"><input type="checkbox" name="live[auto_publish]" value="1"<?= !isset($live['auto_publish']) || !empty($live['auto_publish']) ? ' checked' : '' ?>> Quick updates publish immediately (off: “Save draft” is the default button, for review first)</label>
@@ -879,6 +900,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . '/article/';
   <div class="panel-body"><?= lu_quick_form((int) $id, $live, App\Auth::can('live_publish')) ?></div>
 </section>
 <script src="live-admin.js?v=<?= (int) @filemtime(__DIR__ . '/live-admin.js') ?>" defer></script>
+<script src="multiselect.js?v=<?= (int) @filemtime(__DIR__ . '/multiselect.js') ?>" defer></script>
 <?php endif; ?>
 <script>
 /* Search & social previews + tabs + character counters (display only; values are generated server-side too). */

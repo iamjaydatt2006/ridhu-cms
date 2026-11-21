@@ -86,7 +86,7 @@ final class LiveView
         }
         $src = safe_http_url((string) ($u['source_url'] ?? ''));
         $foot = [];
-        if (!empty($u['author_name'])) {
+        if (!empty($u['author_name']) && LiveBlogs::settings()['show_author']) {
             $foot[] = '<span class="lb-by">By ' . (!empty($u['author_username']) ? '<a href="' . e(author_url((string) $u['author_username'])) . '">' . e((string) $u['author_name']) . '</a>' : e((string) $u['author_name'])) . '</span>';
         }
         if ($src !== '') {

@@ -322,8 +322,8 @@ final class ArticleResource extends Resource
             // one IndexNow request for the whole batch instead of one per story
             $urls = [];
             foreach (array_chunk(Jobs::okIds($jobId), 500) as $chunk) {
-                foreach (Database::select("SELECT slug FROM articles WHERE status = 'published' AND published_at <= NOW() AND id IN " . self::inList($chunk)) as $r) {
-                    $urls[] = base_url('article/' . rawurlencode((string) $r['slug']));
+                foreach (Database::select("SELECT slug, type FROM articles WHERE status = 'published' AND published_at <= NOW() AND id IN " . self::inList($chunk)) as $r) {
+                    $urls[] = article_url((string) $r['slug'], (string) $r['type']);
                 }
             }
             foreach (array_chunk($urls, 1000) as $u) {

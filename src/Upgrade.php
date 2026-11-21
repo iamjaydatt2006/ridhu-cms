@@ -304,6 +304,18 @@ final class Upgrade
                 self::liveV2();
                 Settings::set('live_v2', date('c'));
             }
+            if (Settings::get(EditorialTeams::VERSION) === null) {
+                // Editorial teams as their own records (were user ids in live_blogs.team; that column is left as it was)
+                EditorialTeams::ensure();
+                Settings::set(EditorialTeams::VERSION, date('c'));
+            }
+            if (Settings::get('live_routes_v1') === null) {
+                // /live/{slug}: the live blog slugs are read on every request (live_slugs()), by type
+                if ((int) Database::scalar("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'articles' AND column_name = 'type' AND seq_in_index = 1") === 0) {
+                    Database::execute('ALTER TABLE articles ADD INDEX idx_art_type (type, status)');
+                }
+                Settings::set('live_routes_v1', date('c'));
+            }
             if (Settings::get('errors_v1') === null) {
                 Database::execute(
                     "CREATE TABLE IF NOT EXISTS error_log_entries (

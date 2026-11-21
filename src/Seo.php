@@ -626,8 +626,10 @@ final class Seo
         }
         $graph[] = array_filter($article, static fn ($v): bool => $v !== null);
 
-        $crumbs = array_merge([['Home', self::origin() . '/']], $parents,
-            [[(string) $a['category_name'], category_url((string) $a['category_slug'])], [$headline, $own]]);
+        $crumbs = ($a['type'] ?? '') === 'live_blog'
+            ? [['Home', self::origin() . '/'], [LiveBlogs::settings()['index_title'], self::canonical(\live_url())], [$headline, $own]]   // Home › Live Updates › headline
+            : array_merge([['Home', self::origin() . '/']], $parents,
+                [[(string) $a['category_name'], category_url((string) $a['category_slug'])], [$headline, $own]]);
 
         $robots = $preview ? self::ROBOTS_PRIVATE : (($a['robots'] ?? '') === 'noindex' ? self::ROBOTS_NOINDEX : self::ROBOTS_INDEX);
         return self::base([

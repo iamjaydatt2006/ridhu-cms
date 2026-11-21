@@ -23,8 +23,8 @@ function lu_can_write(array $blog, array $meta): bool
     if (!Auth::isContributor()) {
         return true;
     }
-    $team = array_map('intval', array_filter(explode(',', (string) ($meta['team'] ?? ''))));
-    return (int) $blog['author_id'] === (int) Auth::id() || in_array((int) Auth::id(), $team, true);
+    // their own live blog, or one linked to an editorial team they are a member of (App\EditorialTeams)
+    return (int) $blog['author_id'] === (int) Auth::id() || App\EditorialTeams::isMember((int) $blog['id'], (int) Auth::id());
 }
 
 function lu_status_pill(string $s): string

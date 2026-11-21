@@ -13,13 +13,13 @@ $lvBase    = article_url((string) $article['slug']);
 $lvRelated = array_values(array_filter(array_map('intval', explode(',', (string) ($liveMeta['related'] ?? '')))));
 ?>
 <?php
-$lvDefault = ($liveMeta['default_order'] ?? '') === 'oldest' ? 'oldest' : 'newest';
+$lvDefault = $liveDefaultOrder ?? (($liveMeta['default_order'] ?? '') === 'oldest' ? 'oldest' : 'newest');
 $lvOrderUrl = static fn (string $o): string => $lvBase . ($o === $lvDefault ? '' : '?order=' . $o) . '#live-updates';
 $lvTitle = trim((string) ($liveMeta['title'] ?? '')) ?: 'Live updates';
 ?>
 <section class="lb" id="live-updates" aria-labelledby="lb-h"
          data-endpoint="<?= e(base_url('live-feed.php')) ?>" data-id="<?= (int) $articleId ?>" data-rev="<?= (int) $liveMeta['rev'] ?>"
-         data-order="<?= e($liveOrder) ?>" data-refresh="<?= $lvRefresh ?>" data-poll="<?= $lvPoll ? '1' : '0' ?>" data-tz="<?= e(date_default_timezone_get()) ?>"
+         data-order="<?= e($liveOrder) ?>" data-refresh="<?= $lvRefresh ?>" data-poll="<?= $lvPoll ? '1' : '0' ?>" data-tz="<?= $lvCfg['time_display'] === 'reader' ? '' : e(date_default_timezone_get()) ?>"
          data-newest-url="<?= e($lvOrderUrl('newest')) ?>"
          data-offset="<?= (int) ($liveOffset ?? 0) + count($liveFeed['items']) ?>" data-more="<?= $liveFeed['more'] ? '1' : '0' ?>">
   <div class="lb-head">

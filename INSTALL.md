@@ -103,6 +103,9 @@ location / {
     try_files $uri $uri/ /index.php?$query_string;
 }
 location ~ ^/article/(?<slug>[A-Za-z0-9_-]+)/?$ { rewrite ^ /article.php?slug=$slug last; }
+location = /live { return 301 /live/; }
+location = /live/ { rewrite ^ /live.php last; }
+location ~ ^/live/(?<slug>[A-Za-z0-9_-]+)/?$ { rewrite ^ /article.php?slug=$slug&live=1 last; }
 location ~ ^/category/(?<slug>[A-Za-z0-9_-]+)/?$ { rewrite ^ /category.php?slug=$slug last; }
 # sitemaps, stylesheet, HTML view, robots.txt, feeds (see docs/SITEMAPS.md)
 location ~ ^/(?<sm>(?:[a-z]+-)?sitemap(?:-[a-z0-9-]+)?\.xml)$ { rewrite ^ /sitemap.php?file=$sm last; }

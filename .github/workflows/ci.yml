@@ -228,6 +228,8 @@ jobs:
         run: php tools/integrations-test.php --yes --base=http://127.0.0.1:8099
       - name: Live blogs end to end (coverage, quick-update tokens, order, states, JSON-LD, push, filters, bulk, feed and API)
         run: php tools/live-test.php --yes --base=http://127.0.0.1:8099 --user=ci-backup
+      - name: Live blog module end to end (editorial teams, admin pagination / search / filters / sorting, /live/ and /live/{slug}, updates, scheduling, settings)
+        run: php tools/live-blog-test.php --yes --any-db --base=http://127.0.0.1:8099 --user=ci-backup --pass='CI-Backup-1!'
       - name: Site end to end (author identity and pictures, bylines and primary author, sitemap.xml and robots.txt on two domains, routing and status codes, article life cycle, uploads, permissions)
         run: php tools/site-test.php --yes --any-db --base=http://127.0.0.1:8099 --user=ci-backup --pass='CI-Backup-1!'
       - name: Admin link audit (every admin screen and tab, broken links, missing form / script / API targets, PHP warnings)

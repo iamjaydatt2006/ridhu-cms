@@ -45,12 +45,59 @@ final class LiveBlogs
     public static function settings(): array
     {
         $g = static fn (string $k, string $d): string => (string) (Settings::raw('live_' . $k) ?? $d);
+        $pick = static fn (string $k, array $allowed, string $d): string => in_array($g($k, $d), $allowed, true) ? $g($k, $d) : $d;
         return [
             'refresh'    => max(10, min(600, (int) $g('refresh', '30'))),
             'schema_max' => max(1, min(200, (int) $g('schema_max', '50'))),
             'page_size'  => max(5, min(100, (int) $g('page_size', '20'))),
             'polling'    => $g('polling', '1') === '1',
+            'default_order'     => $pick('default_order', ['newest', 'oldest'], 'newest'),      // new live blogs
+            'completed_order'   => $pick('completed_order', ['same', 'oldest'], 'same'),       // once coverage has ended
+            'time_display'      => $pick('time_display', ['site', 'reader'], 'site'),          // update times: site time zone or the reader's
+            'show_author'       => $g('show_author', '1') === '1',                             // "By …" under each update
+            'auto_start'        => $g('auto_start', '1') === '1',                              // Scheduled → Live at the start time (cron)
+            'badge_default'     => $g('badge_default', '1') === '1',
+            'badge_style'       => $pick('badge_style', ['red', 'brand'], 'red'),
+            'notify_default'    => $g('notify_default', '0') === '1',
+            'index_per_page'    => max(6, min(48, (int) $g('index_per_page', '12'))),
+            'completed_display' => $pick('completed_display', ['show', 'hide'], 'show'),     // "Recently completed" on /live/
+            'index_title'       => mb_substr(trim($g('index_title', 'Live Updates')), 0, 70) ?: 'Live Updates',
+            'index_description' => mb_substr(trim($g('index_description', '')), 0, 200),
         ];
+    }
+
+    /** Validate and save the Settings form (admins). @return list<string> errors (nothing saved when not empty) */
+    public static function saveSettings(array $in): array
+    {
+        $errors = [];
+        $int = static function (string $k, int $min, int $max, string $label) use ($in, &$errors): string {
+            $v = trim((string) ($in[$k] ?? ''));
+            if (!preg_match('/^\d{1,4}$/', $v) || (int) $v < $min || (int) $v > $max) { $errors[] = "$label must be a whole number from $min to $max."; return ''; }
+            return (string) (int) $v;
+        };
+        $one = static function (string $k, array $allowed, string $label) use ($in, &$errors): string {
+            $v = (string) ($in[$k] ?? '');
+            if (!in_array($v, $allowed, true)) { $errors[] = "Choose a valid value for $label."; return ''; }
+            return $v;
+        };
+        $title = trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) ($in['index_title'] ?? ''))));
+        $desc  = trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) ($in['index_description'] ?? ''))));
+        if ($title === '' || mb_strlen($title) > 70) { $errors[] = 'The Live Updates page title needs 1 to 70 characters.'; }
+        if (mb_strlen($desc) > 200) { $errors[] = 'The Live Updates page description can have at most 200 characters.'; }
+        $v = [
+            'live_refresh' => $int('refresh', 10, 600, 'The check interval'), 'live_page_size' => $int('page_size', 5, 100, 'Updates per page'),
+            'live_schema_max' => $int('schema_max', 1, 200, 'Updates in structured data'), 'live_index_per_page' => $int('index_per_page', 6, 48, 'Live blogs per page'),
+            'live_default_order' => $one('default_order', ['newest', 'oldest'], 'the default order'), 'live_completed_order' => $one('completed_order', ['same', 'oldest'], 'the order of completed coverage'),
+            'live_time_display' => $one('time_display', ['site', 'reader'], 'the time display'), 'live_badge_style' => $one('badge_style', ['red', 'brand'], 'the badge colour'),
+            'live_completed_display' => $one('completed_display', ['show', 'hide'], 'completed coverage on Live Updates'),
+            'live_polling' => !empty($in['polling']) ? '1' : '0', 'live_show_author' => !empty($in['show_author']) ? '1' : '0', 'live_auto_start' => !empty($in['auto_start']) ? '1' : '0',
+            'live_badge_default' => !empty($in['badge_default']) ? '1' : '0', 'live_notify_default' => !empty($in['notify_default']) ? '1' : '0',
+            'live_index_title' => $title, 'live_index_description' => $desc,
+        ];
+        if ($errors !== []) { return $errors; }
+        Settings::setMany($v);
+        SitemapStore::dirty(['page']);                        // the Live Updates page is in the page sitemap
+        return [];
     }
 
     /* ===================== live blog meta ===================== */
@@ -62,7 +109,8 @@ final class LiveBlogs
         return ($row ?? []) + [
             'article_id' => $articleId, 'coverage_start' => null, 'coverage_end_expected' => null, 'coverage_end' => null,
             'state' => 'upcoming', 'refresh_seconds' => null, 'location' => '', 'language' => '', 'team' => '', 'related' => '',
-            'show_badge' => 1, 'rev' => 0, 'title' => '', 'description' => '', 'default_order' => 'newest', 'auto_publish' => 1, 'notify' => 0,
+            'show_badge' => self::settings()['badge_default'] ? 1 : 0, 'rev' => 0, 'title' => '', 'description' => '', 'default_order' => self::settings()['default_order'],
+            'auto_publish' => 1, 'notify' => self::settings()['notify_default'] ? 1 : 0,
         ];
     }
 
@@ -104,7 +152,10 @@ final class LiveBlogs
             $errors[] = 'Language must be a code such as en, hi or en-IN.';
         }
         $related = implode(',', array_slice(array_values(array_unique(array_filter(array_map('intval', preg_split('/[\s,]+/', (string) ($in['related'] ?? '')) ?: []), static fn (int $i): bool => $i > 0 && $i !== $articleId))), 0, 10));
-        $team = implode(',', array_slice(array_values(array_unique(array_filter(array_map('intval', (array) ($in['team'] ?? []))))), 0, 20));
+        // legacy column (user ids, before editorial teams): kept as it is unless a caller still sends it
+        $team = array_key_exists('team', $in)
+            ? implode(',', array_slice(array_values(array_unique(array_filter(array_map('intval', is_array($in['team']) ? $in['team'] : explode(',', (string) $in['team']))))), 0, 20))
+            : (string) (self::meta($articleId)['team'] ?? '');
         $title = mb_substr(trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) ($in['title'] ?? '')))), 0, 200);
         $desc  = mb_substr(trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) ($in['description'] ?? '')))), 0, 500);
         $order = ($in['default_order'] ?? '') === 'oldest' ? 'oldest' : 'newest';
@@ -178,6 +229,74 @@ final class LiveBlogs
             'more'   => count($rows) > $limit,
             'total'  => self::countPublished($articleId),
         ];
+    }
+
+    /* ================================================================== public listing (/live/) */
+
+    /** A live blog readers may open: a published story whose publication time has come (drafts never). */
+    public const PUBLIC_SQL = "a.type = 'live_blog' AND a.status = 'published' AND a.published_at <= NOW() AND a.slug <> ''";
+
+    /** Reader filters on /live/: status => coverage states. */
+    public const PUBLIC_FILTERS = ['live' => ['live', 'paused'], 'scheduled' => ['upcoming'], 'completed' => ['ended']];
+
+    /** Reader sorts on /live/ (allowlist: key => ORDER BY). */
+    public const PUBLIC_SORTS = [
+        'updated' => ['Recently updated', 'last_update DESC, a.id DESC'],
+        'start'   => ['Newest coverage', 'start_at DESC, a.id DESC'],
+        'oldest'  => ['Oldest coverage', 'start_at ASC, a.id ASC'],
+        'title'   => ['Title (A–Z)', 'a.title ASC, a.id ASC'],
+    ];
+
+    private const PUBLIC_COLS = "a.id, a.title, a.slug, a.subtitle, a.featured_image, a.image_alt, a.published_at, a.modified_at, a.type, a.robots,
+        COALESCE(l.state, 'upcoming') AS state, l.title AS coverage_title, l.description AS coverage_desc, l.coverage_start, l.coverage_end, l.location,
+        COALESCE(l.show_badge, 1) AS show_badge, u.name AS author_name, u.username AS author_username, u.avatar AS author_avatar,
+        COALESCE(l.coverage_start, a.published_at) AS start_at,
+        (SELECT COUNT(*) FROM live_updates x WHERE x.article_id = a.id AND x.status = 'published') AS updates_n,
+        GREATEST(COALESCE((SELECT MAX(GREATEST(x.published_at, COALESCE(x.modified_at, x.published_at))) FROM live_updates x WHERE x.article_id = a.id AND x.status = 'published'), a.published_at),
+                 COALESCE(a.published_at, a.created_at)) AS last_update";
+
+    /** @return array{0:string,1:array<string,mixed>} */
+    private static function publicWhere(array $f): array
+    {
+        $w = [self::PUBLIC_SQL];
+        $p = [];
+        $q = mb_substr(trim((string) ($f['q'] ?? '')), 0, 100);
+        if ($q !== '') {
+            $w[] = '(a.title LIKE :q OR l.title LIKE :q2 OR a.subtitle LIKE :q3)';
+            $like = '%' . addcslashes($q, '%_\\') . '%';
+            $p += [':q' => $like, ':q2' => $like, ':q3' => $like];
+        }
+        $st = (string) ($f['status'] ?? '');
+        if (isset(self::PUBLIC_FILTERS[$st])) {
+            $w[] = "COALESCE(l.state, 'upcoming') IN ('" . implode("','", self::PUBLIC_FILTERS[$st]) . "')";   // constants, not input
+        }
+        return [implode(' AND ', $w), $p];
+    }
+
+    public static function publicCount(array $f = []): int
+    {
+        [$w, $p] = self::publicWhere($f);
+        return (int) Database::scalar("SELECT COUNT(*) FROM articles a LEFT JOIN live_blogs l ON l.article_id = a.id WHERE $w", $p);
+    }
+
+    /** One page of public live blogs (cards for /live/), with editorial team names. */
+    public static function publicList(array $f, int $limit, int $offset, string $sort = 'updated'): array
+    {
+        [$w, $p] = self::publicWhere($f);
+        $order = (self::PUBLIC_SORTS[$sort] ?? self::PUBLIC_SORTS['updated'])[1];
+        $rows = Database::select('SELECT ' . self::PUBLIC_COLS . " FROM articles a LEFT JOIN live_blogs l ON l.article_id = a.id LEFT JOIN users u ON u.id = a.author_id
+            WHERE $w ORDER BY $order LIMIT " . max(1, min(100, $limit)) . ' OFFSET ' . max(0, $offset), $p);
+        $teams = EditorialTeams::namesFor(array_column($rows, 'id'));
+        foreach ($rows as &$r) { $r['teams'] = $teams[(int) $r['id']] ?? []; }
+        return $rows;
+    }
+
+    /** @return array{live:int,scheduled:int,completed:int,all:int} */
+    public static function publicCounts(): array
+    {
+        $r = Database::selectOne("SELECT COUNT(*) AS n, SUM(COALESCE(l.state, 'upcoming') IN ('live','paused')) AS live, SUM(COALESCE(l.state, 'upcoming') = 'upcoming') AS sch,
+                SUM(l.state = 'ended') AS done FROM articles a LEFT JOIN live_blogs l ON l.article_id = a.id WHERE " . self::PUBLIC_SQL) ?? [];
+        return ['live' => (int) ($r['live'] ?? 0), 'scheduled' => (int) ($r['sch'] ?? 0), 'completed' => (int) ($r['done'] ?? 0), 'all' => (int) ($r['n'] ?? 0)];
     }
 
     public static function countPublished(int $articleId): int
@@ -285,7 +404,7 @@ final class LiveBlogs
             default     => "a.status <> 'trash'",
         };
         return Database::select(
-            "SELECT a.id, a.title, a.slug, a.status, a.published_at, a.modified_at, u.name AS author,
+            "SELECT a.id, a.title, a.slug, a.status, a.published_at, a.modified_at, a.author_id, u.name AS author,
                     COALESCE(l.state, 'upcoming') AS state, l.coverage_start, l.coverage_end,
                     (SELECT COUNT(*) FROM live_updates x WHERE x.article_id = a.id AND x.status = 'published') AS published_n,
                     (SELECT COUNT(*) FROM live_updates x WHERE x.article_id = a.id AND x.status IN ('draft','pending','scheduled')) AS waiting_n,
@@ -323,7 +442,7 @@ final class LiveBlogs
     /* ===================== admin list (News → Live Blogs) ===================== */
 
     /** SQL for the list status (see LIST_STATUSES); aliases a = articles, l = live_blogs. */
-    private const LIST_STATUS_SQL = "CASE WHEN a.status IN ('draft','pending','approved','rejected') THEN 'draft'
+    public const LIST_STATUS_SQL = "CASE WHEN a.status IN ('draft','pending','approved','rejected') THEN 'draft'
                                           WHEN a.status = 'archived' OR l.state = 'ended' THEN 'completed'
                                           WHEN a.status = 'scheduled' OR COALESCE(l.state, 'upcoming') = 'upcoming' THEN 'scheduled'
                                           ELSE l.state END";
@@ -361,9 +480,8 @@ final class LiveBlogs
             }
         }
         if (Auth::isContributor()) {
-            $w[] = '(a.author_id = :me OR FIND_IN_SET(:me2, COALESCE(l.team, \'\')) > 0)';
+            $w[] = '(a.author_id = :me OR ' . EditorialTeams::memberSql((int) Auth::id()) . ')';   // their own, or their team's
             $p[':me'] = (int) Auth::id();
-            $p[':me2'] = (string) (int) Auth::id();
         }
         return [implode(' AND ', $w), $p];
     }
@@ -459,6 +577,9 @@ final class LiveBlogs
      */
     public static function startDue(): int
     {
+        if (!self::settings()['auto_start']) {
+            return 0;                                         // Settings: scheduled coverage is started by hand
+        }
         $due = Database::select("SELECT l.article_id FROM live_blogs l JOIN articles a ON a.id = l.article_id
                                   WHERE l.state = 'upcoming' AND l.coverage_start IS NOT NULL AND l.coverage_start <= NOW()
                                     AND a.status = 'published' AND a.type = 'live_blog' LIMIT 50");

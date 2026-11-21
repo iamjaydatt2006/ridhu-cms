@@ -34,7 +34,7 @@ $asOpenN     = (static function (): int { try { return App\Collab\Assignments::c
    Only modules that exist are listed. Sub-pages (story tabs, live-blog tabs, SEO tabs) highlight their
    parent item through the extra active keys. */
 $wsKeys   = ['ws-all', 'ws-new', 'ws-published', 'ws-scheduled', 'ws-drafts', 'ws-archived', 'ws-categories', 'ws-tags', 'ws-analytics', 'ws-settings'];
-$liveKeys = ['live-all', 'live-new', 'live-active', 'live-scheduled', 'live-drafts', 'live-completed', 'live-updates', 'live-settings'];
+$liveKeys = ['live-all', 'live-new', 'live-active', 'live-scheduled', 'live-drafts', 'live-completed', 'live-updates', 'live-settings', 'live-teams'];
 $nav = [
     'main' => ['Main', [
         ['index.php',        'dashboard',   'Dashboard',  'fa-gauge-high',   true, 0],

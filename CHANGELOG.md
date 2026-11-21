@@ -4,6 +4,33 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed (live blogs)
+
+- **Live blogs have their own address, `/live/{slug}`.** The old `/article/{slug}` answers a 301. `/live/` of an
+  ordinary article answers 404. `article_url()` follows the story's type, so every link, canonical tag, sitemap
+  entry, feed and push link uses `/live/`. Breadcrumbs: Home › Live Updates › headline. The page shows the editorial
+  teams and the coverage start and end; the two "Updated" lines are now one.
+- **Editorial team was a list of user accounts.** The field offered staff accounts ("Auto Desk", "Business Desk")
+  and stored their ids in `live_blogs.team`.
+  - Teams are now their own records (`editorial_teams`, members, `live_blog_teams`), with a management page (create,
+    edit, deactivate) and a searchable, accessible multi-select in the editor.
+  - Teams are validated on the server: unknown or inactive teams can't be added, and duplicates are dropped.
+  - Permissions use team membership, and reporters only see the live blogs of their teams in lists.
+  - The migration turns the old values and the desk accounts into teams; the old column is left as it was.
+
+### Added (live blogs)
+
+- `/live/`, the Live Updates page: Currently live, Scheduled, Recently completed and All live blogs, with search,
+  status filter, sorting, numbered pages, Load More and empty states. In the page sitemap.
+- Admin list: Created column (sortable), teams under each title, "page X of Y" in every admin list summary.
+- Settings:
+  - default and completed order, site or reader time zone, update authors shown;
+  - automatic start of scheduled coverage;
+  - badge default and colour, push default;
+  - Live Updates page title, description, page size and completed section.
+  Validated before saving.
+- `tools/live-blog-test.php` (89 checks, in CI); `tools/live-test.php` follows the new address (98 checks).
+
 ### Fixed (authors, profile pictures, sitemap, integrity)
 
 - **Author details showed another person.** `admin/includes/head.php` set `$u` to the signed-in account, which

@@ -17,8 +17,8 @@ Auth::requirePermission('seo');
 $origin = rtrim(base_url(), '/');
 $picks = array_filter([
     'Home page'          => '/',
-    'Latest article'     => ($s = Database::scalar("SELECT slug FROM articles WHERE status = 'published' AND published_at <= NOW() ORDER BY published_at DESC, id DESC LIMIT 1")) ? '/article/' . $s : null,
-    'Live blog'          => ($s = Database::scalar("SELECT slug FROM articles WHERE type = 'live_blog' AND status = 'published' AND published_at <= NOW() ORDER BY published_at DESC LIMIT 1")) ? '/article/' . $s : null,
+    'Latest article'     => ($s = Database::scalar("SELECT slug FROM articles WHERE status = 'published' AND published_at <= NOW() ORDER BY published_at DESC, id DESC LIMIT 1")) ? (string) parse_url(article_url((string) $s), PHP_URL_PATH) : null,
+    'Live blog'          => ($s = Database::scalar("SELECT slug FROM articles WHERE type = 'live_blog' AND status = 'published' AND published_at <= NOW() ORDER BY published_at DESC LIMIT 1")) ? '/live/' . $s : null,
     'Category'           => ($s = Database::scalar("SELECT c.slug FROM categories c JOIN articles a ON a.category_id = c.id AND a.status = 'published' WHERE c.is_active = 1 GROUP BY c.id, c.slug ORDER BY COUNT(*) DESC LIMIT 1")) ? '/category/' . $s : null,
     'Tag'                => ($s = Database::scalar("SELECT t.slug FROM tags t JOIN article_tag x ON x.tag_id = t.id JOIN articles a ON a.id = x.article_id AND a.status = 'published' GROUP BY t.id, t.slug ORDER BY COUNT(*) DESC LIMIT 1")) ? '/tag/' . $s : null,
     'Author'             => ($s = Database::scalar("SELECT u.username FROM users u JOIN articles a ON a.author_id = u.id AND a.status = 'published' GROUP BY u.id, u.username ORDER BY COUNT(*) DESC LIMIT 1")) ? '/author/' . $s : null,

@@ -263,7 +263,7 @@ final class SeoValidator
         if ($http) {
             foreach (array_slice($rows, 0, 5) as $r) {
                 $canon = Seo::canonical(article_url((string) $r['slug']));
-                $html  = @file_get_contents(rtrim(base_url(), '/') . '/article/' . rawurlencode((string) $r['slug']), false,
+                $html  = @file_get_contents(article_url((string) $r['slug']), false,
                     stream_context_create(['http' => ['timeout' => 15, 'ignore_errors' => true, 'header' => 'User-Agent: RidhuSEOValidator/1.0 (bot)']]));
                 if ($html === false) {
                     $this->add('warning', 'canonical', 'Could not load the page of story #' . $r['id'] . ' to compare its canonical tag.', 'Run the link check from cron on the server.');
