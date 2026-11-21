@@ -177,7 +177,13 @@ function brand_asset(string $settingKey, string $fallbackAsset): string
         $mtime = @filemtime(APP_ROOT . '/assets/' . $path);
         return asset($path) . ($mtime ? '?v=' . $mtime : '');
     }
-    if (preg_match('#^(https?:)?//#i', $v) || $v[0] === '/') {
+    if (preg_match('#^(https?:)?//#i', $v)) {
+        return $v;
+    }
+    if (str_starts_with($v, '/assets/')) {                       // an upload: below the installation folder (subfolder installs)
+        return rtrim((string) parse_url(base_url(), PHP_URL_PATH), '/') . $v;
+    }
+    if ($v[0] === '/') {
         return $v;
     }
     return asset($v);
@@ -211,6 +217,53 @@ function safe_http_url(string $url): string
 {
     $url = trim($url);
     return preg_match('#^https?://[^\s"\'<>]+$#i', $url) ? $url : '';
+}
+
+/**
+ * The one way a profile picture becomes a URL (admin lists, author pages, bylines, author box, comments, structured
+ * data). Accepts what the CMS stores: "/assets/uploads/…", "assets/uploads/…", this site's own absolute URL, or an
+ * external https/http image URL. A local file must exist and be an image (jpg, jpeg, png, webp, gif, avif); anything else
+ * — empty, missing, deleted, a script, a path outside the uploads — gives '', so the caller shows the person's default
+ * avatar (their initial). It never falls back to another person's picture.
+ */
+function avatar_url(?string $stored): string
+{
+    $v = trim((string) $stored);
+    if ($v === '') {
+        return '';
+    }
+    $own = rtrim(base_url(), '/');
+    if (stripos($v, $own . '/') === 0) {
+        $v = substr($v, strlen($own));                          // this site's absolute URL → its path
+    }
+    if (preg_match('#^https?://#i', $v)) {
+        return safe_http_url($v);                               // an external picture (e.g. an imported profile)
+    }
+    $path = ltrim((string) strtok($v, '?#'), '/');
+    if (!str_starts_with($path, 'assets/uploads/') || str_contains($path, '..') || str_contains($path, "\0")
+        || !preg_match('/\.(jpe?g|png|webp|gif|avif)$/i', $path)) {
+        return '';
+    }
+    $file = APP_ROOT . '/' . $path;
+    if (!is_file($file)) {
+        return '';                                              // deleted or never uploaded: the default avatar
+    }
+    return base_url(implode('/', array_map('rawurlencode', explode('/', $path)))) . '?v=' . (int) @filemtime($file);
+}
+
+/**
+ * A profile picture, or the default avatar: the person's initial on the brand colour. $size is the rendered size in px.
+ * The alt text is empty by default (the name is next to it); pass $alt when the picture stands alone.
+ */
+function avatar_html(?string $stored, string $name, int $size = 40, string $class = 'avatar', string $alt = ''): string
+{
+    $url = avatar_url($stored);
+    $s = max(16, $size);
+    if ($url !== '') {
+        return '<img class="' . e($class) . '" src="' . e($url) . '" alt="' . e($alt) . '" width="' . $s . '" height="' . $s . '" loading="lazy" decoding="async">';
+    }
+    $initial = mb_strtoupper(mb_substr(trim($name), 0, 1)) ?: '?';
+    return '<span class="' . e($class) . ' avatar-initial" aria-hidden="' . ($alt === '' ? 'true' : 'false') . '"' . ($alt !== '' ? ' role="img" aria-label="' . e($alt) . '"' : '') . '>' . e($initial) . '</span>';
 }
 
 /** Public page of a tag, e.g. /tag/barish (the slug is made from the tag name). */

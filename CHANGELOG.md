@@ -4,6 +4,45 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (authors, profile pictures, sitemap, integrity)
+
+- **Author details showed another person.** `admin/includes/head.php` set `$u` to the signed-in account, which
+  overwrote the `$u` of `author-view.php`. The picture (read before the header) was the right person's, but the name,
+  username, email, role, status, biography and social links were the viewer's. The header's variable is now
+  `$adminMe`, and the page uses `$person`. The page shows every field of the account, statistics (published as
+  primary or credited, in progress, views, last published) and each story's credit role. A missing or malformed id
+  answers 404 / 400.
+- **Profile pictures:** `avatar_url()` / `avatar_html()` are the only way a stored picture becomes a URL. They are
+  used in People & Reporters, author details, the admin header, public author pages, bylines, the author box,
+  structured data, the API and the collaboration panel. A missing, deleted or non-image file, or a path outside the
+  uploads, shows the person's initial, never someone else's picture. Saving a profile (My Profile, Edit user) checks
+  the picture with `Users::normaliseAvatar()` and stores it in one form.
+- **Article counts:** People & Reporters counts published stories credited to the person, the same number as the
+  author pages (it counted every status as primary author only).
+- **Dead links:** push history and the activity log no longer link to deleted stories and media files. The Google
+  Analytics guide is linked from Integrations → Analytics.
+- **Fresh installs:** the new integrity migration runs after every schema migration, and one key can never stop the
+  upgrade (caught by the installer test).
+
+### Added
+
+- Sitemap diagnostics, static copies for hosts whose front server answers `.xml` / `.txt` itself, an
+  `X-Ridhu-Sitemap` header, and a `/sitemap.php` → `/sitemap.xml` redirect (docs/SITEMAPS.md). The XSL is a shared
+  template (`includes/partials/sitemap-xsl.php`).
+- Data integrity (`App\Integrity`, System → Health): missing foreign keys are added where no row breaks them:
+  - article-category links (CASCADE);
+  - web stories → authors / categories, media → article, comments → user, push → template (SET NULL).
+  Broken rows are listed with a Repair button that removes only links to nothing or clears the reference, in a
+  transaction. The page also checks primary-author credits, first byline positions, profile pictures, media
+  references and join indexes.
+- System → Health: website addresses (site address, canonical origin, installation folder, HTTPS detection, asset /
+  upload / admin URLs), the PHP error log (recent entries, paths shortened), and the last sitemap diagnostics.
+- The static error pages and `brand_asset()` respect a subfolder installation.
+- `tools/site-test.php` (76 checks): authors, pictures, edits, bylines, the primary author, counts, sitemap and
+  robots.txt (including another domain and a forged Host), routing and status codes, the article life cycle, upload
+  validation and permissions. `tools/admin-link-audit.php`: every admin screen and tab, broken links, missing
+  form / script / API targets, PHP warnings, slow pages. `tools/a11y/responsive.mjs`: 425 px and author details added.
+
 ### Added (backups: complete website and exact-state restore)
 
 - Full backups hold the application files (code, templates, admin, CSS, JavaScript, fonts, vendored libraries,

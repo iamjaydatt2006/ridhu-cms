@@ -369,7 +369,7 @@ final class Seo
         if ($url !== '') {
             $p['url'] = $url;
         }
-        if (!empty($u['avatar']) && ($img = self::image((string) $u['avatar'])) !== null) {
+        if (($av = avatar_url((string) ($u['avatar'] ?? ''))) !== '' && ($img = self::image((string) strtok($av, '?'))) !== null) {
             $p[$desk ? 'logo' : 'image'] = array_filter(['@type' => 'ImageObject', 'url' => $img['url'], 'width' => $img['width'], 'height' => $img['height']]);
         }
         $job = self::plain((string) ($u['designation'] ?? ''));
@@ -691,7 +691,7 @@ final class Seo
             'type' => 'author', 'title' => self::plain((string) $u['name']) . ($desig !== '' && $desig !== $u['name'] ? ', ' . $desig : ''),
             'description' => self::description((string) ($u['bio'] ?? ''), self::plain((string) $u['name']) . ' — news and reports on ' . self::siteName() . '.'),
             'canonical' => $url, 'robots' => $total > 0 && SeoConfig::indexAuthors() ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'og_type' => 'profile',
-            'image' => !empty($u['avatar']) ? self::image((string) $u['avatar'], (string) $u['name']) : null,
+            'image' => ($av = avatar_url((string) ($u['avatar'] ?? ''))) !== '' ? self::image((string) strtok($av, '?'), (string) $u['name']) : null,
             'webpage_type' => 'ProfilePage', 'webpage_extra' => ['mainEntity' => ['@id' => $person['@id']]],
             'breadcrumbs' => [['Home', self::origin() . '/'], [self::plain((string) $u['name']), $base]], 'graph' => $graph,
         ]), $base, $page, $pages);

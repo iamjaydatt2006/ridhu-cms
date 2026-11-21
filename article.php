@@ -195,8 +195,9 @@ require __DIR__ . '/includes/partials/header.php';
           $byN             = count($byCredits);
           $byAv = static function (array $c, int $size): string {
               $n = (string) ($c['name'] ?? '');
-              return !empty($c['avatar'])
-                  ? '<img src="' . e((string) $c['avatar']) . '" alt="" width="' . $size . '" height="' . $size . '" loading="lazy">'
+              $src = avatar_url((string) ($c['avatar'] ?? ''));   // this person's own picture, or their initial
+              return $src !== ''
+                  ? '<img src="' . e($src) . '" alt="" width="' . $size . '" height="' . $size . '" loading="lazy">'
                   : '<span>' . e(mb_strtoupper(mb_substr($n, 0, 1))) . '</span>';
           };
           $byName = static function (array $c): string {

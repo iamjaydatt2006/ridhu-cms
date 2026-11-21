@@ -16,7 +16,7 @@ import { existsSync, mkdirSync } from 'fs';
 
 const args = Object.fromEntries(process.argv.slice(3).map(a => { const s = a.replace(/^--/, ''); const i = s.indexOf('='); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; }));
 const BASE = (process.argv[2] || 'http://127.0.0.1:8099').replace(/\/$/, '');
-const VIEWPORTS = (args.widths || '320x568,375x667,390x844,430x932,768x1024,1024x768,1280x720,1440x900,1920x1080')
+const VIEWPORTS = (args.widths || '320x568,375x667,390x844,425x800,430x932,768x1024,1024x768,1280x720,1440x900,1920x1080')
   .split(',').map(v => { const [w, h] = v.split('x').map(Number); return { width: w, height: h || 900 }; });
 const chrome = ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find(existsSync);
 const PUBLIC = (args.public || '/,/article/delhi-yamuna-cleaning-60-percent-complete-minister-claim,/category/agra,/tag/crime,/search?q=police,/search?q=zzzzqq,/author/admin,/web-stories.php,/about-us.php,/contact-us.php,/page-does-not-exist,/sitemap/').split(',');
@@ -25,7 +25,7 @@ const ADMIN = (args.admin || [
   'web-stories.php', 'web-story-edit.php', 'live-blogs.php', 'live-blogs.php?tab=settings', 'live-tv.php', 'comments.php', 'messages.php',
   'push.php', 'push-compose.php', 'push-history.php', 'push-history.php?id=4', 'push-templates.php', 'push-subscribers.php', 'push-settings.php', 'push-branding.php',
   'media.php', 'media.php?view=list', 'media-item.php?id=94', 'media-editor.php?id=94', 'media-galleries.php', 'media-trash.php', 'media-settings.php',
-  'ads.php', 'reporters.php', 'reporter-edit.php', 'permissions.php', 'pages.php', 'pages.php?edit=about-us', 'profile.php', 'settings.php',
+  'ads.php', 'reporters.php', 'author-view.php?id=24', 'author-view.php?id=49', 'reporter-edit.php', 'permissions.php', 'pages.php', 'pages.php?edit=about-us', 'profile.php', 'settings.php',
   'appearance.php', 'appearance.php?tab=home', 'appearance.php?tab=nav', 'seo.php', 'seo.php?tab=sitemaps', 'seo.php?tab=robots', 'seo.php?tab=feeds',
   'seo.php?tab=canonical', 'seo-redirects.php', 'seo-schema.php', 'seo-audit.php', 'seo-analyzer.php', 'error-pages.php', 'backups.php', 'system.php',
   'help-google-analytics.php', 'help-youtube-api.php',

@@ -79,7 +79,7 @@ $commentStory = static function (int $commentId) use ($story, $fail): array {
     }
     return $story($aid);
 };
-$avatarUrl = static fn (string $a): string => $a !== '' ? base_url(ltrim($a, '/')) : '';
+$avatarUrl = static fn (string $a): string => avatar_url($a);   // '' → the initial (never another person's picture)
 $commentJson = static function (array $c, array $article) use ($me, $avatarUrl): array {
     $canEdit = Access::canEdit($article);
     return [

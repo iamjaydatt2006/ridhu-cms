@@ -59,6 +59,20 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             App\SitemapStore::dirtyAll();
             $msg = 'Every sitemap and feed is marked for rebuilding; they are regenerated on the next request or cron run.';
             break;
+        case 'repair':                                    // Data integrity: one relationship at a time, on purpose
+            $key = (string) ($_POST['key'] ?? '');
+            try {
+                if ($key === 'credits') {
+                    $msg = App\Integrity::repairCredits() . ' missing primary-author credit(s) added.';
+                } else {
+                    $n = App\Integrity::repair($key);
+                    $msg = 'Repaired: ' . $n . ' row(s) changed, and the foreign key was added where possible.';
+                }
+            } catch (Throwable $e) {
+                error_log('[integrity] repair ' . $key . ': ' . $e->getMessage());
+                $msg = 'The repair failed; nothing was changed. Details are in the PHP error log.';
+            }
+            break;
         case 'engines':
             @unlink($cacheDir . '/media-ffmpeg-caps.json');
             $msg = 'Image library detection reset; it runs again on the next image job.';
@@ -124,6 +138,33 @@ require __DIR__ . '/includes/head.php';
     $add('Scheduler', 'Cron (tools/cron.php)', $age === null ? 'warn' : ($age > 3600 ? 'warn' : 'ok'), $age === null ? 'No run recorded. Page requests run scheduled work as a fallback.' : 'Last run ' . fmt_date($cron, 'j M Y, H:i') . ($age > 3600 ? ' (more than an hour ago)' : ''));
     $mc = (string) (App\Settings::raw('media_cleanup_last') ?? '');
     $add('Scheduler', 'Media Trash cleanup', $mc === '' ? 'info' : 'ok', $mc === '' ? 'Not run yet' : 'Last run ' . fmt_date($mc, 'j M Y, H:i'));
+    // website addresses: one configured base URL drives links, assets, uploads, admin, sitemaps and canonical URLs
+    $cfgBase = (string) config('app.base_url', '');
+    $setBase = (string) (App\Settings::raw('site_url') ?? '');
+    $G = 'Website addresses';
+    $add($G, 'Site address', $setBase !== '' || $cfgBase !== '' ? 'ok' : 'warn', base_url() . ' (' . ($setBase !== '' ? 'Settings → Site URL' : ($cfgBase !== '' ? 'config/config.php app.base_url' : 'detected from the request: set it in Settings')) . ')');
+    $add($G, 'Canonical address', App\Seo::isLocalHost((string) parse_url(App\Seo::origin(), PHP_URL_HOST)) ? 'warn' : 'ok', App\Seo::origin() . ' (sitemaps, canonical tags, structured data; an unknown Host header never changes it)');
+    $sub = (string) parse_url(base_url(), PHP_URL_PATH);
+    $add($G, 'Installation folder', 'info', $sub === '' || $sub === '/' ? 'Domain root' : $sub . ' (a subfolder: set RewriteBase ' . rtrim($sub, '/') . '/ in .htaccess)');
+    $proxyHttps = strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+    $add($G, 'HTTPS detection', (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || $proxyHttps ? 'ok' : (str_starts_with(base_url(), 'https://') ? 'warn' : 'info'),
+        (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'This request came over HTTPS' : ($proxyHttps ? 'HTTPS ended at a proxy (X-Forwarded-Proto)' : 'This request came over plain HTTP'));
+    $add($G, 'Assets, uploads, admin', 'info', asset('') . ' · ' . base_url('assets/uploads/') . ' · ' . base_url('admin/'));
+    // errors: shown to administrators here, never to visitors
+    $logFile = (string) ini_get('error_log');
+    $recent = [];
+    if ($logFile !== '' && is_readable($logFile) && ($fh = @fopen($logFile, 'rb'))) {
+        $size = (int) filesize($logFile);
+        fseek($fh, max(0, $size - 65536));
+        $lines = array_filter(explode("\n", (string) stream_get_contents($fh)));
+        fclose($fh);
+        $recent = array_slice(array_values(array_filter($lines, static fn ($l) => (bool) preg_match('/(Fatal|Warning|Error|Exception|\[seo\]|\[backup\]|\[integrity\])/i', $l))), -5);
+    }
+    $add('Errors', 'PHP error log', $logFile === '' ? 'warn' : 'ok', $logFile === '' ? 'No error_log set: errors go to the web server log' : 'Errors are written to the server log (' . basename($logFile) . '), not shown to visitors');
+    foreach ($recent as $l) { $add('Errors', 'Recent entry', 'info', mb_substr(str_replace(APP_ROOT, '…', $l), 0, 240)); }
+    $sd = App\SitemapDiagnostics::last();
+    $sdBad = $sd === null ? null : count(array_filter((array) $sd['checks'], static fn ($c) => $c[0] === 'fail'));
+    $add('SEO', 'Sitemap diagnostics', $sd === null ? 'info' : ($sdBad === 0 ? 'ok' : 'bad'), $sd === null ? 'Not run yet: SEO → Sitemap Manager → Run diagnostics' : ($sdBad === 0 ? 'No problems at the last run' : $sdBad . ' problem(s) at the last run') . ($sd !== null ? ' (' . fmt_date((string) $sd['at'], 'j M Y, H:i') . ')' : ''));
     $usingDefault = password_verify('Admin@12345', (string) Database::scalar('SELECT password_hash FROM users WHERE id = :id', [':id' => (int) Auth::id()]));
     $add('Security', 'Your password', $usingDefault ? 'bad' : 'ok', $usingDefault ? 'You still use the shipped default password' : 'Not the default');
     $add('Security', 'HTTPS', (str_starts_with(base_url(), 'https://') ? 'ok' : 'warn'), base_url());
@@ -137,6 +178,11 @@ require __DIR__ . '/includes/head.php';
   </section>
   <?php endforeach; ?>
 </div>
+<section class="panel sys-integrity" aria-labelledby="hInteg">
+  <div class="panel-head"><h2 class="panel-title" id="hInteg">Data integrity</h2></div>
+  <ul class="list-r sys-list"><?php foreach (App\Integrity::report() as [$n, $s, $d, $fix]): ?><li><span class="tx"><?= e($n) ?><small><?= e($d) ?></small></span>
+    <span class="sys-act"><?php if ($fix !== ''): ?><form method="post" data-confirm="<?= e($fix === 'credits' ? 'Add the missing primary-author credits?' : 'Repair this relationship? Links to missing records are removed or cleared; no article, category or file is deleted.') ?>"><?= csrf_field() ?><input type="hidden" name="action" value="repair"><input type="hidden" name="key" value="<?= e($fix) ?>"><button class="btn sm ghost" type="submit">Repair</button></form><?php endif; ?><span class="pill <?= $labels[$s][0] ?>"><?= $labels[$s][1] ?></span></span></li><?php endforeach; ?></ul>
+</section>
 <?php if ($img['recommend'] !== []): ?>
 <section class="panel" aria-labelledby="hImgRec">
   <div class="panel-head"><h2 class="panel-title" id="hImgRec">Image processing: recommendations</h2></div>
@@ -183,6 +229,8 @@ require __DIR__ . '/includes/head.php';
     $total = (int) Database::scalar('SELECT COUNT(*) FROM (' . $sql . ') c', $p);
     $pg = paginate($total, 50, [25, 50, 100]);
     $rows = Database::select($sql . ' ORDER BY created_at DESC LIMIT ' . $pg['per_page'] . ' OFFSET ' . $pg['offset'], $p);
+    $mids = array_values(array_unique(array_filter(array_map(static fn (array $r): int => (int) $r['media_id'], $rows))));
+    $liveMedia = $mids === [] ? [] : array_flip(array_map('intval', array_column(Database::select('SELECT id FROM media WHERE id IN (' . implode(',', $mids) . ')'), 'id')));   // log entries outlive deleted files
 ?>
 <form method="get" class="filters" action="system.php"><input type="hidden" name="tab" value="logs">
   <label class="sr-only" for="lSrc">Source</label><select id="lSrc" name="source" data-autosubmit-field><option value="">All sources</option><option value="media"<?= $src === 'media' ? ' selected' : '' ?>>Media library</option><option value="seo"<?= $src === 'seo' ? ' selected' : '' ?>>SEO and scheduler</option></select>
@@ -196,7 +244,7 @@ require __DIR__ . '/includes/head.php';
     <tr><td><?= e(fmt_date((string) $r['created_at'], 'j M Y, H:i')) ?></td><td><?= $r['src'] === 'media' ? 'Media' : 'SEO' ?></td>
       <td><span class="pill <?= ['error' => 'p-rej', 'warning' => 'p-pend', 'success' => 'p-pub'][$r['level']] ?? 'p-draft' ?>"><?= e(ucfirst((string) $r['level'])) ?></span></td>
       <td><?= e((string) $r['event']) ?></td>
-      <td class="ls-title"><?= e((string) $r['message']) ?><?php if ($r['media_id']): ?> <a href="media-item.php?id=<?= (int) $r['media_id'] ?>">File #<?= (int) $r['media_id'] ?></a><?php endif; ?></td>
+      <td class="ls-title"><?= e((string) $r['message']) ?><?php if ($r['media_id']): ?> <?= isset($liveMedia[(int) $r['media_id']]) ? '<a href="media-item.php?id=' . (int) $r['media_id'] . '">File #' . (int) $r['media_id'] . '</a>' : 'File #' . (int) $r['media_id'] . ' <span class="muted">(deleted)</span>' ?><?php endif; ?></td>
       <td><?= e((string) ($r['name'] ?? '—')) ?></td></tr>
   <?php endforeach; ?></tbody></table></div>
   <?php endif; ?>

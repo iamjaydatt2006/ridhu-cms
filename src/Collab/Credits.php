@@ -116,8 +116,19 @@ final class Credits
     /** SQL: story `a` publicly credits user (int, inlined) — for the author archive, feeds and sitemaps. */
     public static function creditsSql(int $userId): string
     {
-        $u = (int) $userId;
-        return "(a.author_id = {$u} OR EXISTS (SELECT 1 FROM article_authors aa WHERE aa.article_id = a.id AND aa.user_id = {$u} AND aa.role IN (" . self::rolesIn() . ')))';
+        return self::creditsSqlFor((string) (int) $userId);
+    }
+
+    /** creditsSql() for a column expression (e.g. users.id in a correlated sub-query). Only trusted SQL, never input. */
+    public static function creditsSqlFor(string $userExpr): string
+    {
+        return "(a.author_id = {$userExpr} OR EXISTS (SELECT 1 FROM article_authors aa WHERE aa.article_id = a.id AND aa.user_id = {$userExpr} AND aa.role IN (" . self::rolesIn() . ')))';
+    }
+
+    /** Correlated sub-query: published stories credited to users.id (the number shown in lists and on profiles). */
+    public static function publishedCountSql(): string
+    {
+        return "(SELECT COUNT(*) FROM articles a WHERE a.status = 'published' AND a.published_at <= NOW() AND " . self::creditsSqlFor('users.id') . ')';
     }
 
     /**

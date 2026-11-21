@@ -220,7 +220,7 @@ function api_card(array $a): array
         'type'         => (string) ($a['type'] ?? 'article'),
         'video_url'    => ($a['video_url'] ?? '') !== '' ? (string) $a['video_url'] : null,
         'category'     => ['name' => (string) ($a['category_name'] ?? ''), 'slug' => (string) ($a['category_slug'] ?? ''), 'color' => (string) ($a['category_color'] ?? '')],
-        'author'       => ['name' => (string) ($a['author_name'] ?? ''), 'avatar' => api_url($a['author_avatar'] ?? '')],
+        'author'       => ['name' => (string) ($a['author_name'] ?? ''), 'avatar' => (avatar_url((string) ($a['author_avatar'] ?? '')) ?: null)],
         'source'       => (string) ($a['source'] ?? ''),
         'published_at' => api_time($a['published_at'] ?? null),
         'time_ago'     => time_ago($a['published_at'] ?? null),
@@ -441,7 +441,7 @@ function api_article(string $key): never
     api_send(api_card($a) + [
         'content_html' => api_html((string) $a['content']),
         'tags'         => $tags,
-        'author'       => ['name' => (string) $a['author_name'], 'avatar' => api_url($a['author_avatar'] ?? ''),
+        'author'       => ['name' => (string) $a['author_name'], 'avatar' => (avatar_url((string) ($a['author_avatar'] ?? '')) ?: null),
                            'designation' => (string) ($a['author_designation'] ?? ''), 'bio' => (string) ($a['author_bio'] ?? '')],
         'meta_title'   => (string) ($a['meta_title'] ?: $a['title']),
         'meta_desc'    => (string) ($a['meta_desc'] ?? ''),

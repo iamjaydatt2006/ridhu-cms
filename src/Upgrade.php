@@ -791,6 +791,19 @@ final class Upgrade
         } catch (\Throwable $e) {
             error_log('[Upgrade] ' . $e->getMessage());
         }
+        // Last, after every schema migration (the columns exist by then), and outside the block above so it can never
+        // stop another migration: foreign keys that were missing (article-category links, web stories, media,
+        // comments, push templates), added only where no row would break them; broken rows: System → Health.
+        try {
+            if (Settings::get('integrity_keys_2026_11') === null && !Backup\Lock::active()) {
+                $r = Integrity::addMissingKeys();
+                if (!in_array(-1, $r['pending'], true)) {          // a key that failed for another reason is retried next time
+                    Settings::set('integrity_keys_2026_11', date('c'));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('[Upgrade] integrity keys: ' . $e->getMessage());
+        }
     }
 
     /**

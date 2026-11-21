@@ -87,6 +87,13 @@ assets/uploads/site-icon/
 # Branding images uploaded in Admin → Settings (per-site content, like other uploads)
 assets/uploads/brand_*
 
+# Static copies of the sitemaps, their stylesheet and robots.txt (App\SitemapStatic; per site, rebuilt by cron)
+/sitemap.xml
+/*-sitemap.xml
+/*-sitemap-*.xml
+/sitemap.xsl
+/robots.txt
+
 # upload packages built by tools/package.sh
 /dist/
 

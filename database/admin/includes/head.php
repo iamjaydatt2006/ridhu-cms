@@ -12,10 +12,12 @@ declare(strict_types=1);
  * @var string $adminTitle
  * @var string $adminActive
  */
-$u           = App\Auth::user() ?? ['name' => 'Admin', 'role' => 'admin'];
+// The signed-in account. Named $adminMe (never $u, $user…): this file is included into pages that load another person's
+// record (author-view.php, reporter-edit.php…) and must not overwrite their variables.
+$adminMe     = App\Auth::user() ?? ['name' => 'Admin', 'role' => 'admin'];
 $adminTitle  = $adminTitle ?? 'Dashboard';
 $adminActive = $adminActive ?? 'dashboard';
-$role        = (string) ($u['role'] ?? 'admin');
+$role        = (string) ($adminMe['role'] ?? 'admin');
 $isReporter  = in_array($role, ['reporter', 'author'], true);
 $isAdmin     = $role === 'admin';
 $can         = static fn (string $perm): bool => App\Permissions::allows($role, $perm);
@@ -23,7 +25,7 @@ $canApprove  = $can('verify');
 $pendingN    = $canApprove ? App\Articles::adminCount('pending') : 0;
 $unreadMsgN  = $can('messages') ? App\ContactMessages::unreadCount() : 0;
 $siteName    = site_name();
-$userName    = (string) ($u['name'] ?? 'Admin');
+$userName    = (string) ($adminMe['name'] ?? 'Admin');
 $userInitial = mb_strtoupper(mb_substr($userName, 0, 1)) ?: 'A';
 $ntUnread    = App\Collab\Notify::unread((int) (App\Auth::id() ?? 0));   // newsroom notifications (bell)
 $asOpenN     = (static function (): int { try { return App\Collab\Assignments::count('mine', 'open', (int) App\Auth::id()); } catch (Throwable) { return 0; } })();
@@ -164,7 +166,7 @@ foreach ($nav as $k => [, $items]) {
 
   <div class="sb-foot">
     <a class="sb-user" href="profile.php" title="My Profile">
-      <span class="av" aria-hidden="true"><?= e($userInitial) ?></span>
+      <?= avatar_url((string) ($adminMe['avatar'] ?? '')) !== '' ? '<img class="av" src="' . e(avatar_url((string) $adminMe['avatar'])) . '" alt="" width="32" height="32">' : '<span class="av" aria-hidden="true">' . e($userInitial) . '</span>' ?>
       <span class="sb-label"><b><?= e($userName) ?></b><small><?= e(ucfirst($role)) ?></small></span>
     </a>
     <form method="post" action="logout.php"><?= csrf_field() ?>
@@ -197,7 +199,7 @@ foreach ($nav as $k => [, $items]) {
     <?php endif; ?>
     <div class="dd" data-dd>
       <button type="button" class="t-user" aria-haspopup="menu" aria-expanded="false" aria-controls="acctMenu">
-        <span class="av" aria-hidden="true"><?= e($userInitial) ?></span>
+        <?= avatar_url((string) ($adminMe['avatar'] ?? '')) !== '' ? '<img class="av" src="' . e(avatar_url((string) $adminMe['avatar'])) . '" alt="" width="32" height="32">' : '<span class="av" aria-hidden="true">' . e($userInitial) . '</span>' ?>
         <span class="t-user-tx"><span class="nm"><?= e($userName) ?></span><span class="rl"><?= e(ucfirst($role)) ?></span></span>
         <i class="fa-solid fa-chevron-down t-caret" aria-hidden="true"></i>
       </button>

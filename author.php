@@ -27,7 +27,7 @@ $offset   = ($page - 1) * $perPage;
 $items  = Articles::byAuthor($authorId, $perPage, $offset);
 $roleLb = ucfirst((string) $author['role']);
 $desig  = (string) ($author['designation'] ?: $roleLb);
-$avatar = (string) ($author['avatar'] ?? '');
+$avatar = avatar_url((string) ($author['avatar'] ?? ''));   // '' = missing or deleted: the initial is shown
 $site   = site_name();
 
 $pageUrl    = static fn (int $p): string => author_url($author['username']) . ($p > 1 ? '?page=' . $p : '');

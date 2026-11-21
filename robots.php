@@ -14,6 +14,7 @@ use App\Seo;
 
 header('Content-Type: text/plain; charset=UTF-8');
 header('Cache-Control: public, max-age=3600');
+header('X-Ridhu-Sitemap: generated');
 
 if (Seo::isLocalHost()) {
     echo "# Development host: not for indexing. The production robots.txt is in Admin -> SEO -> Robots.txt.\nUser-agent: *\nDisallow: /\n";

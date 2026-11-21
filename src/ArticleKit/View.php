@@ -172,7 +172,7 @@ final class View
             return '';
         }
         $url = !empty($a['author_username']) ? author_url((string) $a['author_username']) : '';
-        $av = trim((string) ($a['author_avatar'] ?? ''));
+        $av = avatar_url((string) ($a['author_avatar'] ?? ''));
         $img = $av !== '' ? '<img src="' . e($av) . '" alt="" width="72" height="72" loading="lazy" decoding="async">' : '<span aria-hidden="true">' . e(mb_strtoupper(mb_substr($name, 0, 1))) . '</span>';
         $role = trim((string) ($a['author_designation'] ?? ''));
         $bio = trim((string) ($a['author_bio'] ?? ''));

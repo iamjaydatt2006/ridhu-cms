@@ -73,19 +73,19 @@ require __DIR__ . '/includes/head.php';
   </div>
   <div class="panel-body tbl-wrap">
     <table class="tbl-cards" aria-label="People and reporters">
-      <thead><tr><?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every person on this page') ?></th><?php endif; ?><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Articles</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+      <thead><tr><?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every person on this page') ?></th><?php endif; ?><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Published</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
       <tbody>
       <?php if ($users === []): ?>
         <tr><td colspan="<?= $bulk !== null ? 6 : 5 ?>" class="tbl-empty">No people match these filters.</td></tr>
       <?php endif; ?>
       <?php foreach ($users as $u): ?>
         <tr>
-          <?php $av = trim((string) ($u['avatar'] ?? '')); $ini = mb_strtoupper(mb_substr((string) $u['name'], 0, 1)); ?>
+          <?php $av = avatar_url((string) ($u['avatar'] ?? '')); $ini = mb_strtoupper(mb_substr((string) $u['name'], 0, 1)); ?>
           <?php if ($bulk !== null): ?><td class="bulk-cell"><?= bulk_check($bulk, (int) $u['id'], $bulkStates, (string) $u['name']) ?></td><?php endif; ?>
           <td class="cell-main">
             <div class="u-cell">
               <span class="u-av"><?php if ($av !== ''): ?><img src="<?= e($av) ?>" alt="" loading="lazy"><?php else: ?><?= e($ini) ?><?php endif; ?></span>
-              <div class="u-meta"><div class="t-title"><?= e($u['name']) ?></div><div class="u-sub"><span><?= e($u['email']) ?></span> <span>@<?= e($u['username']) ?></span></div></div>
+              <div class="u-meta"><div class="t-title"><a href="author-view.php?id=<?= (int) $u['id'] ?>"><?= e($u['name']) ?></a></div><div class="u-sub"><span><?= e($u['email']) ?></span> <span>@<?= e($u['username']) ?></span></div></div>
             </div>
           </td>
           <td><span class="pill"><?= e(ucfirst((string) $u['role'])) ?></span></td>

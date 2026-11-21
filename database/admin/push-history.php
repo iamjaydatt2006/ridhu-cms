@@ -117,7 +117,7 @@ if ($n !== null):
         <?php endforeach; ?>
         <?php if ($n['actions']): ?><dt>Buttons</dt><dd><?= e(implode(' · ', array_map(static fn ($a) => $a['title'], $n['actions']))) ?></dd><?php endif; ?>
         <dt>Options</dt><dd><?= e('Priority ' . $n['options']['urgency'] . ', kept ' . round($n['options']['ttl'] / 3600, 1) . ' h' . ($n['options']['tag'] !== '' ? ', tag ' . $n['options']['tag'] : '') . ($n['options']['require_interaction'] ? ', stays on screen' : '') . ($n['options']['silent'] ? ', silent' : '') . ', click: ' . $n['options']['click']) ?></dd>
-        <?php if ($n['article_id']): ?><dt>Story</dt><dd><a href="article-edit.php?id=<?= (int) $n['article_id'] ?>">#<?= (int) $n['article_id'] ?></a></dd><?php endif; ?>
+        <?php if ($n['article_id']): $storyLive = (bool) App\Database::scalar('SELECT COUNT(*) FROM articles WHERE id = :a', [':a' => (int) $n['article_id']]); ?><dt>Story</dt><dd><?= $storyLive ? '<a href="article-edit.php?id=' . (int) $n['article_id'] . '">#' . (int) $n['article_id'] . '</a>' : '#' . (int) $n['article_id'] . ' <span class="muted">(deleted)</span>' ?></dd><?php endif; ?>
       </dl>
     </div>
   </section>

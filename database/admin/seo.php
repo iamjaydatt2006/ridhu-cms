@@ -118,6 +118,33 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $msg = $r['ok'] ? 'Validation passed: ' . $r['checked'] . ' files, ' . $r['warnings'] . ' warning(s).' : '';
                 $err = $r['ok'] ? '' : 'Validation found ' . $r['errors'] . ' error(s). See the Validation tab.';
                 break;
+            case 'diagnose':
+                if (!$throttle('diagnose')) {
+                    throw new RuntimeException('Please wait a few seconds before running the diagnostics again.');
+                }
+                $d = App\SitemapDiagnostics::run();
+                $bad = array_filter($d['checks'], static fn (array $c): bool => $c[0] === 'fail');
+                $msg = $bad === [] ? 'Sitemap diagnostics: no problems found (' . count($d['checks']) . ' checks).' : '';
+                $err = $bad === [] ? '' : 'Sitemap diagnostics: ' . count($bad) . ' problem(s) found. See Diagnostics below.';
+                App\SeoLog::add($bad === [] ? 'success' : 'warning', 'sitemap', 'Diagnostics: ' . count($bad) . ' problem(s)', ['failed' => array_keys($bad)]);
+                break;
+            case 'static':
+                if (!$isAdmin) {
+                    throw new RuntimeException('Only administrators can change this.');
+                }
+                $on = ($_POST['to'] ?? '') === '1';
+                if ($on || ($_POST['to'] ?? '') === 'sync') {
+                    App\Settings::set(App\SitemapStatic::SETTING, '1');
+                    $st = App\SitemapStatic::sync();
+                    $msg = $st['errors'] === [] ? 'Static copies are on: ' . count($st['written']) . ' written, ' . $st['unchanged'] . ' unchanged' . ($st['removed'] ? ', ' . count($st['removed']) . ' removed' : '') . '. Cron keeps them current.' : '';
+                    $err = $st['errors'] === [] ? '' : 'Static copies: ' . implode(' ', $st['errors']);
+                } else {
+                    App\Settings::set(App\SitemapStatic::SETTING, '0');
+                    $gone = App\SitemapStatic::remove();
+                    $msg = 'Static copies are off; ' . count($gone) . ' file(s) deleted. The CMS answers the sitemap addresses itself.';
+                }
+                App\SeoLog::add('info', 'sitemap', 'Static copies ' . ($on ? 'turned on' : (($_POST['to'] ?? '') === 'sync' ? 'refreshed' : 'turned off')));
+                break;
             case 'clear':
                 SitemapStore::clear();
                 App\SeoLog::add('info', 'cache', 'Sitemap and feed cache cleared');
@@ -404,7 +431,7 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
       <?php $rowsOut = array_merge([['name' => 'sitemap.xml', 'section' => 'index', 'count' => count($plan)]], $plan);
       foreach ($rowsOut as $f): $m = $manifest[$f['name']] ?? null; $deps = $f['section'] === 'index' ? ['index'] : Sitemap::deps($f); $fresh = SitemapStore::fresh($f['name'], $deps); $url = $origin . '/' . $f['name']; ?>
         <tr>
-          <td class="cell-main"><a href="<?= e($url) ?>" target="_blank" rel="noopener"><b><?= e($f['name']) ?></b></a></td>
+          <td class="cell-main nowrap"><a href="<?= e($url) ?>" target="_blank" rel="noopener"><b><?= e($f['name']) ?></b></a></td>
           <td><?= e($f['section'] === 'index' ? 'Index of all files' : Sitemap::SECTIONS[$f['section']][3]) ?></td>
           <td><?= number_format((int) $f['count']) ?><?= $f['section'] === 'index' ? ' files' : '' ?></td>
           <td class="nowrap"><?= $m ? e(number_format($m['bytes'] / 1024, 1)) . ' KB' : '—' ?></td>
@@ -421,6 +448,37 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
       <?php endforeach; ?>
       </tbody>
     </table>
+  </div>
+</section>
+<section class="panel">
+  <div class="panel-head"><h2 class="panel-title"><i class="fa-solid fa-stethoscope" aria-hidden="true"></i>Diagnostics</h2>
+    <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="diagnose"><button class="btn sm" type="submit"><i class="fa-solid fa-play" aria-hidden="true"></i>Run diagnostics</button></form></div>
+  <div class="panel-body pad">
+    <?php $diag = App\SitemapDiagnostics::last(); ?>
+    <?php if ($diag === null): ?>
+    <p class="hint">Requests <?= e($origin) ?>/sitemap.xml and robots.txt like a crawler, and checks every sitemap file: status, content type, XML, domain, URL count, duplicates, invalid URLs, lastmod, limits and the server's rewrite setup.</p>
+    <?php else: ?>
+    <p class="hint">Last run <?= e($fmtTime((int) strtotime((string) $diag['at']))) ?> for <?= e((string) $diag['origin']) ?>.</p>
+    <ul class="sd-list">
+      <?php foreach ((array) $diag['checks'] as $k => [$st, $detail, $fix]): ?>
+      <li class="sd-<?= e((string) $st) ?>"><span class="pill <?= ['ok' => 'p-pub', 'warn' => 'p-pend', 'fail' => 'p-rej'][$st] ?? '' ?>"><?= e(['ok' => 'OK', 'warn' => 'Check', 'fail' => 'Problem', 'skip' => 'Not run'][$st] ?? $st) ?></span>
+        <div><b><?= e(App\SitemapDiagnostics::LABELS[$k] ?? $k) ?>:</b> <?= e((string) $detail) ?><?php if ($fix !== '' && $st !== 'ok'): ?><small class="sd-fix"><?= e((string) $fix) ?></small><?php endif; ?></div></li>
+      <?php endforeach; ?>
+    </ul>
+    <?php endif; ?>
+    <div class="sd-static">
+      <p><b>Static copies</b> <?= App\SitemapStatic::enabled() ? '<span class="pill p-pub">On</span>' : '<span class="pill">Off</span>' ?> — for hosts whose front server (nginx, LiteSpeed cache, a CDN) answers <code>.xml</code> and <code>.txt</code> addresses itself and shows its own 404 page. The CMS then also writes <code>sitemap.xml</code>, every sitemap file, <code>sitemap.xsl</code> and <code>robots.txt</code> into the website folder; cron keeps them current. Where Apache or your nginx rules route these addresses, the generated answer still wins.</p>
+      <?php if ($isAdmin): ?>
+      <div class="sd-acts">
+        <?php if (App\SitemapStatic::enabled()): ?>
+        <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="static"><input type="hidden" name="to" value="sync"><button class="btn ghost sm" type="submit"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>Refresh static copies</button></form>
+        <form method="post" data-confirm="Turn static copies off and delete the files the CMS wrote?"><?= csrf_field() ?><input type="hidden" name="action" value="static"><input type="hidden" name="to" value="0"><button class="btn ghost sm" type="submit">Turn off</button></form>
+        <?php else: ?>
+        <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="static"><input type="hidden" name="to" value="1"><button class="btn ghost sm" type="submit"><i class="fa-solid fa-file-export" aria-hidden="true"></i>Turn on static copies</button></form>
+        <?php endif; ?>
+      </div>
+      <?php endif; ?>
+    </div>
   </div>
 </section>
 <div class="grid2">

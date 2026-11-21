@@ -48,6 +48,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $form['status'] = 'active';
     }
 
+    $av = Users::normaliseAvatar($form['avatar']);
+    if ($av === null) { $errors[] = 'The profile photo must be a JPG, PNG or WebP picture from the media library (or an https address of a picture). Leave it empty to show the initial.'; }
+    else { $form['avatar'] = $av; }
     if ($form['name'] === '')                                          { $errors[] = 'Full name is required.'; }
     if (!filter_var($form['email'], FILTER_VALIDATE_EMAIL))            { $errors[] = 'A valid email is required.'; }
     if ($form['username'] === '')                                      { $errors[] = 'Username is required.'; }

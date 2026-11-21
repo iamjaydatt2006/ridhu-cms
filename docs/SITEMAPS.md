@@ -120,3 +120,34 @@ Each run publishes due scheduled stories, rebuilds stale sitemap and feed files,
 ## Search Console
 
 There is no Search Console API connection. Submit `sitemap.xml` (and `news-sitemap.xml` for Google News) once in Search Console → Sitemaps; Google rereads them using `lastmod`. Admin → SEO → Search engine tools has copy buttons and direct links.
+
+## Diagnostics and hosts that answer .xml themselves
+
+*SEO → Sitemap Manager → Diagnostics* (`App\SitemapDiagnostics`) checks what a crawler gets:
+- **The public address:** `<origin>/sitemap.xml` is requested over HTTP (cURL or PHP streams). The check reports the
+  status, the redirects followed, the content type, and whether the CMS answered (the response has an
+  `X-Ridhu-Sitemap: generated` header) or a static copy did. It also checks the XML and that the first listed file
+  is reachable.
+- **Every generated file, read in-process:** the number of pages, duplicates, invalid URLs, URLs on another host,
+  http on an https site, missing lastmod, and the 50,000-URL / 50 MB limits. The image, video and news sitemaps
+  repeat article URLs by design; they are validated but not counted as duplicates.
+- **robots.txt:** it must have a `Sitemap: <origin>/sitemap.xml` line. On a development address it blocks
+  everything on purpose, and the check says so.
+- **The server:** the software, whether `.htaccess` has the sitemap rule, whether `mod_rewrite` is loaded where PHP
+  can tell, and the nginx instructions when nginx is in front.
+
+Each problem comes with what to do. When the server cannot request its own address, the diagnostics say so instead of
+reporting success. The file checks still run.
+
+**Front servers.** On many cPanel hosts, nginx (or LiteSpeed caching, or a CDN) answers `.xml` and `.txt` requests
+itself. When no file exists, it shows its own 404 page, and Apache and `.htaccess` never see the request. The symptom:
+every page works, but `/sitemap.xml` and `/robots.txt` show the host's 404. *Turn on static copies*
+(`App\SitemapStatic`) writes these files into the website folder:
+- `sitemap.xml` and every file it lists;
+- `sitemap.xsl`;
+- `robots.txt` (on the live domain only).
+
+Cron refreshes them, and only files that changed are rewritten. Copies that are no longer needed are deleted, and a
+file the CMS did not write (a hand-made robots.txt) is never replaced. Where Apache, nginx (INSTALL.md §6) or
+`router.php` do route these addresses, the rewrite runs first, so the generated answer still wins. The copies are
+listed in `.gitignore`. `/sitemap.php` itself redirects to `/sitemap.xml`, so the sitemap has only one address.

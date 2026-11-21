@@ -413,7 +413,8 @@ final class ErrorPages
         $brand = Settings::brandAll();
         // The site's own name and logo (Admin → Settings); without the database, the defaults. '' logo = text wordmark.
         $fileLogo = (string) ($brand['logo'] ?? '');
-        $fileLogo = $fileLogo !== '' && is_file(APP_ROOT . '/assets/' . ltrim($fileLogo, '/')) ? '/assets/' . ltrim($fileLogo, '/') : '';
+        $bp = rtrim((string) parse_url(base_url(), PHP_URL_PATH), '/');   // '' at the domain root, '/news' in a subfolder
+        $fileLogo = $fileLogo !== '' && is_file(APP_ROOT . '/assets/' . ltrim($fileLogo, '/')) ? $bp . '/assets/' . ltrim($fileLogo, '/') : '';
         try {
             $site = $nodb ? (string) ($brand['site_name'] ?? '') : site_name();
             $logo = $nodb ? $fileLogo : site_logo();
@@ -421,12 +422,12 @@ final class ErrorPages
             [$site, $logo] = [(string) ($brand['site_name'] ?? ''), $fileLogo];
         }
         $site = $site !== '' ? $site : 'Website';
-        // Root-relative, so the saved /errors/*.html files work on any host name.
+        // Root-relative (with the installation folder), so the saved /errors/*.html files work on any host name.
         $lp = parse_url($logo);
         if (isset($lp['host']) && (string) parse_url(base_url(), PHP_URL_HOST) === $lp['host']) {
             $logo = ($lp['path'] ?? '/') . (isset($lp['query']) ? '?' . $lp['query'] : '');
         }
-        $home  = '/';
+        $home  = $bp . '/';
         $admin = !empty($o['admin']);
         $icon  = icon($p['icon']);
         $h  = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
@@ -449,8 +450,8 @@ final class ErrorPages
         $h .= '<div class="ic" aria-hidden="true">' . $icon . '</div>';
         $h .= '<p class="code"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Error </span>' . $code . '</p>';
         $h .= '<h1>' . e($p['title']) . '</h1><p class="d">' . e($p['desc']) . '</p><div class="a">';
-        $h .= $admin ? '<a class="p" href="/admin/">Back to dashboard</a><a href="' . $home . '">View website</a>'
-                     : '<a class="p" href="' . $home . '">Go to homepage</a>' . ($code >= 500 || $code === 429 ? '<a href="/contact-us.php">Contact us</a>' : '');
+        $h .= $admin ? '<a class="p" href="' . $bp . '/admin/">Back to dashboard</a><a href="' . $home . '">View website</a>'
+                     : '<a class="p" href="' . $home . '">Go to homepage</a>' . ($code >= 500 || $code === 429 ? '<a href="' . $bp . '/contact-us.php">Contact us</a>' : '');
         return $h . '</div></main></body></html>';
     }
 

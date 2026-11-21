@@ -90,6 +90,14 @@ media, ads, web stories, pages, users and permissions, and site settings.
 
 ## 6. Nginx (alternative to Apache)
 
+If nginx only sits in front of Apache (cPanel with ea-nginx, Engintron, LiteSpeed cache) and you cannot change its
+configuration, `/sitemap.xml` and `/robots.txt` may show the host's 404 page. Turn on *SEO → Sitemap Manager →
+Static copies* (see docs/SITEMAPS.md). With your own nginx server, use the rules below.
+
+**Subfolder installs** (e.g. `https://example.com/news/`): set the site address to that URL in Settings. In
+`.htaccess`, uncomment `RewriteBase /news/` and change the `ErrorDocument` paths to `/news/404.php` and
+`/news/error.php`. A domain root or a subdomain is recommended: robots.txt must be at the root of the host.
+
 ```nginx
 location / {
     try_files $uri $uri/ /index.php?$query_string;

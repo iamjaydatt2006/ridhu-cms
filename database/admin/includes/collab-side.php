@@ -29,9 +29,7 @@ $person = static function (int $uid) use ($staffById, $creditInfo, $extraNames):
     ];
 };
 $avatar = static function (string $name, string $src, string $cls = 'ap-av'): string {
-    return $src !== ''
-        ? '<img class="' . $cls . '" src="' . e(base_url(ltrim($src, '/'))) . '" alt="" width="32" height="32" loading="lazy">'
-        : '<span class="' . $cls . '" aria-hidden="true">' . e(mb_strtoupper(mb_substr($name, 0, 1))) . '</span>';
+    return avatar_html($src, $name, 32, $cls);
 };
 $publicRoles = CC::publicRoles();
 $primary = (int) $form['author_id'];

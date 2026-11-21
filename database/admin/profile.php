@@ -83,6 +83,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'passw
     ];
 
     if ($form['name'] === '')                 { $errors[] = 'Name is required.'; }
+    $av = App\Users::normaliseAvatar($form['avatar']);
+    if ($av === null) { $errors[] = 'The profile photo must be a JPG, PNG or WebP picture from the media library (or an https address of a picture). Leave it empty to show your initial.'; }
+    else { $form['avatar'] = $av; }
 
     if ($errors === []) {
         // Preserve account fields the user may NOT change about themselves.

@@ -25,6 +25,10 @@ $to = static function (string $file): never {
     exit;
 };
 
+// the PHP file itself is not a public address: /sitemap.php → /sitemap.xml (one URL per sitemap for crawlers)
+if (preg_match('#/sitemap\.php$#i', (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH))) {
+    $to(preg_match('/^[a-z0-9-]{1,60}\.xml$/', $name) ? $name : 'sitemap.xml');
+}
 if (!preg_match('/^[a-z0-9-]{1,60}\.xml$/', $name)) {
     $plain(404, 'Sitemap not found');
 }
@@ -65,6 +69,7 @@ $mtime = (int) filemtime($path);
 $etag  = '"' . substr(sha1($name . $mtime . filesize($path)), 0, 16) . '"';
 header('Content-Type: application/xml; charset=UTF-8');
 header('X-Robots-Tag: noindex');
+header('X-Ridhu-Sitemap: generated');                     // answered by the CMS (the diagnostics tell it from a static copy)
 header('Cache-Control: public, max-age=300');
 header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
 header('ETag: ' . $etag);

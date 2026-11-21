@@ -348,7 +348,7 @@ $cm = static fn (string $f): string => e(base_url('assets/vendor/' . $f)) . '?v=
   <p class="hint"><?= $lastTxt('analytics') ?>. The official Google tag (gtag.js) is loaded once on public pages and sends one page view per page load (this website has no client-side navigation). UTM and other campaign parameters stay in the address, so attribution works as usual. No personal data is sent by the CMS; admin pages are never tracked.</p>
   <?= $field('analytics', 'int_ga_on', $v) ?>
   <div class="set-grid int-grid"><?= $field('analytics', 'ga_measurement_id', $v) ?><?= $field('analytics', 'int_ga_consent', $v) ?></div>
-  <p class="hint">Enhanced measurement (scrolls, outbound clicks, site search, file downloads) is switched on or off in Google Analytics → Admin → Data streams → Enhanced measurement; it needs no change here.</p>
+  <p class="hint">Enhanced measurement (scrolls, outbound clicks, site search, file downloads) is switched on or off in Google Analytics → Admin → Data streams → Enhanced measurement; it needs no change here. <a href="help-google-analytics.php">Step-by-step guide: find your Measurement ID</a></p>
   <?= $field('analytics', 'google_ads_id', $v) ?>
   <?= $field('analytics', 'ga_api_secret', $v) ?>
   <?php if (Config::gaId() !== ''): ?>

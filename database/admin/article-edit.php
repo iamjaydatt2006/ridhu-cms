@@ -1146,7 +1146,7 @@ window.RC = <?= json_encode([
     'me' => ['id' => $meId, 'name' => (string) ($me['name'] ?? '')],
     'staff' => array_map(static fn (array $u): array => [
         'id' => $u['id'], 'name' => $u['name'], 'username' => $u['username'], 'role' => $u['role'], 'designation' => $u['designation'],
-        'avatar' => $u['avatar'] !== '' ? base_url(ltrim($u['avatar'], '/')) : '',
+        'avatar' => avatar_url((string) $u['avatar']),
     ], $staff),
     'roles' => (static function (): array { $o = []; foreach (App\Collab\Config::ROLES as $k => $r) { $o[$k] = [$r[0], App\Collab\Config::isPublicRole($k)]; } return $o; })(),
     'saved' => $flash !== null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET',

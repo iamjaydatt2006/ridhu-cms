@@ -123,6 +123,10 @@ try {
         Feed::file($fmt, Feed::source());
     }
     $log("sitemaps checked: $n files, rebuilt " . count($rebuilt) . ($rebuilt ? ' (' . implode(', ', $rebuilt) . ')' : '') . ', feeds refreshed');
+    if (App\SitemapStatic::enabled()) {                  // hosts whose front server answers .xml / .txt itself
+        $st = App\SitemapStatic::sync();
+        $log('static copies: ' . count($st['written']) . ' written, ' . $st['unchanged'] . ' unchanged, ' . count($st['removed']) . ' removed' . ($st['errors'] ? '; ' . implode(' ', $st['errors']) : ''));
+    }
 } catch (Throwable $e) {
     App\SeoLog::add('error', 'cron', 'Sitemap refresh failed: ' . $e->getMessage());
     $log('sitemap refresh FAILED: ' . $e->getMessage());

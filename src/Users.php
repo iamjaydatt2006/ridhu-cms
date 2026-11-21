@@ -33,7 +33,7 @@ final class Users
     {
         return Database::select(
             "SELECT id, name, email, username, role, designation, status, last_login, created_at, avatar,
-                    (SELECT COUNT(*) FROM articles WHERE author_id = users.id) AS article_count
+                    " . Collab\Credits::publishedCountSql() . " AS article_count
                FROM users
               ORDER BY FIELD(role,'admin','editor','reporter','author'), name ASC"
         );
@@ -48,7 +48,7 @@ final class Users
         [$where, $params] = self::filter($q, $role);
         return Database::select(
             "SELECT id, name, email, username, role, designation, status, last_login, created_at, avatar,
-                    (SELECT COUNT(*) FROM articles WHERE author_id = users.id) AS article_count
+                    " . Collab\Credits::publishedCountSql() . " AS article_count
                FROM users {$where}
               ORDER BY FIELD(role,'admin','editor','reporter','author'), name ASC, id ASC
               LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset),
@@ -77,6 +77,29 @@ final class Users
             $params[':role'] = $role;
         }
         return [$where, $params];
+    }
+
+    /**
+     * A profile photo as stored: '' (the initial is shown), "/assets/uploads/…" for a picture in the media library, or an
+     * https/http image address. Returns null for anything else: a file that does not exist, a path outside the
+     * uploads, a script or another file type (only JPG, JPEG, PNG, WebP, GIF and AVIF pictures).
+     */
+    public static function normaliseAvatar(string $value): ?string
+    {
+        $v = trim($value);
+        if ($v === '') {
+            return '';
+        }
+        $url = avatar_url($v);
+        if ($url === '') {
+            return null;
+        }
+        if (preg_match('#^https?://#i', $v) && stripos($v, rtrim(base_url(), '/') . '/') !== 0) {
+            return $v;                                       // an external picture
+        }
+        $own = rtrim(base_url(), '/');
+        $path = (string) strtok(stripos($v, $own . '/') === 0 ? substr($v, strlen($own)) : $v, '?#');
+        return '/' . ltrim($path, '/');                     // one form for local pictures: /assets/uploads/…
     }
 
     public static function find(int $id): ?array

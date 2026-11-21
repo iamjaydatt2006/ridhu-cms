@@ -5,83 +5,130 @@ declare(strict_types=1);
 require __DIR__ . '/includes/guard.php';
 
 use App\Auth;
+use App\Collab\Config as CollabConfig;
+use App\Database;
 use App\Users;
 use App\Articles;
 
 Auth::requireRole('admin');
 
-$id = (int) ($_GET['id'] ?? 0);
-$u  = $id > 0 ? Users::find($id) : null;
+/*
+ * One person's account, by the id in the URL. Everything shown comes from $person (never from the session: the signed-in
+ * administrator is $adminMe in includes/head.php). A missing, malformed or deleted id answers 404 with a link back.
+ */
+$raw    = (string) ($_GET['id'] ?? '');
+$id     = ctype_digit($raw) ? (int) $raw : 0;
+$person = $id > 0 ? Users::find($id) : null;
 
-if ($u === null) {
-    $_SESSION['_admin_flash'] = 'User not found.';
-    redirect(base_url('admin/reporters.php'));
+if ($person === null) {
+    http_response_code($raw === '' || $id === 0 ? 400 : 404);
+    $adminTitle  = 'Person not found';
+    $adminActive = 'reporters';
+    require __DIR__ . '/includes/head.php';
+    ?>
+<div class="page-head"><div><h1>Person not found</h1><p><?= $raw === '' || $id === 0 ? 'The address has no valid account number.' : 'There is no account #' . (int) $id . '. It may have been deleted.' ?></p></div></div>
+<div class="panel"><div class="panel-body pad"><a class="btn" href="reporters.php"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>People &amp; Reporters</a></div></div>
+<?php
+    require __DIR__ . '/includes/foot.php';
+    exit;
 }
 
-$total    = Articles::countByAuthor($id);
-$articles = Articles::byAuthor($id, 25, 0);
-$avatar   = (string) ($u['avatar'] ?? '');
-$desig    = (string) ($u['designation'] ?: ucfirst((string) $u['role']));
+$pid      = (int) $person['id'];
+$total    = Articles::countByAuthor($pid);                  // published stories credited to this person (same as the public page)
+$articles = Articles::byAuthor($pid, 25, 0);
+$credit   = App\Collab\Credits::creditsSql($pid);
+$stats    = Database::selectOne(
+    "SELECT SUM(a.status = 'published' AND a.author_id = :p1) AS as_primary,
+            SUM(a.status = 'published' AND a.author_id <> :p2) AS as_credit,
+            SUM(a.status IN ('draft','pending','approved','scheduled')) AS in_progress,
+            COALESCE(SUM(CASE WHEN a.status = 'published' THEN a.views END), 0) AS views,
+            MAX(CASE WHEN a.status = 'published' THEN a.published_at END) AS last_published
+       FROM articles a WHERE $credit",
+    [':p1' => $pid, ':p2' => $pid]
+) ?? [];
+$roles = [];
+if ($articles !== []) {
+    $ids = array_map(static fn (array $a): int => (int) $a['id'], $articles);
+    foreach (Database::select('SELECT article_id, role FROM article_authors WHERE user_id = ? AND article_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', array_merge([$pid], $ids)) as $r) {
+        $roles[(int) $r['article_id']] = (string) $r['role'];
+    }
+}
+$primaryOf = array_flip(array_map('intval', array_column(Database::select('SELECT id FROM articles WHERE author_id = :p', [':p' => $pid]), 'id')));
+$desig  = (string) (($person['designation'] ?? '') ?: ucfirst((string) $person['role']));
+$social = [];
+foreach (['social_twitter' => 'X (Twitter)', 'social_fb' => 'Facebook', 'social_linkedin' => 'LinkedIn', 'social_instagram' => 'Instagram', 'social_youtube' => 'YouTube', 'website' => 'Website'] as $k => $label) {
+    $url = safe_http_url((string) ($person[$k] ?? ''));
+    if ($url !== '') { $social[$label] = $url; }
+}
+$isActive = ($person['status'] ?? 'active') === 'active';
 
-$adminTitle  = 'Author — ' . $u['name'];
+$adminTitle  = 'Author — ' . $person['name'];
 $adminActive = 'reporters';
 require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
-  <div><h1>Author details</h1><p>Profile &amp; published articles</p></div>
-  <div style="display:flex;gap:8px">
+  <div><h1>Author details</h1><p>Account #<?= $pid ?> · profile &amp; published articles</p></div>
+  <div class="page-actions">
     <a class="btn ghost" href="reporters.php"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Back</a>
-    <a class="btn" href="reporter-edit.php?id=<?= (int) $u['id'] ?>"><i class="fa-solid fa-pen" aria-hidden="true"></i>Edit</a>
+    <a class="btn" href="reporter-edit.php?id=<?= $pid ?>"><i class="fa-solid fa-pen" aria-hidden="true"></i>Edit</a>
   </div>
 </div>
 
-<div class="author-grid">
-  <!-- Profile card -->
+<div class="author-grid" data-person="<?= $pid ?>">
   <div class="panel">
-    <div class="panel-body pad" style="text-align:center">
-      <div style="width:96px;height:96px;border-radius:50%;margin:4px auto 12px;overflow:hidden;background:var(--brand);display:grid;place-items:center;color:#fff;font-size:var(--fs-h1);font-weight:800">
-        <?php if ($avatar !== ''): ?><img src="<?= e($avatar) ?>" alt="" style="width:100%;height:100%;object-fit:cover">
-        <?php else: ?><?= e(mb_strtoupper(mb_substr((string) $u['name'], 0, 1))) ?><?php endif; ?>
+    <div class="panel-body pad av-card">
+      <?= avatar_html((string) ($person['avatar'] ?? ''), (string) $person['name'], 96, 'av-lg', 'Profile picture of ' . (string) $person['name']) ?>
+      <h2 class="av-name"><?= e($person['name']) ?></h2>
+      <div class="av-desig"><?= e($desig) ?></div>
+      <div class="av-pills">
+        <span class="pill"><?= e(ucfirst((string) $person['role'])) ?></span>
+        <?= $isActive ? '<span class="pill p-pub">Active</span>' : '<span class="pill p-draft">Suspended</span>' ?>
       </div>
-      <h2 style="margin:0 0 2px;font-size:var(--fs-h4)"><?= e($u['name']) ?></h2>
-      <div style="color:var(--muted);font-size:var(--fs-sm);margin-bottom:8px"><?= e($desig) ?></div>
-      <span class="pill"><?= e(ucfirst((string) $u['role'])) ?></span>
-      <?= ($u['status'] ?? 'active') === 'active' ? '<span class="pill p-pub">Active</span>' : '<span class="pill p-draft">Suspended</span>' ?>
-      <div style="text-align:left;margin-top:16px;font-size:var(--fs-sm);line-height:1.9;border-top:1px solid var(--line);padding-top:12px">
-        <div><b>Email:</b> <?= e($u['email']) ?></div>
-        <div><b>Username:</b> @<?= e($u['username']) ?></div>
-        <div><b>Articles:</b> <?= (int) $total ?></div>
-        <?php if (!empty($u['social_twitter'])): ?><div><b>Twitter:</b> <a href="<?= e($u['social_twitter']) ?>" target="_blank" rel="noopener">link</a></div><?php endif; ?>
-        <?php if (!empty($u['social_fb'])): ?><div><b>Facebook:</b> <a href="<?= e($u['social_fb']) ?>" target="_blank" rel="noopener">link</a></div><?php endif; ?>
-      </div>
-      <?php if (!empty($u['bio'])): ?>
-      <p style="text-align:left;font-size:var(--fs-md);line-height:1.6;color:var(--ink);margin-top:12px"><?= e($u['bio']) ?></p>
+      <dl class="av-facts">
+        <dt>Email</dt><dd><a href="mailto:<?= e($person['email']) ?>"><?= e($person['email']) ?></a></dd>
+        <dt>Username</dt><dd>@<?= e($person['username']) ?></dd>
+        <dt>Joined</dt><dd><?= e(fmt_date((string) ($person['created_at'] ?? ''))) ?></dd>
+        <dt>Last sign-in</dt><dd><?= !empty($person['last_login']) ? e(fmt_date((string) $person['last_login'], 'M j, Y H:i')) : 'Never' ?></dd>
+        <?php foreach ($social as $label => $url): ?><dt><?= e($label) ?></dt><dd><a href="<?= e($url) ?>" target="_blank" rel="noopener"><?= e(preg_replace('#^https?://(www\.)?#', '', $url)) ?></a></dd><?php endforeach; ?>
+      </dl>
+      <?php if (trim((string) ($person['bio'] ?? '')) !== ''): ?><p class="av-bio"><?= e($person['bio']) ?></p><?php endif; ?>
+      <?php if (trim((string) ($person['expertise'] ?? '')) !== ''): ?><p class="av-bio"><b>Covers:</b> <?= e($person['expertise']) ?></p><?php endif; ?>
+      <?php if ($isActive): ?>
+      <a class="btn ghost av-public" href="<?= e(author_url((string) $person['username'])) ?>" target="_blank" rel="noopener">View public profile <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+      <?php else: ?>
+      <p class="hint">Suspended accounts have no public profile.</p>
       <?php endif; ?>
-      <a class="btn ghost" style="margin-top:16px;width:100%;justify-content:center" href="<?= e(author_url((string) $u['username'])) ?>" target="_blank" rel="noopener">View public profile <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
     </div>
   </div>
 
-  <!-- Their articles -->
-  <div class="panel">
-    <div class="panel-head"><h2 class="panel-title">Published articles (<?= (int) $total ?>)</h2></div>
-    <div class="panel-body tbl-wrap">
-      <?php if ($articles === []): ?>
-      <p style="padding:20px;color:var(--muted)">No published articles yet.</p>
-      <?php else: ?>
-      <table>
-        <thead><tr><th scope="col">Title</th><th scope="col">Category</th><th scope="col">Views</th><th scope="col">Published</th></tr></thead>
-        <tbody>
-        <?php foreach ($articles as $a): ?>
-          <tr>
-            <td><a class="t-title" href="article-edit.php?id=<?= (int) $a['id'] ?>"><?= e($a['title']) ?></a></td>
-            <td><span class="pill"><?= e((string) ($a['category_name'] ?? '—')) ?></span></td>
-            <td><?= number_format((int) ($a['views'] ?? 0)) ?></td>
-            <td style="font-size:var(--fs-xs);color:var(--muted)"><?= e($a['published_at'] ? date('M j, Y', strtotime((string) $a['published_at'])) : '—') ?></td>
-          </tr>
-        <?php endforeach; ?>
-        </tbody>
-      </table>
-      <?php endif; ?>
+  <div class="av-main">
+    <div class="stats av-stats" aria-label="Statistics">
+      <div class="stat"><span class="lbl">Published</span><span class="num"><?= number_format($total) ?></span><span class="chg"><?= number_format((int) ($stats['as_primary'] ?? 0)) ?> as primary author, <?= number_format((int) ($stats['as_credit'] ?? 0)) ?> credited</span></div>
+      <div class="stat"><span class="lbl">In progress</span><span class="num"><?= number_format((int) ($stats['in_progress'] ?? 0)) ?></span><span class="chg">drafts, pending, approved, scheduled</span></div>
+      <div class="stat"><span class="lbl">Views</span><span class="num"><?= number_format((int) ($stats['views'] ?? 0)) ?></span><span class="chg">published stories</span></div>
+      <div class="stat"><span class="lbl">Last published</span><span class="num av-num-sm"><?= !empty($stats['last_published']) ? e(fmt_date((string) $stats['last_published'])) : '—' ?></span><span class="chg">&nbsp;</span></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2 class="panel-title">Published articles (<?= number_format($total) ?>)</h2></div>
+      <div class="panel-body tbl-wrap">
+        <?php if ($articles === []): ?>
+        <p class="empty-note">No published articles yet.</p>
+        <?php else: ?>
+        <table>
+          <thead><tr><th scope="col">Title</th><th scope="col">Credit</th><th scope="col">Views</th><th scope="col">Published</th></tr></thead>
+          <tbody>
+          <?php foreach ($articles as $a): $aid = (int) $a['id']; ?>
+            <tr>
+              <td><a class="t-title" href="article-edit.php?id=<?= $aid ?>"><?= e($a['title']) ?></a><small class="av-cat"><?= e((string) ($a['category_name'] ?? '—')) ?></small></td>
+              <td><?= isset($primaryOf[$aid]) ? '<span class="pill p-pub" title="Primary author">Primary</span>' : '<span class="pill">' . e(CollabConfig::roleLabel($roles[$aid] ?? 'co_author')) . '</span>' ?></td>
+              <td><?= number_format((int) ($a['views'] ?? 0)) ?></td>
+              <td class="t-date"><?= e($a['published_at'] ? fmt_date((string) $a['published_at']) : '—') ?></td>
+            </tr>
+          <?php endforeach; ?>
+          </tbody>
+        </table>
+        <?php endif; ?>
+      </div>
     </div>
   </div>
 </div>

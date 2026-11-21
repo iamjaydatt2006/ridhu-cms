@@ -43,8 +43,10 @@ if ($uri === '/favicon.ico') {            // the generated website icon (favicon
     return true;
 }
 
-// Let the built-in server serve the remaining real files (assets, admin/*.php, etc.) directly.
-if ($uri !== '/' && is_file($path)) {
+// Let the built-in server serve the remaining real files (assets, admin/*.php, etc.) directly. Sitemaps, their
+// stylesheet and robots.txt are always generated (as Apache's rewrite rules do), even when a static copy
+// (App\SitemapStatic) exists in the folder.
+if ($uri !== '/' && is_file($path) && !preg_match('#^/((?:[a-z]+-)?sitemap(?:-[a-z0-9-]+)?\.xml|sitemap\.xsl|robots\.txt)$#', $uri)) {
     return false;
 }
 
