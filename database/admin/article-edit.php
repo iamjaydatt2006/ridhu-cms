@@ -373,6 +373,21 @@ if ($editing && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST
                 }
                 Articles::setCategories((int) $id, $extraCats, (int) $form['category_id']);
                 Articles::setSchemaType((int) $id, (string) $form['schema_type']);
+                // photographer and description of the featured image belong to its Media Library record
+                if (App\Auth::can('media') && (isset($_POST['image_photographer']) || isset($_POST['image_description'])) && (string) $form['featured_image'] !== '') {
+                    $fm = App\Database::selectOne("SELECT m.id, m.description, md.creator FROM media m LEFT JOIN media_metadata md ON md.media_id = m.id WHERE m.url = :u AND m.status = 'active' LIMIT 1",
+                        [':u' => ltrim((string) parse_url((string) $form['featured_image'], PHP_URL_PATH), '/')]);
+                    if ($fm !== null) {
+                        $ph = trim(mb_substr((string) ($_POST['image_photographer'] ?? ''), 0, 160));
+                        $ds = trim(mb_substr((string) ($_POST['image_description'] ?? ''), 0, 2000));
+                        if (isset($_POST['image_photographer']) && $ph !== (string) ($fm['creator'] ?? '')) {
+                            App\Media::setCreator((int) $fm['id'], $ph);
+                        }
+                        if (isset($_POST['image_description']) && $ds !== (string) ($fm['description'] ?? '')) {
+                            App\Database::execute('UPDATE media SET description = :d, updated_at = NOW() WHERE id = :id', [':d' => $ds !== '' ? strip_tags($ds) : null, ':id' => (int) $fm['id']]);
+                        }
+                    }
+                }
                 // no advertisements (also no AdSense Auto ads) on this story
                 App\Database::execute('UPDATE articles SET ads_off = :o WHERE id = :id', [':o' => $adsOffVal ? 1 : 0, ':id' => (int) $id]);
                 if ($kitSave !== null) {
@@ -589,6 +604,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . (($form['type'] ?? '') === 'live_blo
           <select id="lv-team" name="live[teams][]" multiple size="<?= min(6, max(3, count($teamOpts))) ?>" class="ms-native" data-multiselect data-ms-placeholder="Search teams…" aria-describedby="lv-team-h">
             <?php foreach ($teamOpts as $t): ?><option value="<?= $t['id'] ?>"<?= in_array($t['id'], $teamIds, true) ? ' selected' : '' ?><?= $t['status'] !== 'active' ? ' data-inactive="1"' : '' ?>><?= e($t['name']) ?><?= $t['status'] !== 'active' ? ' (inactive)' : '' ?></option><?php endforeach; ?>
           </select>
+          <script src="multiselect.js?v=<?= (int) @filemtime(__DIR__ . '/multiselect.js') ?>" defer></script>
           <p class="hint" id="lv-team-h">The desks covering this story. Their members (reporters and authors) can write updates; the byline and the author stay as set under Authors. <?= App\Auth::can('live_publish') && !App\Auth::isContributor() ? '<a href="editorial-teams.php">Manage teams</a>' : '' ?></p>
           <?php endif; ?></div>
         <div class="field"><label class="f-label-above" for="lv-rel">Related stories (article IDs, comma separated)</label><input id="lv-rel" name="live[related]" value="<?= e((string) ($live['related'] ?? '')) ?>" placeholder="e.g. 45, 61"></div>
@@ -598,14 +614,59 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . (($form['type'] ?? '') === 'live_blo
         <p class="hint" id="lv-notify-h">Once per update, linking to its own address (#update-N). Push → Settings decides whether notifications wait for approval. Other updates can be sent one by one from the update list.</p>
       </section>
 
+      <?php /* ============ Featured image (featured-image.js: drag and drop, real upload progress, optimisation, details) ============ */
+        $feMedia = $form['featured_image'] !== '' ? App\Database::selectOne("SELECT m.id, m.description, md.creator FROM media m LEFT JOIN media_metadata md ON md.media_id = m.id WHERE m.url = :u AND m.status = 'active' LIMIT 1", [':u' => ltrim((string) parse_url($form['featured_image'], PHP_URL_PATH), '/')]) : null;
+        $feDesc = (string) ($_POST['image_description'] ?? ($feMedia['description'] ?? ''));
+        $fePhoto = (string) ($_POST['image_photographer'] ?? ($feMedia['creator'] ?? ''));
+        $feMax = App\MediaSettings::maxBytes(); $feAvif = App\MediaSettings::on('media_allow_avif'); ?>
       <section class="panel ae-sec" id="sec-image" aria-labelledby="h-image">
         <h2 class="panel-title" id="h-image"><i class="fa-solid fa-image" aria-hidden="true"></i>Featured image</h2>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="fe_image">Featured image</label><div style="display:flex;gap:8px;margin-top:4px"><input id="fe_image" type="text" name="featured_image" maxlength="255" value="<?= e($form['featured_image']) ?>" placeholder="https://… / pick / upload" data-preview="#fe_image_prev"><button type="button" class="btn media-pick-btn" data-target="#fe_image"><i class="fa-solid fa-images" aria-hidden="true"></i>Media</button><button type="button" class="btn ghost media-upload-btn" data-target="#fe_image" data-hint-from="#f-title" data-crop="16:9"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload</button></div></div>
-        <div id="fe_image_prev" class="media-prev media-thumb media-thumb--wide"></div>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-alt">Alt text <span style="font-weight:400;color:var(--muted)">&mdash; what the photo shows</span></label><input id="f-image-alt" type="text" name="image_alt" maxlength="255" value="<?= e($form['image_alt']) ?>" placeholder="e.g. Virat Kohli celebrates a century at Wankhede Stadium"></div>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-caption">Image caption</label><input id="f-image-caption" type="text" name="image_caption" maxlength="255" value="<?= e($form['image_caption']) ?>"></div>
-        <div style="margin-bottom:12px"><label class="f-label-above" for="f-image-credit">Image credit</label><input id="f-image-credit" type="text" name="image_credit" maxlength="160" value="<?= e($form['image_credit']) ?>" placeholder="e.g. PTI / Photographer name"></div>
+        <div class="fi" data-featured-image data-crop="16:9" data-hint-from="#f-title" data-max="<?= (int) $feMax ?>" data-max-label="<?= e(App\Media::humanBytes($feMax)) ?>"
+             data-types="<?= e('jpg,jpeg,png,gif,webp' . ($feAvif ? ',avif' : '')) ?>" data-can-upload="<?= App\Auth::can('media') ? '1' : '0' ?>">
+          <label class="f-label-above" for="fe_image">Image address</label>
+          <div class="fi-src">
+            <input id="fe_image" type="text" name="featured_image" maxlength="255" value="<?= e($form['featured_image']) ?>" placeholder="https://… or choose from the library or upload" autocomplete="off" aria-describedby="fe-help">
+            <button type="button" class="btn media-pick-btn" data-target="#fe_image"><i class="fa-solid fa-images" aria-hidden="true"></i>Media</button>
+            <?php if (App\Auth::can('media')): ?><button type="button" class="btn ghost" data-fi-choose><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload</button><?php endif; ?>
+            <button type="button" class="btn ghost" data-fi-clear<?= $form['featured_image'] === '' ? ' hidden' : '' ?>><i class="fa-solid fa-xmark" aria-hidden="true"></i>Remove</button>
+          </div>
+          <p class="hint" id="fe-help"><?= e(strtoupper('jpg, png, gif, webp' . ($feAvif ? ', avif' : ''))) ?> up to <?= e(App\Media::humanBytes($feMax)) ?>. Uploads are cropped to 16:9, optimised to WebP<?= App\MediaSettings::on('media_extra_formats') ? ' with AVIF and JPEG copies' : '' ?>, and saved in the Media Library.</p>
+          <?php if (App\Auth::can('media')): ?>
+          <div class="fi-drop" data-fi-drop>
+            <input type="file" id="fe_file" class="fi-file" accept="<?= e('image/jpeg,image/png,image/gif,image/webp' . ($feAvif ? ',image/avif' : '') . ',.jpg,.jpeg,.png,.gif,.webp' . ($feAvif ? ',.avif' : '')) ?>" data-fi-file aria-describedby="fe-help">
+            <label for="fe_file" class="fi-drop-l"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i><span><b>Drag an image here</b> or <u>choose a file</u></span></label>
+          </div>
+          <div class="fi-prog" data-fi-progress hidden>
+            <ol class="fi-steps" aria-label="Upload stages">
+              <?php foreach (['prepare' => 'Preparing', 'upload' => 'Uploading', 'process' => 'Processing', 'optimize' => 'Optimising', 'save' => 'Saving', 'done' => 'Completed'] as $sk => $sl): ?>
+              <li data-step="<?= $sk ?>"><?= e($sl) ?></li>
+              <?php endforeach; ?>
+            </ol>
+            <progress max="100" value="0" data-fi-bar aria-label="Upload progress"></progress>
+            <div class="fi-prog-row">
+              <p class="fi-prog-t" data-fi-text role="status" aria-live="polite"></p>
+              <div class="fi-prog-act">
+                <button type="button" class="btn ghost sm" data-fi-cancel hidden><i class="fa-solid fa-ban" aria-hidden="true"></i>Cancel</button>
+                <button type="button" class="btn sm" data-fi-retry hidden><i class="fa-solid fa-rotate-right" aria-hidden="true"></i>Retry</button>
+                <button type="button" class="btn ghost sm" data-fi-dismiss hidden>Dismiss</button>
+              </div>
+            </div>
+          </div>
+          <?php endif; ?>
+          <div class="fi-view" data-fi-view<?= $form['featured_image'] === '' ? ' hidden' : '' ?>>
+            <div class="fi-img media-thumb media-thumb--wide"><img data-fi-img alt="" loading="lazy" decoding="async"<?= $form['featured_image'] !== '' ? ' src="' . e($form['featured_image']) . '"' : '' ?>></div>
+            <dl class="fi-facts" data-fi-facts aria-label="Image details"></dl>
+          </div>
+        </div>
+        <div class="fields fi-meta">
+          <div class="field span-all"><label for="f-image-alt">Alt text <small>what the photo shows, for people who cannot see it</small></label><input id="f-image-alt" type="text" name="image_alt" maxlength="255" value="<?= e($form['image_alt']) ?>" placeholder="e.g. Virat Kohli celebrates a century at Wankhede Stadium"></div>
+          <div class="field span-all"><label for="f-image-caption">Image caption</label><input id="f-image-caption" type="text" name="image_caption" maxlength="255" value="<?= e($form['image_caption']) ?>"></div>
+          <div class="field"><label for="f-image-credit">Image credit</label><input id="f-image-credit" type="text" name="image_credit" maxlength="160" value="<?= e($form['image_credit']) ?>" placeholder="e.g. PTI"></div>
+          <div class="field"><label for="f-image-photographer">Photographer <small>(Media Library)</small></label><input id="f-image-photographer" type="text" name="image_photographer" maxlength="160" value="<?= e($fePhoto) ?>" placeholder="e.g. Asha Rao"></div>
+          <div class="field span-all"><label for="f-image-description">Image description <small>(Media Library, not shown on the story)</small></label><textarea id="f-image-description" name="image_description" rows="2" maxlength="2000" placeholder="Where and when it was taken, who is in it"><?= e($feDesc) ?></textarea></div>
+        </div>
         <button type="button" class="btn ghost sm" id="altSuggest"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>Suggest alt text and caption</button>
+        <script src="featured-image.js?v=<?= (int) @filemtime(__DIR__ . '/featured-image.js') ?>" defer></script>
       </section>
 
       <?php /* ============ Article experience & engagement (src/ArticleKit; site defaults in Settings → Article Experience) ============ */
@@ -900,7 +961,6 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . (($form['type'] ?? '') === 'live_blo
   <div class="panel-body"><?= lu_quick_form((int) $id, $live, App\Auth::can('live_publish')) ?></div>
 </section>
 <script src="live-admin.js?v=<?= (int) @filemtime(__DIR__ . '/live-admin.js') ?>" defer></script>
-<script src="multiselect.js?v=<?= (int) @filemtime(__DIR__ . '/multiselect.js') ?>" defer></script>
 <?php endif; ?>
 <script>
 /* Search & social previews + tabs + character counters (display only; values are generated server-side too). */

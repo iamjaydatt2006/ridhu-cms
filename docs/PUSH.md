@@ -35,6 +35,24 @@ service worker (sw.js) ─▶ showNotification(...) ─▶ POST /api/v1/push/eve
 * **Rate limit.** `push_rate_per_minute` deliveries per minute, `push_concurrency` parallel requests.
 * **Retention.** Daily: delivery logs, old history and records of unsubscribed / expired / invalid subscriptions.
 
+## Nobody in the audience
+
+* The summary before sending fetches the count again when it opens. With 0 active subscribers, "Send now" is
+  disabled and the dialog says that nobody would receive it; a scheduled notification may still be saved (it goes to
+  whoever matches at that time).
+* The server refuses "Send now" to an audience of 0 as well, so no notification record and no "Sending…" message are
+  made.
+* A notification that reaches nobody at send time (for example a scheduled one) is recorded as **Failed** with
+  "Not sent: no active subscriber matched the audience at send time", never as Sent, and has no sending time.
+
+## The summary dialog
+
+A native `<dialog>` opened with `showModal()` (the shared `.dlg` component, see `docs/ADMIN-UI.md`): centred in the
+viewport at every size, the page behind is inert and does not scroll, Tab stays inside, Escape closes, focus returns to
+"Review and send". It lists the title, message, destination, audience, subscriber count, time, and how it is delivered.
+The dialog used to open in the top-left corner: the admin's CSS reset (`* { margin: 0 }`) removed the browser's own
+`margin: auto` that centres a modal dialog.
+
 ## What the numbers mean
 
 * **Accepted for delivery**: the push service answered 2xx. It delivers when the device is online, within the
@@ -87,3 +105,10 @@ supported. iPhone and iPad only deliver to readers who added the site to their H
 VAPID, delivery outcomes, retries, expiry, invalid keys, targeting, groups, scheduling, cancelling, duplicate
 prevention, article automation (draft, publish, republish, skip, breaking, approval, schedule) and retention.
 It refuses to run on a database with real subscribers and removes everything it created. CI runs it.
+
+`node tools/a11y/push-real.mjs http://127.0.0.1:8188 --user=… --pass=… --db=… --root=… --yes [--firefox=/path/to/firefox]`
+tests real delivery through Google FCM (Chrome) and Mozilla autopush (Firefox); it needs internet access. A browser
+subscribes through the site's API (stored once), "Send now" is answered 201 by both push services, each service worker
+shows the notification and sends the "shown" receipt, a scheduled notification is sent by `tools/cron.php` with no
+admin page open (and only once), an unsubscribed endpoint is rejected by the push service and marked expired, and
+without permission nothing is stored. It refuses to run when the database already has active subscribers.

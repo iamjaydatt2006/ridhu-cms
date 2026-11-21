@@ -803,6 +803,15 @@ final class Upgrade
         } catch (\Throwable $e) {
             error_log('[Upgrade] ' . $e->getMessage());
         }
+        try {
+            if (Settings::get(ContactMessages::VERSION) === null) {
+                // Messages: replies sent from the admin (with the mail result) and an index for the Unread / Read filters
+                ContactMessages::ensure();
+                Settings::set(ContactMessages::VERSION, date('c'));
+            }
+        } catch (\Throwable $e) {
+            error_log('[Upgrade] messages: ' . $e->getMessage());
+        }
         // Last, after every schema migration (the columns exist by then), and outside the block above so it can never
         // stop another migration: foreign keys that were missing (article-category links, web stories, media,
         // comments, push templates), added only where no row would break them; broken rows: System → Health.

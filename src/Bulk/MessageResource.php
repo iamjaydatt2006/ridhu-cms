@@ -32,11 +32,19 @@ final class MessageResource extends Resource
 
     public function filterSql(array $filters): array
     {
-        return match ((string) ($filters['status'] ?? '')) {
-            'unread' => ['t.is_read = 0', []],
-            'read'   => ['t.is_read = 1', []],
-            default  => ['1 = 1', []],
-        };
+        // the same filter and search as the Messages list (App\ContactMessages), so "every matching message" is exactly what the list shows
+        $w = ['1 = 1'];
+        $p = [];
+        $st = (string) ($filters['status'] ?? '');
+        if ($st === 'unread') { $w[] = 't.is_read = 0'; }
+        if ($st === 'read') { $w[] = 't.is_read = 1'; }
+        $q = trim(mb_substr((string) ($filters['q'] ?? ''), 0, 100));
+        if ($q !== '') {
+            $like = '%' . addcslashes($q, '\\%_') . '%';
+            $w[] = '(t.name LIKE :bq1 OR t.email LIKE :bq2 OR t.subject LIKE :bq3 OR t.body LIKE :bq4)';
+            $p = [':bq1' => $like, ':bq2' => $like, ':bq3' => $like, ':bq4' => $like];
+        }
+        return [implode(' AND ', $w), $p];
     }
 
     public function load(array $ids): array
@@ -63,7 +71,7 @@ final class MessageResource extends Resource
                 Database::execute('UPDATE contact_messages SET is_read = :r WHERE id = :id', [':r' => $action === 'read' ? 1 : 0, ':id' => $id]);
                 return '';
             case 'delete':
-                Database::execute('DELETE FROM contact_messages WHERE id = :id', [':id' => $id]);
+                Database::execute('DELETE FROM contact_messages WHERE id = :id LIMIT 1', [':id' => $id]);
                 return 'deleted';
         }
         throw new \RuntimeException('unknown action.');

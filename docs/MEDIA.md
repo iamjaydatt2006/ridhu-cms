@@ -22,6 +22,37 @@ Code: `src/Media.php`, `src/ImageEngine.php`, `src/MediaTrash.php`, `src/MediaJo
 
 Editors (featured image, CKEditor, error pages, web stories) use the same path synchronously, so the URL they receive is final.
 
+6. **Integrity.** A file cut off during the transfer keeps a valid header, so `ImageEngine::integrity()` also checks the
+   end of the file (JPEG end-of-image marker, PNG `IEND`, GIF trailer, WebP RIFF size, AVIF `ftyp`) and decodes JPEG and
+   PNG files up to 12 megapixels with GD, treating "premature end" warnings as damage. Damaged files are refused before
+   anything is stored.
+7. **Format copies** (`Media::makeFormats()`, setting *Also make AVIF and JPEG / PNG copies*, on by default): after the
+   optimised copy, a full-size AVIF (only when the server can encode AVIF and the result is smaller than the delivered
+   file; quality setting `media_avif_quality`, 60) and a fallback in JPEG, or PNG for transparent images. Each file is
+   read back and checked before it is recorded (`media_derivatives` kinds `avif` and `fallback`). They are never put in
+   `srcset` (one format per `srcset`). The pages still deliver WebP with responsive sizes; the copies are available in the
+   library (Media item → Sizes) for software that needs them.
+
+## Featured image field (article editor)
+
+`featured-image.js` with `media-api.php` actions `featured_upload`, `featured_process`, `featured_meta` and
+`featured_info`. Each stage shown is a real operation:
+
+| Stage | What happens |
+|---|---|
+| Preparing | in the browser: extension, size limit (the server's real limit, `MediaSettings::maxBytes()`), the picture decodes |
+| Uploading | `XMLHttpRequest` upload progress: percent, bytes sent of total; Cancel aborts the request |
+| Processing | the server reads the real type from the bytes, checks integrity and stores the file |
+| Optimising | 16:9 centre crop, resize (never up), WebP, responsive sizes, AVIF and JPEG copies |
+| Saving | alt text, caption, credit, photographer and description are written to the library item |
+| Completed | the field holds the new address; the story keeps it when it is saved |
+
+Retry starts again at the stage that failed (a stored file is not uploaded again). Drag and drop, the Media Library
+picker and a typed address also work. The preview shows the dimensions, the uploaded and delivered sizes, the saving,
+the copies and the status, also after a reload. The story form cannot be submitted while an upload is running.
+Errors are specific: unsupported type, too large (with the limit), damaged file, interrupted connection, no permission,
+storage not writable, optimisation failed (the upload stays usable).
+
 ## Library page (media.php, media.js)
 
 - **Layout:** spacing comes from the containers (`--ml-pad` 20 px, 12 px on phones; one grid gap `--ml-gap`). The grid is

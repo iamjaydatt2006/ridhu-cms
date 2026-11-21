@@ -48,7 +48,44 @@
       if (s.onClose) s.onClose();
       if (s.back && d.contains(s.back) && s.back.focus) s.back.focus();
     },
-    isOpen: function (el) { return stack.some(function (s) { return s.el === el; }); }
+    isOpen: function (el) { return stack.some(function (s) { return s.el === el; }); },
+
+    /* Native <dialog> (the .dlg component): showModal() makes the page behind it inert, traps Tab and closes on
+       Escape; this adds the return of focus to the control that opened it (not every browser does it). */
+    show: function (dlg) {
+      if (!dlg || dlg.open) return;
+      var back = d.activeElement;
+      dlg.addEventListener('close', function () { if (back && d.contains(back) && back.focus) back.focus(); }, { once: true });
+      if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+    },
+
+    /* Confirmation in the shared dialog. o: {title, text, ok, cancel, danger}. Resolves true (confirmed) / false. */
+    confirm: function (o) {
+      o = typeof o === 'string' ? { text: o } : (o || {});
+      return new Promise(function (resolve) {
+        var id = 'dlgc' + Date.now();
+        var dlg = d.createElement('dialog');
+        dlg.className = 'dlg dlg-sm';
+        dlg.setAttribute('aria-labelledby', id + 'h');
+        dlg.setAttribute('aria-describedby', id + 'b');
+        var box = d.createElement('div'); box.className = 'dlg-box';
+        var h = d.createElement('h2'); h.className = 'dlg-h'; h.id = id + 'h'; h.textContent = o.title || 'Please confirm';
+        var b = d.createElement('div'); b.className = 'dlg-body'; b.id = id + 'b';
+        var p = d.createElement('p'); p.textContent = o.text || ''; b.appendChild(p);
+        var act = d.createElement('div'); act.className = 'dlg-act';
+        var no = d.createElement('button'); no.type = 'button'; no.className = 'btn ghost'; no.textContent = o.cancel || 'Cancel';
+        var yes = d.createElement('button'); yes.type = 'button'; yes.className = 'btn' + (o.danger ? ' danger' : ''); yes.textContent = o.ok || 'OK';
+        act.appendChild(no); act.appendChild(yes);
+        box.appendChild(h); box.appendChild(b); box.appendChild(act); dlg.appendChild(box);
+        d.body.appendChild(dlg);
+        var answer = false;
+        no.addEventListener('click', function () { dlg.close(); });
+        yes.addEventListener('click', function () { answer = true; dlg.close(); });
+        dlg.addEventListener('close', function () { setTimeout(function () { dlg.remove(); }, 0); resolve(answer); });
+        Dialog.show(dlg);
+        (o.danger ? no : yes).focus();                      // a destructive action is never one Enter away
+      });
+    }
   };
   var A11y = {
     announce: function (text, urgent) {

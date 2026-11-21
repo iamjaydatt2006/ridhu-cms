@@ -209,6 +209,8 @@
   var dlg = $('#push-summary');
   var sendBtn = $('[data-push-summary]');
   if (dlg && sendBtn && typeof dlg.showModal === 'function') {
+    var okBtn = $('[data-summary-ok]', dlg), state = $('[data-summary-state]', dlg), sending = false;
+    var rate = +(form.getAttribute('data-rate') || 0);
     sendBtn.addEventListener('click', function (e) {
       e.preventDefault();
       if (!val('title').trim()) { var t = $('#pf-title'); t.setAttribute('aria-invalid', 'true'); t.focus(); return; }
@@ -217,20 +219,52 @@
       if (later && !at) { var a = $('#c-at'); a.setAttribute('aria-invalid', 'true'); a.focus(); return; }
       var d = data(), list = $('[data-summary]', dlg);
       list.textContent = '';
-      var add = function (k, v) { list.appendChild(el('dt', '', k)); list.appendChild(el('dd', '', v)); };
-      add('Title', d.title); add('Message', d.body || '–'); add('Opens', d.url);
-      add('Audience', lastCount ? lastCount.count.toLocaleString() + ' subscriber(s) · ' + lastCount.label : 'Counting…');
-      add('When', later ? new Date(at).toLocaleString() + ' (site time zone)' : 'Immediately');
+      var add = function (k, v) { var dd = el('dd', '', v); list.appendChild(el('dt', '', k)); list.appendChild(dd); return dd; };
+      add('Title', d.title); add('Message', d.body || '–'); add('Opens', d.url || location.origin + '/');
+      var audDd = add('Audience', 'Counting…');
+      var subDd = add('Subscribers', 'Counting…');
+      add('When', later ? new Date(at).toLocaleString() + ' (site time zone)' : 'Immediately, after you confirm');
+      add('Delivery', (later ? 'Sent by the server at that time (cron), ' : 'Sent by the server, ') + (rate ? 'at most ' + rate.toLocaleString() + ' per minute' : 'in batches') + '. You can close this page.');
       if (d.image) add('Image', 'yes (Chrome, Edge)');
       if (d.actions.length) add('Buttons', d.actions.join(' · '));
-      $('[data-summary-ok] span', dlg).textContent = later ? 'Schedule' : 'Send now';
-      dlg.showModal();
+      $('span', okBtn).textContent = later ? 'Schedule' : 'Send now';
+      okBtn.disabled = true; state.textContent = 'Counting the subscribers who will receive it…'; state.className = 'dlg-note';
+      RidhuDialog.show(dlg);
+      /* the count is always fetched again here: the summary never shows a stale or missing number */
+      api('audience', { audience: audience() }).then(function (r) {
+        if (!dlg.open) return;
+        if (!r || !r.ok) throw new Error('count');
+        lastCount = r;
+        audDd.textContent = r.label;
+        subDd.textContent = r.count.toLocaleString() + ' active subscriber' + (r.count === 1 ? '' : 's');
+        if (r.count === 0 && !later) {
+          state.className = 'dlg-warn';
+          state.textContent = 'Nobody will receive this notification: no active subscriber matches the audience. Change the audience, schedule it for later or save it as a draft.';
+          okBtn.disabled = true;
+          $('[data-summary-cancel]', dlg).focus();
+        } else if (r.count === 0) {
+          state.className = 'dlg-warn';
+          state.textContent = 'No active subscriber matches the audience right now. At the scheduled time it goes to whoever matches then; if nobody does, it is recorded as not sent.';
+          okBtn.disabled = false;
+        } else {
+          state.textContent = (later ? 'It will be sent to the subscribers who match at that time (now ' : 'It goes to ') + r.count.toLocaleString() + ' browser' + (r.count === 1 ? '' : 's') + (later ? ').' : '. Delivery results appear in History.');
+          okBtn.disabled = false;
+        }
+      }).catch(function () {
+        if (!dlg.open) return;
+        state.className = 'dlg-warn'; subDd.textContent = 'unknown';
+        state.textContent = 'The number of subscribers could not be checked. Close this and try again.';
+        okBtn.disabled = true;
+      });
     });
     $('[data-summary-cancel]', dlg).addEventListener('click', function () { dlg.close(); });
-    $('[data-summary-ok]', dlg).addEventListener('click', function () {
+    okBtn.addEventListener('click', function () {
+      if (sending || okBtn.disabled) return;                          // one submission only
+      sending = true; okBtn.disabled = true; sendBtn.disabled = false;
       dlg.close();
       sendBtn.removeAttribute('data-confirm');                          // confirmed here already
       if (form.requestSubmit) form.requestSubmit(sendBtn); else { var h = el('input'); h.type = 'hidden'; h.name = 'action'; h.value = 'send'; form.appendChild(h); form.submit(); }
+      sendBtn.disabled = true;
     });
   }
 

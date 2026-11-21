@@ -212,9 +212,9 @@ final class Assignments
      * @param string $scope mine | all ; $filter '' | open | overdue | a status
      * @return list<array<string,mixed>>
      */
-    public static function list(string $scope, string $filter, int $userId, int $limit = 50, int $offset = 0): array
+    public static function list(string $scope, string $filter, int $userId, int $limit = 50, int $offset = 0, string $q = ''): array
     {
-        [$where, $p] = self::where($scope, $filter, $userId);
+        [$where, $p] = self::where($scope, $filter, $userId, $q);
         return Database::select(
             "SELECT s.*, a.title, a.status AS article_status, a.version, r.name AS reporter_name, e.name AS editor_name,
                     (SELECT COUNT(*) FROM article_collaborators c WHERE c.article_id = s.article_id) AS team_n,
@@ -228,19 +228,44 @@ final class Assignments
         );
     }
 
-    public static function count(string $scope, string $filter, int $userId): int
+    public static function count(string $scope, string $filter, int $userId, string $q = ''): int
     {
-        [$where, $p] = self::where($scope, $filter, $userId);
+        [$where, $p] = self::where($scope, $filter, $userId, $q);
         return (int) Database::scalar("SELECT COUNT(*) FROM article_assignments s JOIN articles a ON a.id = s.article_id {$where}", $p);
     }
 
+    /**
+     * Counts for every tab of the desk list in one query (same scope and search as the list).
+     * @return array<string,int> '' (all), open, overdue and each status
+     */
+    public static function counts(string $scope, int $userId, string $q = ''): array
+    {
+        [$where, $p] = self::where($scope, '', $userId, $q);
+        $r = Database::selectOne("SELECT COUNT(*) AS n, COALESCE(SUM(s.status <> 'published'), 0) AS open_n,
+                COALESCE(SUM(s.status <> 'published' AND s.deadline IS NOT NULL AND s.deadline < NOW()), 0) AS overdue_n"
+            . implode('', array_map(static fn (string $k): string => ", COALESCE(SUM(s.status = '{$k}'), 0) AS `st_{$k}`", array_keys(Config::ASSIGNMENT_STATUSES)))
+            . " FROM article_assignments s JOIN articles a ON a.id = s.article_id {$where}", $p) ?? [];
+        $out = ['' => (int) ($r['n'] ?? 0), 'open' => (int) ($r['open_n'] ?? 0), 'overdue' => (int) ($r['overdue_n'] ?? 0)];
+        foreach (array_keys(Config::ASSIGNMENT_STATUSES) as $k) {
+            $out[$k] = (int) ($r['st_' . $k] ?? 0);
+        }
+        return $out;
+    }
+
     /** @return array{0:string,1:array<string,mixed>} */
-    private static function where(string $scope, string $filter, int $userId): array
+    private static function where(string $scope, string $filter, int $userId, string $q = ''): array
     {
         $w = ["a.status <> 'trash'"];
         $p = [];
         if ($scope === 'mine') {
             $w[] = Access::memberSql($userId);
+        }
+        $q = trim(mb_substr($q, 0, 100));
+        if ($q !== '') {                                       // headline, or the reporter's / editor's name
+            $like = '%' . addcslashes($q, '\\%_') . '%';
+            $w[] = '(a.title LIKE :q1 OR EXISTS (SELECT 1 FROM users qu WHERE qu.id IN (s.reporter_id, s.editor_id) AND qu.name LIKE :q2))';
+            $p[':q1'] = $like;
+            $p[':q2'] = $like;
         }
         if ($filter === 'open') {
             $w[] = "s.status <> 'published'";

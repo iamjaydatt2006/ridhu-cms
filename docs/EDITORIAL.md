@@ -57,3 +57,17 @@ Removed: scripts, event handlers, `javascript:` and `data:` URLs, iframes from u
 The HTML source mode warns, while you type, about anything the filter will remove. After saving, the confirmation lists what was removed.
 
 Tests: `php tools/sanitizer-test.php`. Re-clean stored content after changing the allow-list: `php tools/resanitize.php` (dry run), then `--apply`.
+
+## Messages (contact form)
+
+Admin → Engagement → **Messages** (`admin/messages.php`, `messages.js`, `src/ContactMessages.php`, permission
+`messages`). Search (name, email, subject, text), All / Unread / Read with counts, 20 / 50 / 100 per page, all in SQL;
+pages and links keep the search and the filter. Opening a message marks it read; Mark read / unread, Delete (one
+message, by id, after a confirmation), Mark all as read, Delete read, and bulk actions on selected or all matching
+messages. Message text is always escaped.
+
+**Reply** sends an email from the CMS with `App\Mailer`: SMTP when `mail.host` is set in `config/config.php`
+(ssl / tls / none, AUTH LOGIN, certificate checked), else PHP mail(). The sender's message is quoted under the reply;
+Reply-To is the site's contact address. Every attempt is stored in `contact_message_replies` with its result and is
+shown under the message. "Sent" is shown only when the SMTP server accepted the message; with PHP mail() the page says
+that delivery cannot be confirmed; a refusal shows the server's reason. Without JavaScript every action is a form.

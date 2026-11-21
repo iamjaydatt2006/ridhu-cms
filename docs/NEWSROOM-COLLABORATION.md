@@ -53,6 +53,16 @@ the team's first save moves Assigned to In progress. Additional contributors and
 (`article_collaborators`): access in the CMS, no public credit. **News → Assignments** lists your stories or the whole
 desk (open, overdue, by status) and creates new assignments as drafts credited to the reporter.
 
+The list has a search (headline, reporter or editor), a count on every tab (one query, `Assignments::counts()`, with
+the search applied), 10 / 20 / 50 / 100 rows per page, and an Edit link to the story's "Assignment & team" box.
+"New assignment" opens the form above the list; it uses the full width (`.fields` grid, then the team picker beside
+the instructions, stacked under 1100 px).
+
+The team picker (`admin/includes/team-picker.php`, `team-picker.js`) is shared by the Assignments page and the editor:
+filter people and editorial teams, one role per person (Contributor or Reviewer; the server keeps Contributor if both
+arrive), "Add team" checks every active member of an editorial team as a contributor, a live count of the selection,
+an empty state, and a scroll box for long lists. Without JavaScript it is a plain list of checkboxes.
+
 ## Saving safely
 
 There is no WebSocket server (shared cPanel hosting cannot keep one running). Collaboration uses versioned saves,

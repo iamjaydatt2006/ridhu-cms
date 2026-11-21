@@ -1,8 +1,11 @@
 /* Searchable multi-select (combobox + listbox) over a native <select multiple data-multiselect>.
  * The native select stays in the form and is what gets submitted; this only drives its options, so the form works
  * the same without JavaScript. Keyboard: type to filter, ↓/↑ to move, Enter to add or remove,
- * Escape to close, Backspace in an empty box removes the last chosen item. Options with data-inactive can be removed
- * but not added again. Changes are announced in a polite live region.
+ * Escape to close, Tab leaves (and closes), Backspace in an empty box removes the last chosen item. The arrow button
+ * opens and closes the list with a tap or a click. Options with data-inactive can be removed but not added again.
+ * The list opens upwards when there is no room below, so it is never cut off by the bottom of the screen.
+ * Changes are announced in a polite live region. Every option comes from the native select, which the server fills
+ * from the database; the server validates the submitted ids again.
  */
 (function () {
   'use strict';
@@ -38,7 +41,14 @@
     sel.hidden = true;
     sel.setAttribute('aria-hidden', 'true');
     sel.tabIndex = -1;
+    var tog = el('button', 'ms-toggle');
+    tog.type = 'button';
+    tog.tabIndex = -1;                                   // the combobox itself is the keyboard stop
+    tog.setAttribute('aria-label', 'Show the list');
+    tog.setAttribute('aria-controls', uid + '-list');
+    tog.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     box.appendChild(input);
+    box.appendChild(tog);
     wrap.appendChild(chips);
     wrap.appendChild(box);
     wrap.appendChild(list);
@@ -78,7 +88,8 @@
         list.appendChild(none);
       }
       shown.forEach(function (o, i) {
-        var li = el('li', 'ms-opt', o.textContent);
+        var li = el('li', 'ms-opt' + (o.selected ? ' is-selected' : ''));
+        li.appendChild(el('span', 'ms-opt-t', o.textContent));
         li.id = uid + '-o' + i;
         li.setAttribute('role', 'option');
         li.setAttribute('aria-selected', o.selected ? 'true' : 'false');
@@ -89,8 +100,21 @@
       if (active >= shown.length) { active = shown.length - 1; }
       input.setAttribute('aria-activedescendant', active >= 0 && shown[active] ? uid + '-o' + active : '');
     }
-    function open() { if (list.hidden) { list.hidden = false; input.setAttribute('aria-expanded', 'true'); } renderList(); }
-    function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1; }
+    function place() {                                     // below the box, or above it when the screen has no room below
+      var r = box.getBoundingClientRect(), need = Math.min(280, list.scrollHeight + 8);
+      var below = window.innerHeight - r.bottom, above = r.top;
+      wrap.classList.toggle('is-up', below < need && above > below);
+    }
+    function scrollActive() {
+      var a = list.querySelector('.is-active');
+      if (a && a.scrollIntoView) { a.scrollIntoView({ block: 'nearest' }); }
+    }
+    function open() { if (list.hidden) { list.hidden = false; input.setAttribute('aria-expanded', 'true'); wrap.classList.add('is-open'); tog.setAttribute('aria-label', 'Hide the list'); } renderList(); place(); }
+    function close() { list.hidden = true; wrap.classList.remove('is-open', 'is-up'); input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); active = -1; tog.setAttribute('aria-label', 'Show the list'); }
+    tog.addEventListener('mousedown', function (ev) { ev.preventDefault(); });   // keep the focus in the combobox
+    tog.addEventListener('click', function () { if (list.hidden) { input.focus(); open(); } else { close(); } });
+    box.addEventListener('mousedown', function (ev) { if (ev.target === box) { ev.preventDefault(); input.focus(); } });
+    window.addEventListener('resize', function () { if (!list.hidden) { place(); } });
     function toggle(o) {
       if (!o.selected && o.hasAttribute('data-inactive')) { return; }
       o.selected = !o.selected;
@@ -100,14 +124,16 @@
       if (!list.hidden) { renderList(); }
     }
     input.addEventListener('input', function () { active = 0; open(); });
-    input.addEventListener('focus', function () { open(); });
+    input.addEventListener('focus', function () { box.classList.add('is-focus'); open(); });
+    input.addEventListener('blur', function () { box.classList.remove('is-focus'); });
     input.addEventListener('blur', function () { setTimeout(close, 120); });
     input.addEventListener('keydown', function (ev) {
-      if (ev.key === 'ArrowDown') { ev.preventDefault(); if (list.hidden) { open(); } active = Math.min(active + 1, shown.length - 1); renderList(); }
-      else if (ev.key === 'ArrowUp') { ev.preventDefault(); active = Math.max(active - 1, 0); renderList(); }
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); if (list.hidden) { open(); } active = Math.min(active + 1, shown.length - 1); renderList(); scrollActive(); }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); if (list.hidden) { open(); } active = Math.max(active - 1, 0); renderList(); scrollActive(); }
+      else if (ev.key === 'Tab') { close(); }
       else if (ev.key === 'Home' && !list.hidden) { ev.preventDefault(); active = 0; renderList(); }
       else if (ev.key === 'End' && !list.hidden) { ev.preventDefault(); active = shown.length - 1; renderList(); }
-      else if (ev.key === 'Enter') { if (!list.hidden && shown[active]) { ev.preventDefault(); toggle(shown[active]); } }
+      else if (ev.key === 'Enter') { if (!list.hidden && shown[active]) { ev.preventDefault(); toggle(shown[active]); } else if (!list.hidden) { ev.preventDefault(); } }
       else if (ev.key === 'Escape') { if (!list.hidden) { ev.preventDefault(); close(); } }
       else if (ev.key === 'Backspace' && input.value === '') {
         var chosen = opts.filter(function (o) { return o.selected; });
@@ -117,5 +143,9 @@
     renderChips();
   }
 
-  document.querySelectorAll('select[multiple][data-multiselect]').forEach(enhance);
+  document.querySelectorAll('select[multiple][data-multiselect]').forEach(function (s) {
+    if (s.dataset.msReady) { return; }                 // one component per select, even if the script is included twice
+    s.dataset.msReady = '1';
+    enhance(s);
+  });
 })();

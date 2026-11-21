@@ -308,7 +308,15 @@
     var f = e.target; if(!(f instanceof HTMLFormElement)) return;
     var btn = e.submitter || null;
     var msg = (btn && btn.getAttribute('data-confirm')) || f.getAttribute('data-confirm');
-    if(msg && !window.confirm(msg)){ e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if(msg && f.dataset.confirmed !== '1'){
+      e.preventDefault(); e.stopImmediatePropagation();
+      if(!window.RidhuDialog){ if(window.confirm(msg)){ f.dataset.confirmed = '1'; resubmit(f, btn); } return; }
+      var danger = !!((btn && btn.classList.contains('danger')) || f.hasAttribute('data-danger'));
+      RidhuDialog.confirm({ title: (btn && btn.getAttribute('data-confirm-title')) || (danger ? 'Are you sure?' : 'Please confirm'), text: msg, danger: danger,
+        ok: (btn && (btn.getAttribute('data-confirm-ok') || btn.textContent.trim())) || 'OK' }).then(function(yes){ if(yes){ f.dataset.confirmed = '1'; resubmit(f, btn); } });
+      return;
+    }
+    delete f.dataset.confirmed;
     /* <button data-prompt="question" data-prompt-field="note">: ask for text (e.g. a reject reason) and send it */
     var ask = btn && btn.getAttribute('data-prompt');
     if(ask){
@@ -331,9 +339,18 @@
   window.addEventListener('pageshow', function(){
     $$('form[data-submitting]').forEach(function(f){ delete f.dataset.submitting; f.removeAttribute('aria-busy'); $$('[disabled].is-loading,button[disabled]', f).forEach(function(b){ if(!b.hasAttribute('data-keep-disabled')){ b.disabled = false; b.classList.remove('is-loading'); } }); });
   });
+  function resubmit(f, btn){
+    if(f.requestSubmit){ f.requestSubmit(btn && btn.form === f ? btn : undefined); return; }
+    if(btn && btn.name){ var h = document.createElement('input'); h.type = 'hidden'; h.name = btn.name; h.value = btn.value; f.appendChild(h); }
+    f.submit();
+  }
   document.addEventListener('click', function(e){
     var a = e.target.closest && e.target.closest('a[data-confirm]');
-    if(a && !window.confirm(a.getAttribute('data-confirm'))) e.preventDefault();
+    if(!a) return;
+    e.preventDefault();
+    var go = function(yes){ if(yes) location.href = a.href; };
+    if(window.RidhuDialog) RidhuDialog.confirm({ text: a.getAttribute('data-confirm'), danger: a.classList.contains('danger'), ok: a.textContent.trim() || 'OK' }).then(go);
+    else go(window.confirm(a.getAttribute('data-confirm')));
   });
 
   /* Auto-submit: page-size selects and filter dropdowns */

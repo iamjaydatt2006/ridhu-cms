@@ -4,6 +4,57 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed (admin)
+
+- **Every `<dialog>` opened in the top-left corner unless it set its own margin** (the push "Check before sending"
+  summary did not). The admin reset `* { margin: 0 }` removed the browser's `margin: auto` that centres a modal dialog.
+  One base rule now centres all dialogs, keeps them inside the viewport (content scrolls inside) and locks the page
+  behind them. Push, Backups and bulk actions use it.
+- **Push notifications to nobody looked successful.** "Send now" with 0 matching subscribers showed "Sending to 0
+  subscriber(s)" and was recorded as Sent. Now the summary disables Send with an explanation, the server refuses it,
+  and a notification that reaches nobody at send time is recorded as Failed ("Not sent: …") without a sending time.
+- Damaged images (cut off during a transfer, valid header) were accepted and could fail later. They are refused on
+  upload with the reason (`ImageEngine::integrity()`).
+- Two conflicting `.seg` definitions; the later one hid the label of the current item in panel headers.
+- **Editorial teams field showed a squashed native list with the system's orange highlight** (creating a live blog,
+  or a story switched to a live blog). `multiselect.js` was only loaded when editing an existing live blog, and the
+  global select style gave every `<select multiple>` a 36 px height and a dropdown arrow. The script now loads wherever
+  the field is shown; the dropdown has the admin's colours only (light-blue hover, blue-tinted selected row with a
+  check box, blue focus outline, grey disabled), an arrow button for touch and mouse, 44 px rows, opens upwards when
+  there is no room below, and Tab / Enter / Escape / arrows / Home / End. Without JavaScript the native list box is a
+  real list in the same colours (`option:checked` gradient replaces the system highlight).
+
+### Changed (admin)
+
+- **Assignments**: the form opens above the list at full width (field grid, team picker beside the instructions), a
+  search (headline, reporter, editor), counts on every status tab, 10 / 20 / 50 / 100 rows, an Edit link, empty states.
+- **Team picker** (Assignments and the editor): filter people and teams, Contributor or Reviewer (not both), "Add
+  team" for a whole editorial team, a live count, selected rows marked, keyboard and screen-reader labels.
+- **Messages**: server-side search, Unread / Read filters and pages (20 / 50 / 100, filters kept); a message has its
+  own address (`?id=`); on phones the list and the message are separate screens with a Back button; replies are sent
+  from the CMS by email (SMTP from `config/config.php` → `mail`, else PHP mail()) and recorded with the real result
+  (`contact_message_replies`); confirmations use the shared dialog; "every matching message" in bulk actions follows
+  the search.
+- **Featured image**: drag and drop, real upload progress (percent and bytes), stages that match real server work
+  (preparing, uploading, processing, optimising, saving, completed), cancel, retry from the failed stage, remove,
+  preview with dimensions, sizes before and after, savings and copies (also after a reload), photographer and
+  description saved in the Media Library, specific error messages.
+- **Optimisation** also writes a full-size AVIF (when the server can and it is smaller) and a JPEG / PNG fallback,
+  each verified before it is recorded (Media Settings: *Also make AVIF and JPEG / PNG copies*, *AVIF quality*).
+- Push History: Created by and Audience columns.
+- Shared pieces: `.dlg` dialog component, `RidhuDialog.show()` / `RidhuDialog.confirm()`, `data-confirm` through the
+  shared dialog, `.fields` grid, one z-index scale (`--z-*`). See `docs/ADMIN-UI.md`.
+
+### Added (tests)
+
+- `tools/desk-test.php` (CI): mail over SMTP against `tools/fake-smtp.php` (refused recipient, wrong password,
+  unreachable server, header injection, dot-stuffing), messages, assignment counts and search, image integrity and
+  format copies, push to nobody.
+- `tools/a11y/ui-flows.mjs`: the push dialog at 8 widths, Messages, Assignments, the featured image upload and the
+  editorial teams dropdown in Chrome.
+- `tools/a11y/push-real.mjs`: real delivery through Google FCM (Chrome) and Mozilla (Firefox), scheduled sending by
+  cron, expired endpoints, permission denied.
+
 ### Changed (live blogs)
 
 - **Live blogs have their own address, `/live/{slug}`.** The old `/article/{slug}` answers a 301. `/live/` of an

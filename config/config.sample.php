@@ -35,6 +35,18 @@ return [
         'locale'   => 'en',
     ],
 
+    // Outgoing email (replies to contact messages from Admin → Messages). Without 'host', PHP mail() is used, which
+    // cannot confirm delivery. Hostinger: smtp.hostinger.com, port 465, encryption ssl, the mailbox address and password.
+    'mail' => [
+        'host'       => '',          // e.g. smtp.hostinger.com
+        'port'       => 465,         // 465 = ssl, 587 = tls (STARTTLS)
+        'encryption' => 'ssl',       // ssl | tls | none
+        'username'   => '',          // the mailbox, e.g. desk@example.com
+        'password'   => '',
+        'from_email' => '',          // defaults to the username
+        'from_name'  => '',          // defaults to the site name
+    ],
+
     // Product name of the CMS in the admin, on the login page and in the installer (white-label).
     'cms' => [
         'name' => 'Ridhu CMS',

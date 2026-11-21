@@ -103,18 +103,7 @@ $primary = (int) $form['author_id'];
           <div class="field"><label for="as-ed">Editor</label>
             <select id="as-ed" name="assign[editor_id]"><option value="0">Any editor</option>
               <?php foreach ($staff as $u): if (!in_array($u['role'], ['admin', 'editor'], true)) { continue; } ?><option value="<?= (int) $u['id'] ?>"<?= $aEd === (int) $u['id'] ? ' selected' : '' ?>><?= e($u['name']) ?></option><?php endforeach; ?></select></div>
-          <fieldset class="field as-team"><legend>Team <small>(access to the story, no public credit)</small></legend>
-            <input type="search" class="as-filter" placeholder="Filter people" aria-label="Filter people">
-            <div class="as-people">
-              <?php foreach ($staff as $u): $r = $teamRole[(int) $u['id']] ?? ''; ?>
-              <div class="as-person" data-name="<?= e(mb_strtolower($u['name'])) ?>">
-                <span class="as-pn"><?= e($u['name']) ?></span>
-                <label class="check"><input type="checkbox" name="assign[contributors][]" value="<?= (int) $u['id'] ?>"<?= $r === 'contributor' ? ' checked' : '' ?>> Contributor</label>
-                <label class="check"><input type="checkbox" name="assign[reviewers][]" value="<?= (int) $u['id'] ?>"<?= $r === 'reviewer' ? ' checked' : '' ?>> Reviewer</label>
-              </div>
-              <?php endforeach; ?>
-            </div>
-          </fieldset>
+          <?php require_once __DIR__ . '/team-picker.php'; echo team_picker('as-team', $staff, $teamRole); ?>
           <div class="row as-row">
             <div class="field"><label for="as-pri">Priority</label><select id="as-pri" name="assign[priority]"><?php foreach (CC::PRIORITIES as $pk => $pl): ?><option value="<?= e($pk) ?>"<?= $aPri === $pk ? ' selected' : '' ?>><?= e($pl) ?></option><?php endforeach; ?></select></div>
             <div class="field"><label for="as-dl">Deadline</label><input id="as-dl" type="datetime-local" step="60" name="assign[deadline]" value="<?= e(substr($aDl, 0, 16)) ?>"></div>

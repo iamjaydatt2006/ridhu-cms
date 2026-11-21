@@ -19,6 +19,8 @@ final class MediaSettings
         'media_auto_optimize'    => ['bool', '1', null, null, 'Optimise images after upload', 'Makes an optimised copy and the responsive sizes in the background.'],
         'media_auto_webp'        => ['bool', '1', null, null, 'Deliver images as WebP', 'When off, optimised copies keep the original format where the server can encode it.'],
         'media_webp_quality'     => ['int', '82', 40, 100, 'WebP quality', '82 is a good balance. Higher values give larger files.'],
+        'media_extra_formats'    => ['bool', '1', null, null, 'Also make AVIF and JPEG / PNG copies', 'After optimising, a full-size AVIF copy (when this server can encode AVIF and it is smaller) and a JPEG copy (PNG for transparent images) for software that cannot show WebP.'],
+        'media_avif_quality'     => ['int', '60', 30, 100, 'AVIF quality', 'AVIF looks as good as WebP at lower numbers; 60 is a good balance.'],
         'media_max_width'        => ['int', '2560', 640, 8000, 'Largest delivered width (px)', 'Wider originals are scaled down. Images are never scaled up.'],
         'media_size_thumb'       => ['int', '320', 80, 800, 'Thumbnail width (px)', ''],
         'media_size_small'       => ['int', '480', 160, 1200, 'Small width (px)', ''],

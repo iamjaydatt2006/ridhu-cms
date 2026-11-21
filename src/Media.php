@@ -24,7 +24,10 @@ final class Media
     public const TRASH = 'storage/media-trash';
     public const PRIVATE = 'storage/media-private';
 
-    public const KIND_LABELS = ['thumb' => 'Thumbnail', 'small' => 'Small', 'medium' => 'Medium', 'large' => 'Large', 'optimized' => 'Original (optimised)'];
+    public const KIND_LABELS = ['thumb' => 'Thumbnail', 'small' => 'Small', 'medium' => 'Medium', 'large' => 'Large', 'optimized' => 'Original (optimised)',
+                                'avif' => 'AVIF copy', 'fallback' => 'JPEG / PNG fallback'];
+    /** Full-size copies in other formats (makeFormats); kept when the responsive sizes are rewritten. */
+    public const FORMAT_KINDS = ['avif', 'fallback'];
 
     private const OTHER = ['video/mp4' => ['mp4', 'video', 'media_allow_video'], 'video/webm' => ['webm', 'video', 'media_allow_video'],
                            'application/pdf' => ['pdf', 'doc', 'media_allow_docs']];
@@ -270,6 +273,14 @@ final class Media
             if ($probe['width'] * $probe['height'] > MediaSettings::int('media_max_megapixels') * 1_000_000) {
                 throw new \RuntimeException('The image is ' . round($probe['width'] * $probe['height'] / 1e6, 1) . ' megapixels; the limit is ' . MediaSettings::int('media_max_megapixels') . '.');
             }
+            if ($probe['width'] <= 0 || $probe['height'] <= 0) {
+                throw new \RuntimeException('The image has no readable dimensions; the file may be damaged.');
+            }
+            // a file cut off during the transfer keeps a valid header: check that it is complete before storing it
+            $broken = ImageEngine::integrity($src, (string) $probe['format'], (int) $probe['width'], (int) $probe['height']);
+            if ($broken !== null) {
+                throw new \RuntimeException('This image is damaged or incomplete: ' . $broken . '. Export it again from the camera or editor and upload the new file.');
+            }
         } elseif (isset(self::OTHER[$mime]) && MediaSettings::on(self::OTHER[$mime][2])) {
             if ($mime === 'application/pdf' && (string) file_get_contents($src, false, null, 0, 5) !== '%PDF-') {
                 throw new \RuntimeException('This is not a valid PDF file.');
@@ -493,6 +504,7 @@ final class Media
             $set(['optimize_status' => 'done', 'optimize_error' => 'The original (' . self::humanBytes($origBytes) . ') is smaller than the ' . strtoupper($target) . ' copy (' . self::humanBytes($res['bytes']) . '), so it is delivered as it is.',
                   'optimized_at' => date('Y-m-d H:i:s'), 'engine' => $res['engine']]);
             self::makeDerivatives($id, $src);
+            try { self::makeFormats($id); } catch (\Throwable $e) { self::log($id, 'formats', 'Format copies failed: ' . $e->getMessage(), [], 'warning'); }
             self::log($id, 'optimize', 'Kept the original: it is smaller than the optimised copy.', ['engine' => $res['engine']]);
             return ['ok' => true, 'message' => 'The original is already well compressed; it is delivered as it is. Responsive sizes were created.'];
         }
@@ -528,6 +540,7 @@ final class Media
             'optimized_at' => date('Y-m-d H:i:s'), 'engine' => $res['engine'], 'original_url' => $keepPublic ? $srcRel : null,
         ]);
         self::registerOptimized($id, $outRel, $res['width'], $res['height'], $bytes, $target);
+        try { self::makeFormats($id); } catch (\Throwable $e) { self::log($id, 'formats', 'Format copies failed: ' . $e->getMessage(), [], 'warning'); }
         $pct = $origBytes > 0 ? (int) round((1 - $bytes / $origBytes) * 100) : 0;
         self::log($id, 'optimize', 'Optimised with ' . $res['engine'] . ': ' . self::humanBytes($origBytes) . ' → ' . self::humanBytes($bytes) . " ($pct% smaller), {$res['width']}×{$res['height']} " . strtoupper($target) . '.' . $trashNote,
             ['engine' => $res['engine'], 'quality' => $q]);
@@ -597,7 +610,7 @@ final class Media
         }
         foreach ($old as $kind => $d) {
             $newRel = $made[$kind] ?? null;
-            if ($kind === 'optimized' || $newRel === (string) $d['url'] || (isset($wanted[$kind]) && $newRel === null)) {
+            if ($kind === 'optimized' || in_array($kind, self::FORMAT_KINDS, true) || $newRel === (string) $d['url'] || (isset($wanted[$kind]) && $newRel === null)) {
                 continue;                                           // unchanged, rewritten in place, or the new one failed (keep the old)
             }
             if (MediaUsage::scanPaths([(string) $d['url']]) === []) {
@@ -609,6 +622,88 @@ final class Media
         }
         if ($out['failed'] > 0) {
             self::log($id, 'derivatives', 'Some sizes could not be made: ' . implode(' ', $out['errors']), [], 'warning');
+        }
+        return $out;
+    }
+
+    /**
+     * Full-size copies of an optimised image in other formats, from the best source (the original when kept):
+     * AVIF (only when this server can encode it and the copy is smaller than the delivered file) and a fallback for
+     * software that cannot show WebP / AVIF: JPEG, or PNG when the image has transparency. Each file is read back and
+     * checked (format, dimensions) before it is recorded; a failed copy never affects the delivered image.
+     * @return array{made:list<array{kind:string,format:string,url:string,bytes:int,width:int,height:int}>,skipped:list<string>,errors:list<string>}
+     */
+    public static function makeFormats(int $id): array
+    {
+        $out = ['made' => [], 'skipped' => [], 'errors' => []];
+        $m = self::find($id);
+        if ($m === null || $m['type'] !== 'image' || in_array($m['format'], ['svg', 'gif'], true) || (int) $m['animated'] === 1 || !MediaSettings::on('media_extra_formats')) {
+            return $out;
+        }
+        $source = self::bestSource($m);
+        $p = $source !== null ? ImageEngine::probe($source) : null;
+        if ($p === null) {
+            $out['errors'][] = 'No readable source file.';
+            return $out;
+        }
+        $w = (int) $m['width'];
+        $delivered = (string) $m['format'];
+        $deliveredBytes = (int) $m['bytes'];
+        $stem = (string) preg_replace('/\.(opt\.)?[a-z0-9]+$/i', '', basename((string) $m['url']));
+        $dirRel = dirname((string) $m['url']);
+        $alpha = (bool) ($p['has_alpha'] ?? false);
+        $plan = [];
+        if ($delivered !== 'avif') {
+            if (ImageEngine::engineFor($p['format'], 'avif') !== '') {
+                $plan['avif'] = ['avif', MediaSettings::int('media_avif_quality')];
+            } else {
+                $out['skipped'][] = 'AVIF: no image library on this server can encode AVIF (' . ImageEngine::describe() . ').';
+            }
+        }
+        if (in_array($delivered, ['webp', 'avif'], true)) {
+            $fb = $alpha ? 'png' : 'jpg';
+            if (ImageEngine::engineFor($p['format'], $fb) !== '') {
+                $plan['fallback'] = [$fb, MediaSettings::int('media_webp_quality')];
+            } else {
+                $out['skipped'][] = strtoupper($fb) . ': this server cannot write it.';
+            }
+        }
+        // the same crop as the delivered file: rendered from the delivered file when the original had a different shape
+        $srcAbs = $source;
+        if ($p['width'] > 0 && $w > 0 && abs($p['width'] / max(1, $p['height']) - $w / max(1, (int) $m['height'])) > 0.01) {
+            $srcAbs = self::abs((string) $m['url']);
+        }
+        foreach ($plan as $kind => [$fmt, $q]) {
+            $rel = $dirRel . '/' . $stem . ($kind === 'fallback' ? '-fallback' : '') . '.' . $fmt;
+            if ($rel === (string) $m['url']) {
+                $rel = $dirRel . '/' . $stem . '-' . $kind . '.' . $fmt;
+            }
+            $abs = self::abs($rel);
+            $r = ImageEngine::render($srcAbs, $abs, $fmt, ['width' => $w, 'watermark' => true], $q);
+            if (!$r['ok']) {
+                $out['errors'][] = self::KIND_LABELS[$kind] . ': ' . $r['error'];
+                continue;
+            }
+            $chk = ImageEngine::probe($abs);
+            if ($chk === null || $chk['format'] !== $fmt || abs((int) $chk['width'] - $w) > 2 || ImageEngine::integrity($abs, $fmt, (int) $chk['width'], (int) $chk['height']) !== null) {
+                @unlink($abs);
+                $out['errors'][] = self::KIND_LABELS[$kind] . ': the written file did not verify.';
+                continue;
+            }
+            $bytes = (int) filesize($abs);
+            if ($kind === 'avif' && $deliveredBytes > 0 && $bytes >= $deliveredBytes) {
+                @unlink($abs);
+                $out['skipped'][] = 'AVIF: not smaller than the ' . strtoupper($delivered) . ' file (' . self::humanBytes($bytes) . ' vs ' . self::humanBytes($deliveredBytes) . '), so it was not kept.';
+                Database::execute('DELETE FROM media_derivatives WHERE media_id = :m AND kind = :k', [':m' => $id, ':k' => $kind]);
+                continue;
+            }
+            Database::execute('INSERT INTO media_derivatives (media_id, kind, url, width, height, bytes, format, created_at) VALUES (:m, :k, :u, :w, :h, :b, :f, NOW())
+                               ON DUPLICATE KEY UPDATE url = VALUES(url), width = VALUES(width), height = VALUES(height), bytes = VALUES(bytes), format = VALUES(format), created_at = NOW()',
+                [':m' => $id, ':k' => $kind, ':u' => $rel, ':w' => $r['width'], ':h' => $r['height'], ':b' => $bytes, ':f' => $fmt]);
+            $out['made'][] = ['kind' => $kind, 'format' => $fmt, 'url' => '/' . $rel, 'bytes' => $bytes, 'width' => (int) $r['width'], 'height' => (int) $r['height']];
+        }
+        if ($out['errors'] !== []) {
+            self::log($id, 'formats', 'Some format copies could not be made: ' . implode(' ', $out['errors']), [], 'warning');
         }
         return $out;
     }
@@ -787,6 +882,14 @@ final class Media
         Database::execute('UPDATE media SET ' . implode(', ', $set) . ', updated_at = NOW() WHERE id = :id', $p);
         SitemapStore::dirty(['image']);
         return true;
+    }
+
+    /** The photographer (media_metadata.creator); empty clears it. */
+    public static function setCreator(int $id, string $name): void
+    {
+        $name = trim(mb_substr(strip_tags($name), 0, 160));
+        Database::execute('INSERT INTO media_metadata (media_id, creator, rights_status, updated_at) VALUES (:id, :c, \'unknown\', NOW())
+                           ON DUPLICATE KEY UPDATE creator = VALUES(creator), updated_at = NOW()', [':id' => $id, ':c' => $name !== '' ? $name : null]);
     }
 
     /** Copyright and licence fields. Nothing is guessed: empty fields stay unknown. */

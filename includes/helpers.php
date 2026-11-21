@@ -1028,7 +1028,7 @@ function img_srcset(array|string $src, string $sizes = '100vw'): string
         try {
             $rows = App\Database::select(
                 "SELECT d.url, d.width, d.kind, m.width AS full_w FROM media m JOIN media_derivatives d ON d.media_id = m.id
-                  WHERE m.url = :u AND m.status = 'active' AND m.visibility = 'public' ORDER BY d.width",
+                  WHERE m.url = :u AND m.status = 'active' AND m.visibility = 'public' AND d.kind NOT IN ('avif', 'fallback') ORDER BY d.width",
                 [':u' => $path]
             );
         } catch (Throwable) {

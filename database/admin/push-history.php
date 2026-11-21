@@ -201,18 +201,19 @@ if ($n !== null):
   <div class="panel-body tbl-wrap">
     <table data-nosort aria-labelledby="h-list" class="push-table">
       <thead><tr><th scope="col">Notification</th><th scope="col">Status</th><th scope="col">Source</th><th scope="col">Created</th><th scope="col">Scheduled</th><th scope="col">Sent</th>
-        <th scope="col" class="num">Recipients</th><th scope="col" class="num">Accepted</th><th scope="col" class="num">Failed</th><th scope="col" class="num">Expired</th><th scope="col" class="num">Shown</th><th scope="col" class="num">Clicks</th></tr></thead>
+        <th scope="col">Audience</th><th scope="col" class="num">Recipients</th><th scope="col" class="num">Accepted</th><th scope="col" class="num">Failed</th><th scope="col" class="num">Expired</th><th scope="col" class="num">Shown</th><th scope="col" class="num">Clicks</th></tr></thead>
       <tbody>
-      <?php if ($rows === []): ?><tr><td colspan="12" class="empty">No notifications in this period. <a href="push-compose.php">Compose one</a>.</td></tr><?php endif; ?>
+      <?php if ($rows === []): ?><tr><td colspan="13" class="empty">No notifications in this period. <a href="push-compose.php">Compose one</a>.</td></tr><?php endif; ?>
       <?php foreach ($rows as $r): ?>
         <tr>
           <td class="wrap push-cell-n"><?php if ($r['icon'] !== ''): ?><img src="<?= e(App\Push\Config::abs($r['icon'])) ?>" alt="" width="32" height="32" loading="lazy"><?php else: ?><span class="push-cell-ic" aria-hidden="true"><i class="fa-solid fa-bell"></i></span><?php endif; ?>
             <span><a href="push-history.php?id=<?= $r['id'] ?>"><b><?= e(mb_substr($r['title'], 0, 80)) ?></b></a><span class="muted"><?= e(mb_substr($r['body'], 0, 100)) ?></span><?php if ($r['image'] !== ''): ?><span class="hint"><i class="fa-regular fa-image" aria-hidden="true"></i> with image</span><?php endif; ?></span></td>
           <td><?= push_status_pill($r['status']) ?></td>
           <td><?= e(Notifications::SOURCES[$r['source']] ?? $r['source']) ?></td>
-          <td><?= e(fmt_date($r['created_at'], 'j M, H:i')) ?></td>
+          <td><?= e(fmt_date($r['created_at'], 'j M, H:i')) ?><br><small class="muted"><?= e((string) ($r['author'] ?? '') !== '' ? 'by ' . $r['author'] : (in_array($r['source'], ['article', 'live'], true) ? 'automatic' : 'by an unknown account')) ?></small></td>
           <td><?= $r['scheduled_at'] ? e(fmt_date($r['scheduled_at'], 'j M, H:i')) : '–' ?></td>
           <td><?= $r['sent_at'] ? e(fmt_date($r['sent_at'], 'j M, H:i')) : '–' ?></td>
+          <td class="wrap"><small><?= e(Notifications::audienceLabel((array) $r['audience'])) ?></small></td>
           <td class="num"><?= number_format($r['total']) ?></td>
           <td class="num"><?= number_format($r['delivered']) ?></td>
           <td class="num"><?= number_format($r['failed']) ?></td>

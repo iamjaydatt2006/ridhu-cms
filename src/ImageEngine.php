@@ -213,6 +213,64 @@ final class ImageEngine
     // ------------------------------------------------------------------ inspection
 
     /**
+     * Is a raster file complete and decodable? The header alone (probe) can be intact in a file that was cut off
+     * during a transfer, so this checks the end of the file for the format's closing structure and, for JPEG and
+     * PNG files up to 12 megapixels, decodes them with GD and treats a decoder warning ("premature end") as damage.
+     * @return string|null what is wrong, null when the file is sound (or the format has no check here)
+     */
+    public static function integrity(string $path, string $format, int $width = 0, int $height = 0): ?string
+    {
+        $size = (int) @filesize($path);
+        if ($size < 16) {
+            return 'the file is too small to be an image';
+        }
+        $fh = @fopen($path, 'rb');
+        if ($fh === false) {
+            return 'the file cannot be read';
+        }
+        $tailLen = min($size, 65536);
+        fseek($fh, $size - $tailLen);
+        $tail = (string) fread($fh, $tailLen);
+        rewind($fh);
+        $head = (string) fread($fh, 32);
+        fclose($fh);
+        $bad = match ($format) {
+            // JPEG ends with EOI (FFD9); some cameras append a few bytes after it, so it is searched in the last 64 KB
+            'jpg' => !str_contains($tail, "\xFF\xD9") ? 'the JPEG data ends early (no end-of-image marker)' : null,
+            'png' => !str_contains(substr($tail, -64), 'IEND') ? 'the PNG data ends early (no IEND chunk)' : null,
+            'gif' => !str_contains(substr($tail, -64), ';') ? 'the GIF data ends early (no trailer)' : null,
+            // RIFF size field = file size - 8 (a file may be padded by one byte)
+            'webp' => (($riff = unpack('V', substr($head, 4, 4))[1] ?? 0) + 8 > $size) ? 'the WebP file is shorter than its header says (' . ($riff + 8) . ' bytes expected, ' . $size . ' received)' : null,
+            'avif' => substr($head, 4, 4) !== 'ftyp' ? 'the AVIF file has no file-type box' : null,
+            default => null,
+        };
+        if ($bad !== null || !in_array($format, ['jpg', 'png'], true) || $width * $height > 12_000_000 || !function_exists('imagecreatefromstring')) {
+            return $bad;
+        }
+        $warn = null;
+        set_error_handler(static function (int $no, string $msg) use (&$warn): bool { $warn = $msg; return true; });
+        try {
+            $im = $format === 'jpg' ? (function_exists('imagecreatefromjpeg') ? imagecreatefromjpeg($path) : null) : (function_exists('imagecreatefrompng') ? imagecreatefrompng($path) : null);
+        } catch (\Throwable $e) {
+            $im = false;
+            $warn = $e->getMessage();
+        } finally {
+            restore_error_handler();
+        }
+        if ($im === null) {
+            return null;                                              // GD cannot read this format here: header checks only
+        }
+        if ($im === false) {
+            return 'the image data cannot be decoded' . ($warn ? ' (' . trim((string) preg_replace('/^.*?:\s*/', '', $warn)) . ')' : '');
+        }
+        imagedestroy($im);
+        if ($warn !== null && preg_match('/premature end|corrupt|truncat|bad huffman|crc error|invalid/i', $warn)) {
+            return 'the image data is damaged (' . trim((string) preg_replace('/^.*?:\s*/', '', $warn)) . ')';
+        }
+        return null;
+    }
+
+    /**
      * Read what a file really is from its bytes.
      * @return array{format:string,mime:string,width:int,height:int,orientation:int,animated:bool,has_alpha:?bool,color_profile:?string,exif:array<string,string>}|null
      */

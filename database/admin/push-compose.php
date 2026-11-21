@@ -88,6 +88,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'send' && !Config::enabled()) {
             $errors['send'] = 'Push notifications are switched off in Settings.';
         }
+        if ($action === 'send' && $when === 'now' && !isset($errors['send']) && Notifications::audienceCount($aud) === 0) {
+            // never report "sending" when nobody can receive it
+            $errors['send'] = 'Nobody would receive this notification: no active subscriber matches the audience (' . Notifications::audienceLabel($aud) . '). Change the audience, schedule it, or save it as a draft.';
+        }
         if ($errors === []) {
             $spec = Payload::render($spec, $article !== null ? Payload::articleContext($article) : []);
             if ($spec['title'] === '') { $errors['title'] = 'The title is empty after filling in the placeholders.'; }
@@ -152,7 +156,7 @@ require __DIR__ . '/includes/head.php';
 <?php if ($flash !== null): ?><div class="alert alert-success" role="status"><?= e((string) $flash) ?></div><?php endif; ?>
 <?php if ($errors !== []): ?><div class="alert alert-danger" role="alert" id="composer-errors"><?= e(implode(' ', array_unique(array_values($errors)))) ?></div><?php endif; ?>
 
-<form method="post" action="push-compose.php<?= $existing ? '?id=' . $id : '' ?>" class="push-composer" id="composer" data-push-composer novalidate>
+<form method="post" action="push-compose.php<?= $existing ? '?id=' . $id : '' ?>" class="push-composer" id="composer" data-push-composer data-rate="<?= (int) Config::get('push_rate_per_minute') ?>" novalidate>
   <?= csrf_field() ?>
   <input type="hidden" name="id" value="<?= (int) ($existing ? $id : 0) ?>">
   <div class="push-main">
@@ -234,12 +238,17 @@ require __DIR__ . '/includes/head.php';
     </section>
   </aside>
 
-  <dialog class="push-dialog" id="push-summary" aria-labelledby="push-summary-title">
-    <h2 id="push-summary-title">Check before sending</h2>
-    <dl class="push-summary-list" data-summary></dl>
-    <div class="push-dialog-actions">
-      <button type="button" class="btn ghost" data-summary-cancel>Back to editing</button>
-      <button type="button" class="btn" data-summary-ok><i class="fa-solid fa-paper-plane" aria-hidden="true"></i><span>Send</span></button>
+  <dialog class="dlg push-dialog" id="push-summary" aria-labelledby="push-summary-title" aria-describedby="push-summary-state">
+    <div class="dlg-box">
+      <h2 class="dlg-h" id="push-summary-title">Check before sending</h2>
+      <div class="dlg-body">
+        <dl class="push-summary-list" data-summary></dl>
+        <p class="dlg-note" id="push-summary-state" data-summary-state role="status"></p>
+      </div>
+      <div class="dlg-act">
+        <button type="button" class="btn ghost" data-summary-cancel>Back to editing</button>
+        <button type="button" class="btn" data-summary-ok><i class="fa-solid fa-paper-plane" aria-hidden="true"></i><span>Send now</span></button>
+      </div>
     </div>
   </dialog>
 </form>

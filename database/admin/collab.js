@@ -361,14 +361,6 @@
     };
   })();
 
-  /* team filter (assignment) */
-  $$('.as-filter').forEach(function (inp) {
-    inp.addEventListener('input', function () {
-      var q = inp.value.trim().toLowerCase();
-      $$('.as-person', inp.parentNode).forEach(function (p) { p.hidden = q !== '' && p.getAttribute('data-name').indexOf(q) === -1; });
-    });
-  });
-
   /* ------------------------------------------------------------------ mentions */
   function mentions(textarea, menu) {
     if (!textarea || !menu) return;

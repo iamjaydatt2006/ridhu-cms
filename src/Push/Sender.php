@@ -131,13 +131,13 @@ final class Sender
             Database::execute('UPDATE push_notifications SET updated_at = NOW() WHERE id = :i', [':i' => $id]);
             return;
         }
-        $status = $c['total'] === 0 || $c['failed'] === 0 ? 'sent' : ($c['delivered'] > 0 ? 'partial' : 'failed');
-        if ($c['total'] > 0 && $c['delivered'] === 0 && $c['failed'] === 0) {
-            $status = 'failed';                                            // every subscription had expired
+        $status = $c['failed'] === 0 ? 'sent' : ($c['delivered'] > 0 ? 'partial' : 'failed');
+        if ($c['delivered'] === 0 && $c['failed'] === 0) {
+            $status = 'failed';                     // nobody matched at send time, or every subscription had expired: nothing was sent
         }
-        $err = $c['total'] === 0 ? 'No subscriber matched the audience.' : null;
-        Database::execute("UPDATE push_notifications SET status = :s, sent_at = COALESCE(sent_at, NOW()), last_error = COALESCE(:e, last_error), updated_at = NOW() WHERE id = :i AND status = 'sending'",
-            [':s' => $status, ':e' => $err, ':i' => $id]);
+        $err = $c['total'] === 0 ? 'Not sent: no active subscriber matched the audience at send time.' : null;
+        Database::execute("UPDATE push_notifications SET status = :s, sent_at = IF(:t > 0, COALESCE(sent_at, NOW()), sent_at), last_error = COALESCE(:e, last_error), updated_at = NOW() WHERE id = :i AND status = 'sending'",
+            [':s' => $status, ':t' => $c['delivered'] + $c['failed'] + $c['expired'], ':e' => $err, ':i' => $id]);
     }
 
     /** Send to a batch of subscriptions in parallel and record each push service's answer. */
