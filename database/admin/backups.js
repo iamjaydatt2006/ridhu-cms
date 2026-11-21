@@ -56,8 +56,39 @@
     if (!rep || !rep.failed_stage) { return []; }
     return ['Failed stage: ' + rep.failed_stage, 'Reason: ' + rep.reason,
       'Completed before it: ' + (rep.completed_stages && rep.completed_stages.length ? rep.completed_stages.join(', ') : 'none'),
-      'Recovery: ' + rep.recovery + (rep.snapshot_id ? ' Recovery snapshot: #' + rep.snapshot_id + '.' : ''), 'Next: ' + rep.next];
+      'Recovery: ' + rep.recovery + (rep.snapshot_id ? ' Recovery snapshot: #' + rep.snapshot_id + '.' : ''), rep.rollback_check ? 'Rollback check: ' + rep.rollback_check : '', 'Next: ' + rep.next].filter(Boolean);
   }
+  /** Restoration report: what was restored and how it was verified, one line each, from the actual results. */
+  var MARK = { restored: '✓', ok: '✓', skipped: '–', not_run: '–', warn: '!', failed: '✗' };
+  function reportLines(rep, labels) {
+    if (!rep || !rep.components) { return []; }
+    var L = labels || { components: {}, checks: {} }, out = [];
+    Object.keys(rep.components).forEach(function (k) { var c = rep.components[k]; out.push((MARK[c[0]] || '•') + ' ' + (L.components[k] || k) + ': ' + c[1]); });
+    Object.keys(rep.checks || {}).forEach(function (k) { var c = rep.checks[k]; out.push((MARK[c[0]] || '•') + ' Verified, ' + (L.checks[k] || k).toLowerCase() + ': ' + c[1]); });
+    return out;
+  }
+  function contentsText(c) {
+    if (!c) { return ''; }
+    var names = [['articles', 'articles'], ['pages', 'pages'], ['categories', 'categories'], ['tags', 'tags'], ['users', 'users'], ['comments', 'comments'], ['media', 'media items'], ['media_files', 'media files'], ['nav_items', 'menu items'], ['redirects', 'redirects'], ['application_files', 'application files']];
+    return names.filter(function (n) { return typeof c[n[0]] === 'number'; }).map(function (n) { return num(c[n[0]]) + ' ' + n[1]; }).join(', ');
+  }
+  function siteHead(w) {
+    if (!w || !w.name) { return null; }
+    var kids = [];
+    if (w.favicon_data) { kids.push(el('img', { cls: 'bk-fav', src: w.favicon_data, alt: '', width: '32', height: '32' })); }
+    kids.push(el('span', {}, [el('b', { text: w.name }), w.tagline ? el('small', { cls: 'bk-sub', text: w.tagline }) : null, w.url ? el('small', { cls: 'bk-sub', text: w.url }) : null]));
+    return el('div', { cls: 'bk-site' }, kids);
+  }
+  function brandText(w) {
+    if (!w) { return ''; }
+    var have = [w.logo ? 'logo' : '', w.favicon ? 'favicon' : '', w.site_icon ? 'site icons' : ''].filter(Boolean);
+    return have.length ? have.join(', ') + ' included' : 'No logo or favicon file in this backup';
+  }
+  function appText(a) {
+    if (!a || !a.included) { return 'Not in this backup'; }
+    return num(a.count) + ' files, ' + human(a.bytes) + (a.trusted ? '; made by this installation, restored with the backup' : '; made by another installation or modified: this server\'s code is kept');
+  }
+
   /** Verification report: one line per check. */
   function checkList(report) {
     var labels = cfg.checks || {};
@@ -253,7 +284,14 @@
       if (!r.data.ok) { box.appendChild(el('p', { cls: 'bk-dlg-err', text: r.data.error })); return; }
       var b = r.data.backup, m = r.data.manifest || {};
       $('#bkDetailsH').textContent = b.name;
+      var head = siteHead(m.website);
+      if (head) { box.appendChild(head); }
       box.appendChild(dl([
+        ['Website', m.website ? [m.website.name, m.website.tagline].filter(Boolean).join(' · ') : ''], ['Description', m.website ? m.website.description : ''],
+        ['Branding', m.website ? brandText(m.website) : ''],
+        ['Created by', m.created_by && m.created_by.name ? m.created_by.name + (m.created_by.username ? ' (' + m.created_by.username + (m.created_by.role ? ', ' + m.created_by.role : '') + ')' : '') : ''],
+        ['Holds', contentsText(m.contents)],
+        ['Application files', m.format_version >= 3 ? appText(m.application) : 'Not in this backup (made before format 3)'],
         ['Backup', '#' + b.id + (m.backup_id ? ' · ' + m.backup_id : '')],
         ['Type', b.type], ['Contents', b.scope_label], ['Download name', b.file_name], ['Created', b.created_at + (m.timezone ? ' (' + m.timezone + ')' : '')],
         ['Site', m.site ? (m.site.name + ' · ' + m.site.url) : ''],
@@ -289,7 +327,7 @@
         box.appendChild(el('h3', { cls: 'sub-h', text: 'Restores of this backup' }));
         box.appendChild(el('ul', { cls: 'bk-list' }, r.data.restores.map(function (x) {
           var li = el('li', { text: x.created_at + ': ' + x.status.replace('_', ' ') + (x.report && x.report.scope ? ' · ' + x.report.scope : '') + (x.error ? ' (' + x.error + ')' : '') });
-          var lines = failureLines(x.report);
+          var lines = x.status === 'completed' ? reportLines(x.report, r.data.report_labels) : failureLines(x.report);
           if (lines.length) { li.appendChild(el('ul', { cls: 'bk-list' }, lines.map(function (t) { return el('li', { text: t }); }))); }
           return li;
         })));
@@ -309,8 +347,13 @@
       box.appendChild(el('div', { cls: 'alert alert-warning' }, [el('div', {}, [el('ul', { cls: 'bk-list' }, s.warnings.map(function (t) { return el('li', { text: t }); }))])]));
     }
     if (!s.created_at) { return; }
+    var head = siteHead(s.website);
+    if (head) { box.appendChild(head); }
     box.appendChild(dl([
       ['Name', s.name], ['Contents', s.scope_label], ['Site', s.site + (s.site_url ? ' · ' + s.site_url : '')], ['Created', s.created_at + (s.timezone ? ' (' + s.timezone + ')' : '')],
+      ['Created by', s.created_by && s.created_by.name ? s.created_by.name + (s.created_by.role ? ' (' + s.created_by.role + ')' : '') : ''],
+      ['Branding', s.website ? brandText(s.website) : ''], ['Holds', contentsText(s.contents)],
+      ['Application files', s.format_version >= 3 ? appText(s.application) : 'Not in this backup (made before format 3)'],
       ['Comes from', s.migration ? s.migration.from + ' (this server: ' + s.migration.to + ')' : ''],
       ['CMS version', s.cms_version + (s.cms_version === s.current_version ? ' (same as this site)' : ' (this site: ' + s.current_version + (s.migrations ? '; the database is upgraded after restoring' : '') + ')')],
       ['Backup format', 'version ' + s.format_version], ['Database', s.db_engine + ', ' + s.tables + ' tables, ' + num(s.rows) + ' rows, ' + human(s.db_bytes)],
@@ -348,7 +391,9 @@
         // what to restore: everything in the backup, or only its database or its files
         var parts = sm.parts || [], opts = $('.bk-rparts', d);
         opts.textContent = '';
-        var choices = [['all', 'Everything in this backup (' + sm.scope_label + ')', parts]];
+        var untrusted = sm.application && sm.application.included && !sm.application.trusted;
+        if (untrusted) { parts = parts.filter(function (p) { return p !== 'application'; }); }
+        var choices = [['all', 'Everything in this backup (' + sm.scope_label + ')' + (untrusted ? ', except its application files: they were not made by this installation' : ''), parts]];
         if (parts.indexOf('database') !== -1 && parts.length > 1) { choices.push(['db', 'Only the database (articles, users, settings…); files stay as they are', ['database']]); }
         var fileParts = parts.filter(function (p) { return p === 'uploads' || p === 'media-trash'; });
         if (fileParts.length && parts.length > fileParts.length) { choices.push(['files', 'Only the files (uploaded media); the database stays as it is', fileParts]); }
@@ -360,8 +405,8 @@
         });
         var what = function () {
           var p = ($('[name=rpart]:checked', d) || {}).getAttribute ? $('[name=rpart]:checked', d).getAttribute('data-parts').split(',') : parts;
-          var db = p.indexOf('database') !== -1, fl = p.indexOf('uploads') !== -1 || p.indexOf('media-trash') !== -1;
-          $('.bk-what', d).textContent = db && fl ? 'all articles, pages, users, settings and uploaded media' : (db ? 'all articles, pages, users and settings (the database)' : 'the uploaded media files');
+          var db = p.indexOf('database') !== -1, fl = p.indexOf('uploads') !== -1 || p.indexOf('media-trash') !== -1, ap = p.indexOf('application') !== -1;
+          $('.bk-what', d).textContent = (db && fl ? 'all articles, pages, users, settings and uploaded media' : (db ? 'all articles, pages, users and settings (the database)' : (fl ? 'the uploaded media files' : ''))) + (ap ? (db || fl ? ', and the application files (code, templates, styles)' : 'the application files (code, templates, styles)') : '') + '. Records and files added since the backup are removed';
           $('.bk-keepenv', d).hidden = !(db && sm.migration);
         };
         opts.onchange = what;
@@ -393,7 +438,7 @@
       if (d.ok) {
         var rep = (d.restore && d.restore.report) || {};
         done('success', 'Backup “' + s.name + '” restored and verified (' + (rep.scope || 'everything') + '). A recovery snapshot of the previous site was kept' + (d.restore && d.restore.snapshot_id ? ' (#' + d.restore.snapshot_id + ')' : '') + '.',
-          (rep.kept_settings && rep.kept_settings.length ? ['Kept from this server: ' + rep.kept_settings.join(', ')] : []).concat(d.warnings || []));
+          reportLines(rep, d.report_labels).concat(d.warnings || []));
       } else if (r.status === 0) {
         showAlert('warning', 'The connection was lost while restoring. The restore continues or rolls back on the server; reload this page in a minute to see the result.');
       } else {

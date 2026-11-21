@@ -66,7 +66,8 @@ final class DatabaseDump
      * @param callable(string,int,int):void|null $tick (table, tables done, total tables)
      * @return array{tables:array<string,int>,bytes:int,sha256:string}
      */
-    public static function export(string $file, ?callable $tick = null, array $withhold = []): array
+    /** @param callable(PDO):array|null $inSnapshot run inside the same consistent snapshot (facts about the content) */
+    public static function export(string $file, ?callable $tick = null, array $withhold = [], ?callable $inSnapshot = null): array
     {
         $withhold = array_fill_keys($withhold, true);              // settings rows written with an empty value (secrets)
         $tables = Catalog::tables();
@@ -78,6 +79,7 @@ final class DatabaseDump
         $pdo->exec('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');   // one point in time for every table
         $counts = [];
+        $hashes = [];
         try {
             fwrite($out, "-- ridhu-cms-dump " . self::FORMAT . "\n-- server " . str_replace("\n", ' ', (string) $pdo->query('SELECT VERSION()')->fetchColumn()) . "\n");
             foreach ($tables as $i => $t) {
@@ -88,12 +90,14 @@ final class DatabaseDump
                 $cols = array_map(static fn ($r) => (string) $r[0], $pdo->query("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = " . $pdo->quote($t) . " AND (extra IS NULL OR extra NOT REGEXP '(VIRTUAL|STORED|PERSISTENT) GENERATED') ORDER BY ordinal_position")->fetchAll());
                 $counts[$t] = $rows;
                 fwrite($out, "-- table $q rows $rows\n" . str_replace(["\r\n", "\n", "\r"], ' ', $ddl) . ";\n");
+                $h = hash_init('sha256');
                 if ($rows === 0) {
+                    $hashes[$t] = hash_final($h);
                     continue;
                 }
                 $colList = '(' . implode(',', array_map(static fn ($c) => '`' . str_replace('`', '``', $c) . '`', $cols)) . ')';
                 $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
-                $st = $pdo->query('SELECT ' . implode(',', array_map(static fn ($c) => '`' . str_replace('`', '``', $c) . '`', $cols)) . " FROM $q");
+                $st = $pdo->query('SELECT ' . implode(',', array_map(static fn ($c) => '`' . str_replace('`', '``', $c) . '`', $cols)) . " FROM $q" . self::orderBy($pdo, $t));
                 $buf = '';
                 $seen = 0;
                 $quote = static function ($v) use ($pdo): string {
@@ -108,6 +112,7 @@ final class DatabaseDump
                         $r[$valCol] = '';                         // the row stays (same row count), its secret value does not
                     }
                     $tuple = '(' . implode(',', array_map($quote, $r)) . ')';
+                    hash_update($h, $tuple . "\n");
                     $buf .= ($buf === '' ? '' : ',') . $tuple;
                     $seen++;
                     if (strlen($buf) >= self::BATCH_BYTES) {
@@ -123,8 +128,10 @@ final class DatabaseDump
                 if ($seen !== $rows) {
                     throw new BackupException("Table $t changed size inside the snapshot ($seen of $rows rows read).");
                 }
+                $hashes[$t] = hash_final($h);
             }
             fwrite($out, '-- end ' . count($tables) . " tables\n");
+            $facts = $inSnapshot !== null ? $inSnapshot($pdo) : [];
             $pdo->exec('COMMIT');
         } catch (\Throwable $e) {
             $pdo->exec('ROLLBACK');
@@ -133,7 +140,44 @@ final class DatabaseDump
             throw $e instanceof BackupException ? $e : new BackupException('The database export failed: ' . $e->getMessage());
         }
         fclose($out);
-        return ['tables' => $counts, 'bytes' => (int) filesize($file), 'sha256' => (string) hash_file('sha256', $file)];
+        return ['tables' => $counts, 'bytes' => (int) filesize($file), 'sha256' => (string) hash_file('sha256', $file), 'table_sha256' => $hashes, 'facts' => $facts];
+    }
+
+    /** ORDER BY the primary key (the clustered order InnoDB reads anyway), so a table's content hash is repeatable. */
+    private static function orderBy(PDO $pdo, string $table): string
+    {
+        $st = $pdo->prepare("SELECT column_name FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = 'PRIMARY' ORDER BY seq_in_index");
+        $st->execute([$table]);
+        $pk = $st->fetchAll(PDO::FETCH_COLUMN);
+        return $pk === [] ? '' : ' ORDER BY ' . implode(',', array_map(static fn ($c) => '`' . str_replace('`', '``', (string) $c) . '`', $pk));
+    }
+
+    /**
+     * SHA-256 of a live table's rows exactly as export() hashes them (same connection settings, columns, order and
+     * quoting): equal to the backup's value when the restored table holds the same data.
+     */
+    public static function tableHash(string $table): string
+    {
+        static $pdo = null;
+        $pdo ??= self::connect(true);
+        $q = '`' . str_replace('`', '``', $table) . '`';
+        $cols = array_map(static fn ($r) => (string) $r[0], $pdo->query("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = " . $pdo->quote($table) . " AND (extra IS NULL OR extra NOT REGEXP '(VIRTUAL|STORED|PERSISTENT) GENERATED') ORDER BY ordinal_position")->fetchAll());
+        $h = hash_init('sha256');
+        if ($cols === []) {
+            return hash_final($h);
+        }
+        $quote = static function ($v) use ($pdo): string {
+            if ($v === null) { return 'NULL'; }
+            if (is_int($v) || is_float($v)) { return (string) $v; }
+            return $pdo->quote((string) $v);
+        };
+        $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+        $st = $pdo->query('SELECT ' . implode(',', array_map(static fn ($c) => '`' . str_replace('`', '``', $c) . '`', $cols)) . " FROM $q" . self::orderBy($pdo, $table));
+        while (($r = $st->fetch()) !== false) {
+            hash_update($h, '(' . implode(',', array_map($quote, $r)) . ")\n");
+        }
+        $st->closeCursor();
+        return hash_final($h);
     }
 
     /**

@@ -1768,6 +1768,14 @@ a.db-stat:hover{background:var(--fill)}
 /* Backup & Restore v2: contents, schedule, drop zone, upload figures, verification checks */
 .bk-bad{color:var(--danger) !important}
 .bk-scope{display:inline-block;font-size:var(--fs-sm);font-weight:var(--fw-m)}
+.bk-fav{width:20px;height:20px;border-radius:4px;object-fit:contain;vertical-align:-4px;margin-right:6px;flex:none}
+.bk-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.bk-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;font-size:var(--fs-xs);color:var(--muted);border:1px solid var(--line-2)}
+.bk-chip.is-in{color:var(--success);border-color:var(--success)}
+.bk-chip .fa-solid{font-size:9px}
+.bk-site{display:flex;align-items:center;gap:10px;margin:0 0 12px}
+.bk-site .bk-fav{width:32px;height:32px;margin:0}
+.bk-site b{display:block;overflow-wrap:anywhere}
 .bk-scope-database,.bk-scope-files,.bk-scope-custom{color:var(--brand)}
 .bk-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:var(--sp-3) var(--sp-4)}
 .bk-grid .f-label[hidden]{display:none}

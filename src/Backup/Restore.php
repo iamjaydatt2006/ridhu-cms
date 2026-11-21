@@ -35,6 +35,15 @@ final class Restore
     /** Test hook (CLI tests only): throw at a named step to prove the rollback. */
     public static ?string $failAt = null;
 
+    /**
+     * Command line only (tools/backup.php restore --trust-application): write application files from a backup that
+     * was not signed by this installation, e.g. disaster recovery on a new server. Never settable from the web.
+     */
+    public static bool $trustApplication = false;
+
+    /** Result of the check after the last rollback (tables, foreign keys, row counts, application files). */
+    private static string $rollbackCheck = '';
+
     private static array $journal = [];
     private static string $journalFile = '';
     private static int $rid = 0;
@@ -57,6 +66,14 @@ final class Restore
         }
         $have = Manager::parts($b);
         $want = $parts === null ? $have : array_values(array_intersect(Catalog::normaliseParts($parts), $have));
+        // application code only from a backup signed by this installation (checked again against the archive itself)
+        $bm = json_decode((string) ($b['manifest'] ?? ''), true);
+        if (in_array('application', $want, true) && !self::mayWriteApplication(is_array($bm) ? $bm : [])) {
+            if ($parts !== null) {
+                throw new BackupException(self::UNTRUSTED_APP);
+            }
+            $want = array_values(array_diff($want, ['application']));
+        }
         if ($want === []) {
             throw new BackupException('Choose at least one part of the backup to restore.');
         }
@@ -64,7 +81,7 @@ final class Restore
             throw new BackupException('A restore is already waiting or running.');   // a double click never starts two
         }
         Database::execute("INSERT INTO backup_restores (backup_id, backup_name, parts, status, stage, created_by, created_at, heartbeat_at) VALUES (:b, :n, :p, 'queued', 'queued', :by, NOW(), NOW())",
-            [':b' => $backupId, ':n' => $b['name'], ':p' => json_encode(['parts' => $want, 'keep_env' => $keepEnv]), ':by' => $by]);
+            [':b' => $backupId, ':n' => $b['name'], ':p' => json_encode(['parts' => $want, 'keep_env' => $keepEnv, 'explicit' => $parts !== null]), ':by' => $by]);
         return Database::lastInsertId();
     }
 
@@ -73,7 +90,15 @@ final class Restore
     {
         $o = json_decode((string) ($r['parts'] ?? ''), true);
         return ['parts' => Catalog::normaliseParts((array) ($o['parts'] ?? Catalog::PRESETS['full'][1])) ?: Catalog::PRESETS['full'][1],
-                'keep_env' => isset($o['keep_env']) ? (bool) $o['keep_env'] : null];
+                'keep_env' => isset($o['keep_env']) ? (bool) $o['keep_env'] : null, 'explicit' => (bool) ($o['explicit'] ?? false)];
+    }
+
+    public const UNTRUSTED_APP = 'Application files are restored only from a backup made by this installation (its signature proves the code was not changed). This backup was made elsewhere or modified, so its code is not installed: restore the other parts, or use php tools/backup.php restore ID --yes --trust-application on the server.';
+
+    /** Application code may be written from this manifest: signed here, or trusted explicitly on the command line. */
+    public static function mayWriteApplication(array $m): bool
+    {
+        return Paths::signedHere($m) || (self::$trustApplication && PHP_SAPI === 'cli');
     }
 
     /** Stage order, for the failure report (which stages were completed). */
@@ -121,6 +146,9 @@ final class Restore
         self::$rid = $rid;
         $warnings = [];
         $kept = [];
+        $checks = [];
+        $appPlan = [];
+        $appNote = 'not in this backup';
         $b = Manager::find((int) $r['backup_id']);
         $opt = self::options($r);
         try {
@@ -157,7 +185,20 @@ final class Restore
             if ($parts === []) {
                 throw new BackupException('Preflight failed: the backup does not contain the parts chosen for this restore.');
             }
+            $appNote = in_array('application', (array) $pre['parts'], true) ? '' : 'not in this backup';
+            if (in_array('application', (array) $pre['parts'], true) && !in_array('application', $parts, true)) {
+                $appNote = self::mayWriteApplication($m) ? 'not chosen for this restore' : 'not installed: the backup was made by another installation or modified (this server\'s code was kept)';
+            }
+            if (in_array('application', $parts, true) && !($pre['signed_here'] || (self::$trustApplication && PHP_SAPI === 'cli'))) {
+                if ($opt['explicit']) {
+                    throw new BackupException('Preflight failed: ' . self::UNTRUSTED_APP);
+                }
+                $parts = array_values(array_diff($parts, ['application']));
+                $appNote = 'not installed: the backup was made by another installation or modified (this server\'s code was kept)';
+                if ($parts === []) { throw new BackupException('Preflight failed: ' . self::UNTRUSTED_APP); }
+            }
             $withDb = in_array('database', $parts, true);
+            $withApp = in_array('application', $parts, true);
             $keepEnv = $opt['keep_env'] ?? ($pre['migration'] !== null);
             self::journal('parts', $parts);
             self::fail('preflight');
@@ -232,6 +273,27 @@ final class Restore
                     $brandPhp = null;                            // same values: keep the current file (and its comments) untouched
                 }
             }
+            // application files: into the private work folder (written into the site only in stage 4, file by file)
+            $appPlan = [];
+            $appCount = 0;
+            if ($withApp) {
+                $appStage = $work . '/app';
+                foreach ($sums as $entry => $sha) {
+                    if (!str_starts_with($entry, Catalog::APP_PREFIX)) { continue; }
+                    if (Validator::badName($entry) !== null) { throw new BackupException('Refused an unsafe application entry while unpacking.'); }
+                    $dest = $appStage . '/' . substr($entry, strlen(Catalog::APP_PREFIX));
+                    $st = $z->statName($entry);
+                    Archive::extract($z, $entry, $dest, $sha, (int) ($st['size'] ?? 0));
+                    @chmod($dest, ((int) ($pre['inventory'][$entry]['mode'] ?? 0644) & 0111) !== 0 ? 0755 : 0644);   // scripts stay executable
+                    $real = realpath($dest);
+                    if ($real === false || !str_starts_with($real, realpath($appStage) . '/')) { throw new BackupException('Refused an application file that would land outside the website folder.'); }
+                    if (++$appCount % 200 === 0) { self::step('staging', 50, 'Unpacked ' . number_format($appCount) . ' application files'); }
+                }
+                if ($appCount !== (int) ($m['application']['count'] ?? -1)) {
+                    throw new BackupException("Unpacked $appCount application files, the manifest lists " . (int) ($m['application']['count'] ?? 0) . '.');
+                }
+                $appPlan = self::applicationPlan($sums, $work);
+            }
             $z->close();
             if ($count !== $total) {
                 throw new BackupException("Unpacked $count files, the manifest lists $total.");
@@ -286,6 +348,9 @@ final class Restore
             // ---------------------------------------------------------------- 4 restoration (maintenance window)
             self::step('restore', 68, 'Maintenance mode on: replacing ' . ($withDb && $targets !== [] ? 'the database and files' : ($withDb ? 'the database' : 'the files')));
             Lock::setMaintenance(true);
+            $preCounts = [];
+            foreach (Catalog::tables() as $t) { $preCounts[$t] = (int) Database::scalar('SELECT COUNT(*) FROM `' . $t . '`'); }
+            self::journal('pre_counts', $preCounts);              // compared after a rollback
             self::journal('state', 'swapping');
             if (PHP_SAPI !== 'cli') { sleep(2); }                    // let requests that started before maintenance finish
             if ($withDb) {
@@ -358,6 +423,9 @@ final class Restore
                 }
                 if (function_exists('opcache_invalidate')) { @opcache_invalidate($dst, true); }
             }
+            if ($withApp && $appPlan !== []) {
+                self::applyApplication($appPlan);
+            }
             self::fail('files-swapped');
             Settings::flush();
             // ---------------------------------------------------------------- 5 verification
@@ -366,6 +434,20 @@ final class Restore
                 foreach ((array) $m['database']['tables'] as $t => $rows) {
                     $got = (int) Database::scalar('SELECT COUNT(*) FROM `' . $t . '`');
                     if ($got !== (int) $rows) { throw new BackupException("Verification: table $t has $got rows, the backup has $rows."); }
+                }
+                // every row identical to the backup: the same SHA-256 the backup computed while exporting (format 3)
+                $hashes = (array) ($m['database']['table_sha256'] ?? []);
+                if ($hashes !== []) {
+                    self::step('verify', 83, 'Comparing the content of every table with the backup (SHA-256)');
+                    foreach ($hashes as $t => $h) {
+                        if ($t === 'settings') { continue; }          // values kept from this server are written below; counted above
+                        if (!hash_equals((string) $h, DatabaseDump::tableHash((string) $t))) {
+                            throw new BackupException("Verification: the content of table $t differs from the backup.");
+                        }
+                    }
+                    $checks['database_content'] = ['ok', (count($hashes) - (isset($hashes['settings']) ? 1 : 0)) . ' tables identical to the backup, row by row (SHA-256); settings: ' . (int) ($m['database']['tables']['settings'] ?? 0) . ' rows'];
+                } else {
+                    $checks['database_content'] = ['skipped', 'This backup (format ' . (int) ($m['format_version'] ?? 1) . ') has no content hashes; row counts were compared'];
                 }
                 // this server's values back in place (withheld secrets; address and credentials when moving the site)
                 foreach ($kept as $k => $v) {
@@ -397,10 +479,24 @@ final class Restore
                 }
                 if ($found !== $listed) { throw new BackupException("Verification: {$t['label']} has $found files, the backup has $listed."); }
             }
+            if ($withApp) {
+                self::step('verify', 88, 'Verifying the application files (SHA-256)');
+                $live = [];
+                foreach (Catalog::applicationFiles()['files'] as $f) { $live[$f['entry']] = $f['sha256']; }
+                $want = array_filter($sums, static fn ($e) => str_starts_with((string) $e, Catalog::APP_PREFIX), ARRAY_FILTER_USE_KEY);
+                foreach ($want as $e => $sha) {
+                    if (!isset($live[$e]) || !hash_equals((string) $sha, $live[$e])) { throw new BackupException('Verification: an application file is missing or different: ' . $e); }
+                }
+                $extra = array_diff_key($live, $want);
+                if ($extra !== []) { throw new BackupException('Verification: an application file is not in the backup: ' . (string) array_key_first($extra)); }
+                $checks['application_files'] = ['ok', number_format(count($want)) . ' application files identical to the backup (SHA-256), none extra'];
+            }
             self::fail('verify');
             self::step('verify', 90, 'Applying database migrations and checking the site');
             if ($withDb) {
-                \App\Upgrade::run();                               // an older backup is brought up to this version
+                if (!$withApp || (string) ($m['cms']['version'] ?? '') === \App\Cms::VERSION) {
+                    \App\Upgrade::run();                           // an older backup is brought up to this version
+                }                                                    // (restored code of another version runs its own migrations)
                 Settings::flush();
                 self::journal('migrated', true);
                 if (Settings::get('site_name', '') !== (string) ($m['site']['name'] ?? Settings::get('site_name', ''))) {
@@ -424,11 +520,28 @@ final class Restore
                 $warnings[] = 'The cron job (tools/cron.php) has not run in the last 24 hours: scheduled stories, sitemaps and automatic backups need it.';
             }
             self::integrityCheck($brandPhp !== null);           // in-process: needs no HTTP client
+            if ($withDb) {
+                foreach (self::relationshipCheck($m) as $k => $c) { $checks[$k] = $c; }
+            }
+            $media = Catalog::mediaReferences();
+            $mediaBefore = (int) ($m['facts']['media']['missing'] ?? 0);
+            if ($withDb && in_array('uploads', $parts, true)) {
+                if ($media['missing'] > $mediaBefore) {
+                    throw new BackupException('Verification: ' . $media['missing'] . ' media files the database refers to are missing after the restore (the backup had ' . $mediaBefore . ' missing), e.g. ' . implode(', ', $media['examples']) . '.');
+                }
+                $checks['media_links'] = [$media['missing'] > 0 ? 'warn' : 'ok', number_format($media['total']) . ' media references checked: ' . ($media['missing'] === 0 ? 'every file exists' : $media['missing'] . ' missing, as in the backup (' . implode(', ', $media['examples']) . ')')];
+            } else {
+                $checks['media_links'] = [$media['missing'] > 0 ? 'warn' : 'ok', number_format($media['total']) . ' media references, ' . $media['missing'] . ' missing (the database and the uploads were not restored together)'];
+                if ($media['missing'] > 0) { $warnings[] = $media['missing'] . ' files the database refers to are missing, e.g. ' . implode(', ', $media['examples']) . '. Restore the uploads and the database together.'; }
+            }
             self::fail('home-check');
             $http = self::homeCheck();
             self::note('Home page check (' . ($http['transport'] ?: 'no HTTP client') . '): ' . $http['result'] . ' - ' . $http['detail']);
             if ($http['result'] === 'fail') { throw new BackupException('Verification: the home page ' . $http['detail'] . ' after the restore.'); }
             if ($http['result'] !== 'ok') { $warnings[] = 'The home page could not be checked from the server itself (' . $http['detail'] . '); every other check passed. Open the site to check it.'; }
+            $adm = $http['result'] === 'skip' ? $http : self::pageCheck(rtrim(base_url(), '/') . '/admin/login.php', 'password');
+            if ($adm['result'] === 'fail') { throw new BackupException('Verification: the admin sign-in page ' . $adm['detail'] . ' after the restore.'); }
+            $checks['application'] = [$http['result'] === 'ok' && $adm['result'] === 'ok' ? 'ok' : 'warn', 'Home page ' . $http['detail'] . '; admin sign-in page ' . $adm['detail'] . ($http['transport'] !== '' ? ' (' . $http['transport'] . ')' : '')];
             self::fail('final');
 
             // ---------------------------------------------------------------- 6 completion
@@ -437,7 +550,10 @@ final class Restore
             self::cleanup(true);
             self::clearCaches();
             $report = ['result' => 'completed', 'parts' => $parts, 'scope' => Catalog::scopeLabel($parts), 'tables' => count($expected), 'files' => $n,
-                'kept_settings' => array_keys($kept), 'keep_env' => $keepEnv, 'migration' => $pre['migration'], 'warnings' => $warnings, 'snapshot_id' => $snap];
+                'kept_settings' => array_keys($kept), 'keep_env' => $keepEnv, 'migration' => $pre['migration'], 'warnings' => $warnings, 'snapshot_id' => $snap,
+                'website' => site_name(), 'backup_uid' => (string) ($m['backup_id'] ?? ''), 'restored_at' => date('c'),
+                'components' => self::componentReport($m, $parts, $withDb, $n, $appPlan, $appNote, $kept, $brandPhp !== null),
+                'checks' => self::verificationReport($checks, $withDb, $n, $withApp)];
             Database::execute("UPDATE backup_restores SET status = 'completed', stage = 'done', progress = 100, message = 'Restore completed and verified', report = :rp, finished_at = NOW() WHERE id = :id",
                 [':rp' => json_encode($report, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ':id' => $rid]);
             self::step('done', 100, 'Restore completed (' . Catalog::scopeLabel($parts) . '): ' . count($expected) . ' tables, ' . number_format($n) . ' files verified' . ($kept !== [] ? '; ' . count($kept) . ' settings kept from this server' : ''));
@@ -456,7 +572,7 @@ final class Restore
             }
             $rb = self::rollback();
             try {
-                $report = self::failureReport($failedStage, $msg, $rb, (int) (self::$journal['snapshot_id'] ?? 0));
+                $report = self::failureReport($failedStage, $msg, $rb, (int) (self::$journal['snapshot_id'] ?? 0)) + ['rollback_check' => self::$rollbackCheck];
                 Database::execute("UPDATE backup_restores SET status = :s, stage = :st, failed_stage = :fs, report = :rp, error = :e, finished_at = NOW() WHERE id = :id",
                     [':s' => $rb === '' ? 'rolled_back' : 'failed', ':st' => $rb === '' ? 'rolled_back' : 'failed', ':fs' => $failedStage, ':rp' => json_encode($report, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                      ':e' => $msg . ($rb === '' ? ' The site was returned to its state before the restore.' : ' ROLLBACK INCOMPLETE: ' . $rb), ':id' => $rid]);
@@ -500,6 +616,8 @@ final class Restore
         try { self::step('rollback', 0, 'Rolling back'); } catch (\Throwable) {}
         $pdo = Database::pdo();
         try { $pdo->exec('SET FOREIGN_KEY_CHECKS = 0'); } catch (\Throwable) {}
+        // application files (written last, undone first), each checked against its hash from before
+        foreach (self::rollbackApplication($j) as $p) { $problems[] = $p; }
         // files, in reverse
         foreach (array_reverse((array) ($j['files_swapped'] ?? [])) as $f) {
             try {
@@ -552,6 +670,24 @@ final class Restore
             }
         }
         try { $pdo->exec('SET FOREIGN_KEY_CHECKS = 1'); } catch (\Throwable) {}
+        // check: every table back with its row count from before the swap, every foreign key back
+        self::$rollbackCheck = '';
+        if (isset($j['pre_counts']) && is_array($j['pre_counts'])) {
+            $diff = [];
+            try {
+                $exists = array_flip(Catalog::tables());
+                foreach ($j['pre_counts'] as $t => $n) {
+                    if (!isset($exists[$t])) { $problems[] = 'table ' . $t . ' is missing after the rollback'; continue; }
+                    $now = (int) Database::scalar('SELECT COUNT(*) FROM `' . $t . '`');
+                    if ($now !== (int) $n) { $diff[] = "$t: $now rows, $n before"; }
+                }
+                foreach ((array) ($j['live_fks'] ?? []) as $t => $fks) {
+                    foreach ($fks as $fk) { if (!self::fkExists((string) $t, (string) $fk['name'])) { $problems[] = 'foreign key ' . $fk['name'] . ' is missing after the rollback'; } }
+                }
+            } catch (\Throwable $e) { $problems[] = 'rollback check: ' . $e->getMessage(); }
+            self::$rollbackCheck = $problems === [] ? ('Verified: ' . count($j['pre_counts']) . ' tables with their row counts from before the restore, every foreign key and application file back'
+                . ($diff !== [] ? '; rows written by other requests meanwhile: ' . implode(', ', array_slice($diff, 0, 5)) : '')) : 'Rollback check found problems';
+        }
         if ($problems === []) {
             self::cleanup(false);
             Lock::setMaintenance(false);
@@ -607,6 +743,239 @@ final class Restore
             @unlink($file);
         }
         return ['ok' => $rb === '', 'message' => $rb === '' ? 'The interrupted restore was rolled back.' : 'Rollback incomplete: ' . $rb . '. Restore the recovery snapshot manually.'];
+    }
+
+    /**
+     * What a restore of the application files changes: files to write (new or different) and files to remove (not in
+     * the backup). Each entry records the file's hash before, so the rollback can put back and check exactly that.
+     * @return list<array{rel:string,action:string,existed:bool,sha_before:?string,sha_after:?string,saved:?string,staged:?string}>
+     */
+    private static function applicationPlan(array $sums, string $work): array
+    {
+        $live = [];
+        foreach (Catalog::applicationFiles()['files'] as $f) { $live[substr($f['entry'], strlen(Catalog::APP_PREFIX))] = $f['sha256']; }
+        $plan = [];
+        foreach ($sums as $entry => $sha) {
+            if (!str_starts_with($entry, Catalog::APP_PREFIX)) { continue; }
+            $rel = substr($entry, strlen(Catalog::APP_PREFIX));
+            if (isset($live[$rel]) && hash_equals($live[$rel], (string) $sha)) { continue; }      // identical: untouched
+            $plan[] = ['rel' => $rel, 'action' => 'write', 'existed' => isset($live[$rel]), 'sha_before' => $live[$rel] ?? null, 'sha_after' => (string) $sha,
+                       'saved' => isset($live[$rel]) ? $work . '/app-old/' . $rel : null, 'staged' => $work . '/app/' . $rel];
+        }
+        foreach ($live as $rel => $sha) {
+            if (!isset($sums[Catalog::APP_PREFIX . $rel])) {
+                $plan[] = ['rel' => $rel, 'action' => 'remove', 'existed' => true, 'sha_before' => $sha, 'sha_after' => null, 'saved' => $work . '/app-old/' . $rel, 'staged' => null];
+            }
+        }
+        return $plan;
+    }
+
+    /**
+     * Write the application files: first a complete saved copy of every file that will change (each copy written
+     * to a temporary name and renamed, so a saved copy is never partial), then each file is replaced atomically
+     * (temporary file + rename in its own folder). The journal lists the plan before anything is written.
+     */
+    private static function applyApplication(array $plan): void
+    {
+        $writes = count(array_filter($plan, static fn ($p) => $p['action'] === 'write'));
+        self::step('restore', 78, 'Replacing application files: ' . $writes . ' written, ' . (count($plan) - $writes) . ' removed');
+        self::preloadClasses();                                   // the restore and rollback code stay the version that started
+        self::journal('app_plan', $plan);
+        self::journal('app_state', 'saving');
+        foreach ($plan as $p) {
+            if (!$p['existed']) { continue; }
+            $src = APP_ROOT . '/' . $p['rel'];
+            if (!is_dir(dirname($p['saved'])) && !@mkdir(dirname($p['saved']), 0700, true) && !is_dir(dirname($p['saved']))) {
+                throw new BackupException('A folder for the saved application files could not be created.');
+            }
+            $tmp = $p['saved'] . '.part';
+            if (!@copy($src, $tmp) || !hash_equals((string) $p['sha_before'], (string) hash_file('sha256', $tmp)) || !@rename($tmp, $p['saved'])) {
+                @unlink($tmp);
+                throw new BackupException('The current file ' . $p['rel'] . ' could not be saved for the rollback; nothing was changed.');
+            }
+        }
+        self::journal('app_state', 'applying');
+        self::fail('application-saved');
+        foreach ($plan as $p) {
+            $dst = APP_ROOT . '/' . $p['rel'];
+            if ($p['action'] === 'remove') {
+                if (is_file($dst) && !@unlink($dst)) { throw new BackupException('The application file ' . $p['rel'] . ' could not be removed.'); }
+            } else {
+                if (!is_dir(dirname($dst)) && !@mkdir(dirname($dst), 0755, true) && !is_dir(dirname($dst))) {
+                    throw new BackupException('The folder for ' . $p['rel'] . ' could not be created.');
+                }
+                $tmp = dirname($dst) . '/.' . basename($dst) . '.rsapp-' . bin2hex(random_bytes(4)) . '.tmp';
+                if (!@copy((string) $p['staged'], $tmp)) { @unlink($tmp); throw new BackupException('The application file ' . $p['rel'] . ' could not be written.'); }
+                @chmod($tmp, (fileperms((string) $p['staged']) & 0111) !== 0 ? 0755 : 0644);
+                if (!@rename($tmp, $dst)) { @unlink($tmp); throw new BackupException('The application file ' . $p['rel'] . ' could not be put in place.'); }
+            }
+            if (\App\Http::callable('opcache_invalidate')) { @opcache_invalidate($dst, true); }
+        }
+        self::journal('app_state', 'done');
+        self::fail('application');
+    }
+
+    /** Undo applyApplication() from the journal and check every file is as it was. @return list<string> problems */
+    private static function rollbackApplication(array $j): array
+    {
+        $state = (string) ($j['app_state'] ?? '');
+        if (!in_array($state, ['saving', 'applying', 'done'], true)) { return []; }
+        $problems = [];
+        foreach (array_reverse((array) ($j['app_plan'] ?? [])) as $p) {
+            $dst = APP_ROOT . '/' . $p['rel'];
+            try {
+                if ($p['existed']) {
+                    $now = is_file($dst) ? (string) hash_file('sha256', $dst) : '';
+                    if ($now === $p['sha_before']) { continue; }                     // never changed (or already back)
+                    if (!is_file((string) $p['saved'])) { $problems[] = 'no saved copy of ' . $p['rel']; continue; }
+                    if (!is_dir(dirname($dst))) { @mkdir(dirname($dst), 0755, true); }
+                    $tmp = dirname($dst) . '/.' . basename($dst) . '.rsapp-' . bin2hex(random_bytes(4)) . '.tmp';
+                    if (!@copy((string) $p['saved'], $tmp) || !@rename($tmp, $dst)) { @unlink($tmp); $problems[] = 'could not put back ' . $p['rel']; continue; }
+                } elseif (is_file($dst)) {
+                    @unlink($dst);                                                    // a file the restore added
+                }
+                if (\App\Http::callable('opcache_invalidate')) { @opcache_invalidate($dst, true); }
+            } catch (\Throwable $e) { $problems[] = $p['rel'] . ': ' . $e->getMessage(); }
+        }
+        foreach ((array) ($j['app_plan'] ?? []) as $p) {                             // verify
+            $dst = APP_ROOT . '/' . $p['rel'];
+            if ($p['existed'] ? !(is_file($dst) && hash_equals((string) $p['sha_before'], (string) hash_file('sha256', $dst))) : is_file($dst)) {
+                $problems[] = 'application file not as before: ' . $p['rel'];
+                if (count($problems) > 20) { break; }
+            }
+        }
+        return $problems;
+    }
+
+    /** Load the classes the rest of the restore and a rollback need, before their files may be replaced. */
+    private static function preloadClasses(): void
+    {
+        foreach (glob(APP_ROOT . '/src/Backup/*.php') ?: [] as $f) { class_exists('App\\Backup\\' . basename($f, '.php')); }
+        foreach (['App\\Http', 'App\\SeoLog', 'App\\Settings', 'App\\Database', 'App\\Cms', 'App\\ErrorPages', 'App\\SitemapStore', 'App\\Collab\\Notify', 'App\\Collab\\Config'] as $c) {
+            class_exists($c);
+        }
+    }
+
+    /**
+     * Relationships and accounts after the restore, compared with the facts the backup recorded inside its database
+     * snapshot. A relationship that is broken now but was not in the backup fails the verification.
+     * @return array<string,array{0:string,1:string}>
+     */
+    private static function relationshipCheck(array $m): array
+    {
+        $now = Catalog::facts();
+        $was = (array) ($m['facts'] ?? []);
+        $out = [];
+        if ($was === []) {
+            $broken = array_sum(array_map('intval', array_filter($now['orphans'], 'is_int')));
+            $out['relationships'] = [$broken === 0 ? 'ok' : 'warn', $broken === 0 ? 'Every article-category, article-tag, author and main-category link points to an existing record' : $broken . ' links point to missing records (the backup did not record its own count)'];
+        } else {
+            $bad = [];
+            foreach ($now['orphans'] as $k => $n) {
+                if ($n !== null && $n > (int) ($was['orphans'][$k] ?? 0)) { $bad[] = $k . ': ' . $n; }
+            }
+            if ($bad !== []) { throw new BackupException('Verification: relationships point to missing records after the restore (' . implode(', ', $bad) . ').'); }
+            $left = array_sum(array_map('intval', array_filter($now['orphans'], 'is_int')));
+            $out['relationships'] = [$left === 0 ? 'ok' : 'warn', count(Catalog::ORPHAN_CHECKS) . ' kinds of links checked (article-category, article-tag, author, main category): ' . ($left === 0 ? 'every link points to an existing record' : $left . ' broken links, the same as in the backup')];
+            if (isset($was['users_by_role']) && $now['users_by_role'] !== $was['users_by_role']) {
+                throw new BackupException('Verification: the accounts per role differ from the backup.');
+            }
+        }
+        $roles = implode(', ', array_map(static fn ($r, $n) => $n . ' ' . $r, array_keys($now['users_by_role']), $now['users_by_role']));
+        $hashed = isset($m['database']['table_sha256']['users']);
+        $out['authentication'] = [$now['active_admins'] > 0 ? 'ok' : 'failed', array_sum($now['users_by_role']) . ' accounts (' . $roles . '); ' . ($hashed ? 'usernames, password hashes, roles and status identical to the backup (SHA-256)' : 'row count as in the backup') . '; ' . $now['active_admins'] . ' active administrators'];
+        return $out;
+    }
+
+    /** What was restored, per component, from the actual result (never "restored" for something skipped). */
+    private static function componentReport(array $m, array $parts, bool $withDb, int $files, array $appPlan, string $appNote, array $kept, bool $brandWritten): array
+    {
+        $c = [];
+        $rows = static function (string $t): ?int { try { return (int) Database::scalar('SELECT COUNT(*) FROM `' . $t . '`'); } catch (\Throwable) { return null; } };
+        $not = static fn (string $part): string => in_array($part, Catalog::manifestParts($m), true) ? 'not chosen for this restore' : 'not in this backup';
+        $c['identity'] = $withDb ? ['restored', site_name() . ((string) Settings::get('site_tagline', '') !== '' ? ' · ' . Settings::get('site_tagline', '') : '')] : ['skipped', 'database ' . $not('database')];
+        if (in_array('uploads', $parts, true) && $withDb) {
+            $have = [];
+            foreach (['brand_logo' => 'logo', 'brand_favicon' => 'favicon', 'brand_logo_light' => 'light logo', 'og_default_image' => 'social image'] as $k => $l) {
+                $v = ltrim((string) preg_replace('#^https?://[^/]+#i', '', (string) Settings::get($k, '')), '/');
+                if ($v !== '') { $have[] = $l . (is_file(APP_ROOT . '/' . $v) ? '' : ' (FILE MISSING)'); }
+            }
+            if ((string) Settings::get('site_icon_dir', '') !== '') { $have[] = 'site icons'; }
+            $c['branding'] = [$have === [] ? 'restored' : (str_contains(implode(',', $have), 'MISSING') ? 'warn' : 'restored'), $have === [] ? 'no logo or favicon set in this backup' : implode(', ', $have)];
+        } else {
+            $c['branding'] = ['skipped', 'needs the database and the uploaded media'];
+        }
+        if ($withDb) {
+            $tables = (array) $m['database']['tables'];
+            $c['database'] = ['restored', count($tables) . ' tables, ' . number_format(array_sum($tables)) . ' rows'];
+            foreach (Catalog::CONTENT_TABLES as $t => $label) {
+                if (!isset($tables[$t]) || $t === 'settings') { continue; }
+                $now = $rows($t);
+                $c[$t] = [$now === (int) $tables[$t] ? 'restored' : 'failed', number_format((int) $now) . ($now === (int) $tables[$t] ? '' : ' (the backup has ' . (int) $tables[$t] . ')')];
+            }
+            $st = Catalog::facts()['articles_by_status'];
+            if ($st !== [] && isset($c['articles'])) { $c['articles'][1] .= ' (' . implode(', ', array_map(static fn ($k, $v) => $v . ' ' . $k, array_keys($st), $st)) . ')'; }
+            $roles = Catalog::facts()['users_by_role'];
+            $c['roles'] = ['restored', implode(', ', array_map(static fn ($r, $n) => $n . ' ' . $r, array_keys($roles), $roles))];
+            $seo = (int) Database::scalar("SELECT COUNT(*) FROM settings WHERE setting_key LIKE 'seo\\_%' OR setting_key LIKE 'schema\\_%' OR setting_key = 'default_meta_desc'");
+            $c['seo'] = ['restored', $seo . ' SEO settings, ' . (int) $rows('redirects') . ' redirects'];
+            $c['settings'] = ['restored', number_format((int) $rows('settings')) . ' settings' . ($kept !== [] ? '; kept from this server: ' . implode(', ', array_keys($kept)) : '')];
+        } else {
+            $c['database'] = ['skipped', 'database ' . $not('database') . ': articles, users and settings were not changed'];
+        }
+        foreach (['uploads' => ['media_files', 'files/uploads/'], 'media-trash' => ['media_trash', 'files/media-trash/']] as $part => [$key, $prefix]) {
+            $c[$key] = in_array($part, $parts, true) ? ['restored', number_format((int) ($m['components'][$prefix]['files'] ?? 0)) . ' files, every SHA-256 checked'] : ['skipped', Catalog::PARTS[$part][0] . ' ' . $not($part)];
+        }
+        $c['configuration'] = in_array('configuration', $parts, true) ? ['restored', $brandWritten ? 'config/brand.php written from the backup' : 'config/brand.php already had these values'] : ['skipped', Catalog::PARTS['configuration'][0] . ' ' . $not('configuration')];
+        if (in_array('application', $parts, true)) {
+            $w = count(array_filter($appPlan, static fn ($p) => $p['action'] === 'write'));
+            $total = (int) ($m['application']['count'] ?? 0);
+            $c['application'] = ['restored', number_format($total) . ' application files: ' . ($appPlan === [] ? 'all identical, nothing written' : $w . ' written, ' . (count($appPlan) - $w) . ' removed, ' . number_format($total - $w) . ' unchanged')];
+        } else {
+            $c['application'] = ['skipped', 'Application files ' . $appNote];
+        }
+        $order = array_flip(array_keys(self::COMPONENT_LABELS));
+        uksort($c, static fn ($a, $b) => ($order[$a] ?? 99) <=> ($order[$b] ?? 99));
+        return $c;
+    }
+
+    /** Verification results in display order. */
+    private static function verificationReport(array $checks, bool $withDb, int $files, bool $withApp): array
+    {
+        $out = [];
+        $out['database_integrity'] = $withDb ? ['ok', 'Row counts of every table match the backup'] : ['skipped', 'No database restored'];
+        foreach (['database_content', 'relationships', 'authentication'] as $k) {
+            if (isset($checks[$k])) { $out[$k] = $checks[$k]; }
+        }
+        $out['file_integrity'] = ['ok', number_format($files) . ' restored media files identical to the backup (SHA-256), none extra'];
+        if (isset($checks['application_files'])) { $out['application_files'] = $checks['application_files']; }
+        foreach (['media_links', 'application'] as $k) {
+            if (isset($checks[$k])) { $out[$k] = $checks[$k]; }
+        }
+        return $out;
+    }
+
+    public const CHECK_LABELS = ['database_integrity' => 'Database integrity', 'database_content' => 'Database content', 'relationships' => 'Relationships',
+        'authentication' => 'User authentication data', 'file_integrity' => 'File integrity', 'application_files' => 'Application files',
+        'media_links' => 'Media links', 'application' => 'Application functionality'];
+
+    public const COMPONENT_LABELS = ['identity' => 'Website identity', 'branding' => 'Logo and favicon', 'database' => 'Database', 'articles' => 'Articles', 'pages' => 'Pages',
+        'categories' => 'Categories', 'tags' => 'Tags', 'article_category' => 'Article-category links', 'article_tag' => 'Article-tag links', 'users' => 'Users',
+        'roles' => 'Roles and permissions', 'comments' => 'Comments', 'media' => 'Media library', 'nav_items' => 'Menus', 'redirects' => 'Redirects',
+        'web_stories' => 'Web stories', 'live_blogs' => 'Live blogs', 'article_revisions' => 'Revisions', 'advertisements' => 'Advertisements',
+        'seo' => 'SEO settings', 'settings' => 'Website configuration', 'media_files' => 'Media files', 'media_trash' => 'Media Trash',
+        'configuration' => 'Website defaults', 'application' => 'Application files'];
+
+    /** The report as text lines (command line, logs). */
+    public static function reportText(array $rep): string
+    {
+        $mark = static fn (string $s): string => match ($s) { 'restored', 'ok' => '✓', 'skipped', 'not_run' => '–', 'warn' => '!', default => '✗' };
+        $t = ($rep['result'] ?? '') === 'completed' ? "RESTORATION COMPLETED SUCCESSFULLY\n\n" : "RESTORATION FAILED\n\n";
+        $t .= 'Website: ' . ($rep['website'] ?? '') . "\nBackup ID: " . ($rep['backup_uid'] ?? '') . "\nRestoration date: " . ($rep['restored_at'] ?? '') . "\n\nRESTORED:\n";
+        foreach ((array) ($rep['components'] ?? []) as $k => [$st, $d]) { $t .= $mark($st) . ' ' . (self::COMPONENT_LABELS[$k] ?? $k) . ': ' . $d . "\n"; }
+        $t .= "\nVERIFICATION:\n";
+        foreach ((array) ($rep['checks'] ?? []) as $k => [$st, $d]) { $t .= $mark($st) . ' ' . (self::CHECK_LABELS[$k] ?? $k) . ': ' . $d . "\n"; }
+        return $t . "\nStatus: " . (($rep['result'] ?? '') === 'completed' ? 'SUCCESS' : 'FAILED') . "\n";
     }
 
     /** Folders and files a restore writes. prefix => path, label, file (single file) */
@@ -724,7 +1093,12 @@ final class Restore
      */
     private static function homeCheck(): array
     {
-        $url = base_url();
+        return self::pageCheck(base_url());
+    }
+
+    /** The same check for any page of this site; a 2xx page must contain $needle (e.g. the sign-in form). */
+    private static function pageCheck(string $url, string $needle = ''): array
+    {
         $transport = \App\Http::transport($url);
         if ($transport === '') {
             return ['result' => 'skip', 'detail' => \App\Http::unavailableReason($url), 'transport' => ''];
@@ -756,6 +1130,9 @@ final class Restore
                 }
                 if (trim($body) === '') {
                     return ['result' => 'warn', 'detail' => 'answers HTTP ' . $code . ' with an empty page', 'transport' => $transport];
+                }
+                if ($needle !== '' && stripos($body, $needle) === false) {
+                    return ['result' => 'warn', 'detail' => 'answers HTTP ' . $code . ' but not with the expected page', 'transport' => $transport];
                 }
                 return ['result' => 'ok', 'detail' => 'answers HTTP ' . $code, 'transport' => $transport];
             }

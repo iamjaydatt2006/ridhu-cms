@@ -59,6 +59,51 @@ final class Paths
         return bin2hex(random_bytes(16)) . '.' . $ext;
     }
 
+    /**
+     * This installation's secret signing key (storage/backups/installation.key, never in a backup, never shown).
+     * Backups made here carry an HMAC over their checksum list; only a backup with a valid signature may write
+     * application code on restore. A new server has a new key, so archives from elsewhere never install code
+     * through the web interface.
+     */
+    private static function signingKey(): string
+    {
+        $f = self::root() . '/installation.key';
+        $k = is_file($f) ? trim((string) @file_get_contents($f)) : '';
+        if (!preg_match('/^[a-f0-9]{64}$/', $k)) {
+            self::protect();
+            $k = bin2hex(random_bytes(32));
+            $tmp = $f . '.' . bin2hex(random_bytes(4)) . '.tmp';
+            if (@file_put_contents($tmp, $k . "\n", LOCK_EX) === false || !@chmod($tmp, 0600) || !@rename($tmp, $f)) {
+                @unlink($tmp);
+                throw new BackupException('The installation key (storage/backups/installation.key) could not be written. Make storage/ writable.');
+            }
+            $k = trim((string) file_get_contents($f));          // another process may have won the race: use its key
+        }
+        return $k;
+    }
+
+    /** Public id of this installation (does not reveal the key). */
+    public static function installationId(): string
+    {
+        return substr(hash('sha256', 'ridhu-installation|' . self::signingKey()), 0, 16);
+    }
+
+    /** HMAC-SHA256 binding a backup's id, parts and checksum list to this installation. */
+    public static function signature(string $backupId, array $parts, string $checksumsSha256): string
+    {
+        return hash_hmac('sha256', 'ridhu-backup-v3|' . $backupId . '|' . implode(',', $parts) . '|' . $checksumsSha256, self::signingKey());
+    }
+
+    /** The manifest was signed by this installation and its checksum list is the one that was signed. */
+    public static function signedHere(array $m): bool
+    {
+        $sig = (string) ($m['integrity']['signature'] ?? '');
+        if ($sig === '' || (string) ($m['integrity']['installation'] ?? '') !== self::installationId()) {
+            return false;
+        }
+        return hash_equals(self::signature((string) ($m['backup_id'] ?? ''), Catalog::manifestParts($m), (string) ($m['integrity']['checksums_sha256'] ?? '')), $sig);
+    }
+
     /** Test hook (CLI tests only): pretend the disk has this many free bytes. */
     public static ?int $freeOverride = null;
 

@@ -25,8 +25,8 @@ use App\Settings;
 final class Manager
 {
     public const TYPES = ['manual' => 'Manual', 'scheduled' => 'Scheduled', 'pre-restore' => 'Before a restore', 'pre-update' => 'Before an update', 'imported' => 'Imported'];
-    public const STAGES = ['queued' => 'Waiting to start', 'prepare' => 'Preparing database backup', 'database' => 'Exporting database',
-        'files' => 'Collecting media files', 'checksums' => 'Generating checksums', 'archive' => 'Creating ZIP archive',
+    public const STAGES = ['queued' => 'Waiting to start', 'prepare' => 'Preflight checks', 'database' => 'Exporting database',
+        'files' => 'Collecting files', 'checksums' => 'Generating checksums', 'archive' => 'Creating ZIP archive',
         'verify' => 'Verifying archive', 'done' => 'Backup completed', 'failed' => 'Failed'];
 
     public static function find(int $id): ?array
@@ -118,12 +118,12 @@ final class Manager
             // credentials (Catalog::SECRET_PATTERN) travel only inside encrypted archives, unless the site chose otherwise
             $secretKeys = $withDb ? Catalog::secretKeys() : [];
             $withhold = $password === null && Settings::get('backup_secrets', 'withhold') !== 'include' ? $secretKeys : [];
-            $dump = ['tables' => [], 'bytes' => 0, 'sha256' => ''];
+            $dump = ['tables' => [], 'bytes' => 0, 'sha256' => '', 'table_sha256' => [], 'facts' => []];
             if ($withDb) {
                 self::progress($id, 'database', 5, 'Exporting database');
                 $dump = DatabaseDump::export($work . '/database.sql', static function (string $t, int $i, int $n) use ($id): void {
                     if ($i % 3 === 0) { self::progress($id, 'database', 5 + (int) (28 * $i / max(1, $n)), 'Exporting table ' . $t); }
-                }, $withhold);
+                }, $withhold, static fn (\PDO $pdo): array => Catalog::facts($pdo));
                 self::progress($id, 'database', 33, 'Checking the database dump');
                 $chk = DatabaseDump::check($work . '/database.sql', array_keys($dump['tables']));   // readable, every statement allowed
                 foreach ($dump['tables'] as $t => $n) {
@@ -136,6 +136,14 @@ final class Manager
             $files = Catalog::files(static function (int $n, int $bytes) use ($id, &$last): void {
                 if ($n - $last >= 200) { $last = $n; self::progress($id, 'files', 36, 'Collecting media files: ' . number_format($n) . ' files, ' . Validator::human($bytes)); }
             }, $parts);
+            $app = ['files' => [], 'skipped' => [], 'bytes' => 0];
+            if (in_array('application', $parts, true)) {
+                self::progress($id, 'files', 44, 'Collecting application files');
+                $last = 0;
+                $app = Catalog::applicationFiles(static function (int $n, int $bytes) use ($id, &$last): void {
+                    if ($n - $last >= 200) { $last = $n; self::progress($id, 'files', 44, 'Collecting application files: ' . number_format($n) . ' files, ' . Validator::human($bytes)); }
+                });
+            }
 
             self::progress($id, 'checksums', 52, 'Generating checksums');
             $settings = json_encode(self::configurationSummary(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -150,6 +158,15 @@ final class Manager
             $disk = $withDb ? ['database/database.sql' => $work . '/database.sql'] : [];
             $kinds = [];
             $perComponent = [];
+            $inventory = '';
+            foreach (array_merge($files['files'], $app['files']) as $f) {
+                $inventory .= $f['size'] . "\t" . sprintf('%04o', $f['mode'] & 0777) . "\t" . $f['mtime'] . "\t" . $f['entry'] . "\n";
+            }
+            $sums['integrity/inventory.tsv'] = hash('sha256', $inventory);
+            foreach ($app['files'] as $f) {
+                $sums[$f['entry']] = $f['sha256'];
+                $disk[$f['entry']] = $f['path'];
+            }
             foreach ($files['files'] as $f) {
                 $sums[$f['entry']] = $f['sha256'];
                 $disk[$f['entry']] = $f['path'];
@@ -163,9 +180,9 @@ final class Manager
             $list = '';
             foreach ($sums as $e => $h) { $list .= $h . '  ' . $e . "\n"; }
             $manifest = self::manifest($b, $dump, $files, $perComponent, $kinds, $list, $password !== null, $parts,
-                ['policy' => !$withDb ? 'none' : ($password !== null ? 'included-encrypted' : ($withhold !== [] ? 'withheld' : 'included')), 'keys' => $secretKeys]);
+                ['policy' => !$withDb ? 'none' : ($password !== null ? 'included-encrypted' : ($withhold !== [] ? 'withheld' : 'included')), 'keys' => $secretKeys], $app);
             $strings = ['manifest.json' => json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
-                        'configuration/settings.json' => (string) $settings, 'integrity/checksums.sha256' => $list];
+                        'configuration/settings.json' => (string) $settings, 'integrity/checksums.sha256' => $list, 'integrity/inventory.tsv' => $inventory];
             if ($brand !== null) {
                 $strings['configuration/brand.json'] = $brand;
             }
@@ -191,12 +208,12 @@ final class Manager
                 throw new BackupException('The finished archive could not be moved into the backup folder.');
             }
             @chmod(Paths::dir('archives') . '/' . $final, 0600);
-            $report = self::creationReport($check, $withDb, $dump, count($files['files']));
+            $report = self::creationReport($check, $withDb, $dump, count($files['files']) + count($app['files']));
             Database::execute("UPDATE backups SET status = 'completed', stage = 'done', progress = 100, message = 'Backup completed', file = :f, bytes = :b,
                 db_bytes = :db, files_bytes = :fb, files_count = :fc, tables_count = :tc, rows_count = :rc, manifest = :m,
                 verify_status = 'ok', verified_at = NOW(), verify_report = :vr, finished_at = NOW(), heartbeat_at = NOW(), error = NULL WHERE id = :id", [
-                ':vr' => json_encode($report, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ':f' => $final, ':b' => (int) filesize(Paths::dir('archives') . '/' . $final), ':db' => $dump['bytes'], ':fb' => $files['bytes'],
-                ':fc' => count($files['files']), ':tc' => count($dump['tables']), ':rc' => array_sum($dump['tables']), ':m' => $strings['manifest.json'], ':id' => $id]);
+                ':vr' => json_encode($report, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ':f' => $final, ':b' => (int) filesize(Paths::dir('archives') . '/' . $final), ':db' => $dump['bytes'], ':fb' => $files['bytes'] + $app['bytes'],
+                ':fc' => count($files['files']) + count($app['files']), ':tc' => count($dump['tables']), ':rc' => array_sum($dump['tables']), ':m' => $strings['manifest.json'], ':id' => $id]);
             SeoLog::add('success', 'backup', 'Backup #' . $id . ' (' . Catalog::scopeLabel($parts) . ') created (' . Validator::human((int) filesize(Paths::dir('archives') . '/' . $final)) . ', ' . count($files['files']) . ' files, ' . count($dump['tables']) . ' tables' . ($password !== null ? ', encrypted' : '') . ($withhold !== [] ? ', ' . count($withhold) . ' secrets withheld' : '') . ')');
             return ['ok' => true, 'error' => ''];
         } catch (\Throwable $e) {
@@ -212,7 +229,7 @@ final class Manager
         }
     }
 
-    private static function manifest(array $b, array $dump, array $files, array $perComponent, array $kinds, string $list, bool $encrypted, array $parts, array $secrets): array
+    private static function manifest(array $b, array $dump, array $files, array $perComponent, array $kinds, string $list, bool $encrypted, array $parts, array $secrets, array $app = ['files' => [], 'skipped' => [], 'bytes' => 0]): array
     {
         $withDb = in_array('database', $parts, true);
         $srv = DatabaseDump::server();
@@ -222,6 +239,16 @@ final class Manager
             if (!in_array(Catalog::prefixPart($prefix), $parts, true)) { continue; }
             $components[$prefix] = ['description' => $def[1], 'files' => (int) ($perComponent[$prefix]['files'] ?? 0), 'bytes' => (int) ($perComponent[$prefix]['bytes'] ?? 0)];
         }
+        $withApp = in_array('application', $parts, true);
+        if ($withApp) {
+            $components[Catalog::APP_PREFIX] = ['description' => Catalog::PARTS['application'][0], 'files' => count($app['files']), 'bytes' => (int) $app['bytes']];
+        }
+        $checksumsSha = hash('sha256', $list);
+        $rows = static fn (string $t): ?int => isset($dump['tables'][$t]) ? (int) $dump['tables'][$t] : null;
+        $contents = ['database_tables' => count($dump['tables']), 'database_rows' => array_sum($dump['tables']),
+            'media_files' => (int) ($perComponent['files/uploads/']['files'] ?? 0), 'trash_files' => (int) ($perComponent['files/media-trash/']['files'] ?? 0),
+            'application_files' => count($app['files']), 'files' => count($files['files']) + count($app['files'])];
+        foreach (array_keys(Catalog::CONTENT_TABLES) as $t) { $contents[$t] = $rows($t); }
         $left = array_values(array_diff(array_keys(Catalog::PARTS), $parts));
         return [
             'format' => Archive::FORMAT, 'format_version' => Archive::FORMAT_VERSION,
@@ -237,19 +264,63 @@ final class Manager
                               default => 'This backup has no database.',
                           }],
             'site' => ['name' => site_name(), 'url' => base_url(), 'install_profile' => Settings::profile()],
+            'website' => self::identity($parts),
+            'created_by' => self::creator($b['created_by'] !== null ? (int) $b['created_by'] : null, (string) $b['type']),
+            'contents' => $contents,
+            'facts' => $dump['facts'] ?? [],
+            'application' => $withApp ? ['included' => true, 'count' => count($app['files']), 'bytes' => (int) $app['bytes'], 'skipped' => array_slice($app['skipped'], 0, 50),
+                'restore_rule' => 'Restored only from a backup signed by the installation that made it (or from the command line with --trust-application).'] : ['included' => false, 'count' => 0],
             'php' => ['version' => PHP_VERSION, 'required_extensions' => Validator::REQUIRED_EXT],
             'database' => $withDb ? ['included' => true, 'engine' => $srv['engine'], 'version' => $srv['version'], 'charset' => 'utf8mb4', 'dump_format' => DatabaseDump::FORMAT,
-                           'file' => 'database/database.sql', 'bytes' => $dump['bytes'], 'sha256' => $dump['sha256'], 'tables' => $dump['tables'], 'migrations' => $migrations]
+                           'file' => 'database/database.sql', 'bytes' => $dump['bytes'], 'sha256' => $dump['sha256'], 'tables' => $dump['tables'], 'migrations' => $migrations,
+                           'table_sha256' => $dump['table_sha256'] ?? []]
                          : ['included' => false, 'engine' => $srv['engine'], 'version' => $srv['version'], 'tables' => [], 'bytes' => 0, 'migrations' => $migrations],
             'components' => $components,
             'files' => ['count' => count($files['files']), 'bytes' => $files['bytes'], 'by_kind' => $kinds, 'skipped' => $files['skipped']],
             'encryption' => ['enabled' => $encrypted, 'method' => $encrypted ? 'AES-256 (ZIP AE-2), entry contents; entry names stay readable' : 'none', 'check' => 'integrity/password-check'],
-            'integrity' => ['algorithm' => 'sha256', 'checksums' => 'integrity/checksums.sha256', 'checksums_sha256' => hash('sha256', $list), 'entries' => substr_count($list, "\n")],
+            'integrity' => ['algorithm' => 'sha256', 'checksums' => 'integrity/checksums.sha256', 'checksums_sha256' => $checksumsSha, 'entries' => substr_count($list, "\n"),
+                            'inventory' => 'integrity/inventory.tsv', 'installation' => Paths::installationId(), 'signature' => Paths::signature((string) $b['uid'], $parts, $checksumsSha)],
             'compatibility' => ['restorable_into' => 'Ridhu CMS ' . (int) Cms::VERSION . '.x, version ' . Cms::VERSION . ' or newer (older backups are upgraded by the normal migrations)'],
             'contains' => ['user accounts with password hashes', 'API keys and tokens saved in Settings'],
-            'excludes' => array_merge(['config/config.php (database credentials: environment-specific)', 'code, caches, sessions, logs, generated error pages', 'the ffmpeg binary (storage/bin)', 'the backup history itself'],
+            'excludes' => array_merge(['config/config.php, config.local.php, install.lock (database credentials: environment-specific)', 'storage/ (caches, sessions, logs, the ffmpeg binary, backups)',
+                'version control (.git), node_modules of the development tools, build bundles (dist/), generated error pages, database dumps, archives, keys, logs', 'the backup history itself'],
                 array_map(static fn (string $p): string => Catalog::PARTS[$p][0] . ' (not chosen for this backup)', $left)),
         ];
+    }
+
+    /** Website identity for the manifest and the dashboard: name, title, description, address, logo and favicon. */
+    private static function identity(array $parts): array
+    {
+        $withUploads = in_array('uploads', $parts, true);
+        $img = static function (string $key) use ($withUploads): array {
+            $v = (string) Settings::get($key, '');
+            $rel = ltrim((string) preg_replace('#^https?://[^/]+#i', '', $v), '/');
+            $local = str_starts_with($rel, 'assets/uploads/') && !str_contains($rel, '..') && is_file(APP_ROOT . '/' . $rel);
+            return ['path' => $v, 'included' => $v !== '' && $local && $withUploads];
+        };
+        $fav = $img('brand_favicon');
+        $data = '';
+        $favFile = APP_ROOT . '/' . ltrim((string) preg_replace('#^https?://[^/]+#i', '', $fav['path']), '/');
+        if ($fav['included'] && filesize($favFile) <= 49152) {
+            $mime = (string) (new \finfo(FILEINFO_MIME_TYPE))->file($favFile);
+            if (in_array($mime, ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/x-icon', 'image/vnd.microsoft.icon'], true)) {
+                $data = 'data:' . $mime . ';base64,' . base64_encode((string) file_get_contents($favFile));
+            }
+        }
+        $url = base_url();
+        return ['name' => site_name(), 'title' => (string) Settings::get('site_name', site_name()), 'tagline' => (string) Settings::get('site_tagline', ''),
+            'description' => (string) Settings::get('default_meta_desc', ''), 'url' => $url, 'domain' => (string) parse_url($url, PHP_URL_HOST),
+            'logo' => $img('brand_logo'), 'logo_light' => $img('brand_logo_light'), 'favicon' => $fav, 'og_image' => $img('og_default_image'),
+            'site_icon' => ['dir' => (string) Settings::get('site_icon_dir', ''), 'included' => $withUploads && (string) Settings::get('site_icon_dir', '') !== ''],
+            'favicon_data' => $data];
+    }
+
+    /** Who created the backup (an administrator, or the scheduler / a restore for automatic ones). */
+    private static function creator(?int $uid, string $type): array
+    {
+        $u = $uid !== null ? Database::selectOne('SELECT id, username, name, role FROM users WHERE id = :u', [':u' => $uid]) : null;
+        return $u !== null ? ['id' => (int) $u['id'], 'username' => (string) $u['username'], 'name' => (string) $u['name'], 'role' => (string) $u['role']]
+            : ['id' => null, 'username' => '', 'name' => match ($type) { 'scheduled' => 'Automatic schedule', 'pre-restore' => 'Restore (recovery snapshot)', 'pre-update' => 'Update (recovery snapshot)', default => 'Command line' }, 'role' => ''];
     }
 
     /** What was checked when the backup was created (the same report a later "Verify" refreshes). */
@@ -314,6 +385,9 @@ final class Manager
                 if ($f->isFile() && !$f->isLink()) { $n += $f->getSize(); }
             }
         }
+        if ($parts === null || in_array('application', $parts, true)) {
+            $n += Catalog::applicationFiles(null, false)['bytes'];
+        }
         return $n;
     }
 
@@ -328,6 +402,14 @@ final class Manager
             throw new BackupException('Only an archive that passed every check can be imported.');
         }
         $m = $inspect['manifest'];
+        // the same archive (same checksum list) is in the list already: one entry per backup, never two that conflict
+        $sha = (string) ($m['integrity']['checksums_sha256'] ?? '');
+        foreach (Database::select("SELECT id, name, manifest FROM backups WHERE status = 'completed' AND manifest LIKE :s", [':s' => '%' . addcslashes($sha, '%_\\') . '%']) as $old) {
+            $om = json_decode((string) $old['manifest'], true);
+            if ($sha !== '' && is_array($om) && hash_equals((string) ($om['integrity']['checksums_sha256'] ?? ''), $sha)) {
+                throw new BackupException('This backup is already in the list as #' . (int) $old['id'] . ' “' . (string) $old['name'] . '”: it was not imported twice.');
+            }
+        }
         $final = Paths::randomName();
         $dest = Paths::dir('archives') . '/' . $final;
         if (!@rename($tmpFile, $dest)) {
@@ -370,7 +452,38 @@ final class Manager
             'secrets' => ['policy' => (string) ($m['secrets']['policy'] ?? ((int) ($m['format_version'] ?? 1) < 2 ? 'included' : 'none')), 'count' => count((array) ($m['secrets']['keys'] ?? []))],
             'migration' => $r['migration'] ?? null, 'limits' => $r['limits'] ?? [],
             'components' => array_map(static fn ($c) => ['files' => (int) ($c['files'] ?? 0), 'bytes' => (int) ($c['bytes'] ?? 0)], array_filter((array) ($m['components'] ?? []), static fn ($k) => str_starts_with((string) $k, 'files/'), ARRAY_FILTER_USE_KEY)),
+            'website' => self::websiteView($m), 'created_by' => self::creatorView($m), 'contents' => self::contentsView($m),
+            'application' => ['included' => !empty($m['application']['included']), 'count' => (int) ($m['application']['count'] ?? 0), 'bytes' => (int) ($m['application']['bytes'] ?? 0),
+                              'trusted' => !empty($m['application']['included']) && (bool) ($r['signed_here'] ?? false)],
         ];
+    }
+
+    /** Website identity from a manifest, safe to display (an imported manifest is untrusted input). */
+    public static function websiteView(array $m): array
+    {
+        $w = (array) ($m['website'] ?? []);
+        $str = static fn ($v, int $n = 200): string => mb_substr(is_scalar($v) ? (string) $v : '', 0, $n);
+        $fav = (string) ($w['favicon_data'] ?? '');
+        if (strlen($fav) > 70000 || !preg_match('#^data:image/(png|jpeg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/]+=*$#', $fav)) { $fav = ''; }
+        return ['name' => $str($w['name'] ?? ($m['site']['name'] ?? '')), 'title' => $str($w['title'] ?? ''), 'tagline' => $str($w['tagline'] ?? ''), 'description' => $str($w['description'] ?? '', 400),
+            'url' => $str($w['url'] ?? ($m['site']['url'] ?? '')), 'domain' => $str($w['domain'] ?? ''),
+            'logo' => !empty($w['logo']['included']), 'favicon' => !empty($w['favicon']['included']), 'site_icon' => !empty($w['site_icon']['included']), 'favicon_data' => $fav];
+    }
+
+    public static function creatorView(array $m): array
+    {
+        $c = (array) ($m['created_by'] ?? []);
+        return ['name' => mb_substr((string) ($c['name'] ?? ''), 0, 120), 'username' => mb_substr((string) ($c['username'] ?? ''), 0, 80), 'role' => mb_substr((string) ($c['role'] ?? ''), 0, 20)];
+    }
+
+    /** Counts per content type (from the backup's own row counts). @return array<string,int> */
+    public static function contentsView(array $m): array
+    {
+        $out = [];
+        foreach ((array) ($m['contents'] ?? []) as $k => $v) {
+            if (is_string($k) && preg_match('/^[a-z_]{1,40}$/', $k) && is_int($v)) { $out[$k] = $v; }
+        }
+        return $out;
     }
 
     public const CHECKS = ['archive' => 'Archive valid', 'checksums' => 'Checksums valid', 'database' => 'Database dump valid', 'files' => 'Files complete',
@@ -441,7 +554,17 @@ final class Manager
                 }
                 $nFiles = array_sum(array_column($per, 'files'));
                 if ($nFiles !== (int) ($m['files']['count'] ?? -1)) { $fileProblems[] = "$nFiles files in the archive, the manifest counts " . (int) ($m['files']['count'] ?? 0); }
-                $set('files', $fileProblems === [] ? 'ok' : 'failed', $fileProblems === [] ? number_format($nFiles) . ' files (' . Validator::human(array_sum(array_column($per, 'bytes'))) . '); counts and sizes match the manifest' : implode('; ', $fileProblems));
+                // application files: count and bytes against the manifest; every file's size against the inventory (format 3)
+                $appN = $appB = 0;
+                foreach (array_keys($r['checksums']) as $e) {
+                    if (str_starts_with($e, Catalog::APP_PREFIX)) { $appN++; $appB += (int) ($z->statName($e)['size'] ?? 0); }
+                }
+                if (!empty($m['application']['included']) && ($appN !== (int) ($m['application']['count'] ?? -1) || $appB !== (int) ($m['application']['bytes'] ?? -1))) {
+                    $fileProblems[] = "application: $appN files / " . Validator::human($appB) . ' in the archive, the manifest lists ' . (int) ($m['application']['count'] ?? 0) . ' / ' . Validator::human((int) ($m['application']['bytes'] ?? 0));
+                }
+                $sizesChecked = $r['inventory'] !== [] ? ', every size matches the file inventory' : '';
+                $set('files', $fileProblems === [] ? 'ok' : 'failed', $fileProblems === [] ? number_format($nFiles) . ' media files (' . Validator::human(array_sum(array_column($per, 'bytes'))) . ')'
+                    . ($appN > 0 ? ' and ' . number_format($appN) . ' application files (' . Validator::human($appB) . ')' : '') . '; counts and sizes match the manifest' . $sizesChecked : implode('; ', $fileProblems));
                 // database: the dump read without executing anything, then loaded into isolated tables
                 if ($withDb) {
                     $work = Paths::dir('work') . '/v' . $b['uid'] . '-' . bin2hex(random_bytes(3));

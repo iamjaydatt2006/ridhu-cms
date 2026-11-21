@@ -189,9 +189,12 @@ try {
                       'database' => array_intersect_key((array) ($m['database'] ?? []), array_flip(['engine', 'version', 'charset', 'dump_format', 'bytes', 'sha256', 'tables'])),
                       'components' => $m['components'] ?? [], 'files' => $m['files'] ?? [], 'encryption' => $m['encryption'] ?? [], 'integrity' => $m['integrity'] ?? [],
                       'excludes' => $m['excludes'] ?? [], 'scope' => $m['scope'] ?? ['label' => 'Full website'],
+                      'website' => Manager::websiteView($m), 'created_by' => Manager::creatorView($m), 'contents' => Manager::contentsView($m),
+                      'application' => ['included' => !empty($m['application']['included']), 'count' => (int) ($m['application']['count'] ?? 0), 'bytes' => (int) ($m['application']['bytes'] ?? 0),
+                                        'trusted' => !empty($m['application']['included']) && App\Backup\Paths::signedHere($m)],
                       'secrets' => ['policy' => $m['secrets']['policy'] ?? 'included', 'count' => count((array) ($m['secrets']['keys'] ?? []))],
                   ] : null,
-                  'labels' => Manager::CHECKS,
+                  'labels' => Manager::CHECKS, 'report_labels' => ['components' => Restore::COMPONENT_LABELS, 'checks' => Restore::CHECK_LABELS],
                   'restores' => array_map($restoreRow, $restores)]);
 
         case 'preflight':
@@ -229,7 +232,8 @@ try {
             App\SeoLog::add('info', 'backup', 'Restore #' . $rid . ' of backup #' . $id . ' started (' . Catalog::scopeLabel($want ?? Manager::parts((array) Manager::find($id))) . ')', ['by' => $uid]);
             $long();
             $r = Restore::run($rid, $password());
-            $out(['ok' => $r['ok'], 'error' => $r['error'], 'warnings' => $r['warnings'], 'rolled_back' => $r['rolled_back'], 'restore' => $restoreRow(Restore::find($rid))], $r['ok'] ? 200 : 422);
+            $out(['ok' => $r['ok'], 'error' => $r['error'], 'warnings' => $r['warnings'], 'rolled_back' => $r['rolled_back'], 'restore' => $restoreRow(Restore::find($rid)),
+                  'report_labels' => ['components' => Restore::COMPONENT_LABELS, 'checks' => Restore::CHECK_LABELS]], $r['ok'] ? 200 : 422);
 
         case 'upload-start':
             $size = (int) ($_POST['size'] ?? 0);
@@ -302,7 +306,12 @@ try {
                 App\SeoLog::add('warning', 'backup', 'Import rejected (' . Validator::printable((string) $up['name']) . '): ' . implode(' ', array_slice($r['errors'], 0, 2)), ['by' => $uid]);
                 $out(['ok' => false, 'error' => 'The archive did not pass the checks; nothing was imported.', 'summary' => $sum], 422);
             }
-            $id = Manager::import($file, $r, '', $uid);
+            try {
+                $id = Manager::import($file, $r, '', $uid);
+            } catch (App\Backup\BackupException $e) {
+                @unlink($file);                                   // e.g. the same backup is already in the list
+                $out(['ok' => false, 'error' => $e->getMessage(), 'summary' => $sum], 409);
+            }
             $out(['ok' => true, 'id' => $id, 'summary' => $sum, 'backup' => $row((array) Manager::find($id))]);
 
         case 'upload-status':

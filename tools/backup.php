@@ -7,12 +7,14 @@ declare(strict_types=1);
  *
  *   php tools/backup.php list
  *   php tools/backup.php status
- *   php tools/backup.php create [--name="Before the redesign"] [--encrypt] [--scope=full|database|files] [--parts=database,uploads,media-trash,configuration]
+ *   php tools/backup.php create [--name="Before the redesign"] [--encrypt] [--scope=full|database|files] [--parts=database,uploads,media-trash,configuration,application]
  *   php tools/backup.php verify ID [--quick]      every check; --quick skips the test restore into isolated tables
  *   php tools/backup.php verify ID
  *   php tools/backup.php details ID
  *   php tools/backup.php import FILE.zip [--name=...]
- *   php tools/backup.php restore ID --yes [--parts=database|uploads,media-trash] [--keep-env|--take-env]
+ *   php tools/backup.php restore ID --yes [--parts=database|uploads,media-trash|application] [--keep-env|--take-env] [--trust-application]
+ *                                           --trust-application: also install the application files of a backup that was
+ *                                           not made by this installation (only on the command line, e.g. a new server)
  *   php tools/backup.php delete ID
  *   php tools/backup.php recover            roll back an interrupted restore, discard interrupted backups
  *   php tools/backup.php tick               what cron runs: recovery, cleanup, due scheduled backup, retention
@@ -125,7 +127,12 @@ switch ($cmd) {
         $r = Validator::inspect($tmp, $password(), true);
         if (!$r['ok']) { @unlink($tmp); $fail("The archive was rejected; nothing was imported:\n  " . implode("\n  ", $r['errors'])); }
         foreach ($r['warnings'] as $w) { $say('Note: ' . $w); }
-        $id = Manager::import($tmp, $r, (string) ($opt['name'] ?? ''), null);
+        try {
+            $id = Manager::import($tmp, $r, (string) ($opt['name'] ?? ''), null);
+        } catch (App\Backup\BackupException $e) {
+            @unlink($tmp);
+            $fail($e->getMessage());
+        }
         $say('Imported as backup #' . $id . '. Restore it with: php tools/backup.php restore ' . $id . ' --yes');
         break;
 
@@ -133,6 +140,7 @@ switch ($cmd) {
         $b = $needId();
         if (!isset($opt['yes'])) { $fail('Restoring replaces the whole site. Add --yes to confirm.', 2); }
         $pw = (int) $b['encrypted'] === 1 ? $password() : null;
+        Restore::$trustApplication = isset($opt['trust-application']);   // e.g. a new server: install the backup's code although another installation signed it
         $rid = Restore::start((int) $b['id'], null, isset($opt['parts']) ? App\Backup\Catalog::normaliseParts((string) $opt['parts']) : null,
             isset($opt['keep-env']) ? true : (isset($opt['take-env']) ? false : null));
         $say('Restore #' . $rid . ' of backup #' . $b['id'] . ' (' . $b['name'] . ')…');
@@ -140,7 +148,9 @@ switch ($cmd) {
         foreach ($r['warnings'] as $w) { $say('Note: ' . $w); }
         if (!$r['ok']) { $fail($r['error'] . ($r['rolled_back'] ? ' The site was rolled back to its state before the restore.' : ' ROLLBACK INCOMPLETE: see Admin → Backup & Restore.')); }
         $rr = Restore::find($rid);
-        $say('Restore completed and verified. Recovery snapshot of the previous site: backup #' . $rr['snapshot_id'] . '.');
+        $say('');
+        $say(Restore::reportText((array) json_decode((string) $rr['report'], true)));
+        $say('Recovery snapshot of the previous site: backup #' . $rr['snapshot_id'] . '.');
         break;
 
     case 'delete':

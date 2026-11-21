@@ -23,6 +23,7 @@ $opts = getopt('', ['yes', 'base:', 'user:', 'pass:', 'large', 'only:', 'any-db'
 require dirname(__DIR__) . '/includes/bootstrap.php';
 
 use App\Backup\Archive;
+use App\Backup\BackupException;
 use App\Backup\Catalog;
 use App\Backup\Scheduler;
 use App\Backup\DatabaseDump;
@@ -128,6 +129,19 @@ $state = static function (): array {
             }
         }
     }
+    // application files, walked here independently of Catalog: everything except what a backup never holds
+    $root = APP_ROOT;
+    $it = new RecursiveIteratorIterator(new RecursiveCallbackFilterIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
+        static function (SplFileInfo $f) use ($root): bool {
+            $rel = ltrim(substr($f->getPathname(), strlen($root)), '/');
+            return !$f->isLink() && !preg_match('#^(\.git|storage|config|dist|reference|assets/uploads)(/|$)|(^|/)node_modules(/|$)|(^|/)\.restore-#', $rel);
+        }));
+    foreach ($it as $f) {
+        $rel = ltrim(substr($f->getPathname(), strlen($root)), '/');
+        if ($f->isFile() && !preg_match('#\.(sql|zip|log|pem|key|swp|bak)$|^errors/.*\.html$#', $rel) || ($f->isFile() && in_array($rel, ['database/install.sql'], true))) {
+            $files['app:' . $rel] = hash_file('sha256', $f->getPathname());
+        }
+    }
     ksort($files);
     $files['config/brand.php'] = hash('sha256', json_encode(require APP_ROOT . '/config/brand.php'));   // its values
     return ['db' => $db, 'files' => $files];
@@ -224,6 +238,8 @@ $rejects = static function (string $file, string $expect, string $what, ?string 
     $hit = array_filter(explode('|', $expect), static fn ($x) => stripos($msg, $x) !== false) !== [];
     $check(!$r['ok'] && $hit, "$what → rejected" . ($r['ok'] ? ' (WAS ACCEPTED)' : ': ' . mb_substr($msg, 0, 140)));
 };
+/** Mutator for $craft: a copy with its own checksum list (the same archive cannot be imported twice). */
+$distinct = static function (array &$e): void { $e['configuration/settings.json'] = rtrim($e['configuration/settings.json']) . "\n" . str_repeat(' ', random_int(1, 64)) . "\n"; };
 $importFile = static function (string $file, ?string $pw = null) use ($tmp): int {
     $copy = Paths::dir('incoming') . '/' . bin2hex(random_bytes(16)) . '.part';
     copy($file, $copy);
@@ -298,7 +314,8 @@ $test(1, 'Full backup', static function () use ($check, $backup, $archiveOf, $st
     $check(isset($m['database']['engine'], $m['database']['version'], $m['php']['required_extensions'], $m['cms']['version'], $m['files']['by_kind']), 'manifest: backup id, CMS version, timestamp + timezone, DB engine/version, format, components, counts, extensions, checksums, compatibility');
     $sql = (string) $z->getFromName('database/database.sql');
     $check(!str_contains($sql, '`backups`') && !str_contains($sql, '`backup_restores`'), 'the backup history tables are not part of the dump');
-    $check(!preg_grep('#(^|/)config\.php$|\.htaccess$#', $names), 'no config.php (credentials) and no server control files in the archive');
+    $check(!preg_grep('#(^|/)config(\.local)?\.php$|(^|/)install\.lock$#', $names) && !preg_grep('#^files/.*(\.htaccess|\.user\.ini|web\.config)$#', $names),
+        'no config.php / config.local.php / install.lock (credentials) and no server control files among the media (the application\'s own .htaccess files are code)');
     $cfg = (string) $z->getFromName('configuration/settings.json');
     $dbp = (string) config('db.pass', '');
     $check(($dbp === '' || !str_contains($cfg, $dbp)) && !str_contains($cfg, '"pass"') && !str_contains($cfg, (string) config('db.user', '§')), 'configuration summary holds no database credentials');
@@ -402,7 +419,7 @@ $test(16, 'Rollback after a failure at every stage (14 failed database import, 1
     $check(count(array_filter($rows, static fn ($x) => $x['status'] === 'rolled_back')) === 12, 'restore history records each attempt as rolled back');
 });
 
-$test(8, 'Corrupted database backup', static function () use ($check, $craft, $rejects, $archiveOf, $importFile, $restore, $state, $diff, $clean, &$B1): void {
+$test(8, 'Corrupted database backup', static function () use ($check, $distinct, $craft, $rejects, $archiveOf, $importFile, $restore, $state, $diff, $clean, &$B1): void {
     $src = $archiveOf($B1);
     $f = $craft($src, static function (array &$e) { $e['database/database.sql'] = substr_replace($e['database/database.sql'], 'X', 500, 1); }, false);
     $rejects($f, 'checksum', 'one changed byte in the dump');
@@ -437,7 +454,7 @@ $test(8, 'Corrupted database backup', static function () use ($check, $craft, $r
         $check(!$r['ok'] && $r['rolled_back'] && $d === '', "dump with $what → refused (" . mb_substr($r['error'], 0, 90) . '), site unchanged' . ($d ? ' DIFFERS ' . $d : ''));
         Manager::delete($id, null);
     }
-    $f = $craft($src, static function (array &$e, array &$m) { $t = array_key_first($m['database']['tables']); $m['database']['tables'][$t] = (int) $m['database']['tables'][$t] + 5; });
+    $f = $craft($src, static function (array &$e, array &$m) use ($distinct) { $distinct($e); $t = array_key_first($m['database']['tables']); $m['database']['tables'][$t] = (int) $m['database']['tables'][$t] + 5; });
     $id = $importFile($f);
     $r = $restore($id);
     $check(!$r['ok'] && $r['rolled_back'] && $diff($state(), $S) === '', 'row count in the dump differs from the manifest → refused at staging (' . mb_substr($r['error'], 0, 70) . ')');
@@ -452,7 +469,9 @@ $test(9, 'Missing media', static function () use ($check, $craft, $rejects, $arc
     $f = $craft($src, static function (array &$e) { foreach (array_keys($e) as $n) { if (str_starts_with($n, 'files/uploads/')) { unset($e[$n]); break; } } }, true);
     $rejects($f, 'manifest lists', 'a media file removed and the checksum list re-signed (count no longer matches the manifest)');
     $f = $craft($src, static function (array &$e) { foreach (array_keys($e) as $n) { if (str_starts_with($n, 'files/uploads/')) { $e[$n] .= 'x'; break; } } }, false);
-    $rejects($f, 'checksum', 'a damaged media file');
+    $rejects($f, 'Size or inventory mismatch|checksum', 'a media file one byte longer (size differs from the file inventory)');
+    $f = $craft($src, static function (array &$e) { foreach (array_keys($e) as $n) { if (str_starts_with($n, 'files/uploads/')) { $e[$n][0] = chr(ord($e[$n][0]) ^ 1); break; } } }, false);
+    $rejects($f, 'checksum', 'a damaged media file of the same size (one bit flipped)');
 });
 
 $test(10, 'Wrong password (encrypted backup)', static function () use ($check, $backup, $archiveOf, $restore, $state, $diff, $clean, $mutate): void {
@@ -547,7 +566,7 @@ $test(18, 'ZIP Slip and malicious archives', static function () use ($check, $re
     $check(!file_exists(dirname(APP_ROOT) . '/evil.php') && !file_exists(APP_ROOT . '/evil.txt'), 'nothing was written outside the site');
 });
 
-$test(19, 'Version compatibility', static function () use ($check, $craft, $rejects, $archiveOf, $importFile, $restore, $state, $diff, $clean, &$B1, &$S1): void {
+$test(19, 'Version compatibility', static function () use ($check, $distinct, $craft, $rejects, $archiveOf, $importFile, $restore, $state, $diff, $clean, &$B1, &$S1): void {
     $src = $archiveOf($B1);
     $f = $craft($src, static function (array &$e, array &$m) { $m['cms']['version'] = '1.9.0'; });
     $rejects($f, 'newer than this installation', 'backup from a newer CMS (1.9.0)');
@@ -559,7 +578,7 @@ $test(19, 'Version compatibility', static function () use ($check, $craft, $reje
     $rejects($f, 'format version', 'newer backup format');
     $f = $craft($src, static function (array &$e, array &$m) { unset($m['cms']['version']); });
     $rejects($f, 'which CMS version', 'no CMS version in the manifest');
-    $f = $craft($src, static function (array &$e, array &$m) { $m['cms']['version'] = '1.0.0'; });
+    $f = $craft($src, static function (array &$e, array &$m) use ($distinct) { $distinct($e); $m['cms']['version'] = '1.0.0'; });
     $v = Validator::inspect($f, null, true);
     $check($v['ok'] && $v['compat']['migrations'] && str_contains(implode(' ', $v['warnings']), 'upgraded'), 'older backup of the same major version (1.0.0) → accepted with a warning that migrations run');
     $id = $importFile($f);
@@ -569,8 +588,8 @@ $test(19, 'Version compatibility', static function () use ($check, $craft, $reje
     $clean();
 });
 
-$test(5, 'Valid import (chunked upload through the admin API)', static function () use ($check, $haveHttp, $http, $jar, $apiPost, $archiveOf, &$csrf, &$B1, &$skipped, $importFile): void {
-    $file = $archiveOf($B1);
+$test(5, 'Valid import (chunked upload through the admin API)', static function () use ($check, $haveHttp, $http, $jar, $apiPost, $archiveOf, &$csrf, &$B1, &$skipped, $importFile, $craft, $distinct): void {
+    $file = $craft($archiveOf($B1), $distinct);             // a downloaded backup that is not in this list any more
     if ($haveHttp) {
         $size = filesize($file);
         $s = $apiPost(['action' => 'upload-start', 'name' => 'site-backup.zip', 'size' => (string) $size]);
@@ -748,7 +767,7 @@ $test(22, 'Database-only backup and restore (files untouched)', static function 
     $b = Manager::find($id);
     $m = json_decode((string) $b['manifest'], true);
     $names = $entries($archiveOf($id));
-    $check($b['verify_status'] === 'ok' && $m['format_version'] === 2 && $m['scope']['parts'] === ['database'] && $m['scope']['name'] === 'database', 'manifest format 2 records the scope “database”');
+    $check($b['verify_status'] === 'ok' && $m['format_version'] === Archive::FORMAT_VERSION && $m['scope']['parts'] === ['database'] && $m['scope']['name'] === 'database', 'manifest format ' . Archive::FORMAT_VERSION . ' records the scope “database”');
     $check(in_array('database/database.sql', $names, true) && !array_filter($names, static fn ($n) => str_starts_with($n, 'files/')) && !in_array('configuration/brand.json', $names, true), 'the archive holds the dump and no media files or website defaults');
     $check((int) $b['files_count'] === 0 && (int) $b['db_bytes'] > 0 && Manager::downloadName($b) === 'ridhu-database-backup-' . date('Y-m-d-His', strtotime((string) $b['created_at'])) . '.zip', 'download name ridhu-database-backup-…zip; files 0, database ' . Validator::human((int) $b['db_bytes']));
     $mutate('db22');
@@ -803,14 +822,17 @@ $test(24, 'Custom backup, and partial restore of a full backup', static function
 
 $test(25, 'Format 1 backups and scope rules', static function () use ($check, $craft, $rejects, $backup, $backupP, $archiveOf): void {
     $full = $backup('for v1');
-    $v1 = $craft($archiveOf($full), static function (array &$e, array &$m): void { $m['format_version'] = 1; unset($m['scope'], $m['secrets']); });
+    $v1 = $craft($archiveOf($full), static function (array &$e, array &$m): void {
+        foreach (array_keys($e) as $n) { if (str_starts_with((string) $n, 'application/') || $n === 'integrity/inventory.tsv') { unset($e[$n]); } }   // format 1 had neither
+        $m['format_version'] = 1; unset($m['scope'], $m['secrets'], $m['application'], $m['integrity']['inventory']);
+    });
     $r = Validator::inspect($v1, null, true);
-    $check($r['ok'] && $r['parts'] === Catalog::PRESETS['full'][1], 'a format 1 backup (no scope in the manifest) is accepted as a full backup');
+    $check($r['ok'] && $r['parts'] === Catalog::LEGACY_FULL, 'a format 1 backup (no scope in the manifest) is accepted as a full backup of that time (database, media, website defaults)' . ($r['ok'] ? '' : ': ' . implode(' ', $r['errors'])));
     $db = $backupP('db for scope', ['database']);
     $rejects($craft($archiveOf($db), static function (array &$e, array &$m): void { $e['files/uploads/extra.jpg'] = 'x'; $m['files']['count'] = 1; }), 'outside its declared contents', 'database-only archive with a media file added');
     $rejects($craft($archiveOf($full), static function (array &$e, array &$m): void { $m['scope']['parts'][] = 'plugins'; }), 'part this CMS does not know', 'unknown part in the scope');
     $rejects($craft($archiveOf($full), static function (array &$e, array &$m): void { $m['scope']['parts'] = ['uploads', 'media-trash', 'configuration']; }), 'database dump although|lists database tables', 'a dump in an archive that claims to have no database');
-    $rejects($craft($archiveOf($db), static function (array &$e, array &$m): void { $m['format_version'] = 3; }), 'format version 3', 'format version 3 (newer than this CMS)');
+    $rejects($craft($archiveOf($db), static function (array &$e, array &$m): void { $m['format_version'] = Archive::FORMAT_VERSION + 1; }), 'format version ' . (Archive::FORMAT_VERSION + 1), 'format version ' . (Archive::FORMAT_VERSION + 1) . ' (newer than this CMS)');
 });
 
 $test(26, 'Credentials: withheld from unencrypted backups, kept on restore, inside encrypted ones', static function () use ($check, $backup, $restore, $archiveOf, $dumpOf, $setting, $put, $clean): void {
@@ -842,11 +864,11 @@ $test(26, 'Credentials: withheld from unencrypted backups, kept on restore, insi
     $clean();
 });
 
-$test(27, 'Moving a site: a backup from another address', static function () use ($check, $backup, $craft, $archiveOf, $importFile, $restoreP, $setting, $put, $clean): void {
+$test(27, 'Moving a site: a backup from another address', static function () use ($check, $distinct, $backup, $craft, $archiveOf, $importFile, $restoreP, $setting, $put, $clean): void {
     $put('seo_host_pref', 'www');
     $put('seo_redirect_host', '1');
     $src = $backup('from the old server');
-    $other = $craft($archiveOf($src), static function (array &$e, array &$m): void { $m['site']['url'] = 'https://old-host.example.org/'; });
+    $other = $craft($archiveOf($src), static function (array &$e, array &$m) use ($distinct): void { $distinct($e); $m['site']['url'] = 'https://old-host.example.org/'; });
     $id = $importFile($other);
     $pre = Validator::inspect($archiveOf($id), null, true);
     $check($pre['ok'] && ($pre['migration']['from'] ?? '') === 'https://old-host.example.org/' && str_contains(implode(' ', $pre['warnings']), 'another address'), 'preflight: “This backup comes from another address”');
@@ -983,7 +1005,7 @@ $test(32, 'Retention by count, age and storage; the only valid backup is never r
     $check(Manager::protectedReason($newestDb) === '', 'a newer database-only backup is not a full recovery point (it may be deleted)');
 });
 
-$test(33, 'Admin API: scope, verification report, partial restore, duplicate request, resumable upload', static function () use ($check, $haveHttp, $apiPost, $http, $jar, $archiveOf, $tmp, &$csrf, $state, $diff, $clean): void {
+$test(33, 'Admin API: scope, verification report, partial restore, duplicate request, resumable upload', static function () use ($check, $craft, $distinct, $haveHttp, $apiPost, $http, $jar, $archiveOf, $tmp, &$csrf, $state, $diff, $clean): void {
     if (!$haveHttp) { echo "    skipped (no HTTP)\n"; return; }
     $r = $apiPost(['action' => 'create', 'preset' => 'database', 'name' => 'api db']);
     $b = $r['json']['backup'] ?? [];
@@ -1008,7 +1030,7 @@ $test(33, 'Admin API: scope, verification report, partial restore, duplicate req
     $check($dup !== null && str_contains($dup, 'already waiting'), 'a second restore request while one is waiting is refused');
     Database::execute("UPDATE backup_restores SET status = 'failed' WHERE id = :i", [':i' => $id]);
     // resumable upload: part of the file, a "reload", the same file again → continues from the server's offset
-    $file = $archiveOf((int) $b['id']);
+    $file = $craft($archiveOf((int) $b['id']), $distinct);   // a downloaded copy (the same archive is never imported twice)
     $size = filesize($file);
     $st = $apiPost(['action' => 'upload-start', 'name' => 'resume.zip', 'size' => (string) $size]);
     $token = (string) ($st['json']['token'] ?? '');
@@ -1199,6 +1221,195 @@ PHP);
     $log = (string) Database::scalar("SELECT context FROM seo_log WHERE event = 'backup' AND level = 'error' ORDER BY id DESC LIMIT 1");
     $ctx = json_decode($log, true) ?: [];
     $check(isset($ctx['stage'], $ctx['error'], $ctx['snapshot_id'], $ctx['http']) && $ctx['http'] === 'stream', 'the activity log records the stage, error location, snapshot and HTTP client of a failed restore: ' . $log);
+});
+
+// ===================================================================================================== exact state, application files
+$test(35, 'Exact-state full restore: every table, media and application file; newer records removed; logins, relationships, branding', static function () use ($check, $backup, $archiveOf, $restore, $state, $diff, $clean, $http, $login, $haveHttp, $tmp, $put, $opts): void {
+    // an account with a known password, created before the backup
+    $pw = 'Orig-Pass-35!';
+    Database::execute("INSERT INTO users (name, email, username, password_hash, role, status, created_at) VALUES ('Test 35', 'bkt35@example.test', 'bkt35orig', :h, 'editor', 'active', NOW())", [':h' => password_hash($pw, PASSWORD_DEFAULT)]);
+    $origUser = Database::lastInsertId();
+    $S = $state();
+    $live = ['articles' => (int) Database::scalar('SELECT COUNT(*) FROM articles'), 'categories' => (int) Database::scalar('SELECT COUNT(*) FROM categories'),
+             'tags' => (int) Database::scalar('SELECT COUNT(*) FROM tags'), 'users' => (int) Database::scalar('SELECT COUNT(*) FROM users'), 'pages' => (int) Database::scalar('SELECT COUNT(*) FROM pages')];
+    $id = $backup('exact state 35');
+    // 1-4: what the archive holds
+    $z = new ZipArchive();
+    $z->open($archiveOf($id), ZipArchive::RDONLY);
+    $m = json_decode((string) $z->getFromName('manifest.json'), true);
+    preg_match_all('/^-- table `([^`]+)` rows (\d+)$/m', (string) $z->getFromName('database/database.sql'), $mm);
+    $inDump = $mm[1];
+    sort($inDump);
+    $liveTables = array_values(array_filter(array_map(static fn ($r) => (string) array_values($r)[0], Database::select("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")), static fn ($t) => !in_array($t, Catalog::OWN_TABLES, true)));
+    sort($liveTables);
+    $check($inDump === $liveTables, 'every application table of the database is in the dump (' . count($inDump) . ' tables; only the backup history itself is left out)');
+    $missing = [];
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(APP_ROOT . '/assets/uploads', FilesystemIterator::SKIP_DOTS)) as $f) {
+        if (!$f->isFile() || in_array($f->getFilename(), Catalog::CONTROL_FILES, true)) { continue; }
+        $e = 'files/uploads/' . substr($f->getPathname(), strlen(APP_ROOT . '/assets/uploads/'));
+        if ($z->getFromName($e) !== (string) file_get_contents($f->getPathname())) { $missing[] = $e; }
+    }
+    $check($missing === [], 'every uploaded media file is in the archive, byte for byte (' . (int) $m['components']['files/uploads/']['files'] . ' files)' . ($missing ? ': MISSING ' . implode(', ', array_slice($missing, 0, 3)) : ''));
+    $names = [];
+    for ($i = 0; $i < $z->numFiles; $i++) { $names[] = (string) $z->getNameIndex($i); }
+    $app = array_filter($names, static fn ($n) => str_starts_with($n, 'application/'));
+    $check(in_array('application/index.php', $names, true) && in_array('application/src/Backup/Restore.php', $names, true) && in_array('application/includes/bootstrap.php', $names, true)
+        && in_array('application/.htaccess', $names, true) && count($app) === (int) $m['application']['count'], 'application files are in the archive: ' . count($app) . ' files (code, templates, styles, scripts, .htaccess)');
+    $check(array_filter($names, static fn ($n) => str_starts_with($n, 'application/') && (bool) preg_match('#^application/(config|storage|\.git|assets/uploads)/|node_modules/|\.sql$#', $n)
+        && !in_array($n, ['application/database/install.sql', 'application/database/demo/demo.sql'], true)) === [],
+        'never in the archive: config/ (credentials), storage/, .git, node_modules, uploads twice, database dumps');
+    $check(($m['website']['name'] ?? '') === site_name() && !empty($m['website']['logo']['included']) && !empty($m['website']['favicon']['included']) && str_starts_with((string) ($m['website']['favicon_data'] ?? ''), 'data:image/')
+        && isset($m['created_by']['name'], $m['integrity']['signature'], $m['integrity']['inventory']), 'manifest: website identity, logo and favicon included, creator, file inventory, installation signature');
+    $check(($m['contents']['articles'] ?? -1) === $live['articles'] && ($m['contents']['categories'] ?? -1) === $live['categories'] && ($m['contents']['tags'] ?? -1) === $live['tags']
+        && ($m['contents']['users'] ?? -1) === $live['users'] && ($m['contents']['pages'] ?? -1) === $live['pages'],
+        'manifest counts match the database: ' . $live['articles'] . ' articles, ' . $live['pages'] . ' pages, ' . $live['categories'] . ' categories, ' . $live['tags'] . ' tags, ' . $live['users'] . ' users');
+    $z->close();
+
+    // 5-8: newer content, accounts, settings, branding and code
+    $cat = (int) Database::scalar('SELECT id FROM categories ORDER BY id LIMIT 1');
+    Database::execute("INSERT INTO categories (name, slug) VALUES ('After 35', 'after-35')");
+    $newCat = Database::lastInsertId();
+    Database::execute("INSERT INTO tags (name, slug) VALUES ('after35', 'after35')");
+    $newTag = Database::lastInsertId();
+    Database::execute("INSERT INTO articles (title, slug, content, category_id, author_id, status, created_at) VALUES ('After the backup 35', 'after-the-backup-35', '<p>x</p>', :c, :u, 'draft', NOW())", [':c' => $newCat, ':u' => $origUser]);
+    $newArt = Database::lastInsertId();
+    Database::execute('INSERT INTO article_category (article_id, category_id) VALUES (:a, :c)', [':a' => $newArt, ':c' => $cat]);
+    Database::execute('INSERT INTO article_tag (article_id, tag_id) VALUES (:a, :t)', [':a' => $newArt, ':t' => $newTag]);
+    Database::execute("INSERT INTO users (name, email, username, password_hash, role, status, created_at) VALUES ('After 35', 'after35@example.test', 'after35', 'x', 'admin', 'active', NOW())");
+    Database::execute("UPDATE users SET password_hash = :h, role = 'author' WHERE id = :u", [':h' => password_hash('changed-later', PASSWORD_DEFAULT), ':u' => $origUser]);
+    $oldName = site_name();
+    $put('site_name', 'Renamed after the backup');
+    $put('site_tagline', 'Changed tagline');
+    file_put_contents(APP_ROOT . '/assets/uploads/brand_after35.png', base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='));
+    $oldLogo = (string) Settings::get('brand_logo', '');
+    $put('brand_logo', '/assets/uploads/brand_after35.png');
+    file_put_contents(APP_ROOT . '/src/Zz35Added.php', "<?php\n// added after the backup\n");
+    file_put_contents(APP_ROOT . '/docs/BACKUPS.md', "\nchanged after the backup\n", FILE_APPEND);
+    $contrib = APP_ROOT . '/CONTRIBUTING.md';
+    $contribWas = (string) @file_get_contents($contrib);
+    @unlink($contrib);
+
+    // 9-11: restore; everything returns, everything newer is gone
+    $r = $restore($id);
+    $d = $diff($state(), $S);
+    $check($r['ok'] && $d === '', 'full restore: database, media, website defaults and application files identical to the backup' . ($r['ok'] ? '' : ': ' . $r['error']) . ($d !== '' ? ' DIFFERS ' . $d : ''));
+    $check((int) Database::scalar('SELECT COUNT(*) FROM articles WHERE id = :a', [':a' => $newArt]) === 0 && (int) Database::scalar("SELECT COUNT(*) FROM categories WHERE slug = 'after-35'") === 0
+        && (int) Database::scalar("SELECT COUNT(*) FROM tags WHERE slug = 'after35'") === 0 && (int) Database::scalar("SELECT COUNT(*) FROM users WHERE username = 'after35'") === 0
+        && (int) Database::scalar('SELECT COUNT(*) FROM article_tag WHERE tag_id = :t', [':t' => $newTag]) === 0, 'records created after the backup are gone (article, category, tag, their links, the extra administrator)');
+    $check(!is_file(APP_ROOT . '/src/Zz35Added.php') && !str_contains((string) file_get_contents(APP_ROOT . '/docs/BACKUPS.md'), 'changed after the backup') && (string) @file_get_contents($contrib) === $contribWas,
+        'application files: the added file is removed, the changed one and the deleted one are back');
+    Settings::flush();
+    $check(site_name() === $oldName && (string) Settings::get('site_tagline', '') !== 'Changed tagline' && (string) Settings::get('brand_logo', '') === $oldLogo && !is_file(APP_ROOT . '/assets/uploads/brand_after35.png'),
+        'website identity and branding are back: ' . site_name() . ', logo ' . basename($oldLogo));
+    // 12-14: logins, relationships, media links
+    $u = Database::selectOne('SELECT password_hash, role FROM users WHERE id = :u', [':u' => $origUser]);
+    $check($u !== null && password_verify($pw, (string) $u['password_hash']) && $u['role'] === 'editor', 'the original password works again (hash restored, not reset) and the role is editor again');
+    $facts = Catalog::facts();
+    $check(array_sum(array_filter($facts['orphans'], 'is_int')) === 0 && $facts['media']['missing'] === 0, 'relationships intact (no article-category, article-tag, author or category link to a missing record); every media file the database names exists (' . $facts['media']['total'] . ')');
+    $rep = json_decode((string) Restore::find($r['rid'])['report'], true);
+    $notOk = array_filter((array) ($rep['components'] ?? []), static fn ($c) => !in_array($c[0], ['restored'], true));
+    $badChecks = array_filter((array) ($rep['checks'] ?? []), static fn ($c) => $c[0] !== 'ok');
+    $check(isset($rep['components']['application'], $rep['checks']['database_content'], $rep['checks']['authentication'], $rep['checks']['relationships']) && $notOk === [] && array_diff_key($badChecks, ['application' => 1]) === [],
+        'restoration report: ' . count((array) $rep['components']) . ' components restored, ' . count((array) $rep['checks']) . ' verifications passed' . ($notOk ? ' NOT RESTORED: ' . implode(', ', array_keys($notOk)) : '') . ($badChecks ? ' (' . json_encode($badChecks) . ')' : ''));
+    $check(str_contains(Restore::reportText($rep), 'RESTORATION COMPLETED SUCCESSFULLY') && str_contains(Restore::reportText($rep), '✓ Application files'), 'the report reads like the specification (✓ per component and verification)');
+    // 15: admin access over HTTP with the restored accounts
+    if ($haveHttp) {
+        $j = $tmp . '/c35';
+        $tok = $login((string) $opts['user'], (string) $opts['pass'], $j);
+        $logo = $http('GET', $oldLogo);
+        $check($tok !== '' && $http('GET', '/admin/index.php', null, [], $j)['code'] === 200, 'an administrator signs in after the restore and the dashboard opens');
+        $login('bkt35orig', $pw, $j . 'b');
+        $ed = $http('GET', '/admin/index.php', null, [], $j . 'b');
+        $login('bkt35orig', 'changed-later', $j . 'c');
+        $no = $http('GET', '/admin/index.php', null, [], $j . 'c');
+        $check($ed['code'] === 200 && $no['code'] !== 200, 'the restored editor signs in with the original password (HTTP ' . $ed['code'] . '); the password set after the backup no longer works (HTTP ' . $no['code'] . ')');
+        $check($logo['code'] === 200 && str_contains($logo['headers'], 'image/'), 'the restored logo is served (' . $oldLogo . ', HTTP ' . $logo['code'] . ')');
+        @unlink($j); @unlink($j . 'b'); @unlink($j . 'c');
+    }
+    Database::execute('DELETE FROM users WHERE id = :u', [':u' => $origUser]);
+    $clean();
+});
+
+$test(36, 'Application code only from this installation; layout rules, duplicate imports, older backups, interrupted code restore', static function () use ($check, $backup, $archiveOf, $restore, $restoreP, $state, $diff, $clean, $craft, $rejects, $importFile, $tmp, $result): void {
+    $id = $backup('application trust 36');
+    $src = $archiveOf($id);
+    // an archive whose code was changed after it was made (checksums recomputed, as an attacker would): valid, but not signed here
+    $evil = "<?php echo 'not from this installation';\n";
+    $f = $craft($src, static function (array &$e, array &$m) use ($evil) {
+        $e['application/src/Zz36Evil.php'] = $evil;
+        $e['integrity/inventory.tsv'] .= strlen($evil) . "\t0644\t0\tapplication/src/Zz36Evil.php\n";
+        $m['application']['count']++;
+        $m['application']['bytes'] += strlen($evil);
+    });
+    $v = Validator::inspect($f, null, true);
+    $check($v['ok'] && $v['signed_here'] === false && Validator::inspect($src, null, true)['signed_here'] === true, 'a modified archive is valid but not signed by this installation; the original is');
+    $S = $state();
+    $imp = $importFile($f);
+    $r = $restore($imp);
+    $rep = json_decode((string) Restore::find($r['rid'])['report'], true);
+    $check($r['ok'] && !is_file(APP_ROOT . '/src/Zz36Evil.php') && $diff($state(), $S) === '' && ($rep['components']['application'][0] ?? '') === 'skipped' && str_contains((string) ($rep['components']['application'][1] ?? ''), 'another installation'),
+        'restoring it installs the content but never its code: “' . ($rep['components']['application'][1] ?? '?') . '”');
+    try { Restore::start($imp, null, ['application']); $check(false, 'explicit code restore refused'); } catch (BackupException $e) { $check(str_contains($e->getMessage(), 'made by this installation'), 'asking for its application files explicitly is refused: ' . mb_substr($e->getMessage(), 0, 80)); }
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(APP_ROOT . '/tools/backup.php') . ' restore ' . $imp . ' --yes --parts=application --trust-application 2>&1', $o, $code);
+    $check($code === 0 && is_file(APP_ROOT . '/src/Zz36Evil.php') && (string) file_get_contents(APP_ROOT . '/src/Zz36Evil.php') === $evil, 'on the command line, --trust-application installs it (a new server): exit ' . $code);
+    $r = $restoreP($id, ['application']);
+    $check($r['ok'] && !is_file(APP_ROOT . '/src/Zz36Evil.php') && $diff($state(), $S) === '', 'restoring only the application files of this installation\'s own backup removes it again');
+    $clean();
+    // layout: code may never target configuration, runtime data, version control or the uploads
+    foreach (['application/config/config.php' => 'config/', 'application/storage/backups/installation.key' => 'storage/', 'application/.git/config' => '.git', 'application/assets/uploads/x.jpg' => 'uploads', 'application/dump.sql' => 'a database dump'] as $entry => $what) {
+        $f = $craft($src, static function (array &$e, array &$m) use ($entry) {
+            $e[$entry] = 'x';
+            $e['integrity/inventory.tsv'] .= "1\t0644\t0\t$entry\n";
+            $m['application']['count']++;
+        });
+        $rejects($f, 'excluded folder|never part of a backup', "an application entry in $what ($entry)");
+    }
+    $f = $craft($src, static function (array &$e) { $k = array_key_first(array_filter($e, static fn ($n) => str_starts_with((string) $n, 'application/src/'), ARRAY_FILTER_USE_KEY)); $e[$k] .= ' '; });
+    $rejects($f, 'Size or inventory mismatch', 'an application file whose size differs from the inventory');
+    // the same archive twice
+    try { $importFile($src); $check(false, 'duplicate refused'); } catch (Throwable $e) { $check(str_contains($e->getMessage(), 'already in the list'), 'importing a backup that is already in the list is refused: ' . mb_substr($e->getMessage(), 0, 70)); }
+    // a backup made before format 3 (no application files): still restored, code untouched
+    $f = $craft($src, static function (array &$e, array &$m) {
+        foreach (array_keys($e) as $n) { if (str_starts_with((string) $n, 'application/') || $n === 'integrity/inventory.tsv') { unset($e[$n]); } }
+        $m['format_version'] = 2;
+        $m['scope']['parts'] = Catalog::LEGACY_FULL;
+        unset($m['application'], $m['integrity']['inventory'], $m['integrity']['signature'], $m['integrity']['installation'], $m['facts'], $m['database']['table_sha256']);
+    });
+    file_put_contents(APP_ROOT . '/src/Zz36Later.php', "<?php\n");
+    $S2 = $state();
+    $old = $importFile($f);
+    $r = $restore($old);
+    $rep = json_decode((string) Restore::find($r['rid'])['report'], true);
+    $check($r['ok'] && $diff($state(), $S2) === '' && is_file(APP_ROOT . '/src/Zz36Later.php') && ($rep['components']['application'][1] ?? '') === 'Application files not in this backup',
+        'a format 2 backup restores; the code stays as it is (report: “' . ($rep['components']['application'][1] ?? '?') . '”)');
+    $clean();
+    // failure after the code was written, and a process killed while writing code: both put every file back
+    $r = $restore($id, null, 'application');
+    $d = $diff($state(), $S2);
+    $fr = json_decode((string) Restore::find($r['rid'])['report'], true);
+    $check(!$r['ok'] && $r['rolled_back'] && $d === '' && is_file(APP_ROOT . '/src/Zz36Later.php') && str_starts_with((string) ($fr['rollback_check'] ?? ''), 'Verified'),
+        'a failure after the application files were written: rolled back, every file as before; ' . mb_substr((string) ($fr['rollback_check'] ?? '?'), 0, 90) . ($d !== '' ? ' DIFFERS ' . $d : ''));
+    $clean();
+    foreach (['application-saved', 'application'] as $at) {
+        $flag = $tmp . '/pause-app-' . $at;
+        @unlink($flag);
+        $p = proc_open([PHP_BINARY, __FILE__, '--child=restore:' . $id], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, APP_ROOT, ['RIDHU_TEST_PAUSE_AT' => $at, 'RIDHU_TEST_PAUSE_FILE' => $flag] + getenv());
+        for ($i = 0; $i < 900 && !is_file($flag); $i++) { usleep(100000); }
+        $paused = is_file($flag);
+        $gone = !is_file(APP_ROOT . '/src/Zz36Later.php');
+        proc_terminate($p, 9);
+        proc_close($p);
+        @unlink($flag);
+        usleep(300000);
+        $rec = Restore::recover();
+        Settings::flush();
+        $d = $diff($state(), $S2);
+        $check($paused && $rec['ok'] && $d === '' && is_file(APP_ROOT . '/src/Zz36Later.php'), "killed at “{$at}”" . ($at === 'application' ? ' (code already replaced: ' . ($gone ? 'the newer file was removed' : 'NOT applied') . ')' : '') . ': recovery put everything back' . ($d !== '' ? ' DIFFERS ' . $d : ''));
+        $clean();
+    }
+    @unlink(APP_ROOT . '/src/Zz36Later.php');
+    Manager::delete($imp, null);
+    Manager::delete($old, null);
 });
 
 $test(3, 'Large database and large media (memory stays flat)', static function () use ($check, $large, $state, $diff, $clean, $tmp, $result, &$skipped): void {

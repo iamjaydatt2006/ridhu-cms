@@ -4,6 +4,40 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added (backups: complete website and exact-state restore)
+
+- Full backups hold the application files (code, templates, admin, CSS, JavaScript, fonts, vendored libraries,
+  `.htaccess`). They leave out `config/`, `storage/`, uploads (their own part), `.git`, `node_modules`, build bundles,
+  generated error pages, dumps, archives, logs and keys. A restore writes code only from a backup signed by this
+  installation: an HMAC over the checksum list with `storage/backups/installation.key`. Other archives restore their
+  content without their code; `tools/backup.php restore --trust-application` installs it on a new server. Code is
+  written file by file with complete saved copies first, atomic replacement and OPcache invalidation, and files not in
+  the backup are removed. The rollback puts back every file and checks its SHA-256.
+- Backup format 3:
+  - a file inventory (size, mode, time; sizes checked against the ZIP);
+  - website identity (name, title, tagline, description, URL, logo, favicon and site icons included, favicon thumbnail);
+  - creator details and counts per content type;
+  - facts read inside the database snapshot (roles, statuses, broken links, media references);
+  - a SHA-256 of every table's rows.
+  Format 1 and 2 backups are still read and restored.
+- Restore verification:
+  - every table's content compared with the backup row by row (users and password hashes included);
+  - relationships and accounts per role compared with the backup;
+  - every media file the database refers to exists;
+  - application files identical, with none extra;
+  - the admin sign-in page answers.
+- Restoration report per component (identity, branding, database, articles, pages, categories, tags, links, users,
+  roles, comments, media, menus, SEO, settings, media files, defaults, application) and per verification, from the
+  actual results. Shown after a restore, in the history and on the command line.
+- Verified rollback: the tables with their row counts, every foreign key and every application file are checked
+  afterwards, and the failure report includes the result.
+- Importing an archive that is already in the history is refused.
+- Dashboard: favicon and site per backup, Database / Media / Application chips, the creator from the manifest; details
+  and the restore summary show identity, branding, creator, contents and the application files.
+- Table discovery reads `CREATE TABLE` from every PHP file under `src/` at any depth and from `database/migrations/`.
+- `tools/backup-test.php` groups 35 and 36; the older groups follow format 3 (application `.htaccess` files are
+  allowed, the inventory catches a changed size, distinct copies are used for re-imports).
+
 ### Fixed (backup restore on hosts with cURL functions disabled)
 
 - A restore failed in stage 5/6 and was rolled back with “Call to undefined function App\Backup\curl_exec()” on

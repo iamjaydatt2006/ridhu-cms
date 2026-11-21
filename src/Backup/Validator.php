@@ -30,7 +30,7 @@ final class Validator
     {
         $r = ['ok' => false, 'errors' => [], 'warnings' => [], 'manifest' => null, 'encrypted' => false, 'password_ok' => null,
               'entries' => 0, 'bytes' => (int) @filesize($file), 'uncompressed' => 0, 'checksums' => [], 'compat' => [], 'space' => [],
-              'parts' => [], 'migration' => null, 'limits' => [], 'stage' => 'archive'];
+              'parts' => [], 'migration' => null, 'limits' => [], 'stage' => 'archive', 'signed_here' => false, 'inventory' => []];
         $err = static function (string $m) use (&$r): array { $r['errors'][] = $m; return $r; };
         $head = (string) @file_get_contents($file, false, null, 0, 4);
         if ($head !== "PK\x03\x04" && $head !== "PK\x05\x06") {
@@ -144,6 +144,27 @@ final class Validator
         $expectedFiles = (int) ($m['files']['count'] ?? -1);
         $listedFiles = count(array_filter(array_keys($sums), static fn ($e) => str_starts_with($e, 'files/')));
         if ($expectedFiles !== $listedFiles) { $r['errors'][] = "The manifest lists $expectedFiles files but the archive has $listedFiles."; }
+        $withApp = in_array('application', $parts, true);
+        $appListed = count(array_filter(array_keys($sums), static fn ($e) => str_starts_with($e, Catalog::APP_PREFIX)));
+        if (!$withApp && $appListed > 0) { $r['errors'][] = 'The archive contains application files although its manifest does not include them.'; }
+        if ($withApp && (int) ($m['application']['count'] ?? -1) !== $appListed) { $r['errors'][] = 'The manifest lists ' . (int) ($m['application']['count'] ?? 0) . " application files but the archive has $appListed."; }
+        // file inventory (format 3): every file with its size, compared with the archive's own entry sizes
+        $invName = (string) ($m['integrity']['inventory'] ?? '');
+        if ($invName !== '') {
+            if (!isset($sums[$invName]) || !str_starts_with($invName, 'integrity/')) {
+                $r['errors'][] = 'The file inventory is missing.';
+            } else {
+                $inv = self::parseInventory((string) @$z->getFromName($invName));
+                $fileEntries = array_filter(array_keys($sums), static fn ($e) => str_starts_with($e, 'files/') || str_starts_with($e, Catalog::APP_PREFIX));
+                if (count($inv) !== count($fileEntries)) { $r['errors'][] = 'The file inventory lists ' . count($inv) . ' files, the archive has ' . count($fileEntries) . '.'; }
+                foreach ($fileEntries as $e) {
+                    if (!isset($inv[$e]) || $inv[$e]['size'] !== (int) ($names[$e]['size'] ?? -1)) { $r['errors'][] = 'Size or inventory mismatch: ' . self::printable($e) . '.'; break; }
+                }
+                $r['inventory'] = $inv;
+            }
+        }
+        // signed by this installation (only such a backup may write application code)
+        $r['signed_here'] = Paths::signedHere($m);
         if ($r['errors'] === [] && $deep) {
             $r['stage'] = 'checksums';
             foreach (Archive::verify($file, $sums, $password, $tick) as $p) { $r['errors'][] = $p; }
@@ -271,8 +292,18 @@ final class Validator
         }
         $ok = $n === 'manifest.json' || $n === 'database/database.sql' || $n === 'configuration/settings.json'
             || str_starts_with($n, 'integrity/') || str_starts_with($n, 'files/uploads/') || str_starts_with($n, 'files/media-trash/')
-            || $n === 'configuration/brand.json' || in_array($n, ['database/', 'configuration/', 'integrity/', 'files/', 'files/uploads/', 'files/media-trash/'], true);
+            || $n === 'configuration/brand.json' || in_array($n, ['database/', 'configuration/', 'integrity/', 'files/', 'files/uploads/', 'files/media-trash/', Catalog::APP_PREFIX], true)
+            || str_starts_with($n, Catalog::APP_PREFIX);
         if (!$ok) { return 'an entry outside the backup layout'; }
+        if (str_starts_with($n, Catalog::APP_PREFIX) && $n !== Catalog::APP_PREFIX) {
+            // application files: never server configuration, runtime data, uploads or version control (the same rule as the backup)
+            $rel = substr($n, strlen(Catalog::APP_PREFIX));
+            $segs = explode('/', rtrim($rel, '/'));
+            for ($i = 1; $i < count($segs); $i++) {
+                if (Catalog::applicationSkip(implode('/', array_slice($segs, 0, $i)), true) !== null) { return 'an application entry in an excluded folder'; }
+            }
+            if (Catalog::applicationSkip(rtrim($rel, '/'), str_ends_with($rel, '/')) !== null) { return 'an application entry that is never part of a backup'; }
+        }
         if (str_starts_with($n, 'files/uploads/') || str_starts_with($n, 'files/media-trash/')) {
             $base = strtolower(basename($n));
             if (in_array($base, array_map('strtolower', Catalog::CONTROL_FILES), true) && $base !== 'index.html') { return 'a server control file'; }
@@ -281,6 +312,18 @@ final class Validator
             }
         }
         return null;
+    }
+
+    /** "size<TAB>mode<TAB>mtime<TAB>entry" lines. @return array<string,array{size:int,mode:int,mtime:int}> */
+    public static function parseInventory(string $text): array
+    {
+        $out = [];
+        foreach (explode("\n", $text) as $l) {
+            if (preg_match('/^(\d+)\t([0-7]{3,4})\t(\d+)\t(.+)$/', $l, $mm)) {
+                $out[$mm[4]] = ['size' => (int) $mm[1], 'mode' => octdec($mm[2]), 'mtime' => (int) $mm[3]];
+            }
+        }
+        return $out;
     }
 
     public static function printable(string $s): string

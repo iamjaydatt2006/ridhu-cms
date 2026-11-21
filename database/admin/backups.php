@@ -85,7 +85,7 @@ $adminActive = 'backups';
 require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
-  <div><h1><?= e($adminTitle) ?></h1><p>Full backups of the database, uploaded media and site configuration. Every backup is verified before it is listed; a restore first saves the current site and rolls back on any failure.</p></div>
+  <div><h1><?= e($adminTitle) ?></h1><p>Full backups of the database, uploaded media, website defaults and application files. Every backup is verified before it is listed; a restore first saves the current site, puts back exactly what the backup holds and rolls back on any failure.</p></div>
   <div class="page-actions">
     <button class="btn ghost" type="button" data-bk-open="bkImport"><i class="fa-solid fa-file-import" aria-hidden="true"></i>Import backup ZIP</button>
     <button class="btn" type="button" data-bk-open="bkCreate"><i class="fa-solid fa-box-archive" aria-hidden="true"></i>Create backup</button>
@@ -142,13 +142,17 @@ require __DIR__ . '/includes/head.php';
   <div class="empty"><p><?= $total === 0 && $q === '' && $fType === '' && $fStatus === '' ? 'No backups yet. Create the first full backup now.' : 'No backups match these filters.' ?></p></div>
   <?php else: ?>
   <div class="tbl-wrap"><table class="tbl-cards bk-tbl" data-nosort aria-label="Backups"><thead><tr><th scope="col">Backup</th><th scope="col">Type</th><th scope="col">Contents</th><th scope="col">Created</th><th scope="col">Size</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
-  <?php foreach ($rows as $b): $done = $b['status'] === 'completed'; $why = Manager::protectedReason($b); ?>
+  <?php foreach ($rows as $b): $done = $b['status'] === 'completed'; $why = Manager::protectedReason($b);
+      $bm = json_decode((string) ($b['manifest'] ?? ''), true) ?: [];
+      $site = Manager::websiteView($bm); $creator = Manager::creatorView($bm); $bp = Manager::parts($b); ?>
     <tr data-id="<?= (int) $b['id'] ?>" data-name="<?= e((string) $b['name']) ?>" data-enc="<?= (int) $b['encrypted'] ?>">
-      <td class="cell-main"><span class="bk-name"><?= e((string) $b['name']) ?></span><small class="bk-sub">#<?= (int) $b['id'] ?><?php if ((int) $b['encrypted'] === 1): ?> · <i class="fa-solid fa-lock" aria-hidden="true"></i> Encrypted<?php endif; ?><?php if ($done): ?> · <?= number_format((int) $b['files_count']) ?> files, <?= (int) $b['tables_count'] ?> tables<?php endif; ?><?php if ($why !== '' && $done): ?> · <i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Protected<?php endif; ?></small>
+      <td class="cell-main"><span class="bk-name"><?php if ($site['favicon_data'] !== ''): ?><img class="bk-fav" src="<?= e($site['favicon_data']) ?>" alt="" width="20" height="20"><?php endif; ?><?= e((string) $b['name']) ?></span><?php if ($done && $site['name'] !== ''): ?><small class="bk-sub"><?= e($site['name']) ?><?= $site['domain'] !== '' ? ' · ' . e($site['domain']) : '' ?></small><?php endif; ?><small class="bk-sub">#<?= (int) $b['id'] ?><?php if ((int) $b['encrypted'] === 1): ?> · <i class="fa-solid fa-lock" aria-hidden="true"></i> Encrypted<?php endif; ?><?php if ($done): ?> · <?= number_format((int) $b['files_count']) ?> files, <?= (int) $b['tables_count'] ?> tables<?php endif; ?><?php if ($why !== '' && $done): ?> · <i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Protected<?php endif; ?></small>
         <?php if ($b['status'] === 'failed' && $b['error']): ?><small class="bk-err"><?= e((string) $b['error']) ?></small><?php endif; ?></td>
       <td data-label="Type"><?= e(Manager::TYPES[$b['type']] ?? (string) $b['type']) ?></td>
-      <td data-label="Contents"><span class="bk-scope bk-scope-<?= e(Catalog::scopeName(Manager::parts($b))) ?>"><?= e(Catalog::scopeLabel(Manager::parts($b))) ?></span><?php if ($done): ?><small class="bk-sub">DB <?= e($h((int) $b['db_bytes'])) ?> · files <?= e($h((int) $b['files_bytes'])) ?></small><?php endif; ?></td>
-      <td data-label="Created"><span><?= e($when($b['created_at'])) ?><?php if (!empty($b['created_by']) && isset($users[(int) $b['created_by']])): ?><small class="bk-sub"><?= e($users[(int) $b['created_by']]) ?></small><?php endif; ?></span></td>
+      <td data-label="Contents"><span class="bk-scope bk-scope-<?= e(Catalog::scopeName($bp)) ?>"><?= e(Catalog::scopeLabel($bp)) ?></span>
+        <?php if ($done): ?><span class="bk-chips" aria-label="Parts"><?php foreach (['database' => 'Database', 'uploads' => 'Media', 'application' => 'Application'] as $pk => $pl): $in = in_array($pk, $bp, true); ?><span class="bk-chip<?= $in ? ' is-in' : '' ?>"><i class="fa-solid <?= $in ? 'fa-check' : 'fa-minus' ?>" aria-hidden="true"></i><?= $pl ?><span class="sr-only"><?= $in ? ' included' : ' not included' ?></span></span><?php endforeach; ?></span>
+        <small class="bk-sub">DB <?= e($h((int) $b['db_bytes'])) ?> · files <?= e($h((int) $b['files_bytes'])) ?></small><?php endif; ?></td>
+      <td data-label="Created"><span><?= e($when($b['created_at'])) ?><?php if (!empty($b['created_by']) && isset($users[(int) $b['created_by']])): ?><small class="bk-sub"><?= e($users[(int) $b['created_by']]) ?></small><?php elseif ($creator['name'] !== ''): ?><small class="bk-sub"><?= e($creator['name']) ?></small><?php endif; ?></span></td>
       <td data-label="Size"><?= $done ? e($h((int) $b['bytes'])) : '—' ?></td>
       <td data-label="Status"><?= $statusPill($b) ?></td>
       <td class="bk-acts"><div class="row-act">
@@ -214,16 +218,16 @@ require __DIR__ . '/includes/head.php';
     <h2 class="bk-dlg-h" id="bkCreateH">Create backup</h2>
     <fieldset class="bk-fs"><legend>What to back up</legend>
       <div class="bk-presets">
-        <label class="bk-preset"><input type="radio" name="preset" value="full" checked><span><b>Full website</b><small>Database (<?= e($h($stats['db_bytes'])) ?>), uploaded media and Media Trash (<?= e($h($stats['files_bytes'])) ?>), website defaults</small></span></label>
+        <label class="bk-preset"><input type="radio" name="preset" value="full" checked><span><b>Full website</b><small>Database (<?= e($h($stats['db_bytes'])) ?>), uploaded media and Media Trash (<?= e($h($stats['files_bytes'])) ?>), website defaults, application files (code, templates, styles)</small></span></label>
         <label class="bk-preset"><input type="radio" name="preset" value="database"><span><b>Database only</b><small>Articles, users, settings and every other table (<?= e($h($stats['db_bytes'])) ?>)</small></span></label>
-        <label class="bk-preset"><input type="radio" name="preset" value="files"><span><b>Files only</b><small>Uploaded media and Media Trash (<?= e($h($stats['files_bytes'])) ?>)</small></span></label>
+        <label class="bk-preset"><input type="radio" name="preset" value="files"><span><b>Files only</b><small>Uploaded media, Media Trash (<?= e($h($stats['files_bytes'])) ?>) and application files</small></span></label>
         <label class="bk-preset"><input type="radio" name="preset" value="custom"><span><b>Custom</b><small>Choose the parts</small></span></label>
       </div>
       <div class="bk-parts" data-bk-custom hidden>
         <?php foreach (Catalog::PARTS as $k => [$l]): ?><label class="check"><input type="checkbox" name="parts[]" value="<?= e($k) ?>" checked> <?= e($l) ?></label><?php endforeach; ?>
       </div>
     </fieldset>
-    <p class="hint">Never included: database credentials (<code>config/config.php</code>), code, caches, sessions, logs and the ffmpeg binary. <?= $secretsPolicy === 'withhold' ? 'API keys and private keys are left out unless the backup is encrypted.' : 'API keys and private keys are included.' ?></p>
+    <p class="hint">Never included: database credentials (<code>config/config.php</code>), <code>storage/</code> (caches, sessions, logs, the ffmpeg binary, other backups), version control and development tools. Application files are restored only from backups made by this installation. <?= $secretsPolicy === 'withhold' ? 'API keys and private keys are left out unless the backup is encrypted.' : 'API keys and private keys are included.' ?></p>
     <label class="f-label">Name <span class="hint">(optional)</span><input type="text" name="name" maxlength="120" autocomplete="off" placeholder="Manual backup <?= e(date('Y-m-d H:i')) ?>"></label>
     <label class="check"><input type="checkbox" name="encrypt" value="1" data-bk-toggle="bkEnc"> Encrypt with a password (AES-256)</label>
     <div class="form-stack" id="bkEnc" hidden>

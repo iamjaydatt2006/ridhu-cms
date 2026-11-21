@@ -11,14 +11,52 @@ Code: `src/Backup/` (`Manager`, `DatabaseDump`, `Catalog`, `Archive`, `Validator
 
 | Type | Parts | Download name |
 |---|---|---|
-| Full website | database, uploaded media, Media Trash, website defaults | `ridhu-full-backup-2026-11-20-143000.zip` |
+| Full website | database, uploaded media, Media Trash, website defaults, application files | `ridhu-full-backup-2026-11-20-143000.zip` |
 | Database only | database | `ridhu-database-backup-…zip` |
-| Files only | uploaded media, Media Trash | `ridhu-files-backup-…zip` |
-| Custom | any of the four parts | `ridhu-custom-backup-…zip` |
+| Files only | uploaded media, Media Trash, application files | `ridhu-files-backup-…zip` |
+| Custom | any of the five parts | `ridhu-custom-backup-…zip` |
+
+Full backups made before format 3 hold the first four parts; they are still listed and restored as full backups.
 
 Recovery snapshots (before a restore, before an update) are always full. A restore can replace everything in a backup,
 only its database, or only its files. The site's tables are found from the CMS code (every `CREATE TABLE` in
-`database/install.sql` and `src/`), so new modules are included without a list to maintain.
+`database/install.sql`, `database/migrations/` and every PHP file under `src/`, at any depth), so tables of new modules and
+future updates are included without a list to maintain.
+
+## Application files (code)
+
+Full backups also hold the application: everything in the website folder (code, templates, admin, CSS, JavaScript,
+fonts, icons, vendored libraries, `.htaccess` files, docs, tools) except what is server-specific or runtime data:
+
+- `config/` (database credentials; the website defaults travel as data, see below), `storage/` (caches, sessions, logs,
+  backups, the ffmpeg binary, Media Trash, which is its own part), `assets/uploads/` (its own part);
+- `.git`, `node_modules` of the development tools, `dist/`, `reference/`, editor folders;
+- generated error pages (`errors/*.html`), database dumps (`*.sql` except `database/install.sql` and the demo data),
+  archives, logs, keys, `.env` files.
+
+`Catalog::applicationSkip()` is the one rule: the backup uses it to choose files, and the validator uses it to refuse an
+archive whose `application/` entries reach into any of these places (`application/config/config.php`,
+`application/storage/…`, `application/.git/…`).
+
+**Code is only installed from a backup made by this installation.** Each backup is signed with an HMAC-SHA256 over its
+backup id, parts and checksum list, using a key that only this server has (`storage/backups/installation.key`, 0600,
+never in a backup, never shown). A restore writes application files only when the signature is valid. An archive that was
+modified, or that comes from another installation, restores its content (database, media, defaults), but its code is not
+installed. The report says so, and asking for its application files explicitly is refused. Downloading a backup and
+uploading it again on the same server keeps the signature valid.
+
+To install the code of a backup from elsewhere (disaster recovery on a new server, after installing the CMS), use the
+command line, which needs shell access anyway: `php tools/backup.php restore ID --yes --trust-application`.
+
+The restore writes code file by file. It first makes a complete copy of every file it will change or remove (each copy
+written to a temporary name and renamed, so a copy is never partial). Then it replaces each file atomically (a temporary
+file in the same folder, then `rename()`) and invalidates OPcache. It also removes application files that are not in the
+backup, so the code returns to exactly the backed-up state. Files that are identical are not touched. If anything fails,
+or the process is killed, the rollback puts back every saved copy and deletes added files. It then checks each file
+against its SHA-256 from before.
+
+If the backup was made by another CMS version and its code is restored, the database migrations of the running version
+are not applied; the restored code runs its own on the next request.
 
 ## Credentials (secret settings)
 
@@ -78,8 +116,15 @@ afterwards), and shows the PHP limits that matter (memory, time limit, upload si
 | Uploaded media | `assets/uploads/` (media library, image sizes, videos, documents, ads, brand images) | `files/uploads/…` |
 | Media Trash | `storage/media-trash/` (deleted files still inside their retention period) | `files/media-trash/…` |
 | Website defaults | `config/brand.php`, stored as data | `configuration/brand.json` |
+| Application files | the website folder without runtime data and secrets (see *Application files*) | `application/…` |
 | Environment summary | base URL, timezone, locale, site identity (no credentials) | `configuration/settings.json` |
-| Integrity | SHA-256 of every entry | `integrity/checksums.sha256` |
+| Integrity | SHA-256 of every entry; size, mode and time of every file | `integrity/checksums.sha256`, `integrity/inventory.tsv` |
+
+Website identity is recorded in the manifest (`website`): name, title, tagline, description, URL and domain, and
+whether the logo, light logo, favicon, social image and site icons are in the backup. A small copy of the favicon
+(at most 48 KB, PNG, JPEG, WebP, GIF or ICO) is embedded as a data URI, so the dashboard can show which site a backup
+belongs to, even for an imported backup. The logo and favicon files themselves are uploads, so they travel in
+`files/uploads/` and are restored with the media.
 
 All settings, SEO configuration, menus, appearance, users (with password hashes), comments, messages and API keys saved in
 Settings are database rows, so they are in the dump. **Treat backups as confidential.** Use encryption for any backup that
@@ -87,19 +132,35 @@ leaves the server.
 
 Not included:
 
-- `config/config.php` / `config.local.php`: database credentials are specific to each server. A restored site keeps the
-  credentials of the installation it is restored into.
-- Code (the CMS itself), caches, sessions, logs, generated error pages (`errors/*.html`): they ship with the CMS or are rebuilt.
+- `config/config.php` / `config.local.php` / `install.lock`: database credentials are specific to each server. A restored
+  site keeps the credentials of the installation it is restored into.
+- `storage/` (caches, sessions, logs, other backups, the ffmpeg binary), generated error pages (`errors/*.html`): they
+  are rebuilt.
 - The backup history itself (tables `backups` and `backup_restores`): a restore must not rewrite the list it restores from.
 - Tables of other applications that share the database.
-- Server control files (`.htaccess`, `.user.ini`, `web.config`, `index.html`, `.gitkeep`) and symbolic links (listed in the
-  manifest under `files.skipped`).
+- Server control files (`.htaccess`, `.user.ini`, `web.config`, `index.html`, `.gitkeep`) inside the upload folders, and
+  symbolic links anywhere (listed in the manifest under `files.skipped` / `application.skipped`). The application's own
+  `.htaccess` files are part of the application files.
 
-The CMS has no themes or plugins folder; everything that customises the site lives in the database and the folders above.
+The CMS has no separate themes or plugins folder: templates, styles and modules are application files, and their
+settings are database rows.
 
-## Archive format (format version 2)
+## Archive format (format version 3)
 
-Version 2 adds `scope` (`name`, `label`, `parts`, `not_included`) and `secrets` (`policy`: withheld / included-encrypted /
+Version 3 adds:
+- `application/…`, the application files;
+- `integrity/inventory.tsv`, one line per file: size, mode, modification time and entry, compared with the ZIP entry sizes;
+- `integrity.installation` and `integrity.signature`;
+- `website` (identity);
+- `created_by` (id, username, name, role; or the scheduler or restore that made it);
+- `contents` (row counts of articles, pages, categories, tags, their links, users, comments, media, menus, redirects,
+  web stories, live blogs, revisions, advertisements and settings, plus media, application and total file counts, all
+  taken from the backed-up rows);
+- `facts`, read inside the same database snapshot: accounts per role, active administrators, stories per status, broken
+  links (article-category, article-tag, author, main category) and media references with missing files;
+- `database.table_sha256`, the SHA-256 of every table's rows as written to the dump, in primary-key order.
+
+Version 2 added `scope` (`name`, `label`, `parts`, `not_included`) and `secrets` (`policy`: withheld / included-encrypted /
 included / none, `keys`: names only) to the manifest. A backup without a database has no `database/database.sql` and
 `database.included = false`. The reader rejects anything outside the declared scope. Version 1 archives (no scope) are
 read as full backups.
@@ -113,6 +174,8 @@ configuration/settings.json     environment summary
 configuration/brand.json        website defaults (config/brand.php values)
 files/uploads/…                 assets/uploads
 files/media-trash/…             storage/media-trash
+application/…                   application files (format 3)
+integrity/inventory.tsv         "<size>\t<mode>\t<mtime>\t<entry>" for every file (format 3)
 integrity/checksums.sha256      "<sha256>  <entry>" for every entry except manifest.json and this file
 integrity/password-check        encrypted backups only: a known text, to tell a wrong password from damage
 ```
@@ -121,17 +184,21 @@ integrity/password-check        encrypted backups only: a known text, to tell a 
 
 | Key | Meaning |
 |---|---|
-| `format`, `format_version` | `ridhu-cms-backup`, `1` |
+| `format`, `format_version` | `ridhu-cms-backup`, `3` |
 | `backup_id`, `name`, `type` | random id, name, manual / scheduled / pre-restore / pre-update |
 | `product`, `cms.name`, `cms.version` | `ridhu-cms`, the CMS name and version (`App\Cms::VERSION`) |
 | `created_at`, `timezone` | ISO 8601 time with offset, PHP timezone |
 | `site` | name, URL, install profile |
+| `website` | name, title, tagline, description, URL, domain, logo / favicon / site icons included, favicon data URI |
+| `created_by` | the administrator who made it, or the schedule / restore / command line |
+| `contents`, `facts` | counts per content type; roles, statuses, broken links, media references (see above) |
+| `application` | included, files, bytes, skipped entries, restore rule |
 | `php` | PHP version, required extensions |
 | `database` | engine, server version, charset, dump format, file, bytes, sha256, rows per table, applied migrations |
 | `components` | per part: description, files, bytes (database: tables, rows) |
 | `files` | count, bytes, counts by kind (images, videos, audio, documents, other), skipped entries |
 | `encryption` | enabled, method, password-check entry |
-| `integrity` | algorithm, checksum list, its SHA-256, number of entries |
+| `integrity` | algorithm, checksum list, its SHA-256, number of entries, inventory, installation id, signature |
 | `compatibility`, `contains`, `excludes` | human-readable notes |
 
 ### Database dump (dump format 1)
@@ -180,7 +247,10 @@ a closed tab continues from the server's last byte when the same file is chosen 
 - Entry names are rejected for any of these: `..`, absolute paths, drive letters, backslashes, control characters, invalid
   UTF-8, empty path segments, duplicates, names outside the layout above, symbolic links or special files.
 - Executable or server control files are rejected anywhere in the upload folders. Every dot-separated part of a name is
-  checked, so `shell.php.jpg` is refused.
+  checked, so `shell.php.jpg` is refused. Application entries (`application/…`) may be code, but never anything under
+  `config/`, `storage/`, `assets/uploads/`, `.git` or `node_modules`, and never a dump, key or archive. They are only ever
+  written by a restore of a backup signed by this installation.
+- File inventory (format 3): every file is listed with its size, and each size must match its ZIP entry.
 - ZIP bombs: an entry over 10 MB that expands more than 200×, more than 500,000 entries, or a total unpacked size above the
   limit (`backup_max_unpacked_gb`, 50 GB). While unpacking, an entry that is larger than declared is refused.
 - The manifest must have the right format, product, format version, required keys and valid table names.
@@ -190,7 +260,8 @@ a closed tab continues from the server's last byte when the same file is chosen 
 - Password: a wrong password is reported as such.
 - Restoring needs the PHP extensions, enough free disk space and writable folders.
 
-A rejected file is deleted immediately. An accepted one is added to the history as *Imported*. An encrypted backup uploaded
+A rejected file is deleted immediately. An archive whose checksum list is already in the history (the same backup
+uploaded twice) is refused, and the existing entry is named. An accepted one is added to the history as *Imported*. An encrypted backup uploaded
 without its password is kept as *Not verified*; its checksums are checked when the password is given. The summary (site,
 date, CMS version, database engine, tables, rows, files by kind, sizes, encryption, checksums, disk space) is shown before a
 restore can start. Importing never changes the site.
@@ -213,15 +284,26 @@ have to type `RESTORE`. The restore runs in six stages:
    Row counts are compared with the manifest. Files are unpacked into a staging folder on the same disk as their target,
    and every SHA-256 is checked while writing. Files are written with mode 0644; nothing from a backup is ever executed.
    `config/brand.php` is regenerated from `brand.json`: only scalar values are accepted, and they are written with
-   `var_export`.
+   `var_export`. Application files (signed backups only) are unpacked into the private work folder.
 4. **Restoration.** The site switches to maintenance mode: every request answers 503 except the backup page and its API.
    - Live foreign keys are dropped, because constraint names are unique per database.
    - One atomic `RENAME TABLE` moves every live table to `_old_*` and every staged table into place.
    - The backup's foreign keys are added with their original names.
    - The folders are swapped with `rename()`; the CMS's own `.htaccess` files are kept.
-5. **Verification.** Row counts of every table, the SHA-256 of every restored file, every restored folder present and
-   readable, no extra files, migrations for an older backup, queries on the core tables, the entry files and a restored
-   `config/brand.php` loading, and a request to the home page.
+   - The application files are written as described in *Application files*.
+5. **Verification.** Any failure here rolls the restore back.
+   - **Database:** the row counts of every table, and the content of every table except `settings` compared row by row
+     with the SHA-256 the backup recorded. That covers users, password hashes, roles, relationships, dates, drafts and
+     scheduled stories. `settings` is compared by row count, because withheld credentials and this server's address
+     are written back.
+   - **Relationships and accounts:** links that point to missing records, compared with the backup's own count, and
+     accounts per role. The restore also refuses a backup with no active administrator.
+   - **Files:** the SHA-256 of every restored media file and application file, every restored folder present and
+     readable, and no extra files.
+   - **Media links:** every `assets/uploads/` file the database refers to exists (media library, featured images,
+     avatars, branding), with no more files missing than in the backup.
+   - **The site works:** migrations for an older backup, queries on the core tables, the entry files and a restored
+     `config/brand.php` loading, a request to the home page and one to the admin sign-in page.
 
    The home page request uses cURL when every cURL function it needs can be called, otherwise PHP's http/https
    streams (`allow_url_fopen`). Hosts often disable single functions such as `curl_exec` in `disable_functions`;
@@ -236,6 +318,52 @@ have to type `RESTORE`. The restore runs in six stages:
 6. **Completion.** Old tables and folders are removed, caches cleared, sitemaps marked for rebuilding, maintenance mode
    turned off, and the history and activity log updated.
 
+The 14 steps of a professional restore map onto these stages:
+- **1 Preflight:** file validation, archive integrity, the manifest, and the CMS and environment checks.
+- **2 Recovery snapshot.**
+- **3 Staging:** extraction into the isolated staging area.
+- **4 Restoration:** database restoration, file restoration and configuration reconciliation (kept settings, `brand.php`).
+- **5 Verification:** database and file system consistency, and the application integrity checks.
+- **6 Completion:** cache and generated-data invalidation, finalization, and the report.
+
+### Restoration report
+
+Every completed restore stores a report (`backup_restores.report`). The success message on the backup page,
+*Details → Restores of this backup* and `tools/backup.php restore` all show it:
+
+```
+RESTORATION COMPLETED SUCCESSFULLY
+
+Website: The Ridhu Times
+Backup ID: 6b861547c7457a89
+Restoration date: 2026-11-21T22:38:23+05:30
+
+RESTORED:
+✓ Website identity: The Ridhu Times · Independent Journalism | …
+✓ Logo and favicon: logo, favicon, light logo, social image, site icons
+✓ Database: 70 tables, 881 rows
+✓ Articles: 70 (70 published)
+✓ Users: 21
+✓ Roles and permissions: 2 admin, 19 author
+…
+✓ Application files: 911 application files: 1 written, 2 removed, 908 unchanged
+
+VERIFICATION:
+✓ Database content: 69 tables identical to the backup, row by row (SHA-256); settings: 183 rows
+✓ Relationships: … every link points to an existing record
+✓ User authentication data: 21 accounts …; usernames, password hashes, roles and status identical to the backup
+✓ File integrity: 43 restored media files identical to the backup (SHA-256), none extra
+✓ Media links: 8 media references checked: every file exists
+✓ Application functionality: Home page answers HTTP 200; admin sign-in page answers HTTP 200 (curl)
+
+Status: SUCCESS
+```
+
+Every line comes from the actual result: counts are read from the restored tables, a part that was not restored is
+shown as `–` with the reason (*not chosen for this restore*, *not in this backup*, *not installed: the backup was made
+by another installation*), and `!` marks a warning (for example, the home page could not be requested from the server
+itself).
+
 ### Rollback
 
 Before every change to the live site, the restore writes what it is about to do to a journal
@@ -246,7 +374,16 @@ lists, in reverse:
 - foreign keys the restore added are removed;
 - every table under a live name is moved aside and the `_old_*` tables return in one `RENAME`;
 - the original foreign keys are re-created;
+- application files are put back from their saved copies, and files the restore added are deleted;
 - staging tables and folders are removed and maintenance mode is turned off.
+
+The rollback is then checked, and the failure report records the result (`rollback_check`):
+- every table that existed before the swap exists again, with its row count from the start of the maintenance window;
+- every foreign key is back;
+- every application file matches its SHA-256 from before.
+
+A missing table, foreign key or file counts as an incomplete rollback: the site stays in maintenance mode. Rows that
+other requests wrote in the meantime are listed but not treated as failures.
 
 If the process itself dies (killed, server restart, time limit), the OS releases the lock and the journal stays. The next
 web request, cron run, *Roll back now* on the backup page, or `php tools/backup.php recover` rolls it back the same way.
@@ -304,15 +441,17 @@ Settings keys: `backup_schedule`, `backup_time`, `backup_weekday`, `backup_month
 
 ```
 php tools/backup.php list | status
-php tools/backup.php create [--name="…"] [--encrypt] [--scope=full|database|files] [--parts=database,uploads,media-trash,configuration]
+php tools/backup.php create [--name="…"] [--encrypt] [--scope=full|database|files] [--parts=database,uploads,media-trash,configuration,application]
 php tools/backup.php verify ID [--quick] | details ID | delete ID
 php tools/backup.php import FILE.zip [--name="…"]
-php tools/backup.php restore ID --yes [--parts=database] [--keep-env | --take-env]
+php tools/backup.php restore ID --yes [--parts=database] [--keep-env | --take-env] [--trust-application]
 php tools/backup.php recover
 php tools/backup.php tick
 ```
 
 Passwords come from the environment variable `RIDHU_BACKUP_PASSWORD` or a prompt without echo, never from arguments.
+`restore` prints the restoration report. `--trust-application` installs the application files of a backup that this
+installation did not sign; it exists only on the command line.
 
 ## Security
 
@@ -367,9 +506,30 @@ before and after. They do not rely on the backup code to check itself. Covered:
 - the verification report (a damaged dump whose checksums are valid fails the test restore);
 - a backup without an active administrator; failure reports; scheduling (time, weekday, month day, interval),
   notifications, retention by age and storage; the admin API (scope, report, partial restore, duplicate requests,
-  resumable upload).
+  resumable upload);
+- restoring without cURL (`curl_exec` disabled, all of cURL disabled, no `allow_url_fopen`), home page timeouts,
+  errors and redirects;
+- exact-state restore (group 35):
+  - every table in the dump and every upload byte for byte in the archive;
+  - the archive holds the application files but no credentials, `storage/` or `.git`;
+  - the manifest has the identity, counts, inventory and signature;
+  - after new articles, categories, tags, users, settings, branding and code changes, the restore brings back the
+    identical state and removes everything newer;
+  - the original password works again over HTTP and the later one does not, relationships and media links hold, the
+    logo is served, and the administrator signs in;
+- application code (group 36):
+  - a modified archive restores its content but never its code; an explicit request for its code is refused;
+  - `--trust-application` installs it, and the signed backup removes it again;
+  - `application/` entries in `config/`, `storage/`, `.git`, `uploads/` or `*.sql` are rejected, and so is a size
+    that differs from the inventory;
+  - a duplicate import is refused;
+  - a format 2 backup restores and leaves the code alone;
+  - a failure after code was written, and processes killed while saving and after writing code, are all rolled back
+    with the rollback check passing.
 
-CI runs the suite on every push.
+CI runs the suite on every push. Moving a site to a separately installed copy (installed with
+`tools/install-test.php`, then `tools/backup.php import` and `restore`) was checked by hand: every table except
+`seo_log` and `settings` was identical, the uploads were identical, and the old site's administrator could sign in.
 
 Not covered by the automated tests: the database server becoming unreachable during a job, the 500,000-entry limit
 (only the code path exists), MariaDB, and servers whose
