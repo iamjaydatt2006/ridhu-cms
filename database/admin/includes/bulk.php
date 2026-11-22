@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+defined('APP_ROOT') || exit;   // a page fragment: only included by admin pages (after includes/guard.php)
+
 /**
  * Bulk selection for admin lists (App\Bulk + bulk.js + bulk-api.php).
  *

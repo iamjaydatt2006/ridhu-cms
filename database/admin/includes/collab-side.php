@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+defined('APP_ROOT') || exit;   // a page fragment: only included by admin pages (after includes/guard.php)
+
 /**
  * Article editor sidebar: byline & credits (multi-author picker), assignment, story team and contributions.
  * The picker works without JavaScript (hidden authors[] inputs in display order); collab.js adds search,

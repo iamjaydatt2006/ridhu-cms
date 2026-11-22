@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+defined('APP_ROOT') || exit;   // a page fragment: only included by admin pages (after includes/guard.php)
+
 /**
  * Shared sub-navigation of the media section (Library, Galleries, Trash, Settings).
  * Counts are real: active files and items waiting in the Trash.

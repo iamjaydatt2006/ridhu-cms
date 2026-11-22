@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+defined('APP_ROOT') || exit;   // a page fragment: only included by admin pages (after includes/guard.php)
+
 /**
  * The story team picker (Assignments page and the editor's "Assignment & team" box): who may work on the story as a
  * contributor or reviewer. Being on the team gives access to the story in the CMS; it never adds a public credit

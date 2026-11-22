@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+defined('APP_ROOT') || exit;   // a page fragment: only included by admin pages (after includes/guard.php)
+
 /**
  * Article editor: collaboration toolbar, conflict resolution, recovery notice and the internal comments drawer
  * (included by article-edit.php above the form). Behaviour: collab.js. Server rules: src/Collab.

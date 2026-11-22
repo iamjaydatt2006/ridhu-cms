@@ -1,3 +1,4 @@
+<?php defined('APP_ROOT') || exit; ?>
 <footer class="cms-foot"><?= e(cms_name()) ?> · managing <?= e(site_name()) ?></footer>
 </main><!-- /.content -->
 </div><!-- /.main -->

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+defined('APP_ROOT') || exit;   // a page fragment: only included by admin pages (after includes/guard.php)
+
 /**
  * Shared pieces of the Push notification pages: the section tabs, status pills, the notification fields (used by
  * the composer and the template editor) and the browser previews. Behaviour: admin/push.js.

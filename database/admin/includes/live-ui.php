@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+defined('APP_ROOT') || exit;   // a page fragment: only included by admin pages (after includes/guard.php)
+
 /**
  * Live blog admin pieces shared by Live updates (live-updates.php), the live blog editor (article-edit.php) and the
  * JSON endpoint (live-api.php), so the page and the AJAX answers render the same markup.

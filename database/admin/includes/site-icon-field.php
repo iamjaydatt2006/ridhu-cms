@@ -1,4 +1,5 @@
 <?php
+defined('APP_ROOT') || exit;   // a page fragment: only included by admin pages (after includes/guard.php)
 /**
  * Settings → Branding → Website icon: the current set (previews at real size, file list), upload with a preview and
  * checks before anything is generated, options (fit, background, padding), regenerate and remove. Actions post to

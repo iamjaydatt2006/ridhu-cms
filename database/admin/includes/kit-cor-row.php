@@ -1,4 +1,5 @@
 <?php
+defined('APP_ROOT') || exit;   // a page fragment: only included by admin pages (after includes/guard.php)
 /** One row of the corrections & updates editor (article-edit.php). Expects $ci (index or "__I__"), $c (row), $authors. */
 $cid = 'cor-' . $ci;
 $at = !empty($c['occurred_at']) ? date('Y-m-d\TH:i', (int) strtotime((string) $c['occurred_at'])) : date('Y-m-d\TH:i');

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+defined('APP_ROOT') || exit;   // a page fragment: only included by admin pages (after includes/guard.php)
+
 /**
  * Admin layout — top half: sidebar navigation + top header, opens .content.
  * Pages set $adminTitle and $adminActive before including this file.

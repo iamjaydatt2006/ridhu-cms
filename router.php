@@ -22,6 +22,7 @@ $canon = ($real !== false && $root !== false && str_starts_with($real, $root))
     ? str_replace('\\', '/', substr($real, strlen($root)))   // canonical path, e.g. /database/schema.sql
     : $uri;
 $blocked = preg_match('#^/(src|includes|database|config|vendor|node_modules|storage|lib|tools)(/|$)#i', $canon)
+    || preg_match('#^/admin/includes(/|$)#i', $canon)          // admin page fragments (admin/includes/.htaccess)
     || preg_match('#\.(sql|md|lock|dist|log|ini|sample|sh|bak|env)$#i', $canon)
     || preg_match('#^/(_diag\.php|ok\.txt|lcj|composer\.json)$#i', $canon)      // local-only helper/debug files (same list as .htaccess)
     || preg_match('#(^|/)\.[^/]+(/|$)#', $canon)              // any dotfile or dot folder (.htaccess, .env, .git/, .restore-*/ …)
