@@ -22,9 +22,14 @@ $GLOBALS['app_config'] = $config;
 // debug stays on only for local hosts, even if config leaves it true — never leak
 // stack traces / absolute paths to visitors in production.
 $bareHost = explode(':', strtolower((string) ($_SERVER['HTTP_HOST'] ?? ($_SERVER['SERVER_NAME'] ?? ''))))[0];
-$isLocal  = $bareHost === '' || $bareHost === 'localhost' || $bareHost === '::1'
+// The Host header is chosen by the client, so a local host name alone is not enough: the request must also come
+// from this machine or the local network (or be the command line).
+$remoteIp = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+$fromLocal = PHP_SAPI === 'cli' || $remoteIp === '::1' || str_starts_with($remoteIp, '127.')
+    || (filter_var($remoteIp, FILTER_VALIDATE_IP) && !filter_var($remoteIp, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE));
+$isLocal  = $fromLocal && ($bareHost === '' || $bareHost === 'localhost' || $bareHost === '::1'
     || str_starts_with($bareHost, '127.') || str_starts_with($bareHost, '192.168.')
-    || str_ends_with($bareHost, '.local') || str_ends_with($bareHost, '.test');
+    || str_ends_with($bareHost, '.local') || str_ends_with($bareHost, '.test'));
 $debug = ((bool) ($config['app']['debug'] ?? false)) && $isLocal;
 error_reporting(E_ALL);
 ini_set('display_errors', $debug ? '1' : '0');
@@ -106,8 +111,14 @@ App\SeoConfig::enforce();   // optional 301 to the canonical host / https (Admin
 
 /* ---- 6. Hardened session ------------------------------------------------ */
 if (session_status() !== PHP_SESSION_ACTIVE && !defined('NO_SESSION')) {   // the app API (api/index.php) is stateless
+    // behind a TLS-terminating proxy (Cloudflare, a load balancer) the origin sees plain HTTP: the forwarded scheme
+    // still marks the cookie Secure (trusting it can only make the cookie stricter)
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || (($_SERVER['SERVER_PORT'] ?? null) == 443);
+        || (($_SERVER['SERVER_PORT'] ?? null) == 443)
+        || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+    ini_set('session.use_strict_mode', '1');      // never adopt a session id the server did not create (fixation)
+    ini_set('session.use_only_cookies', '1');
+    ini_set('session.use_trans_sid', '0');
 
     session_set_cookie_params([
         'lifetime' => 0,

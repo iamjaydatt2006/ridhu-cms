@@ -73,7 +73,7 @@ if (!$isPreview && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_P
         'body'  => (string) ($_POST['body'] ?? ''),
     ];
     $parentPost = (int) ($_POST['parent_id'] ?? 0);
-    $res = App\Comments::submit($articleId, $parentPost > 0 ? $parentPost : null, $_POST, $cmtActor, (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+    $res = App\Comments::submit($articleId, $parentPost > 0 ? $parentPost : null, $_POST, $cmtActor, client_ip());
     if ($res['ok']) {
         $_SESSION['_comment_flash'] = $res['message'];
         redirect($backToComments);

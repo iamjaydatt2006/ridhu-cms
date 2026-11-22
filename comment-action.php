@@ -92,7 +92,7 @@ switch ($act) {
         $aid = (int) ($_POST['article_id'] ?? 0);
         $ctx = $ctxFor($aid) ?? $fail('This story is not open for comments.', 404);
         $parent = (int) ($_POST['parent_id'] ?? 0);
-        $res = Comments::submit($aid, $parent > 0 ? $parent : null, $_POST, $actor, (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+        $res = Comments::submit($aid, $parent > 0 ? $parent : null, $_POST, $actor, client_ip());
         if (!$res['ok']) {
             $out(['ok' => false, 'message' => reset($res['errors']) ?: 'Your comment could not be sent.', 'errors' => $res['errors']], $res['code']);
         }

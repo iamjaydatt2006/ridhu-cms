@@ -200,7 +200,7 @@ final class Auth
 
     private static function clientIp(): string
     {
-        return (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        return client_ip();
     }
 
     /**
@@ -234,7 +234,9 @@ final class Auth
     private static function clearFailures(string $identifier): void
     {
         Database::execute(
-            'DELETE FROM login_attempts WHERE ip = :ip OR identifier = :id',
+            // only this account's failures from this address: signing in to one's own account must not wipe the
+            // failures recorded against other accounts from the same IP (that would defeat the IP limit)
+            'DELETE FROM login_attempts WHERE identifier = :id AND ip = :ip',
             [':ip' => self::clientIp(), ':id' => $identifier]
         );
     }

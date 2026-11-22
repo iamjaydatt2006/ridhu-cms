@@ -18,7 +18,9 @@ if (!App\Auth::check()) {
 $ids = array_values(array_filter(array_map('intval', explode(',', (string) ($_GET['ids'] ?? ''))), static fn (int $i): bool => $i > 0));
 if ($ids !== []) {
     $rows = App\Database::select(
+        // people who review or publish see every status; others see published headlines only (as the search below)
         'SELECT id, title, status, published_at FROM articles WHERE id IN (' . implode(',', array_slice($ids, 0, 50)) . ')'
+            . (App\Auth::isAdmin() || App\Auth::can('publish') || App\Auth::can('verify') ? '' : " AND status = 'published'")
     );
 } else {
     $q = trim(mb_substr((string) ($_GET['q'] ?? ''), 0, 100));

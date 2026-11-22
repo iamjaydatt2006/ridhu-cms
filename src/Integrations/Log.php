@@ -18,7 +18,7 @@ final class Log
             'INSERT INTO integration_log (user_id, area, ref_id, action, summary, before_json, after_json, ip, created_at)
              VALUES (:u, :a, :r, :ac, :s, :b, :af, :ip, NOW())',
             [':u' => $userId, ':a' => $area, ':r' => $refId, ':ac' => $action, ':s' => mb_substr($summary, 0, 255),
-             ':b' => $enc($before), ':af' => $enc($after), ':ip' => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45) ?: null]
+             ':b' => $enc($before), ':af' => $enc($after), ':ip' => substr(client_ip(), 0, 45) ?: null]
         );
     }
 

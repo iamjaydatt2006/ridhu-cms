@@ -13,6 +13,58 @@ function e(mixed $value): string
     return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+/**
+ * The visitor's IP address, for rate limits and logs. REMOTE_ADDR, unless the request came through a proxy listed in
+ * config 'app.trusted_proxies' (IP addresses or CIDR ranges, e.g. Cloudflare's published ranges): then the address
+ * the proxy reports (CF-Connecting-IP, else the last untrusted address in X-Forwarded-For). Headers from anyone
+ * else are ignored, so a visitor cannot choose their own address.
+ */
+function client_ip(): string
+{
+    $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $proxies = (array) config('app.trusted_proxies', []);
+    if ($remote === '' || $proxies === [] || !ip_in_ranges($remote, $proxies)) {
+        return $remote;
+    }
+    $cf = trim((string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''));
+    if ($cf !== '' && filter_var($cf, FILTER_VALIDATE_IP)) {
+        return $cf;
+    }
+    $chain = array_reverse(array_map('trim', explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''))));
+    foreach ($chain as $ip) {
+        if (filter_var($ip, FILTER_VALIDATE_IP) && !ip_in_ranges($ip, $proxies)) {
+            return $ip;
+        }
+    }
+    return $remote;
+}
+
+/** @param list<string> $ranges IP addresses or CIDR ranges (IPv4 and IPv6) */
+function ip_in_ranges(string $ip, array $ranges): bool
+{
+    $bin = @inet_pton($ip);
+    if ($bin === false) {
+        return false;
+    }
+    foreach ($ranges as $r) {
+        [$net, $bits] = array_pad(explode('/', trim((string) $r), 2), 2, null);
+        $nb = @inet_pton((string) $net);
+        if ($nb === false || strlen($nb) !== strlen($bin)) {
+            continue;
+        }
+        $bits = $bits === null ? strlen($bin) * 8 : max(0, min(strlen($bin) * 8, (int) $bits));
+        $bytes = intdiv($bits, 8);
+        $rest = $bits % 8;
+        if (substr($bin, 0, $bytes) !== substr($nb, 0, $bytes)) {
+            continue;
+        }
+        if ($rest === 0 || ((ord($bin[$bytes]) ^ ord($nb[$bytes])) & (0xFF << (8 - $rest)) & 0xFF) === 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** Read a config value using dot notation, e.g. config('app.base_url'). */
 function config(string $key, mixed $default = null): mixed
 {
@@ -965,9 +1017,24 @@ function page_body(?string $html): string
     // Generic {{setting:key}} — pull any site setting.
     return preg_replace_callback(
         '/\{\{\s*setting:([a-z0-9_]+)\s*\}\}/i',
-        static fn (array $m): string => e((string) setting($m[1], '')),
+        static fn (array $m): string => public_setting_key($m[1]) ? e((string) setting($m[1], '')) : '',
         $html
     ) ?? $html;
+}
+
+/**
+ * May {{setting:key}} in a page show this setting? Page bodies are written by editors (permission "pages"), who must
+ * not be able to print secrets (VAPID private key, API keys, backup secrets, permissions) on a public page. Only
+ * values that are public anyway: the site identity, contact details, social links, logos, editorial addresses.
+ */
+function public_setting_key(string $key): bool
+{
+    $key = strtolower($key);
+    if (preg_match(App\Backup\Catalog::SECRET_PATTERN, $key) || preg_match('/(_private|_secret|_token|_key|_hash|_salt)$/', $key)) {
+        return false;
+    }
+    return (bool) preg_match('/^(site_|contact_|social_|brand_|editorial_|newsroom_|footer_|copyright_|publisher_)/', $key)
+        || in_array($key, ['default_meta_desc', 'default_og_image', 'og_default_image'], true);
 }
 
 /**
@@ -994,7 +1061,7 @@ function page_text(?string $s): string
     $s = strtr($s, $map);
     return preg_replace_callback(
         '/\{\{\s*setting:([a-z0-9_]+)\s*\}\}/i',
-        static fn (array $m): string => (string) setting($m[1], ''),
+        static fn (array $m): string => public_setting_key($m[1]) ? (string) setting($m[1], '') : '',
         $s
     ) ?? $s;
 }

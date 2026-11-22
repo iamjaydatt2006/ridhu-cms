@@ -31,7 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($errors === []) {
             ContactMessages::create([
                 'name' => $old['name'], 'email' => $old['email'], 'subject' => $old['subject'],
-                'body' => $old['body'], 'ip' => (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
+                'body' => $old['body'], 'ip' => client_ip(),
             ]);
             $_SESSION['_contact_last'] = time();
             $sent = true;

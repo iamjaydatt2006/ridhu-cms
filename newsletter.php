@@ -33,7 +33,7 @@ $_SESSION['_nl_last'] = time();
 App\Database::execute(
     'INSERT INTO newsletter_subscribers (email, status, ip_hash, created_at) VALUES (:e, \'active\', :ip, NOW())
      ON DUPLICATE KEY UPDATE status = \'active\'',
-    [':e' => $email, ':ip' => hash('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? '') . date('Y-m'))]
+    [':e' => $email, ':ip' => hash('sha256', client_ip() . date('Y-m'))]
 );
 $_SESSION['_nl_flash'] = 'Thank you for subscribing.';
 $back();

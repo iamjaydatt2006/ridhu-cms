@@ -179,7 +179,7 @@ function api_page_meta(int $page, int $per, int $total): array
 /** Simple per-IP rate limit for write endpoints, e.g. 20 actions / 60 s. */
 function api_rate_limit(string $action, int $max, int $seconds): void
 {
-    $ip  = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $ip  = client_ip();
     $key = 'api_rl_' . md5($action . '|' . $ip);
     $now = time();
     $hits = array_values(array_filter((array) (App\Cache::get($key) ?? []), static fn ($t): bool => $t > $now - $seconds));
@@ -579,7 +579,7 @@ function api_comment_create(string $key): never
     if (mb_strlen($body) < 2 || mb_strlen($body) > 2000) {
         api_error(422, 'invalid', 'Comment must be 2–2000 characters.');
     }
-    $ip    = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    $ip    = client_ip();
     $actor = ['hash' => hash('sha256', 'api:' . $ip), 'user_id' => null, 'staff' => false];
     $parent = (int) ($in['parent_id'] ?? 0);
     $res = Comments::submit((int) $a['id'], $parent > 0 ? $parent : null, ['name' => $name, 'email' => $email, 'body' => $body], $actor, $ip);
@@ -659,7 +659,7 @@ function api_contact(): never
         'email'   => trim((string) ($in['email'] ?? '')),
         'subject' => mb_substr(trim((string) ($in['subject'] ?? '')), 0, 200),
         'body'    => trim((string) ($in['body'] ?? $in['message'] ?? '')),
-        'ip'      => (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
+        'ip'      => client_ip(),
     ];
     if ($d['name'] === '') {
         api_error(422, 'invalid', 'Please enter your name.');
