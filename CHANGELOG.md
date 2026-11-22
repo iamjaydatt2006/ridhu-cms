@@ -80,6 +80,10 @@ replaced (one settings-only migration, below; no table changes, nothing removed)
 
 ### Known Issues
 
+- Very old install data (before 1.0.0) seeded demo accounts with a shared password whose hash is in the public git
+  history. Current install data has no hashes. If your site was installed from that data, check that no account still
+  uses it: `SELECT username FROM users WHERE password_hash LIKE '$2y$10$Q7S6v4A/K6lOPu1QD/o1g.%';` and set a new
+  password for any account listed.
 - Web story editor: on phones, a text element drawn on the canvas can be smaller than a 24 px touch target, because the
   canvas shows the story at its real proportions. Every element can also be selected from the Layers list.
 - Google's AMP story runtime buttons (loaded from cdn.ampproject.org) have no accessible names; this is outside the
