@@ -385,8 +385,10 @@ final class StoryAmp
         $out[] = $logo !== '' ? WebStories::checkImage($logo, 'logo', 'Publisher logo') : ['level' => 'warning', 'text' => 'Publisher logo: the site icon is used. A square logo of at least 96 x 96 px is required; set one in Story Settings.'];
         $noAlt = $noCap = 0;
         foreach ($pages as $p) {
-            if (($p['bg_type'] === 'image' && $p['bg'] !== '' && $p['bg_alt'] === '') || ($p['image'] !== '' && $p['image_alt'] === '')) { $noAlt++; }
-            if ($p['bg_type'] === 'video' && $p['captions'] === '') { $noCap++; }
+            // pages saved by older versions (or seeded) may lack some keys: a missing key counts as empty
+            $v = static fn (string $k): string => trim((string) ($p[$k] ?? ''));
+            if (($v('bg_type') === 'image' && $v('bg') !== '' && $v('bg_alt') === '') || ($v('image') !== '' && $v('image_alt') === '')) { $noAlt++; }
+            if ($v('bg_type') === 'video' && $v('captions') === '') { $noCap++; }
         }
         $out[] = $noAlt === 0 ? ['level' => 'ok', 'text' => 'Every photo has alternative text.'] : ['level' => 'error', 'text' => $noAlt . ' photo(s) have no alternative text.'];
         if ($noCap > 0) {
