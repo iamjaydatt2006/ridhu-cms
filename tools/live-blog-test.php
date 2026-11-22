@@ -83,7 +83,9 @@ $mkLive = static function (string $title, string $status = 'published', string $
         'category_id' => $cat, 'author_id' => $extra['author'] ?? $me, 'type' => 'live_blog', 'status' => $status, 'meta_keywords' => '',
         'published_at' => $status === 'published' ? date('Y-m-d H:i:s', time() - 3600) : '']);
     LiveBlogs::saveMeta($id, ['state' => $state, 'title' => 'Live: ' . $title, 'description' => 'Coverage of ' . $title,
-        'coverage_start' => $extra['start'] ?? date('Y-m-d\TH:i', time() - 3600), 'show_badge' => '1', 'auto_publish' => '1']);
+        // upcoming coverage starts tomorrow: with a start time in the past, the automatic start (once a minute, on any
+        // request) could switch it to live in the middle of the test
+        'coverage_start' => $extra['start'] ?? date('Y-m-d\TH:i', $state === 'upcoming' ? time() + 86400 : time() - 3600), 'show_badge' => '1', 'auto_publish' => '1']);
     $made['articles'][] = $id;
     return $id;
 };
