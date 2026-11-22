@@ -1,0 +1,3 @@
+# Placeholder values in tools/backup-test.php (fake credentials used to test that backups withhold secrets)
+28b1669f9ccc25d6aa9d2afe07d0acacd23b86ad:tools/backup-test.php:generic-api-key:819
+28b1669f9ccc25d6aa9d2afe07d0acacd23b86ad:tools/backup-test.php:generic-api-key:827

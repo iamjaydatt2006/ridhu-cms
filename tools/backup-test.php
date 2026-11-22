@@ -845,7 +845,7 @@ $test(26, 'Credentials: withheld from unencrypted backups, kept on restore, insi
     $check(($m['secrets']['policy'] ?? '') === 'withheld' && in_array('ga_api_secret', $m['secrets']['keys'], true) && in_array('vapid_private', $m['secrets']['keys'], true), 'manifest: policy “withheld”, key names listed (' . count($m['secrets']['keys']) . '), no values');
     $check(!str_contains(json_encode($m), 'S3CRET'), 'no secret value anywhere in the manifest');
     $vapid = $setting('vapid_private');
-    $put('ga_api_secret', 'S3CRET-rotated-26');
+    $put('ga_api_secret', 'S3CRET-rotated-26');   // test placeholder, not a credential  gitleaks:allow
     $r = $restore($plain);
     $check($r['ok'] && $setting('ga_api_secret') === 'S3CRET-rotated-26' && $setting('vapid_private') === $vapid && $setting('youtube_api_key') === 'AIzaSy-original-26', 'restore keeps this server\'s credentials (never blanked)' . ($r['ok'] ? '' : ': ' . $r['error']));
     $pw = 'correct horse battery 26';
@@ -853,7 +853,7 @@ $test(26, 'Credentials: withheld from unencrypted backups, kept on restore, insi
     $em = json_decode((string) Manager::find($enc)['manifest'], true);
     $check(($em['secrets']['policy'] ?? '') === 'included-encrypted' && str_contains($dumpOf($archiveOf($enc), $pw), 'S3CRET-rotated-26'), 'an encrypted backup carries the credentials inside the encrypted dump');
     $check($dumpOf($archiveOf($enc)) === '', 'without the password they cannot be read');
-    $put('ga_api_secret', 'S3CRET-later-26');
+    $put('ga_api_secret', 'S3CRET-later-26');   // test placeholder, not a credential  gitleaks:allow
     $r = $restore($enc, $pw);
     $check($r['ok'] && $setting('ga_api_secret') === 'S3CRET-rotated-26', 'restoring the encrypted backup brings its credentials back');
     $put('backup_secrets', 'include');
@@ -1225,6 +1225,15 @@ PHP);
 
 // ===================================================================================================== exact state, application files
 $test(35, 'Exact-state full restore: every table, media and application file; newer records removed; logins, relationships, branding', static function () use ($check, $backup, $archiveOf, $restore, $state, $diff, $clean, $http, $login, $haveHttp, $tmp, $put, $opts): void {
+    // branding to back up: a site without a logo or favicon (a clean CI install) gets test images, put back afterwards
+    $brandWas = [];
+    foreach (['brand_logo' => 'bkt35-logo.png', 'brand_favicon' => 'bkt35-favicon.png'] as $k => $fn) {
+        $cur = (string) (Settings::raw($k) ?? '');
+        if ($cur !== '' && is_file(APP_ROOT . '/' . ltrim((string) preg_replace('#^https?://[^/]+#i', '', $cur), '/'))) { continue; }
+        $brandWas[$k] = Settings::raw($k);
+        file_put_contents(APP_ROOT . '/assets/uploads/' . $fn, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='));
+        Settings::set($k, '/assets/uploads/' . $fn);
+    }
     // an account with a known password, created before the backup
     $pw = 'Orig-Pass-35!';
     Database::execute("INSERT INTO users (name, email, username, password_hash, role, status, created_at) VALUES ('Test 35', 'bkt35@example.test', 'bkt35orig', :h, 'editor', 'active', NOW())", [':h' => password_hash($pw, PASSWORD_DEFAULT)]);
@@ -1327,6 +1336,10 @@ $test(35, 'Exact-state full restore: every table, media and application file; ne
         @unlink($j); @unlink($j . 'b'); @unlink($j . 'c');
     }
     Database::execute('DELETE FROM users WHERE id = :u', [':u' => $origUser]);
+    foreach ($brandWas as $k => $v) {
+        $v === null ? Database::execute('DELETE FROM settings WHERE setting_key = :k', [':k' => $k]) : Settings::set($k, (string) $v);
+        @unlink(APP_ROOT . '/assets/uploads/' . ($k === 'brand_logo' ? 'bkt35-logo.png' : 'bkt35-favicon.png'));
+    }
     $clean();
 });
 

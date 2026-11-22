@@ -3,10 +3,18 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*.*.*']
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# one run per branch or tag at a time; a newer push to a pull request replaces the older run,
+# runs on main and on release tags always finish
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   php-lint:
@@ -17,8 +25,8 @@ jobs:
       matrix:
         php: ['8.1', '8.2', '8.3']
     steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ matrix.php }}
           extensions: pdo_mysql, mbstring, openssl, dom, libxml
@@ -37,10 +45,10 @@ jobs:
     name: JavaScript syntax
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '20'
+          node-version: '22'
       - name: node --check (project scripts, vendored libraries excluded)
         run: |
           set -e
@@ -53,8 +61,8 @@ jobs:
     name: HTML sanitiser (XSS payloads)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.3'
           extensions: mbstring, dom, libxml
@@ -66,18 +74,77 @@ jobs:
     name: Repository hygiene
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: No real config or database dumps committed
         run: |
           set -e
           bad=$(git ls-files | grep -E '^config/config(\.local)?\.php$|\.env$|\.pem$|\.key$' || true)
-          dumps=$(git ls-files '*.sql' | grep -vE '^database/(install\.sql|demo/demo\.sql)$' || true)
+          dumps=$(git ls-files '*.sql' | grep -vE '^(database/(install\.sql|demo/demo\.sql)|tools/migrate-down-workflow\.sql)$' || true)
           if [ -n "$bad$dumps" ]; then echo "::error::Sensitive files are tracked: $bad $dumps"; exit 1; fi
       - name: No live password hashes in install data
         run: |
           if grep -nE "\\\$2[aby]\\\$[0-9]{2}\\\$" database/install.sql database/demo/demo.sql; then
             echo "::error::install or demo data contains bcrypt hashes"; exit 1
           fi
+
+  workflow-lint:
+    name: Workflow files (actionlint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: actionlint 1.7.12 (checksum verified)
+        run: |
+          set -euo pipefail
+          curl -sSfL -o /tmp/al.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/al.tgz" | sha256sum -c -
+          tar -xzf /tmp/al.tgz -C /tmp actionlint
+          /tmp/actionlint -color
+
+  secrets:
+    name: Secret scan (gitleaks, full history)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: gitleaks 8.30.1 (checksum verified)
+        run: |
+          set -euo pipefail
+          curl -sSfL -o /tmp/gl.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gl.tgz" | sha256sum -c -
+          tar -xzf /tmp/gl.tgz -C /tmp gitleaks
+          # every commit; known test placeholders are listed in .gitleaksignore; values are redacted in the log
+          /tmp/gitleaks git --no-banner --redact --exit-code 1 .
+          /tmp/gitleaks dir --no-banner --redact --exit-code 1 . 2>&1 | tail -3
+
+  dependencies:
+    name: Dependencies (composer validate and audit, npm audit of the test tools)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3'
+          tools: composer:v2
+          coverage: none
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: composer validate
+        run: composer validate --no-check-publish --no-check-all
+      - name: composer audit (HTML Purifier, committed in lib/vendor)
+        run: composer audit --locked
+      - name: lib/vendor matches composer.lock
+        run: |
+          set -e
+          want=$(php -r '$l=json_decode(file_get_contents("composer.lock"),true); foreach($l["packages"] as $p) echo $p["name"],"@",$p["version"],"\n";')
+          have=$(php -r '$i=json_decode(file_get_contents("lib/vendor/composer/installed.json"),true); foreach(($i["packages"]??$i) as $p) echo $p["name"],"@",$p["version"],"\n";')
+          echo "lock: $want"; echo "vendor: $have"
+          [ "$want" = "$have" ] || { echo "::error::lib/vendor does not match composer.lock (run composer install --no-dev)"; exit 1; }
+      - name: npm audit (tools/a11y, tools/amp; test tools only, not shipped)
+        run: |
+          set -e
+          for d in tools/a11y tools/amp; do (cd "$d" && npm ci --no-fund --ignore-scripts && npm audit --audit-level=moderate); done
 
   clean-install:
     name: Fresh install through install.php has no demo branding
@@ -91,8 +158,8 @@ jobs:
         options: >-
           --health-cmd="mysqladmin ping -pci" --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.3'
           extensions: pdo_mysql, mbstring, openssl, dom, libxml, gd, fileinfo, exif, curl
@@ -127,8 +194,8 @@ jobs:
         options: >-
           --health-cmd="mysqladmin ping -pci" --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.3'
           extensions: pdo_mysql, mbstring, openssl, dom, libxml, gd, fileinfo, exif, imagick
@@ -192,6 +259,9 @@ jobs:
         run: php tools/http-status-check.php http://127.0.0.1:8099
       - name: Seed a live blog and a web story
         run: php tools/ci-seed.php --yes
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
       - name: Web story is valid AMP (official validator) and its structured data matches schema.org
         run: |
           cd tools/amp && npm ci --no-audit --no-fund
@@ -239,6 +309,162 @@ jobs:
       - name: Backup & Restore end to end (backup, restore, rollback at every stage, interrupted jobs, malicious archives, access control)
         run: |
           php tools/backup-test.php --yes --any-db --large --base=http://127.0.0.1:8099 --user=ci-backup --pass='CI-Backup-1!'
-      - name: PHP log
+      - name: PHP log (fails on fatal errors, warnings and parse errors)
         if: always()
-        run: grep -iE "fatal|warning|error" /tmp/php.log || echo "clean"
+        run: |
+          if grep -E 'PHP (Fatal|Warning|Parse)' /tmp/php.log; then echo "::error::PHP errors in the server log (above)"; exit 1; fi
+          echo "no PHP fatal errors, warnings or parse errors"
+      - name: Diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: seo-job-logs
+          path: |
+            /tmp/php.log
+            storage/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  browser-flows:
+    name: Admin flows in Chrome (push dialog, messages with SMTP, assignments, featured image upload, teams dropdown)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+          MYSQL_DATABASE: ridhu_ui_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -pci" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, mbstring, openssl, dom, libxml, gd, fileinfo, exif, imagick, zip
+          coverage: none
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Demo site, local config with a local SMTP server, admin account
+        run: |
+          set -e
+          mysql -h127.0.0.1 -uroot -pci ridhu_ui_test < database/install.sql
+          mysql -h127.0.0.1 -uroot -pci ridhu_ui_test < database/demo/demo.sql
+          cat > config/config.local.php <<'CFG'
+          <?php
+          $c = require __DIR__ . '/config.sample.php';
+          $c['db'] = ['host' => '127.0.0.1', 'port' => 3306, 'name' => 'ridhu_ui_test', 'user' => 'root', 'pass' => 'ci', 'charset' => 'utf8mb4'];
+          $c['app']['base_url'] = 'http://127.0.0.1:8099';
+          $c['mail'] = ['host' => '127.0.0.1', 'port' => 2526, 'encryption' => 'none', 'username' => 'desk@test.local', 'password' => 'smtp-pass', 'from_email' => 'desk@test.local', 'from_name' => 'Desk'];
+          return $c;
+          CFG
+          cp -r database/admin admin
+          mkdir -p /tmp/smtp-out
+          php tools/fake-smtp.php --port=2526 --dir=/tmp/smtp-out --reject=bounce@test.local --auth=desk@test.local:smtp-pass > /tmp/smtp.log 2>&1 &
+          # uploads up to 64 MB, as on a typical cPanel host (the large-image test uploads about 10 MB)
+          PHP_CLI_SERVER_WORKERS=4 php -d upload_max_filesize=64M -d post_max_size=64M -d memory_limit=512M -S 127.0.0.1:8099 router.php > /tmp/php.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8099/ && break; sleep 1; done
+          curl -sf -o /dev/null http://127.0.0.1:8099/ || (cat /tmp/php.log; exit 1)
+          php -r 'require "includes/bootstrap.php"; App\Database::execute("INSERT INTO users (name, email, username, password_hash, role, status, created_at) VALUES (\"CI Admin\", \"ci-ui@test.invalid\", \"ci-ui\", :h, \"admin\", \"active\", NOW())", [":h" => password_hash("CI-UI-Pass-1!", PASSWORD_DEFAULT)]);'
+      - name: Browser flows (real Chrome, database checks)
+        run: |
+          export PUPPETEER_EXECUTABLE_PATH=$(command -v google-chrome)
+          cd tools/a11y && npm ci --no-audit --no-fund
+          SITE_ROOT="$GITHUB_WORKshivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0ACE" node ui-flows.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test \
+            --mysql="mysql -h127.0.0.1 -uroot -pci" --smtp-dir=/tmp/smtp-out --yes
+      - name: Newsroom desk services (mail over SMTP with a local fake server, messages, assignment search and counts, image integrity and AVIF / JPEG copies, push to nobody)
+        run: php tools/desk-test.php --yes --any-db
+      - name: Responsive layout (admin and public pages, 10 widths)
+        run: |
+          cd tools/a11y
+          node responsive.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' \
+            --public=/,/category/national,/search?q=news,/live/,/contact-us.php,/page-does-not-exist \
+            --admin=index.php,articles.php,article-edit.php,article-edit.php?type=live_blog,assignments.php,assignments.php?new=1,messages.php,push-compose.php,push-history.php,media.php,live-blogs.php,editorial-teams.php,reporters.php,settings.php,backups.php
+      - name: PHP log (fails on fatal errors, warnings and parse errors)
+        if: always()
+        run: |
+          if grep -E 'PHP (Fatal|Warning|Parse)' /tmp/php.log; then echo "::error::PHP errors in the server log (above)"; exit 1; fi
+          echo "no PHP fatal errors, warnings or parse errors"
+      - name: Diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-flows-logs
+          path: |
+            /tmp/php.log
+            /tmp/smtp.log
+            storage/logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  package:
+    name: Release package (build, contents, fresh install from the ZIP)
+    runs-on: ubuntu-latest
+    needs: [php-lint, js-check, hygiene, secrets]
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -pci" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0          # the tag and the commit time name and date the package
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.1'      # the oldest supported version installs the package
+          extensions: pdo_mysql, mbstring, openssl, dom, libxml, gd, fileinfo, exif, curl, zip
+          coverage: none
+      - name: On a tag, the tag is App\Cms::VERSION and CHANGELOG.md has that section
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -e
+          v=$(php -r 'require "src/Cms.php"; echo App\Cms::VERSION;')
+          [ "${GITHUB_REF_NAME}" = "v$v" ] || { echo "::error::tag ${GITHUB_REF_NAME} but App\\Cms::VERSION is $v"; exit 1; }
+          grep -q "^## \[$v\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no [$v] section"; exit 1; }
+      - name: Build the package
+        run: bash tools/package.sh
+      - name: Contents (everything needed to run, nothing private)
+        run: |
+          set -e
+          zip=$(ls dist/ridhu-cms-*.zip); echo "$zip"
+          (cd dist && sha256sum -c "$(basename "$zip").sha256")
+          unzip -Z1 "$zip" | sort > /tmp/files.txt
+          echo "$(wc -l < /tmp/files.txt) files"
+          for f in index.php install.php .htaccess admin/login.php admin/includes/.htaccess database/install.sql src/Cms.php src/Upgrade.php \
+                   includes/bootstrap.php lib/vendor/autoload.php assets/vendor/ckeditor5/LICENSE.md tools/cron.php tools/backup.php config/config.sample.php \
+                   storage/.htaccess assets/uploads/.htaccess sw.js README.md CHANGELOG.md INSTALL.md; do
+            grep -qx "$f" /tmp/files.txt || { echo "::error::missing from the package: $f"; exit 1; }
+          done
+          bad=$(grep -E '^(config/config(\.local)?\.php|config/install\.lock|\.git/|\.github/|\.env|docs/|reference/|tools/a11y/|tools/amp/|router\.php|dist/)|\.(sql\.gz|bak|pem|key|log)$|node_modules/' /tmp/files.txt | grep -vE '^database/(install|demo/demo)\.sql$' || true)
+          [ -z "$bad" ] || { echo "::error::must not be in the package: $bad"; exit 1; }
+          dumps=$(grep -E '\.sql$' /tmp/files.txt | grep -vE '^database/(install\.sql|demo/demo\.sql)$' || true)
+          [ -z "$dumps" ] || { echo "::error::database dumps in the package: $dumps"; exit 1; }
+      - name: Install from the package (web installer on a clean database, oldest PHP)
+        run: |
+          set -e
+          zip=$(ls dist/ridhu-cms-*.zip)
+          mkdir -p /tmp/site && unzip -q "$zip" -d /tmp/site
+          cp tools/install-test.php /tmp/install-test.php       # the test tool itself is not shipped
+          cd /tmp/site
+          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8097 "$GITHUB_WORKshivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0ACE/router.php" > /tmp/pkg-php.log 2>&1 &
+          for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8097/install.php && break; sleep 1; done
+          php /tmp/install-test.php http://127.0.0.1:8097 --root=/tmp/site --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci \
+            --db-name=ridhu_pkg --site-name='Package Test' --admin=owner --admin-pass='Package-Install-1!'
+          test -f config/config.php && test -f config/install.lock
+          curl -sf -o /dev/null http://127.0.0.1:8097/ && curl -sf -o /dev/null http://127.0.0.1:8097/sitemap.xml
+          if grep -E 'PHP (Fatal|Warning|Parse)' /tmp/pkg-php.log; then echo "::error::PHP errors while installing from the package"; exit 1; fi
+      - name: Upload the package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-package
+          path: |
+            dist/ridhu-cms-*.zip
+            dist/ridhu-cms-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
