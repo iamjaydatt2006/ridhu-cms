@@ -457,6 +457,8 @@ jobs:
         run: cd tools/a11y && node overlay-check.mjs http://127.0.0.1:8099 --user=ci-layout --pass='CI-Layout-Pass-1!'
       - name: Drawers, rail, media picker, bulk bar
         run: cd tools/a11y && node responsive-behaviour.mjs http://127.0.0.1:8099 --user=ci-layout --pass='CI-Layout-Pass-1!'
+      - name: Organization address settings end to end (Site Settings form, database, Organization JSON-LD on every page)
+        run: cd tools/a11y && node org-settings.mjs http://127.0.0.1:8099 --user=ci-layout --pass='CI-Layout-Pass-1!'
       - name: PHP log (fails on fatal errors, warnings and parse errors)
         if: always()
         run: |

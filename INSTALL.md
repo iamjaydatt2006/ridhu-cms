@@ -8,7 +8,8 @@ website: the name, logo, colours and contact details of your site are set in *Ad
 
 ## 1. Requirements
 
-- PHP **8.1+** with extensions: `pdo_mysql`, `mbstring`, `fileinfo`; `imagick` or `gd` for images
+- PHP **8.1+** with extensions: `pdo_mysql`, `mbstring`, `fileinfo`, and `imagick` or `gd` (required); `openssl`
+  (push, encrypted backups), `zip` (backups), `curl`, `exif` and `dom` are recommended. The installer checks each one. Full list: README.md → Requirements
 - MySQL **5.7+** or MariaDB **10.4+**
 - Apache with `mod_rewrite` (for clean URLs) — or Nginx (see §6)
 

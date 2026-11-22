@@ -4,36 +4,33 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-22
+
+Organization address settings with structured data, a responsive pass over every public page and admin screen, and
+fixes from the release audit. Backward-compatible: an existing site upgrades on the first request after the files are
+replaced (one settings-only migration, below; no table changes, nothing removed).
+
 ### Added
 
-- Site Settings → Organization address: Street address, City / Locality, State / Region, Postal code and Country
-  (ISO 3166-1 list), plus Legal name, Organization description, Organization logo and a Customer support contact.
-  The Organization structured data on every page now publishes them as `PostalAddress` (`streetAddress`,
-  `addressLocality`, `addressRegion`, `postalCode`, `addressCountry`), plus `legalName`, `email`, `telephone` and a
-  customer-support `ContactPoint`. Empty fields are left out; nothing is invented. A site with only the one-line office
-  address keeps publishing it as before. The footer, contact page and `{{contact_address}}` show the separate fields
-  when no one-line address is saved.
-- Site Settings is reorganised into General, Organization information, Contact information, Organization address,
-  Social media profiles and SEO & structured data (with a live preview of the Organization JSON-LD and links to
-  Google's Rich Results Test and the Schema.org validator). Each field shows its own error beside it (in the browser and
-  after the server check); rejected fields keep their saved value, the rest is saved. Postal codes are checked per
-  country (India: 6-digit PIN), names accept any script, emails, phone numbers and links are checked.
-- `tools/a11y/org-settings.mjs`: the form → database → JSON-LD chain end to end (65 checks; test copies only).
-
-### Changed
-
-- Upgrade: the structured data used to print `addressCountry: "IN"` for every office address. On upgrade, a site with
-  an office address and no saved country gets `IN` saved as its Country, so the published data stays the same and
-  can now be changed. Sites without an address are not touched.
+- Site Settings → Organization Address: Street address, City / Locality, State / Region, Postal code and Country
+  (ISO 3166-1 list, stored as e.g. `IN`), plus Legal name, Organization description, Organization logo (the
+  publisher logo also used on SEO → Canonical) and a Customer support contact. The Organization entity on every page
+  publishes them as `PostalAddress` (`streetAddress`, `addressLocality`, `addressRegion`, `postalCode`,
+  `addressCountry`), plus `legalName`, `email`, `telephone` and a customer-support `ContactPoint`. Empty fields are
+  left out; nothing is invented. A site with only the one-line office address keeps publishing it as before. The
+  footer, contact page and `{{contact_address}}` show the separate fields when no one-line address is saved.
+- Site Settings is organised into General, Organization Information, Contact Information, Organization Address, Social
+  Media Profiles and SEO & Structured Data (with a live preview of the Organization JSON-LD and links to Google's Rich
+  Results Test and the Schema.org Validator). Each field shows its own error beside it, in the browser and after the
+  server check; rejected fields keep their saved value, the rest is saved. Postal codes are checked per country
+  (India: 6-digit PIN), names accept any script, emails, phone numbers and links are checked.
 - `/api` site info: `contact.postal_address` with the separate address fields.
-
-### Fixed
-
-- Push subscribers: the "Rows" selector and pager did nothing. The pager form sat inside the bulk-action form, and
-  browsers drop a nested form; it now sits outside it. (No other admin screen nests forms; all 176 were checked.)
-- Header "More" menu: Escape now closes it (keyboard focus inside no longer kept it open), and on short screens
-  (landscape phones) it is limited to the space below the button and scrolls instead of running off the screen.
-- Admin account and notification menus fit a 375 px tall landscape phone (height follows the viewport and scrolls).
+- Installer requirements: an `openssl` check (warning: push notifications and encrypted backups need it).
+- Test tools: `tools/a11y/layout-audit.mjs` (every public template and admin screen, found by itself, at 19 widths,
+  four landscape sizes and 200% zoom: sideways overflow, overlap, clipped text, small tap targets, tiny text, media,
+  console errors; `--selftest`), `tools/a11y/overlay-check.mjs` (every menu and dialog on phone, landscape, tablet and
+  desktop), `tools/a11y/org-settings.mjs` (Site Settings → database → JSON-LD, 65 checks), and
+  `tools/ci-seed.php --layout`. A CI `layout` job runs them on a demo install. Notes in `docs/RESPONSIVE.md`.
 
 ### Changed
 
@@ -45,22 +42,50 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     sortable columns. Wide matrices (permissions, notification settings, push details) keep sideways scrolling.
   - Touch screens: links and controls have at least a 24 px tap area (headline links, lists, labels above headlines,
     breadcrumbs, live-blog facts, sitemap and error-page links, bulk checkboxes), without moving any text.
-
-### Added
-
-- `tools/a11y/layout-audit.mjs`: finds every public template and admin screen by itself and checks each at 19 widths,
-  four landscape sizes and 200% zoom for sideways overflow, overlap, clipped text, small tap targets, tiny text,
-  oversized media and console errors (`--selftest` proves each check fires). `tools/a11y/overlay-check.mjs` opens every
-  menu and dialog on phone, landscape, tablet and desktop sizes and checks it fits, scrolls, and closes with Escape.
-- CI `layout` job runs both on a demo install. Notes in `docs/RESPONSIVE.md`.
+- Demo-content migrations: an installation made before install profiles existed counts as the demo site only while it
+  carries the demo name. Before, an empty site name was enough, so a real site that never saved a name could have had
+  its categories, web stories and house ads rewritten by a demo-only step.
 - The accessibility audit lists findings inside Google's AMP story runtime (its own buttons) as third-party; they are
   shown but do not fail the run.
 
-### Tests
+### Fixed
 
-- `tools/desk-test.php` waits for the fake mail server to accept connections instead of a fixed 0.4 s pause.
-- `tools/ci-seed.php --layout` adds three tags, two contact messages and four media items (images from
-  `assets/demo`), so the CI layout job opens the bulk, confirmation and media checks on screens that have rows.
+- Push subscribers: the "Rows" selector and pager did nothing. The pager form sat inside the bulk-action form, and
+  browsers drop a nested form; it now sits outside it. (No other admin screen nests forms; all 176 were checked.)
+- Header "More" menu: Escape now closes it, and on short screens it is limited to the space below the button and
+  scrolls instead of running off the screen. Admin account and notification menus fit a 375 px tall landscape phone.
+- Bulk action dialog: it pointed `aria-labelledby` at a heading that did not exist until the dialog was filled; it is
+  now named only when its heading exists.
+- Story editor: two fields had the id `ax-audio` (the "Listen to this story" switch and the recorded-audio address),
+  so the label of one named the other. The address field is now `ax-audio-url`.
+- Web story editor: canvas text elements were named with only the first 40 characters of their text; the whole
+  visible text is now part of the name (WCAG 2.5.3).
+- `tools/desk-test.php` waits for the fake mail server instead of a fixed 0.4 s pause (flaky on slow machines).
+
+### Security
+
+- Host header: with no site URL configured, a `Host: 192.168.x.x` header from anywhere was trusted in generated links.
+  A LAN address is now only taken from a request that comes from a private network.
+
+### Performance
+
+- No performance changes in this release.
+
+### Database migrations
+
+- `org_address_v1` (settings only): the structured data used to print `addressCountry: "IN"` for every office
+  address. A site with an office address and no saved country gets `IN` saved as its Country, so the published data
+  stays the same and can now be changed in Site Settings. Sites without an address are not touched. To undo it, clear
+  Country in Site Settings (or `DELETE FROM settings WHERE setting_key = 'contact_country'`).
+
+### Known Issues
+
+- Web story editor: on phones, a text element drawn on the canvas can be smaller than a 24 px touch target, because the
+  canvas shows the story at its real proportions. Every element can also be selected from the Layers list.
+- Google's AMP story runtime buttons (loaded from cdn.ampproject.org) have no accessible names; this is outside the
+  CMS's code.
+- Tested on PHP 8.3 with MySQL 8.0 / 8.4, Apache rewrite rules and the PHP built-in server, in headless Chrome. Safari
+  and iOS, MariaDB and MySQL 5.7, and real cPanel hosting were not tested for this release.
 
 ## [1.1.0] - 2026-11-22
 

@@ -205,13 +205,14 @@
   });
 
   // ---------------------------------------------------------------- dialogs
-  var dlg = el('dialog', { cls: 'bulk-dlg', 'aria-labelledby': 'bulkDlgH' });
+  var dlg = el('dialog', { cls: 'bulk-dlg' });   // named by its heading once it has one (openDlg)
   (document.querySelector('.content') || document.body).appendChild(dlg);   // inside .content: the admin form styles apply
   function openDlg(build) {
     dlg.textContent = '';
     var box = el('div', { cls: 'bulk-dlg-box' });
     build(box);
     dlg.appendChild(box);
+    if (box.querySelector('#bulkDlgH')) { dlg.setAttribute('aria-labelledby', 'bulkDlgH'); } else { dlg.removeAttribute('aria-labelledby'); }
     if (typeof dlg.showModal === 'function') { if (!dlg.open) { dlg.showModal(); } } else { dlg.setAttribute('open', ''); }
     var f = box.querySelector('input:not([type=hidden]), select, textarea, button.btn:not(.ghost)');
     if (f) { f.focus(); }

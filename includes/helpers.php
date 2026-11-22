@@ -194,7 +194,9 @@ function base_url(string $path = ''): string
         $allowed = array_map('strtolower', (array) config('app.allowed_hosts', array_filter(['localhost', '127.0.0.1', $domain, $domain !== '' ? 'www.' . $domain : ''])));
         $bare    = strtolower(explode(':', $host)[0]);
         $canon   = (string) config('app.canonical_host', $domain);
-        if ($canon !== '' && !in_array($bare, $allowed, true) && !str_starts_with($bare, '192.168.')) {
+        // a LAN address (testing from a phone on the same network) is only taken from a request on that network
+        $lan = str_starts_with($bare, '192.168.') && filter_var((string) ($_SERVER['REMOTE_ADDR'] ?? ''), FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+        if ($canon !== '' && !in_array($bare, $allowed, true) && !$lan) {
             $host = $canon;   // an unknown Host header never ends up in generated links
         }
         $base = $scheme . '://' . $host;

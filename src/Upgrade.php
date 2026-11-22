@@ -23,8 +23,10 @@ final class Upgrade
         if ($profile !== '') {
             return $profile === 'demo';
         }
+        // Installed before profiles existed: a demo only while it still carries the demo name. An empty name is not
+        // enough (a real site may never have saved one), so its stories, categories and ads are never rewritten.
         $name = trim((string) (Settings::raw('site_name') ?? ''));
-        return $name === '' || $name === Settings::brand('site_name');
+        return $name !== '' && $name === Settings::brand('site_name');
     }
 
     /** Steps that failed during this run (logged; retried on the next request). */

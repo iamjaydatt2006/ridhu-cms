@@ -148,7 +148,7 @@
       var n = drawEl(e, W, interactive);
       if (interactive && !S.play) {
         n.tabIndex = 0; n.setAttribute('role', 'button');
-        n.setAttribute('aria-label', e.type + (e.type === 'text' ? ': ' + e.text.slice(0, 40) : '') + (e.id === S.el ? ' (selected)' : ''));
+        n.setAttribute('aria-label', e.type + (e.type === 'text' ? ': ' + String(e.text || '').replace(/\s+/g, ' ').trim() : '') + (e.id === S.el ? ' (selected)' : ''));   // the whole visible text is part of the name (WCAG 2.5.3)
         if (e.id === S.el) { addHandles(n); }
       }
       host.appendChild(n);

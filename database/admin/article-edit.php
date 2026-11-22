@@ -724,7 +724,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . (($form['type'] ?? '') === 'live_blo
 
         <fieldset class="kit-fs"><legend>Audio</legend>
           <p class="hint">Without a recording, “Listen to this story” uses the reader's browser voice (marked as a computer voice). A recording replaces it.</p>
-          <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap"><div class="field" style="flex:1 1 260px;margin:0"><label class="f-label-above" for="ax-audio">Recorded audio (optional)</label><input id="ax-audio" name="ax_audio_url" maxlength="255" value="<?= e((string) $kitX['audio_url']) ?>" placeholder="https://…/story.mp3 or /assets/uploads/…mp3"></div></div>
+          <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap"><div class="field" style="flex:1 1 260px;margin:0"><label class="f-label-above" for="ax-audio-url">Recorded audio (optional)</label><input id="ax-audio-url" name="ax_audio_url" maxlength="255" value="<?= e((string) $kitX['audio_url']) ?>" placeholder="https://…/story.mp3 or /assets/uploads/…mp3"></div></div>
         </fieldset>
 
         <fieldset class="kit-fs"><legend>Advertisements on this story</legend>

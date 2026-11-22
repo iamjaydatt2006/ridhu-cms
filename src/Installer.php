@@ -80,6 +80,7 @@ final class Installer
         $server[] = ['File type detection (fileinfo)', $ext('fileinfo') ? 'pass' : 'fail', $ext('fileinfo') ? 'Installed: checks uploaded files' : 'Not installed: uploads cannot be checked', $extFix('fileinfo')];
         $img = $ext('imagick') ? 'Imagick' : ($ext('gd') ? 'GD' : '');
         $server[] = ['Image library (Imagick or GD)', $img !== '' ? 'pass' : 'fail', $img !== '' ? $img . ' is available' : 'Neither Imagick nor GD is installed: images cannot be resized', $extFix('imagick') . ' GD also works.'];
+        $server[] = ['Encryption (openssl)', $ext('openssl') ? 'pass' : 'warn', $ext('openssl') ? 'Installed' : 'Not installed: push notifications and encrypted backups will not work', $extFix('openssl')];
         $server[] = ['ZIP archives (zip)', $ext('zip') ? 'pass' : 'warn', $ext('zip') ? 'Installed' : 'Not installed: backups and ZIP downloads will not work', $extFix('zip')];
         $server[] = ['Outgoing connections (curl)', $ext('curl') ? 'pass' : 'warn', $ext('curl') ? 'Installed' : 'Not installed: IndexNow, YouTube and link checks use a slower fallback', $extFix('curl')];
         $server[] = ['Photo data (exif)', $ext('exif') ? 'pass' : 'warn', $ext('exif') ? 'Installed' : 'Not installed: photos are not turned upright automatically', $extFix('exif')];

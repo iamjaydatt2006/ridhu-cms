@@ -140,13 +140,13 @@ PHP extensions:
 | `mbstring` | text handling everywhere |
 | `fileinfo` | upload type detection (the installer refuses to continue without it) |
 | `gd` or `imagick` | image optimisation (one of them; Imagick is preferred, both are used when present) |
-| `openssl` | Web Push encryption and signing, HTTPS requests, encrypted backups |
 | `ctype`, `json` | always on in standard builds |
 
 | Optional | Without it |
 |---|---|
 | `curl` | HTTP requests fall back to PHP streams (needs `allow_url_fopen`) |
 | `zip` (`ZipArchive`) | Backup & Restore and media ZIP downloads are unavailable |
+| `openssl` | Web Push (encryption and signing) and encrypted backups are unavailable; the installer warns |
 | `dom` / `libxml` | sitemap validation and the SEO analyzer are limited |
 | `exif` | photo orientation and camera data are not read |
 | `imagick` with AVIF, or `gd` with AVIF | AVIF uploads and AVIF copies are skipped (WebP still works) |
@@ -222,9 +222,11 @@ There are no manual migration steps. `src/Upgrade.php` runs on the first request
 - every step is guarded by a flag in `settings`, adds tables, columns or indexes only (`IF NOT EXISTS`, column checks) and never drops user data;
 - every step has its own error handling: a step that fails is logged (`[Upgrade] step … failed`) and retried on the next request without blocking the others;
 - a MySQL named lock lets one request at a time run them; when a run completes without failures, later requests skip the checks entirely;
-- the demo-content steps run only on demo installs; a site with its own name in Settings is never rebranded or re-seeded.
+- the demo-content steps run only on demo installs (install profile "demo", or an old install that still carries the demo name); a site with its own name in Settings, or with no name saved, is never rebranded or re-seeded.
 
 To update: take a backup (*Admin → System → Backup & Restore*), upload the new release over the old files (keep `config/`, `storage/` and `assets/uploads/`; do not upload `install.php` again on an installed site, or delete it afterwards) or pull with cPanel Git, then open any page. Check *Admin → System → Health* and the PHP error log for `[Upgrade]` lines.
+
+To roll back: upload the previous release's files again and restore the backup taken before the update (*Backup & Restore → Restore*, which takes its own safety snapshot first). Migrations only add tables, columns, indexes and settings, so older code also runs on an upgraded database; the release notes list each migration and how to undo it by hand where that matters (1.2.0: `org_address_v1` only saves the Country setting).
 
 ## Cron
 
