@@ -12,15 +12,71 @@ final class Upgrade
 {
     /**
      * Steps that rebrand or fill the database with the bundled demo site (Blue Tick News and the earlier demo
-     * brands: seeded stories, house ads, menus, colours, categories) run only on demo / pre-existing installs.
-     * A clean install (install_profile = clean, set by install.sql) gets the schema steps and nothing else.
+     * brands: seeded stories, house ads, menus, colours, categories) run only on demo installs: profile "demo",
+     * or an installation made before profiles existed that still carries the demo name. A real site (its own name
+     * in Settings) or a clean install (install_profile = clean, set by install.sql) gets the schema steps only, so
+     * an update never rewrites its stories, categories, ads or identity.
      */
     private static function demoSite(): bool
     {
-        return Settings::raw('install_profile') !== 'clean';
+        $profile = (string) (Settings::raw('install_profile') ?? '');
+        if ($profile !== '') {
+            return $profile === 'demo';
+        }
+        $name = trim((string) (Settings::raw('site_name') ?? ''));
+        return $name === '' || $name === Settings::brand('site_name');
     }
 
-    public static function run(): void
+    /** Steps that failed during this run (logged; retried on the next request). */
+    private static int $failures = 0;
+
+    /**
+     * Bring the database up to this version. Called on every request (includes/bootstrap.php) and after a restore.
+     *
+     *  - Fast path: when the last complete run was made by this exact code (version + this file's size and time),
+     *    nothing is checked again.
+     *  - One request at a time: a MySQL named lock (GET_LOCK) makes concurrent first requests after an update wait
+     *    their turn instead of running the same steps twice; a request that cannot get it serves the page as is.
+     *  - Every step is flag-guarded and has its own try/catch: a failing step is logged and retried later, it never
+     *    stops the steps after it. Only a run without failures records the fast-path signature.
+     */
+    public static function run(bool $force = false): void
+    {
+        $sig = Cms::VERSION . '|' . (int) @filesize(__FILE__) . '|' . (int) @filemtime(__FILE__);
+        if (!$force && Settings::raw('upgrade_signature') === $sig) {
+            return;
+        }
+        $lock = 'ridhu-upgrade:' . substr(md5((string) config('db.name', '')), 0, 12);
+        try {
+            if ((int) Database::scalar('SELECT GET_LOCK(:l, 10)', [':l' => $lock]) !== 1) {
+                return;                                           // another request is migrating right now
+            }
+        } catch (\Throwable $e) {
+            error_log('[Upgrade] lock: ' . $e->getMessage());
+            return;
+        }
+        try {
+            Settings::flush();                                    // flags written by the request that held the lock
+            if (!$force && Settings::raw('upgrade_signature') === $sig) {
+                return;
+            }
+            self::$failures = 0;
+            self::steps();
+            if (self::$failures === 0 && Settings::get('integrity_keys_2026_11') !== null) {
+                Settings::set('upgrade_signature', $sig);
+            }
+        } finally {
+            try { Database::scalar('SELECT RELEASE_LOCK(:l)', [':l' => $lock]); } catch (\Throwable) { }
+        }
+    }
+
+    private static function failed(string $step, \Throwable $e): void
+    {
+        self::$failures++;
+        error_log('[Upgrade] step ' . $step . ' failed (retried on the next request): ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
+    }
+
+    private static function steps(): void
     {
         try {
             if (Settings::get('site_icon_v1') === null) {
@@ -28,6 +84,10 @@ final class Upgrade
                 Settings::set('site_icon_v1', date('c'));
                 try { SiteIcon::migrateLegacy(); } catch (\Throwable $e) { error_log('[site-icon] migration: ' . $e->getMessage()); }
             }
+        } catch (\Throwable $e) {
+            self::failed('site_icon_v1', $e);
+        }
+        try {
             if (Settings::get('typography_v2') === null) {
                 // Montserrat (interface) + Faustina (editorial) replace Inter as the default pair; a site that kept the
                 // old default (Inter for both) moves to the new pair, any other font chosen in Appearance stays.
@@ -39,6 +99,10 @@ final class Upgrade
                 }
                 Settings::set('typography_v2', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('typography_v2', $e);
+        }
+        try {
             if (Settings::get('bulk_v1') === null) {
                 // Bulk actions: one job per bulk request, one item per selected record (UNIQUE: never processed twice)
                 Database::execute("CREATE TABLE IF NOT EXISTS bulk_jobs (
@@ -74,6 +138,10 @@ final class Upgrade
                 }
                 Settings::set('bulk_v1', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('bulk_v1', $e);
+        }
+        try {
             if (Settings::get('backup_v1') === null) {
                 // Backup & Restore: backup history and restore jobs (these two tables are never part of a backup)
                 Database::execute("CREATE TABLE IF NOT EXISTS backups (
@@ -124,6 +192,10 @@ final class Upgrade
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
                 Settings::set('backup_v1', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('backup_v1', $e);
+        }
+        try {
             if (Settings::get('backup_v2') === null) {
                 // Backup & Restore v2: what a backup contains (scope), the verification report, which parts a restore
                 // replaced, and the stage a failed restore stopped at (columns of the backup system's own tables only)
@@ -139,16 +211,32 @@ final class Upgrade
                 $col('backup_restores', 'report', 'report MEDIUMTEXT NULL AFTER log');
                 Settings::set('backup_v2', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('backup_v2', $e);
+        }
+        try {
             if (PHP_SAPI === 'cli' || !Backup\Lock::active()) {
                 Backup\Scheduler::beforeUpdate();   // a full backup before a new CMS version migrates the database
             }
+        } catch (\Throwable $e) {
+            self::failed('seed web stories', $e);
+        }
+        try {
             if (!is_file(APP_ROOT . '/errors/500.html')) {
                 ErrorPages::writeStatic();   // generated from this site's identity (not shipped in the repository)
             }
+        } catch (\Throwable $e) {
+            self::failed('seed web stories', $e);
+        }
+        try {
             if (Settings::get(Push\Schema::VERSION) === null) {
                 // Push notifications: subscriptions (classified), groups, templates, notifications and delivery logs
                 Push\Schema::ensure();
             }
+        } catch (\Throwable $e) {
+            self::failed('Push\Schema::VERSION', $e);
+        }
+        try {
             if (Settings::get('analyzer_v1') === null) {
                 // SEO Analyzer reports: scores and findings only (no copy of the page)
                 Database::execute("CREATE TABLE IF NOT EXISTS seo_reports (
@@ -170,6 +258,10 @@ final class Upgrade
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
                 Settings::set('analyzer_v1', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('analyzer_v1', $e);
+        }
+        try {
             if (Settings::get('seo_v2') === null) {
                 // author authority fields (Person schema knowsAbout / sameAs, public profile) and the redirect manager
                 foreach (['expertise' => 'VARCHAR(255) NULL', 'website' => 'VARCHAR(255) NULL', 'social_linkedin' => 'VARCHAR(255) NULL',
@@ -197,6 +289,10 @@ final class Upgrade
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
                 Settings::set('seo_v2', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('seo_v2', $e);
+        }
+        try {
             if (Settings::get('taxonomy_v1') === null) {
                 // old category / tag addresses → the current one (renames and tag merges answer 301)
                 Database::execute("CREATE TABLE IF NOT EXISTS taxonomy_redirects (
@@ -209,10 +305,18 @@ final class Upgrade
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
                 Settings::set('taxonomy_v1', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('taxonomy_v1', $e);
+        }
+        try {
             if (Settings::get('media_v2') === null) {
                 self::mediaV2();
                 Settings::set('media_v2', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('media_v2', $e);
+        }
+        try {
             if (Settings::get('stories_v3') === null) {
                 foreach (['tags' => 'VARCHAR(255) NULL', 'content_hash' => 'CHAR(40) NULL', 'report' => 'MEDIUMTEXT NULL', 'report_at' => 'DATETIME NULL'] as $col => $def) {
                     if (!self::hasColumn('web_stories', $col)) {
@@ -230,10 +334,18 @@ final class Upgrade
                 );
                 Settings::set('stories_v3', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('stories_v3', $e);
+        }
+        try {
             if (Settings::get('stories_v2') === null) {
                 self::storiesV2();
                 Settings::set('stories_v2', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('stories_v2', $e);
+        }
+        try {
             if (Settings::get('live_v1') === null) {
                 Database::execute(
                     "CREATE TABLE IF NOT EXISTS live_blogs (
@@ -288,27 +400,51 @@ final class Upgrade
                 );
                 Settings::set('live_v1', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('live_v1', $e);
+        }
+        try {
             if (Settings::get(ArticleKit\Schema::VERSION) === null) {
                 ArticleKit\Schema::ensure();           // Settings → Article Experience
                 Settings::set(ArticleKit\Schema::VERSION, date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('ArticleKit\Schema::VERSION', $e);
+        }
+        try {
             if (Settings::get(Collab\Schema::VERSION) === null) {
                 Collab\Schema::ensure();                // newsroom collaboration: credits, versions, revisions, comments, assignments
                 Settings::set(Collab\Schema::VERSION, date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('Collab\Schema::VERSION', $e);
+        }
+        try {
             if (Settings::get(Integrations\Schema::VERSION) === null) {
                 Integrations\Schema::ensure();          // Settings → Integrations & Monetization
                 Settings::set(Integrations\Schema::VERSION, date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('Integrations\Schema::VERSION', $e);
+        }
+        try {
             if (Settings::get('live_v2') === null) {
                 self::liveV2();
                 Settings::set('live_v2', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('live_v2', $e);
+        }
+        try {
             if (Settings::get(EditorialTeams::VERSION) === null) {
                 // Editorial teams as their own records (were user ids in live_blogs.team; that column is left as it was)
                 EditorialTeams::ensure();
                 Settings::set(EditorialTeams::VERSION, date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('EditorialTeams::VERSION', $e);
+        }
+        try {
             if (Settings::get('live_routes_v1') === null) {
                 // /live/{slug}: the live blog slugs are read on every request (live_slugs()), by type
                 if ((int) Database::scalar("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'articles' AND column_name = 'type' AND seq_in_index = 1") === 0) {
@@ -316,6 +452,10 @@ final class Upgrade
                 }
                 Settings::set('live_routes_v1', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('live_routes_v1', $e);
+        }
+        try {
             if (Settings::get('errors_v1') === null) {
                 Database::execute(
                     "CREATE TABLE IF NOT EXISTS error_log_entries (
@@ -348,10 +488,18 @@ final class Upgrade
                 );
                 Settings::set('errors_v1', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('errors_v1', $e);
+        }
+        try {
             if (Settings::get('comments_v2') === null) {
                 self::commentsV2();
                 Settings::set('comments_v2', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('comments_v2', $e);
+        }
+        try {
             if (Settings::get('seo_log_v1') === null) {
                 Database::execute(
                     "CREATE TABLE IF NOT EXISTS seo_log (
@@ -370,6 +518,10 @@ final class Upgrade
                 );
                 Settings::set('seo_log_v1', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('seo_log_v1', $e);
+        }
+        try {
             if (Settings::get('seo_infra_v1') === null) {
                 // robots.txt version history (Admin → SEO → Robots.txt)
                 Database::execute(
@@ -390,6 +542,10 @@ final class Upgrade
                 }
                 Settings::set('seo_infra_v1', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('seo_infra_v1', $e);
+        }
+        try {
             if (Settings::get('newsletter_v1') === null) {
                 Database::execute(
                     "CREATE TABLE IF NOT EXISTS newsletter_subscribers (
@@ -404,18 +560,34 @@ final class Upgrade
                 );
                 Settings::set('newsletter_v1', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('newsletter_v1', $e);
+        }
+        try {
             if (Settings::get('workflow_v1') === null) {
                 self::workflowV1();
                 Settings::set('workflow_v1', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('workflow_v1', $e);
+        }
+        try {
             if (Settings::get('seo_engine_v1') === null) {
                 self::seoEngineV1();
                 Settings::set('seo_engine_v1', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('seo_engine_v1', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('upgrade_brand_contact_v1') === null) {
                 self::applyContactDetails();
                 Settings::set('upgrade_brand_contact_v1', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('upgrade_brand_contact_v1', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('upgrade_live_tv_v3') === null) {
                 // Live TV = our own channel. A manual live/video ID would override it, so clear the
                 // leftover third-party video (News18); set a new one in Admin → Live TV when going live.
@@ -426,6 +598,10 @@ final class Upgrade
                 }
                 Settings::set('upgrade_live_tv_v3', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('upgrade_live_tv_v3', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('logo_theme_2026_09') === null) {
                 // Black + red palette of the logo; category badges follow the brand colour.
                 Settings::setMany(['brand_color' => '#e00000', 'button_color' => '#e00000', 'icon_color' => '#e4121b']);
@@ -441,22 +617,42 @@ final class Upgrade
                 }
                 Settings::set('logo_theme_2026_09', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('logo_theme_2026_09', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('hindi_content_2026_09') === null && is_file(APP_ROOT . '/database/seed/hindi-content-2026-09.json')) {
                 self::applyHindiContent(APP_ROOT . '/database/seed/hindi-content-2026-09.json');
                 Settings::set('hindi_content_2026_09', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('hindi_content_2026_09', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('house_ads_2026_09') === null && is_file(APP_ROOT . '/assets/uploads/ads/mahekasansar-ad-box-v3.jpg')) {
                 self::houseAds();
                 Settings::set('house_ads_2026_09', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('house_ads_2026_09', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('seed_news_2026_09') === null && is_file(APP_ROOT . '/database/seed/news-2026-09.json')) {
                 self::seedArticles(APP_ROOT . '/database/seed/news-2026-09.json');
                 Settings::set('seed_news_2026_09', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('seed_news_2026_09', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('seed_webstories_2026_09') === null && is_file(APP_ROOT . '/database/seed/webstories-2026-09.json')) {
                 self::replaceWebStories(APP_ROOT . '/database/seed/webstories-2026-09.json');
                 Settings::set('seed_webstories_2026_09', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('seed_webstories_2026_09', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('house_ads_v3_2026_10') === null) {
                 // New Maheka Sansar "advertise with us" banners (the old ones showed the previous brand and number).
                 foreach (['wide-1', 'wide-2', 'box'] as $n) {
@@ -471,6 +667,10 @@ final class Upgrade
                 }
                 Settings::set('house_ads_v3_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('house_ads_v3_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('ads_variety_2026_10') === null) {
                 // Give every slot its own banner pair, so ads stacked on a page never look the same.
                 $ad = static fn (string $n): string => '/assets/uploads/ads/mahekasansar-ad-' . $n . '.jpg';
@@ -494,6 +694,10 @@ final class Upgrade
                 }
                 Settings::set('ads_variety_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('ads_variety_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('hindi_menu_2026_10') === null) {
                 // Menu in Hindi: rename the bundled categories (only ones still carrying their English name).
                 foreach ([
@@ -523,6 +727,10 @@ final class Upgrade
                 }
                 Settings::set('hindi_menu_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('hindi_menu_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('theme_black_red_2026_10') === null) {
                 // Theme: navy → black, gold → red (only colours still on the old navy/gold defaults).
                 $navy = ['', '#0c1f4a'];
@@ -540,6 +748,10 @@ final class Upgrade
                 }
                 Settings::set('theme_black_red_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('theme_black_red_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('pages_v2_2026_10') === null && is_file(APP_ROOT . '/database/seed/pages-2026-10.json')) {
                 // Fuller About / Contact / Advertise / policy pages — only where the text is still the original.
                 $pages = json_decode((string) file_get_contents(APP_ROOT . '/database/seed/pages-2026-10.json'), true) ?: [];
@@ -555,24 +767,44 @@ final class Upgrade
                 }
                 Settings::set('pages_v2_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('pages_v2_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('seed_news_2026_10') === null && is_file(APP_ROOT . '/database/seed/news-2026-10.json')) {
                 // Latest stories (5 per category) researched from reputable sources, with WebP card images.
                 self::seedArticles(APP_ROOT . '/database/seed/news-2026-10.json');
                 Settings::set('seed_news_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('seed_news_2026_10', $e);
+        }
+        try {
             if (Settings::get('tags_sync_2026_10') === null) {
                 Tags::syncAll();   // build the tag list from the Tags field of existing stories
                 Settings::set('tags_sync_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('tags_sync_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('brand_logo_2026_10') === null) {
                 // Uploaded logo/favicon were the old brand — fall back to the bundled Maheka Sansar files.
                 Settings::setMany(['brand_logo' => '', 'brand_logo_light' => '', 'brand_favicon' => '']);
                 Settings::set('brand_logo_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('brand_logo_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('rebrand_mahekasansar_2026_10') === null) {
                 self::rebrandMahekaSansar();
                 Settings::set('rebrand_mahekasansar_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('rebrand_mahekasansar_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('contact_mahekasansar_2026_10') === null) {
                 // Jodhpur office, new phone and chief editor (config/brand.php) over the old saved values.
                 self::applyContactDetails();
@@ -581,6 +813,10 @@ final class Upgrade
                 }
                 Settings::set('contact_mahekasansar_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('contact_mahekasansar_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('prgi_clear_2026_10') === null) {
                 // The saved PRGI number belonged to the old brand — hide it until Maheka Sansar's is added.
                 if (trim((string) Settings::raw('prgi_reg_no')) === 'DLHIN/26/A7850') {
@@ -591,6 +827,10 @@ final class Upgrade
                 }
                 Settings::set('prgi_clear_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('prgi_clear_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('categories_v2_2026_10') === null) {
                 self::applyCategoryList();
                 foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
@@ -598,6 +838,10 @@ final class Upgrade
                 }
                 Settings::set('categories_v2_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('categories_v2_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('categories_v3_2026_10') === null) {
                 // राजस्थान, उत्तर प्रदेश, गुजरात, दिल्ली, महाराष्ट्र, उत्तराखंड move out of राज्य into the menu bar
                 self::applyCategoryList();
@@ -606,6 +850,10 @@ final class Upgrade
                 }
                 Settings::set('categories_v3_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('categories_v3_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('theme_logo_colors_2026_10') === null) {
                 // Only the logo's colours: globe blue for brand/buttons, ring green for icons.
                 // Values an admin picked by hand (anything but the old defaults) are kept.
@@ -625,6 +873,10 @@ final class Upgrade
                 }
                 Settings::set('theme_logo_colors_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('theme_logo_colors_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('house_ads_v4_2026_10') === null) {
                 // House banners redrawn in the logo colours (blue / green / black) with the new masthead.
                 foreach ([
@@ -641,16 +893,28 @@ final class Upgrade
                 }
                 Settings::set('house_ads_v4_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('house_ads_v4_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('seed_news_2026_10_19') === null && is_file(APP_ROOT . '/database/seed/news-2026-10-19.json')) {
                 // 5 latest stories per category, written in Hindi from the day's RSS, each with its photo.
                 self::seedArticles(APP_ROOT . '/database/seed/news-2026-10-19.json');
                 Settings::set('seed_news_2026_10_19', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('seed_news_2026_10_19', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('seed_webstories_2026_10_19') === null && is_file(APP_ROOT . '/database/seed/webstories-2026-10-19.json')) {
                 // 10 web stories built from the same day's news; each slide links to the full story.
                 self::replaceWebStories(APP_ROOT . '/database/seed/webstories-2026-10-19.json');
                 Settings::set('seed_webstories_2026_10_19', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('seed_webstories_2026_10_19', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('og_image_fix_2026_10') === null) {
                 // A share image pinned to the old domain's og-cover breaks link previews — fall back to the bundled one.
                 if (preg_match('#^https?://(www\.)?(mahekasansar\.com|newsspeaks\.in)/assets/img/og-cover\.jpg$#i', (string) Settings::raw('og_default_image'))) {
@@ -658,8 +922,12 @@ final class Upgrade
                 }
                 Settings::set('og_image_fix_2026_10', date('c'));
             }
-            // Actress photo stories (free-licence Wikimedia Commons photos) arrive in batches —
-            // each webstories-actresses-N.json loads once, after the stories already live.
+        } catch (\Throwable $e) {
+            self::failed('og_image_fix_2026_10', $e);
+        }
+        // Actress photo stories (free-licence Wikimedia Commons photos) arrive in batches —
+        // each webstories-actresses-N.json loads once, after the stories already live.
+        try {
             foreach (glob(APP_ROOT . '/database/seed/webstories-actresses-*.json') ?: [] as $file) {
                 $flag = 'seed_' . basename($file, '.json');
                 if (Settings::get($flag) === null) {
@@ -667,7 +935,11 @@ final class Upgrade
                     Settings::set($flag, date('c'));
                 }
             }
-            // Keep this step last: it also cleans up anything the older steps above seeded.
+        } catch (\Throwable $e) {
+            self::failed('seed web stories', $e);
+        }
+        // Keep this step last: it also cleans up anything the older steps above seeded.
+        try {
             if (self::demoSite() && Settings::get('rebrand_gaurkiaavaj_2026_10') === null) {
                 self::replaceBrandText([
                     'mahekasansar.com' => 'bharatvistaar.com',
@@ -677,19 +949,35 @@ final class Upgrade
                 ]);
                 Settings::set('rebrand_gaurkiaavaj_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('rebrand_gaurkiaavaj_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('contact_gaurkiaavaj_2026_10') === null) {
                 self::applyBrandContact();
                 Settings::set('contact_gaurkiaavaj_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('contact_gaurkiaavaj_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('categories_gaurkiaavaj_2026_10') === null) {
                 self::applyBrandCategories();
                 Settings::set('categories_gaurkiaavaj_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('categories_gaurkiaavaj_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('ad_links_relative_2026_10') === null) {
                 // House-ad banners link to this site's own advertise page, so they work on any host (local, staging, live).
                 Database::execute("UPDATE advertisements SET target_url = '/advertise.php' WHERE target_url LIKE '%/advertise.php'");
                 Settings::set('ad_links_relative_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('ad_links_relative_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('theme_logo_exact_2026_10') === null) {
                 // The logo's own red and blue (config/brand.php): red menu bar and icons, blue links and buttons.
                 // A colour an admin picked by hand (anything but the previous defaults) is kept.
@@ -708,6 +996,10 @@ final class Upgrade
                 }
                 Settings::set('theme_logo_exact_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('theme_logo_exact_2026_10', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('assets_gaurkiaavaj_2026_10') === null) {
                 // House-ad files carry the new name; the previous brand's YouTube channel is cleared until Bharat Vistaar's is added.
                 Database::execute("UPDATE advertisements SET image = REPLACE(image, 'mahekasansar-ad-', 'gaurkiaavaj-ad-')");
@@ -723,13 +1015,21 @@ final class Upgrade
                 }
                 Settings::set('assets_gaurkiaavaj_2026_10', date('c'));
             }
-            // The step names above are history keys (they make each step run once on a database that
-            // already ran it) — leave them. This one turns a database that still carries the previous
-            // brand into Bharat Vistaar (superseded by rebrand_blueticknews_2026_11 below).
+        } catch (\Throwable $e) {
+            self::failed('assets_gaurkiaavaj_2026_10', $e);
+        }
+        // The step names above are history keys (they make each step run once on a database that
+        // already ran it) — leave them. This one turns a database that still carries the previous
+        // brand into Bharat Vistaar (superseded by rebrand_blueticknews_2026_11 below).
+        try {
             if (self::demoSite() && Settings::get('rebrand_bharatvistaar_2026_10') === null) {
                 self::applyBharatVistaarBrand();
                 Settings::set('rebrand_bharatvistaar_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('rebrand_bharatvistaar_2026_10', $e);
+        }
+        try {
             if (Settings::get('indexnow_2026_10') === null) {
                 // IndexNow (Bing / Yandex ping on publish): on by default, with its own key
                 if (Settings::raw('indexnow_enabled') === null) {
@@ -738,6 +1038,10 @@ final class Upgrade
                 IndexNow::key();
                 Settings::set('indexnow_2026_10', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('indexnow_2026_10', $e);
+        }
+        try {
             if (Settings::get('avatars_2026_10') === null) {
                 // Author photos that point to another site's image, or to an upload that no longer exists, would show
                 // someone else's logo or a broken picture. Those authors fall back to their initial.
@@ -755,11 +1059,19 @@ final class Upgrade
                 }
                 Settings::set('avatars_2026_10', date('c'));
             }
-            // Bharat Vistaar → Blue Tick News. Keep this step last: it also cleans up anything the older steps above seeded.
+        } catch (\Throwable $e) {
+            self::failed('avatars_2026_10', $e);
+        }
+        // Bharat Vistaar → Blue Tick News. Keep this step last: it also cleans up anything the older steps above seeded.
+        try {
             if (self::demoSite() && Settings::get('rebrand_blueticknews_2026_11') === null) {
                 self::applyBlueTickNewsBrand();
                 Settings::set('rebrand_blueticknews_2026_11', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('rebrand_blueticknews_2026_11', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('contact_blueticknews_2026_11') === null) {
                 // The inbox name now matches the new brand too (config/brand.php).
                 self::replaceBrandText(['bharatvistaarnews@gmail.com' => 'blueticknews@gmail.com']);
@@ -771,11 +1083,19 @@ final class Upgrade
                 ]);
                 Settings::set('contact_blueticknews_2026_11', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('contact_blueticknews_2026_11', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('seed_news_2026_11') === null && is_file(APP_ROOT . '/database/seed/news-blueticknews-2026-11.json')) {
                 // 5 stories per category (research + original write-up), each with a free-licence photo.
                 self::seedArticles(APP_ROOT . '/database/seed/news-blueticknews-2026-11.json');
                 Settings::set('seed_news_2026_11', date('c'));
             }
+        } catch (\Throwable $e) {
+            self::failed('seed_news_2026_11', $e);
+        }
+        try {
             if (self::demoSite() && Settings::get('local_agra_2026_11') === null) {
                 // Blue Tick News is Agra's own portal: a city category up front (same slot the previous
                 // brand's home town used), plus tagline / meta description / address that say so.
@@ -801,7 +1121,7 @@ final class Upgrade
                 Settings::set('local_agra_2026_11', date('c'));
             }
         } catch (\Throwable $e) {
-            error_log('[Upgrade] ' . $e->getMessage());
+            self::failed('local_agra_2026_11', $e);
         }
         try {
             if (Settings::get(ContactMessages::VERSION) === null) {
@@ -810,11 +1130,11 @@ final class Upgrade
                 Settings::set(ContactMessages::VERSION, date('c'));
             }
         } catch (\Throwable $e) {
-            error_log('[Upgrade] messages: ' . $e->getMessage());
+            self::failed(ContactMessages::VERSION, $e);
         }
-        // Last, after every schema migration (the columns exist by then), and outside the block above so it can never
-        // stop another migration: foreign keys that were missing (article-category links, web stories, media,
-        // comments, push templates), added only where no row would break them; broken rows: System → Health.
+        // Last, after every schema migration (the columns exist by then): foreign keys that were missing
+        // (article-category links, web stories, media, comments, push templates), added only where no row would
+        // break them; broken rows: System → Health.
         try {
             if (Settings::get('integrity_keys_2026_11') === null && !Backup\Lock::active()) {
                 $r = Integrity::addMissingKeys();
@@ -823,15 +1143,10 @@ final class Upgrade
                 }
             }
         } catch (\Throwable $e) {
-            error_log('[Upgrade] integrity keys: ' . $e->getMessage());
+            self::failed('integrity_keys_2026_11', $e);
         }
     }
 
-    /**
-     * Previous brand → Bharat Vistaar in an existing database: names, domain, e-mails, social links,
-     * colours and house-ad files; the old phone numbers, address and timings are dropped, and so is the
-     * old Google Ads tag. A colour or link an admin set by hand is kept. Users' login e-mails are left alone.
-     */
     /** True when $table.$column exists (schema migrations must be safe to re-run). */
     /**
      * Threaded comments: extra columns and indexes on `comments` (existing rows are kept and

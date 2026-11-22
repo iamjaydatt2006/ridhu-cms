@@ -37,7 +37,7 @@ final class Schema
             created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
             last_ok       DATETIME     NULL,
             fails         TINYINT UNSIGNED NOT NULL DEFAULT 0
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         $cols = array_column(Database::select('SHOW COLUMNS FROM push_subscriptions'), 'Field');
         $add = [
             'status'          => "VARCHAR(12) NOT NULL DEFAULT 'active'",          // active | unsubscribed | expired | invalid
@@ -87,7 +87,7 @@ final class Schema
             KEY idx_push_member_sub (subscription_id),
             CONSTRAINT fk_push_member_group FOREIGN KEY (group_id) REFERENCES push_groups (id) ON DELETE CASCADE,
             CONSTRAINT fk_push_member_sub FOREIGN KEY (subscription_id) REFERENCES push_subscriptions (id) ON DELETE CASCADE
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
         Database::execute("CREATE TABLE IF NOT EXISTS push_templates (
             id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -161,7 +161,7 @@ final class Schema
             KEY idx_push_delivery_queue (notification_id, status, next_attempt_at),
             KEY idx_push_delivery_sub (subscription_id, created_at),
             CONSTRAINT fk_push_delivery_notification FOREIGN KEY (notification_id) REFERENCES push_notifications (id) ON DELETE CASCADE
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
         // articles: push_sent_at (already queued, never twice), per-story choice and optional custom text
         $acols = array_column(Database::select("SHOW COLUMNS FROM articles WHERE Field LIKE 'push_%'"), 'Field');

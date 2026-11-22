@@ -495,7 +495,7 @@ final class Restore
             self::step('verify', 90, 'Applying database migrations and checking the site');
             if ($withDb) {
                 if (!$withApp || (string) ($m['cms']['version'] ?? '') === \App\Cms::VERSION) {
-                    \App\Upgrade::run();                           // an older backup is brought up to this version
+                    \App\Upgrade::run(true);                       // an older backup is brought up to this version
                 }                                                    // (restored code of another version runs its own migrations)
                 Settings::flush();
                 self::journal('migrated', true);
