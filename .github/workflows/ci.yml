@@ -380,7 +380,7 @@ jobs:
         run: |
           cd tools/a11y
           node responsive.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' \
-            --public=/,/category/national,/search?q=news,/live/,/contact-us.php,/page-does-not-exist \
+            --public=/,/category/india,/search?q=news,/live/,/contact-us.php,/page-does-not-exist \
             --admin=index.php,articles.php,article-edit.php,article-edit.php?type=live_blog,assignments.php,assignments.php?new=1,messages.php,push-compose.php,push-history.php,media.php,live-blogs.php,editorial-teams.php,reporters.php,settings.php,backups.php
       - name: PHP log (fails on fatal errors, warnings and parse errors)
         if: always()
