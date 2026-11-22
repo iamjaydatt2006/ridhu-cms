@@ -11,11 +11,11 @@ SET FOREIGN_KEY_CHECKS=0;
 
 DELETE FROM `advertisements`;
 INSERT INTO `advertisements` VALUES
-(1,'Leaderboard Banner','header_leaderboard','/assets/uploads/up_af8806bc41cc0ceb.png',NULL,'',0,0,NULL,NULL,1,'2026-06-20 20:03:28'),
-(2,'Home Banner — Below Hero','below_hero','/assets/uploads/up_fc1cf20d52b02cfd.png',NULL,'https://example.com',0,0,NULL,NULL,1,'2026-06-20 20:03:28'),
-(3,'Sidebar Box','sidebar_300x250','/assets/uploads/up_57f4c37842fed1c7.png',NULL,'',0,0,NULL,NULL,1,'2026-06-20 20:03:28'),
-(4,'Above-Footer Banner','footer','/assets/uploads/up_fc1cf20d52b02cfd.png',NULL,'https://example.com',0,0,NULL,NULL,1,'2026-06-20 20:03:28'),
-(10,'Home Banner 3','home_mid_3','/assets/uploads/up_af8806bc41cc0ceb.png',NULL,'',0,0,NULL,NULL,1,'2026-06-22 07:40:26');
+(1,'Leaderboard Banner','header_leaderboard','/assets/uploads/ads/ad-leaderboard-v1.jpg',NULL,'',0,0,NULL,NULL,1,'2026-06-20 20:03:28'),
+(2,'Home Banner — Below Hero','below_hero','/assets/uploads/ads/ad-below-hero-v1.jpg',NULL,'https://example.com',0,0,NULL,NULL,1,'2026-06-20 20:03:28'),
+(3,'Sidebar Box','sidebar_300x250','/assets/uploads/ads/ad-sidebar-v1.jpg',NULL,'',0,0,NULL,NULL,1,'2026-06-20 20:03:28'),
+(4,'Above-Footer Banner','footer','/assets/uploads/ads/ad-footer-v1.jpg',NULL,'https://example.com',0,0,NULL,NULL,1,'2026-06-20 20:03:28'),
+(10,'Home Banner 3','home_mid_3','/assets/uploads/ads/ad-home-mid-3-v1.jpg',NULL,'',0,0,NULL,NULL,1,'2026-06-22 07:40:26');
 
 DELETE FROM `categories`;
 INSERT INTO `categories` VALUES
