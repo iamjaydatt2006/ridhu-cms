@@ -137,7 +137,10 @@ jobs:
       - name: lib/vendor matches composer.lock
         run: |
           set -e
+          # the $ signs below belong to the PHP code
+          # shellcheck disable=SC2016
           want=$(php -r '$l=json_decode(file_get_contents("composer.lock"),true); foreach($l["packages"] as $p) echo $p["name"],"@",$p["version"],"\n";')
+          # shellcheck disable=SC2016
           have=$(php -r '$i=json_decode(file_get_contents("lib/vendor/composer/installed.json"),true); foreach(($i["packages"]??$i) as $p) echo $p["name"],"@",$p["version"],"\n";')
           echo "lock: $want"; echo "vendor: $have"
           [ "$want" = "$have" ] || { echo "::error::lib/vendor does not match composer.lock (run composer install --no-dev)"; exit 1; }
@@ -168,7 +171,7 @@ jobs:
         run: |
           cp -r database/admin admin
           PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8099 router.php > /tmp/php.log 2>&1 &   # several workers: pages that fetch the site itself (Test configuration) need a second one
-          for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8099/install.php && break; sleep 1; done
+          for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8099/install.php && break; sleep 1; done
       - name: Install through the web installer, without demo content (every wizard step, validation, stages, lock)
         run: |
           php tools/install-test.php http://127.0.0.1:8099 --root="$PWD" --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci \
@@ -216,7 +219,7 @@ jobs:
       - name: Start site
         run: |
           PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8099 router.php > /tmp/php.log 2>&1 &   # several workers: pages that fetch the site itself (Test configuration) need a second one
-          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8099/ && break; sleep 1; done
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8099/ && break; sleep 1; done
           curl -sf -o /dev/null http://127.0.0.1:8099/ || (cat /tmp/php.log; exit 1)
       - name: Validate SEO output
         run: php tools/seo-validate.php http://127.0.0.1:8099 --host=blueticknews.com --max=80
@@ -273,7 +276,8 @@ jobs:
           curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/web-story/ci-web-story | grep -q 301
       - name: Accessibility audit (axe-core, public pages) and keyboard checks
         run: |
-          export PUPPETEER_EXECUTABLE_PATH=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          PUPPETEER_EXECUTABLE_PATH=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          export PUPPETEER_EXECUTABLE_PATH
           cd tools/a11y && npm ci --no-audit --no-fund
           node audit.mjs http://127.0.0.1:8099 --only=public --skip-missing --chrome="$PUPPETEER_EXECUTABLE_PATH"
           node keyboard.mjs http://127.0.0.1:8099
@@ -365,14 +369,15 @@ jobs:
           php tools/fake-smtp.php --port=2526 --dir=/tmp/smtp-out --reject=bounce@test.local --auth=desk@test.local:smtp-pass > /tmp/smtp.log 2>&1 &
           # uploads up to 64 MB, as on a typical cPanel host (the large-image test uploads about 10 MB)
           PHP_CLI_SERVER_WORKERS=4 php -d upload_max_filesize=64M -d post_max_size=64M -d memory_limit=512M -S 127.0.0.1:8099 router.php > /tmp/php.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8099/ && break; sleep 1; done
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8099/ && break; sleep 1; done
           curl -sf -o /dev/null http://127.0.0.1:8099/ || (cat /tmp/php.log; exit 1)
           php -r 'require "includes/bootstrap.php"; App\Database::execute("INSERT INTO users (name, email, username, password_hash, role, status, created_at) VALUES (\"CI Admin\", \"ci-ui@test.invalid\", \"ci-ui\", :h, \"admin\", \"active\", NOW())", [":h" => password_hash("CI-UI-Pass-1!", PASSWORD_DEFAULT)]);'
       - name: Browser flows (real Chrome, database checks)
         run: |
-          export PUPPETEER_EXECUTABLE_PATH=$(command -v google-chrome)
+          PUPPETEER_EXECUTABLE_PATH=$(command -v google-chrome)
+          export PUPPETEER_EXECUTABLE_PATH
           cd tools/a11y && npm ci --no-audit --no-fund
-          SITE_ROOT="$GITHUB_WORKshivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0ACE" node ui-flows.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test \
+          SITE_ROOT="$GITHUB_WORKSPACE" node ui-flows.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test \
             --mysql="mysql -h127.0.0.1 -uroot -pci" --smtp-dir=/tmp/smtp-out --yes
       - name: Newsroom desk services (mail over SMTP with a local fake server, messages, assignment search and counts, image integrity and AVIF / JPEG copies, push to nobody)
         run: php tools/desk-test.php --yes --any-db
@@ -451,9 +456,10 @@ jobs:
           zip=$(ls dist/ridhu-cms-*.zip)
           mkdir -p /tmp/site && unzip -q "$zip" -d /tmp/site
           cp tools/install-test.php /tmp/install-test.php       # the test tool itself is not shipped
+          cp router.php /tmp/site/router.php                    # PHP's built-in server stands in for Apache (.htaccess)
           cd /tmp/site
-          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8097 "$GITHUB_WORKshivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0ACE/router.php" > /tmp/pkg-php.log 2>&1 &
-          for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8097/install.php && break; sleep 1; done
+          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8097 router.php > /tmp/pkg-php.log 2>&1 &
+          for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8097/install.php && break; sleep 1; done
           php /tmp/install-test.php http://127.0.0.1:8097 --root=/tmp/site --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci \
             --db-name=ridhu_pkg --site-name='Package Test' --admin=owner --admin-pass='Package-Install-1!'
           test -f config/config.php && test -f config/install.lock

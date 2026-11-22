@@ -282,7 +282,9 @@ if (ONLY.includes('upload')) {
   execFileSync('php', ['-r', `
     $make = function ($w, $h, $n, $f) { $im = imagecreatetruecolor($w, $h); for ($i = 0; $i < $n; $i++) { imagesetpixel($im, mt_rand(0, $w - 1), mt_rand(0, $h - 1), mt_rand(0, 0xFFFFFF)); } imagefilledellipse($im, (int) ($w / 2), (int) ($h / 2), (int) ($w / 3), (int) ($h / 3), 0x2255aa); imagejpeg($im, $f, 95); };
     $make(1600, 1000, 30000, '${dir}/uitest-small.jpg');
-    $make(3800, 2500, 2500000, '${dir}/uitest-large.jpg');
+    // a large photo-sized file that stays under the 10 MB default limit whatever the JPEG encoder (sizes differ by libgd version)
+    $q = 92; do { $make(3800, 2500, 900000, '${dir}/uitest-large.jpg'); $im = imagecreatefromjpeg('${dir}/uitest-large.jpg'); imagejpeg($im, '${dir}/uitest-large.jpg', $q); clearstatcache(); $q -= 8; } while (filesize('${dir}/uitest-large.jpg') > 8 * 1048576 && $q > 40);
+    if (filesize('${dir}/uitest-large.jpg') < 3 * 1048576) { fwrite(STDERR, "large test image is only " . filesize('${dir}/uitest-large.jpg') . " bytes\n"); }
     $d = file_get_contents('${dir}/uitest-small.jpg'); file_put_contents('${dir}/uitest-broken.jpg', substr($d, 0, (int) (strlen($d) * 0.55)));
     file_put_contents('${dir}/uitest-notes.txt', 'plain text');
     file_put_contents('${dir}/uitest-fake.jpg', '<?php echo 1; ?> not an image');
@@ -330,7 +332,8 @@ if (ONLY.includes('upload')) {
   ok(/avif\tavif/.test(kinds) || /AVIF/.test(sql(`SELECT GROUP_CONCAT(message) FROM media_log WHERE media_id = ${mid}`) || ''), 'an AVIF copy was generated (or the reason is logged)', kinds);
   ok(/small|medium|thumb/.test(kinds), 'responsive sizes were generated', kinds);
   const files = sql(`SELECT url FROM media_derivatives WHERE media_id = ${mid}`).split('\n');
-  ok(files.every(f => existsSync(join(process.env.SITE_ROOT || '/tmp/rc-ui', f))), 'every generated file exists on disk');
+  const missingFiles = files.filter(f => !existsSync(join(process.env.SITE_ROOT || '/tmp/rc-ui', f)));
+  ok(files.length > 0 && missingFiles.length === 0, 'every generated file exists on disk', 'root ' + (process.env.SITE_ROOT || '/tmp/rc-ui') + '; missing: ' + missingFiles.join(', '));
   // details, save draft, reload
   await page.type('#f-image-alt', 'UITEST alt text');
   await page.type('#f-image-photographer', 'UITEST Photographer');
