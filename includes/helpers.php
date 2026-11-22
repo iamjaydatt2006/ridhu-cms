@@ -1643,6 +1643,8 @@ function sitemap_css(): string
         . 'a{color:' . $c . ';text-decoration:underline;text-underline-offset:.2em;text-decoration-thickness:1px}'
         . 'a:hover,a:focus-visible{text-decoration-thickness:2px}a:focus-visible{outline:2px solid ' . $c . ';outline-offset:2px}'
         . 'td a,dd a{text-decoration:none}td a:hover,td a:focus-visible,dd a:hover{text-decoration:underline}'
+        // touch screens: links at least 24 px tall (inline vertical padding enlarges the target, the text stays put)
+        . '@media (pointer:coarse){td a,dd a,footer a{padding-block:4px}}'
         . '.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}'
         . '.skip{position:absolute;left:8px;top:-60px;padding:8px 12px;background:#1f1f1f;color:#fff}.skip:focus{top:8px}'
         . '.wrap{max-width:1200px;margin:0 auto;padding:0 20px}'

@@ -143,7 +143,7 @@ require __DIR__ . '/includes/head.php';
       <p><?= $search !== '' ? 'No assignments match “' . e($search) . '”.' : ($filter === 'overdue' ? 'Nothing is overdue.' : ($scope === 'mine' ? 'No assignments for you here.' : 'No assignments here.')) ?></p>
       <?php if ($canAssign && $search === ''): ?><a class="btn ghost sm" href="<?= e($q(['new' => '1'])) ?>#newAssign" data-na-toggle aria-controls="newAssign">Create an assignment</a><?php endif; ?></div>
     <?php else: ?>
-    <table class="as-table">
+    <table class="as-table tbl-cards">
       <thead><tr><th scope="col">Story</th><th scope="col">Reporter</th><th scope="col">Editor</th><th scope="col">Priority</th><th scope="col">Deadline</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
       <?php foreach ($rows as $r): $dl = $r['deadline'] ? (int) strtotime((string) $r['deadline']) : 0; $late = $dl && $dl < time() && $r['status'] !== 'published'; $aid = (int) $r['article_id']; ?>

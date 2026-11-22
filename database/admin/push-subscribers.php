@@ -161,7 +161,7 @@ $maxG = max(1, ...array_map(static fn ($g) => max($g['new'], $g['lost']), $growt
     </div>
   </div>
   <div class="panel-body tbl-wrap">
-    <table data-nosort class="push-table">
+    <table data-nosort class="push-table tbl-cards">
       <thead><tr><th scope="col" class="cb"><input type="checkbox" data-check-all aria-label="Select all on this page"></th><th scope="col">ID</th><th scope="col">Status</th><th scope="col">Browser</th><th scope="col">Device</th><th scope="col">System</th><th scope="col">Push service</th><th scope="col">Groups</th><th scope="col">Subscribed</th><th scope="col">Last delivery</th></tr></thead>
       <tbody>
       <?php if ($rows === []): ?><tr><td colspan="10" class="empty">No subscribers match. Readers subscribe with the prompt or the notification button on the website.</td></tr><?php endif; ?>
@@ -182,8 +182,9 @@ $maxG = max(1, ...array_map(static fn ($g) => max($g['new'], $g['lost']), $growt
       </tbody>
     </table>
   </div>
-  <?= admin_pager_bar($pg, 'push-subscribers.php', 'subscribers', [25, 50, 100]) ?>
 </form>
+<?php /* outside the form above: the pager has its own GET form (rows per page), and forms cannot be nested */ ?>
+<?= admin_pager_bar($pg, 'push-subscribers.php', 'subscribers', [25, 50, 100]) ?>
 
 <section class="panel" id="groups" aria-labelledby="h-groups">
   <div class="panel-head"><h2 class="panel-title" id="h-groups">Groups</h2><p>Send to part of your readers (for example newsroom staff, a city edition). Add subscribers above with “Add to group”. Topic groups that readers choose themselves can be added later on the same structure.</p></div>

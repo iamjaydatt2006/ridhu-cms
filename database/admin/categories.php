@@ -96,7 +96,7 @@ require __DIR__ . '/includes/head.php';
 <div class="rep-grid">
   <div class="panel">
     <div class="panel-body tbl-wrap">
-      <table aria-label="Categories">
+      <table class="tbl-cards" aria-label="Categories">
         <thead><tr><?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every category') ?></th><?php endif; ?><th scope="col">Category</th><th scope="col">Pos</th><th scope="col">In menu</th><th scope="col">Active</th><th scope="col">Articles</th><th scope="col">Action</th></tr></thead>
         <tbody>
         <?php foreach ($cats as $c): ?>

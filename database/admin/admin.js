@@ -74,12 +74,13 @@
   /* sortable table columns — every column except "Action" */
   function cellText(td){ return td ? td.textContent.trim() : ''; }
   $$('.panel table').forEach(function(table){
-    if(table.hasAttribute('data-nosort')) return; /* e.g. the permissions grid: rows must stay in order */
+    if(table.hasAttribute('data-nosort')){ $$('thead th', table).forEach(function(th){ if(th.querySelector('a[href]')) th.classList.add('th-link'); }); return; } /* e.g. the permissions grid: rows must stay in order */
+    $$('thead th', table).forEach(function(th){ if(th.querySelector('a[href]')) th.classList.add('th-link'); });   /* server-sorted headers (the phone sort strip) */
     if(document.querySelector('.dyn-pager')) return; /* paginated list: sorting one page in the browser would mislead */
     var ths = $$('thead th', table);
     ths.forEach(function(th, ci){
       if(/action/i.test(th.textContent)) return;
-      if(th.querySelector('a')) return; /* server-side sorted column (has a link) — don't double-bind */
+      if(th.querySelector('a[href]')){ th.classList.add('th-link'); return; } /* server-side sorted column (has a link) — don't double-bind */
       if(!th.textContent.trim() || th.querySelector('input,button,select')) return; /* checkbox / empty header columns */
       th.classList.add('th-sort');
       var btn = document.createElement('button');   /* keyboard-operable; the cell itself stays a table cell */
@@ -407,6 +408,11 @@
     });
     $$('tbody tr', t).forEach(function(tr){
       Array.prototype.forEach.call(tr.children, function(td, i){ if(heads[i] && !td.hasAttribute('data-label') && !td.hasAttribute('colspan')) td.setAttribute('data-label', heads[i]); });
+      // the card's heading: the cell the page marked, else the first cell that is not a checkbox or a row number
+      if (!tr.querySelector(':scope > .cell-main') && !tr.querySelector(':scope > td[colspan]')) {
+        var main = Array.prototype.filter.call(tr.children, function(td){ return td.tagName === 'TD' && !td.classList.contains('bulk-cell') && !td.classList.contains('cb') && !td.classList.contains('cell-sn'); })[0];
+        if (main) main.classList.add('cell-main');
+      }
     });
   });
 })();

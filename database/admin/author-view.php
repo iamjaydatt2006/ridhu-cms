@@ -114,12 +114,12 @@ require __DIR__ . '/includes/head.php';
         <?php if ($articles === []): ?>
         <p class="empty-note">No published articles yet.</p>
         <?php else: ?>
-        <table>
+        <table class="tbl-cards">
           <thead><tr><th scope="col">Title</th><th scope="col">Credit</th><th scope="col">Views</th><th scope="col">Published</th></tr></thead>
           <tbody>
           <?php foreach ($articles as $a): $aid = (int) $a['id']; ?>
             <tr>
-              <td><a class="t-title" href="article-edit.php?id=<?= $aid ?>"><?= e($a['title']) ?></a><small class="av-cat"><?= e((string) ($a['category_name'] ?? '—')) ?></small></td>
+              <td class="cell-main"><a class="t-title" href="article-edit.php?id=<?= $aid ?>"><?= e($a['title']) ?></a><small class="av-cat"><?= e((string) ($a['category_name'] ?? '—')) ?></small></td>
               <td><?= isset($primaryOf[$aid]) ? '<span class="pill p-pub" title="Primary author">Primary</span>' : '<span class="pill">' . e(CollabConfig::roleLabel($roles[$aid] ?? 'co_author')) . '</span>' ?></td>
               <td><?= number_format((int) ($a['views'] ?? 0)) ?></td>
               <td class="t-date"><?= e($a['published_at'] ? fmt_date((string) $a['published_at']) : '—') ?></td>

@@ -113,7 +113,7 @@ foreach ($nav as $k => [, $items]) {
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="admin-csrf" content="<?= e(csrf_token()) ?>">
 <title><?= e($adminTitle) ?> | <?= e($siteName) ?> · <?= e(cms_name()) ?></title>

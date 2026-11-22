@@ -171,7 +171,7 @@ require __DIR__ . '/includes/head.php';
     <?php if ($rows === []): ?>
     <p class="hint">No history yet. It starts with the next saved change.</p>
     <?php else: ?>
-    <table class="rv-table">
+    <table class="rv-table tbl-cards">
       <thead><tr><th scope="col">Version</th><th scope="col">Saved by</th><th scope="col">When</th><th scope="col">Changes</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
       <?php foreach ($rows as $r): $isC = $r['kind'] === 'conflict'; ?>

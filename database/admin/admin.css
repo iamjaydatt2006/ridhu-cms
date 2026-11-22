@@ -187,7 +187,7 @@ img.av,img.av-sm{object-fit:cover}
 
 /* dropdown menu */
 .dd{position:relative}
-.dd-menu{position:absolute;right:0;top:calc(100% + var(--sp-1));z-index:var(--z-menu);min-width:232px;padding:var(--sp-1) 0;background:var(--white);border:1px solid var(--line-2)}
+.dd-menu{position:absolute;right:0;top:calc(100% + var(--sp-1));z-index:var(--z-menu);max-height:calc(100vh - var(--topbar) - var(--sp-3));max-height:calc(100dvh - var(--topbar) - var(--sp-3));overflow-y:auto;overscroll-behavior:contain;min-width:232px;padding:var(--sp-1) 0;background:var(--white);border:1px solid var(--line-2)}
 .dd-head{display:flex;flex-direction:column;padding:var(--sp-2) var(--sp-4) var(--sp-3);border-bottom:1px solid var(--line);margin-bottom:var(--sp-1);line-height:var(--lh-tight)}
 .dd-head small{color:var(--muted)}
 .dd-menu a,.dd-menu button,.dd-check{display:flex;align-items:center;gap:var(--sp-3);width:100%;min-height:36px;padding:var(--sp-2) var(--sp-4);font-size:var(--fs-md);color:var(--ink);text-align:left;cursor:pointer}
@@ -1059,12 +1059,25 @@ html[data-width="fixed"]{--content-max:1280px}
 /* stacked card rows for tables marked .tbl-cards (labels come from data-label, set by admin.js) */
 @media (max-width:768px){
   .tbl-wrap table.tbl-cards{min-width:0}
-  table.tbl-cards thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  /* the header becomes a "Sort by" strip: sortable columns stay usable on phones, the other headers are hidden
+     (each card labels its own fields with data-label) */
+  table.tbl-cards thead{display:block;border-bottom:1px solid var(--line)}
+  table.tbl-cards thead tr{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1) var(--sp-2);padding:var(--sp-2) var(--sp-4)}
+  table.tbl-cards thead tr:has(> th:is(.th-sort,.th-link))::before{content:"Sort by";margin-right:var(--sp-1);font-size:var(--fs-xs);font-weight:var(--fw-sb);text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  table.tbl-cards thead th{display:none;padding:0 !important;border:0 !important;background:none;white-space:nowrap}
+  /* the bulk column's "select all" is offered by bulk.js above the list; other tables keep theirs (.cb) in the strip */
+  table.tbl-cards thead th:is(.th-sort,.th-link,.cb){display:block}
+  table.tbl-cards thead th.cb{order:-1;display:flex;align-items:center;min-height:var(--tap)}
+  table.tbl-cards thead .th-btn,table.tbl-cards thead th > a{display:inline-flex;align-items:center;gap:var(--sp-1);width:auto;min-height:var(--tap);padding:0 var(--sp-2);border:1px solid var(--line-2)}
+    table.tbl-cards thead:not(:has(th:is(.th-sort,.th-link,.cb))){display:none}
+  table.tbl-cards:not(:has(tbody td:not([colspan]))) thead{display:none}   /* only the empty-state row: nothing to sort */
   table.tbl-cards,table.tbl-cards tbody,table.tbl-cards tr,table.tbl-cards td{display:block;width:100%}
   table.tbl-cards tr{padding:var(--sp-3) var(--sp-4);border-bottom:1px solid var(--line)}
   table.tbl-cards tbody tr:last-child{border-bottom:0}
-  table.tbl-cards td{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);min-width:0 !important;padding:var(--sp-1) 0 !important;border:0 !important;white-space:normal !important;text-align:right}
-  table.tbl-cards td[data-label]::before{content:attr(data-label);flex:0 0 auto;font-size:var(--fs-xs);font-weight:var(--fw-sb);text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:left}
+  /* a block with the label floated left: the value (text, a second line, pills, buttons) stays together on the right */
+  table.tbl-cards td{display:flow-root;min-width:0 !important;padding:var(--sp-1) 0 !important;border:0 !important;white-space:normal !important;text-align:right;overflow-wrap:anywhere}
+  table.tbl-cards td > :is(.row-act,.cm-adm-acts,.btn-row){justify-content:flex-end}
+  table.tbl-cards td[data-label]::before{content:attr(data-label);float:left;margin-right:var(--sp-3);line-height:inherit;font-size:var(--fs-xs);font-weight:var(--fw-sb);text-transform:uppercase;letter-spacing:.04em;color:var(--muted);text-align:left}
   table.tbl-cards td.cell-main{display:block;padding-bottom:var(--sp-2) !important;text-align:left}
   table.tbl-cards td.cell-main::before{display:none}
   table.tbl-cards td:has(> .row-act){width:100%}
@@ -1957,16 +1970,16 @@ tr.bulk-on > td{background:var(--fill)}
   .bulk-bar{top:var(--topbar);padding:var(--sp-3)}
   .bulk-acts .btn{flex:1 1 auto;justify-content:center}
   .bulk-sep{display:none}
-  table.tbl-cards td.bulk-cell{display:block;width:auto !important;text-align:left;padding-bottom:var(--sp-2) !important}
-  table.tbl-cards td.bulk-cell::before{display:none}
+  table.tbl-cards td:is(.bulk-cell,.cb){display:block;width:auto !important;text-align:left;padding-bottom:var(--sp-2) !important}
+  table.tbl-cards td:is(.bulk-cell,.cb)::before{display:none}
   /* a row with a checkbox: checkbox in its own narrow column beside the content, not on a row of its own */
-  table.tbl-cards tr:has(> td.bulk-cell){display:grid;grid-template-columns:32px minmax(0,1fr);column-gap:var(--sp-2)}
-  table.tbl-cards tr:has(> td.bulk-cell) > td{grid-column:2}
-  table.tbl-cards tr:has(> td.bulk-cell) > td.bulk-cell{grid-column:1;grid-row:1 / span 20;padding-top:var(--sp-2) !important}
+  table.tbl-cards tr:has(> td:is(.bulk-cell,.cb)){display:grid;grid-template-columns:32px minmax(0,1fr);column-gap:var(--sp-2)}
+  table.tbl-cards tr:has(> td:is(.bulk-cell,.cb)) > td{grid-column:2}
+  table.tbl-cards tr:has(> td:is(.bulk-cell,.cb)) > td:is(.bulk-cell,.cb){grid-column:1;grid-row:1 / span 20;padding-top:var(--sp-2) !important}
   table.tbl-cards td.cell-sn{display:none}
   table.tbl-cards .cm-adm-body{min-width:0;max-width:none}
 }
-@media (pointer:coarse){.bulk-cell input{width:22px !important;height:22px !important}}
+@media (pointer:coarse){.bulk-cell input,.bulk-all,.bulk-check{width:24px !important;height:24px !important}.crumb a{padding-block:4px}}   /* WCAG 2.2: 24 px targets */
 .inbox-items li.bulk-row{display:flex;align-items:stretch}
 .inbox-items li.bulk-row > .im{flex:1 1 auto;min-width:0}
 .inbox-items .im-ck{display:flex;align-items:flex-start;padding:var(--sp-4) 0 0 var(--sp-3);border-bottom:1px solid var(--line);background:var(--white)}
@@ -2362,7 +2375,7 @@ body.cl-open{overflow:hidden}
 @media (max-width:768px){.rv-grid{grid-template-columns:minmax(0,1fr)}.rv-grid .rv-f{background:var(--fill);font-weight:var(--fw-sb)}}
 
 /* notifications */
-.nt-dd .dd-menu{width:min(380px,calc(100vw - 24px));max-height:min(520px,70vh);overflow:auto;padding:0}
+.nt-dd .dd-menu{width:min(380px,calc(100vw - 24px));max-height:min(520px,calc(100dvh - var(--topbar) - var(--sp-3)));overflow:auto;padding:0}
 .nt-list{margin:0;padding:0;list-style:none}
 .nt-list li{margin:0;border-top:1px solid var(--line)}
 .nt-list a{display:grid;gap:2px;padding:var(--sp-2) var(--sp-3);font-size:var(--fs-sm)}
@@ -2499,3 +2512,18 @@ select.ms-native{width:100%;max-width:560px}
 .fi-meta{margin-bottom:var(--sp-3);grid-template-columns:minmax(0,1fr)}
 @media (min-width:576px){.fi-meta{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:900px){.fi-view{grid-template-columns:minmax(0,1fr)}}
+
+/* Safe areas (viewport-fit=cover in head.php): phones in landscape with a notch or rounded corners. The sidebar
+   keeps clear of the left edge, the top bar and the content of the right edge; everything else is unchanged. */
+.sidebar{padding-left:env(safe-area-inset-left)}
+.topbar{padding-right:max(var(--page-x),env(safe-area-inset-right))}
+.content{padding-right:max(var(--page-x),env(safe-area-inset-right));padding-bottom:max(var(--sp-9),env(safe-area-inset-bottom))}
+@media (max-width:1024px){
+  .topbar{padding-left:max(var(--page-x),env(safe-area-inset-left))}
+  .content{padding-left:max(var(--page-x),env(safe-area-inset-left))}
+}
+/* CKEditor split buttons (Insert image ▾, Code block ▾): the arrow half is a touch target of its own (≥ 24 px) */
+.ck.ck-toolbar .ck.ck-splitbutton > .ck-splitbutton__arrow{min-width:24px}
+/* a cell with two lines (value and a note under it) stays one block in card rows */
+.cell-stack{display:block;min-width:0}
+@media (max-width:768px){table.tbl-cards .cell-stack{text-align:right}}

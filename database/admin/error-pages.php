@@ -204,7 +204,7 @@ $tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'f
 ?>
 <div class="panel">
   <div class="panel-head"><h2 class="panel-title">Summary</h2></div>
-  <div class="panel-body tbl-wrap"><table>
+  <div class="panel-body tbl-wrap"><table class="tbl-cards">
     <caption class="sr-only">Errors by status code</caption>
     <thead><tr><th scope="col">Code</th><th scope="col">Meaning</th><th scope="col">Addresses</th><th scope="col">Times seen</th><th scope="col">Last seen</th></tr></thead>
     <tbody><?php if ($summary === []): ?><tr><td colspan="5" class="muted" style="text-align:center;padding:24px">No errors logged.</td></tr><?php endif; foreach ($summary as $s): ?>
@@ -227,7 +227,7 @@ $tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'f
       <button class="btn sm ghost" name="action" value="prune" type="submit">Remove entries older than <?= (int) $cfg['retention_days'] ?> days</button>
       <button class="btn sm danger" name="action" value="clear_log" type="submit" data-confirm="Delete the whole error log?">Clear log</button>
     </div>
-    <div class="panel-body tbl-wrap"><table>
+    <div class="panel-body tbl-wrap"><table class="tbl-cards">
       <caption class="sr-only">Error log entries</caption>
       <thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Code</th><th scope="col">Method</th><th scope="col">Address</th><th scope="col">Referrer</th><th scope="col">Count</th><th scope="col">First seen</th><th scope="col">Last seen</th></tr></thead>
       <tbody>
@@ -251,7 +251,7 @@ $tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'f
     <p class="hint">Sends real requests to <?= e(rtrim(base_url(), '/')) ?> and compares the status code and headers. A check that gets no answer is shown as "not tested". The same checks run from the command line: <code>php tools/http-status-check.php URL</code>.</p>
     <?php if (!is_array($last)): ?><p class="muted">Not tested yet.</p><?php else: ?>
     <p><strong><?= (int) $last['pass'] ?> passed</strong>, <?= (int) $last['fail'] ?> failed, <?= (int) $last['skip'] ?> not tested &middot; <?= e(fmt_date((string) $last['ran_at'], 'M j, Y g:i A')) ?></p>
-    <div class="tbl-wrap"><table>
+    <div class="tbl-wrap"><table class="tbl-cards">
       <caption class="sr-only">Result of the last status check</caption>
       <thead><tr><th scope="col">Check</th><th scope="col">Expected</th><th scope="col">Got</th><th scope="col">Result</th><th scope="col">Note</th></tr></thead>
       <tbody><?php foreach ($last['checks'] as $c): ?><tr><td><?= e($c['name']) ?></td><td><?= e($c['expect']) ?></td><td><?= e($c['got']) ?></td>

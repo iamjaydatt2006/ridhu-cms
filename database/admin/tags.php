@@ -76,7 +76,7 @@ $qs  = static fn (array $p): string => 'tags.php?' . http_build_query(array_filt
 <div class="rep-grid">
   <div class="panel">
     <div class="panel-body tbl-wrap">
-      <table aria-label="Tags">
+      <table class="tbl-cards" aria-label="Tags">
         <thead><tr><?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every tag on this page') ?></th><?php endif; ?><th scope="col">Tag</th><th scope="col">Stories</th><th scope="col">Action</th></tr></thead>
         <tbody>
         <?php if ($rows === []): ?>

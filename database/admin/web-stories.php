@@ -173,7 +173,7 @@ $ampPill = static function (array $s): string {
 <div class="panel">
   <form method="get" class="cm-adm-filter" role="search" aria-label="Search stories"><input type="hidden" name="tab" value="<?= e($tab) ?>">
     <label class="f-label">Search<input type="search" name="q" value="<?= e($q) ?>" placeholder="Story title"></label><button class="btn sm" type="submit">Search</button></form>
-  <div class="panel-body tbl-wrap"><table>
+  <div class="panel-body tbl-wrap"><table class="tbl-cards">
     <caption class="sr-only"><?= e($tabs[$tab]) ?></caption>
     <thead><tr><th scope="col">Story</th><th scope="col">Status</th><th scope="col">AMP</th><th scope="col">Pages</th><th scope="col">Views</th><th scope="col">Date</th><th scope="col">Actions</th></tr></thead>
     <tbody>

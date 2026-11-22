@@ -113,7 +113,7 @@
   /* --- layout --- */
   --wrap: 1200px;       /* page container */
   --prose-w: 720px;     /* reading measure (~70 characters) */
-  --pad: var(--sp-4);   /* container side padding */
+  --pad: clamp(16px, 2.5vw, 32px);   /* container side padding: 16px on phones, growing to 32px */
   --gap: var(--sp-7);   /* column gap */
   --side-w: 300px;      /* right rail (IAB 300×250) */
   --nav-h: 48px;
@@ -422,7 +422,9 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 .icon-btn .icon { width: var(--icon-md); height: var(--icon-md); }
 .icon-btn:hover { color: var(--brand); }
 
-.wrap { width: 100%; max-width: var(--wrap); margin-inline: auto; padding-inline: var(--pad); }
+.wrap { width: 100%; max-width: var(--wrap); margin-inline: auto; padding-inline: var(--pad);
+  /* phones in landscape with a notch or rounded corners (viewport-fit=cover): keep text clear of them */
+  padding-left: max(var(--pad), env(safe-area-inset-left)); padding-right: max(var(--pad), env(safe-area-inset-right)); }
 .muted { color: var(--muted); }
 
 /* picture box: fixed ratio, cover-cropped, grey until loaded */
@@ -434,7 +436,7 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
   /* 24 px tall tap target (WCAG 2.2 target size) without moving the text: padding offset by negative margin; stacked
      above the headline link that follows, so the overlap never covers the label's own target */
   position: relative; z-index: 1;
-  display: inline-block; margin: calc(-1 * var(--sp-2)) 0 calc(var(--sp-1) - var(--sp-2)); padding-block: var(--sp-2);
+  display: inline-block; min-width: 24px; margin: calc(-1 * var(--sp-2)) 0 calc(var(--sp-1) - var(--sp-2)); padding-block: var(--sp-2);
   font-size: var(--fs-2xs); font-weight: var(--fw-bold); line-height: var(--lh-tight); letter-spacing: var(--ls-caps); text-transform: uppercase;
   color: var(--brand);
 }
@@ -514,7 +516,9 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 /* dropdowns: sub-sections and "More" */
 .tp-menu .drop { position: absolute; top: 100%; left: 0; z-index: 70; display: none; min-width: 208px; margin-top: var(--bw-2); padding: var(--sp-2) 0; background: var(--bg); border: var(--bw) solid var(--line-2); }
 .tp-menu li:hover > .drop, .tp-menu li:focus-within > .drop { display: block; }
-.tp-more > .drop { left: auto; right: 0; max-height: 70vh; overflow-y: auto; }
+.tp-more > .drop { left: auto; right: 0; max-height: var(--drop-max, 70vh); overflow-y: auto; overscroll-behavior: contain; }
+/* "More" is a button menu: only its button opens it (hover / focus would keep it open after Escape or a click outside) */
+.tp-menu li.tp-more:not(.open) > .drop { display: none; }
 .tp-menu .drop a, .tp-more .drop li > a { display: block; padding: var(--sp-2) var(--sp-4); font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--ink-2); }
 .tp-menu .drop a:hover { background: var(--fill); color: var(--ink); }
 .tp-more .drop li { display: block; }
@@ -1745,6 +1749,19 @@ a.art-source-i:hover { text-decoration-thickness: 2px; }
    Mouse layouts are unchanged. Controls grow through the size tokens; one-line text links keep their
    look and get a transparent 44 px tall hit area instead. Form text is 16 px so iOS Safari does not
    zoom the page when a field is focused. */
+/* Touch screens: every link is at least 24 px tall (WCAG 2.2 target size). Headline links are inline: 3 px of vertical
+   padding enlarges what a finger can hit without moving the text (padding of an inline box does not change the line
+   layout). List links that are blocks get a minimum height instead. */
+@media (pointer: coarse) {
+  :is(h1, h2, h3, h4) > a, .headline-list a, .grid3 a, .err-list li > a, .ak-author-n a, .tc-name a { padding-block: 3px; }
+  .dyn-head .more a, .err-links a { padding-block: 4px; }   /* 13-14 px text */
+  .lv-facts dd a { padding-block: 5px; }                     /* 12 px text in the live-blog fact list */
+  :is(.rank-list, .tg-rank, .timeline, .err-list) li > a, .ak-author-more { display: block; min-height: 24px; min-width: 24px; }
+  /* the label above a headline: its bottom padding becomes margin, so its 24 px target ends where the padded headline
+     link begins (the text does not move: 2 px padding + 2 px margin = the same 4 px gap) */
+  .kicker, .dyn-tag { padding-bottom: 2px; margin-bottom: calc(var(--sp-1) - 2px); }
+  .tc-btn { min-height: 24px; }
+}
 @media (pointer: coarse) {
   :root { --ctl-h: 44px; --ctl-h-sm: 44px; --tap: 44px; }
   :root :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="submit"], [type="button"], [type="color"]), select, textarea) { font-size: max(16px, 1rem); }

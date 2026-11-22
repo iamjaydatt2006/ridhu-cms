@@ -25,7 +25,7 @@ if ($blog === null || ($blog['type'] ?? '') !== 'live_blog') {
     ?>
 <div class="page-head"><div><h1>Live Updates</h1><p>Choose a live blog to write updates for.</p></div>
   <a class="btn" href="article-edit.php?type=live_blog"><i class="fa-solid fa-plus" aria-hidden="true"></i>Create live blog</a></div>
-<div class="panel"><div class="panel-body tbl-wrap"><table>
+<div class="panel"><div class="panel-body tbl-wrap"><table class="tbl-cards">
   <caption class="sr-only">Live blogs</caption>
   <thead><tr><th scope="col">Live blog</th><th scope="col">Coverage</th><th scope="col">Updates</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
   <tbody><?php if ($rows === []): ?><tr><td colspan="4" class="muted" style="text-align:center;padding:32px">No live blogs yet.</td></tr><?php endif; foreach ($rows as $r): ?>

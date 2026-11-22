@@ -199,7 +199,7 @@ if ($n !== null):
 <section class="panel" aria-labelledby="h-list">
   <div class="panel-head"><h2 class="panel-title" id="h-list">Notifications</h2></div>
   <div class="panel-body tbl-wrap">
-    <table data-nosort aria-labelledby="h-list" class="push-table">
+    <table data-nosort aria-labelledby="h-list" class="push-table tbl-cards">
       <thead><tr><th scope="col">Notification</th><th scope="col">Status</th><th scope="col">Source</th><th scope="col">Created</th><th scope="col">Scheduled</th><th scope="col">Sent</th>
         <th scope="col">Audience</th><th scope="col" class="num">Recipients</th><th scope="col" class="num">Accepted</th><th scope="col" class="num">Failed</th><th scope="col" class="num">Expired</th><th scope="col" class="num">Shown</th><th scope="col" class="num">Clicks</th></tr></thead>
       <tbody>
@@ -210,7 +210,7 @@ if ($n !== null):
             <span><a href="push-history.php?id=<?= $r['id'] ?>"><b><?= e(mb_substr($r['title'], 0, 80)) ?></b></a><span class="muted"><?= e(mb_substr($r['body'], 0, 100)) ?></span><?php if ($r['image'] !== ''): ?><span class="hint"><i class="fa-regular fa-image" aria-hidden="true"></i> with image</span><?php endif; ?></span></td>
           <td><?= push_status_pill($r['status']) ?></td>
           <td><?= e(Notifications::SOURCES[$r['source']] ?? $r['source']) ?></td>
-          <td><?= e(fmt_date($r['created_at'], 'j M, H:i')) ?><br><small class="muted"><?= e((string) ($r['author'] ?? '') !== '' ? 'by ' . $r['author'] : (in_array($r['source'], ['article', 'live'], true) ? 'automatic' : 'by an unknown account')) ?></small></td>
+          <td><span class="cell-stack"><?= e(fmt_date($r['created_at'], 'j M, H:i')) ?><br><small class="muted"><?= e((string) ($r['author'] ?? '') !== '' ? 'by ' . $r['author'] : (in_array($r['source'], ['article', 'live'], true) ? 'automatic' : 'by an unknown account')) ?></small></span></td>
           <td><?= $r['scheduled_at'] ? e(fmt_date($r['scheduled_at'], 'j M, H:i')) : '–' ?></td>
           <td><?= $r['sent_at'] ? e(fmt_date($r['sent_at'], 'j M, H:i')) : '–' ?></td>
           <td class="wrap"><small><?= e(Notifications::audienceLabel((array) $r['audience'])) ?></small></td>
