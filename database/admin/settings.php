@@ -66,15 +66,57 @@ function store_brand_image(string $field, int $maxKb = 1024): array
     return ['ok' => true, 'url' => '/assets/uploads/' . $name];
 }
 
-/** group => [ key => [label, type] ] */
+/**
+ * group => [ key => [label, type, hint?, attributes?] ]
+ * Types: text, textarea, email, tel, url, number, number0, checkbox, color, image, siteicon, country, logo, select:v=Label|…
+ * Attributes: maxlength, placeholder, autocomplete, inputmode, full (spans both columns).
+ */
 $fields = [
-    'Site' => [
-        'site_name'         => ['Site name', 'text'],
-        'site_url'          => ['Site URL — canonical, no trailing slash (blank = use config)', 'text'],
-        'site_lang'         => ['Site language code — e.g. en, hi', 'text'],
-        'site_tagline'      => ['Tagline', 'text'],
+    'General Website Settings' => [
+        'site_name'         => ['Site name', 'text', 'Shown in the header, page titles and emails.', ['maxlength' => 120]],
+        'site_tagline'      => ['Tagline', 'text', '', ['maxlength' => 160]],
+        'site_lang'         => ['Site language code', 'text', 'ISO 639 code, e.g. en or hi.', ['maxlength' => 3]],
         'footer_about'      => ['Footer "about" text', 'textarea'],
-        'default_meta_desc' => ['Default meta description (SEO)', 'textarea'],
+    ],
+    'Organization Information' => [
+        'seo_publisher_name'   => ['Organization name', 'text', 'The publisher name in search results and structured data. Blank = the site name.', ['maxlength' => 120, 'autocomplete' => 'organization', 'placeholder' => App\Seo::siteName()]],
+        'site_legal_name'      => ['Legal name (optional)', 'text', 'The registered company, trust or society name, if it differs from the organization name.', ['maxlength' => 160]],
+        'site_url'             => ['Website URL', 'url', 'Canonical address without a trailing slash, e.g. https://www.example.com. Blank = the address in config.', ['maxlength' => 200, 'placeholder' => (string) config('app.base_url', '')]],
+        'seo_org_type'         => ['Organization type', 'select:=Site default (' . App\SeoConfig::orgType() . ')|Organization=Organization (business, blog, institution)|NewsMediaOrganization=News publisher (NewsMediaOrganization)', 'The schema.org type of the publisher.'],
+        'site_org_description' => ['Organization description', 'textarea', 'One or two sentences about the organization (structured data, up to 500 characters). Blank = the footer "about" text.', ['maxlength' => 500, 'full' => true]],
+        'seo_publisher_logo'   => ['Organization logo', 'logo', 'The logo in structured data: at least 112 px wide, ideally 600×60. Blank = the header logo (Branding).', ['full' => true]],
+    ],
+    'Contact Information' => [
+        'contact_general_email' => ['Contact email', 'email', 'General enquiries. Published as the organization email.', ['maxlength' => 160]],
+        'contact_phone'         => ['Contact telephone', 'tel', 'Include the country code, e.g. +91 98765 43210. Separate several numbers with a comma; the first is published in structured data.', ['maxlength' => 120]],
+        'contact_email'         => ['Editorial contact email', 'email', 'News tips and the editorial contact point in structured data; shown in the footer.', ['maxlength' => 160]],
+        'editorial_email'       => ['Content queries email', 'email', 'Questions about published content (contact page).', ['maxlength' => 160]],
+        'contact_ads_email'     => ['Advertising email', 'email', '', ['maxlength' => 160]],
+        'contact_support'       => ['Customer support contact (optional)', 'text', 'An email address, a phone number or an https:// support page.', ['maxlength' => 200]],
+        'contact_timings'       => ['Office timings (contact page)', 'text', '', ['maxlength' => 160]],
+        'editor_name'           => ['Editor name', 'text', 'Shown in the footer and on the contact page.', ['maxlength' => 120]],
+        'prgi_reg_no'           => ['PRGI registration number', 'text', '', ['maxlength' => 60]],
+    ],
+    'Organization Address' => [
+        'contact_street'      => ['Street address', 'text', 'Building, street and area, e.g. Chh. N-6, CIDCO.', ['maxlength' => 200, 'autocomplete' => 'street-address', 'full' => true]],
+        'contact_locality'    => ['City / Locality', 'text', 'e.g. Chhatrapati Sambhajinagar', ['maxlength' => 100, 'autocomplete' => 'address-level2']],
+        'contact_region'      => ['State / Region', 'text', 'e.g. Maharashtra', ['maxlength' => 100, 'autocomplete' => 'address-level1']],
+        'contact_postal_code' => ['Postal code / ZIP code', 'text', 'Checked against the country\'s format (India: 6-digit PIN code).', ['maxlength' => 12, 'autocomplete' => 'postal-code']],
+        'contact_country'     => ['Country', 'country', 'Stored as an ISO 3166-1 code (e.g. IN).', ['autocomplete' => 'country']],
+        'contact_address'     => ['Address as shown to readers (optional)', 'text', 'One line for the footer and the contact page. Blank = built from the fields above.', ['maxlength' => 300, 'full' => true]],
+        'contact_map_url'     => ['Google Maps link (optional)', 'url', 'https://maps.app.goo.gl/… or https://www.google.com/maps/…; blank = no map link.', ['maxlength' => 500, 'full' => true]],
+    ],
+    'Social Media Profiles' => [
+        'social_facebook'  => ['Facebook URL', 'url'],
+        'social_x'         => ['X (Twitter) URL', 'url'],
+        'social_instagram' => ['Instagram URL', 'url'],
+        'social_youtube'   => ['YouTube URL', 'url'],
+        'social_whatsapp'  => ['WhatsApp URL', 'url'],
+        'social_telegram'  => ['Telegram URL', 'url'],
+        'social_linkedin'  => ['LinkedIn URL', 'url'],
+    ],
+    'SEO & Structured Data' => [
+        'default_meta_desc' => ['Default meta description', 'textarea', 'Used on pages without their own description.'],
     ],
     'Branding' => [   // header, menu, footer, fonts and layout: Admin → Appearance
         // five independent colours (App\Theme): each one only changes its own elements
@@ -88,27 +130,6 @@ $fields = [
         'brand_favicon'    => ['Website icon — square, 512×512 (all favicons and app icons are made from it)', 'siteicon'],
         'app_playstore_url' => ['Android app — Google Play link (adds a Play Store button on /app)', 'text'],
         'og_default_image' => ['Default share image — OpenGraph (PNG / JPG, ~1200×630)', 'image'],
-    ],
-    'Social Links' => [
-        'social_facebook'  => ['Facebook URL', 'text'],
-        'social_x'         => ['X (Twitter) URL', 'text'],
-        'social_instagram' => ['Instagram URL', 'text'],
-        'social_youtube'   => ['YouTube URL', 'text'],
-        'social_whatsapp'  => ['WhatsApp URL', 'text'],
-        'social_telegram'  => ['Telegram URL', 'text'],
-        'social_linkedin'  => ['LinkedIn URL', 'text'],
-    ],
-    'Contact' => [
-        'contact_email'         => ['Editorial / news-tips email', 'text'],
-        'contact_ads_email'     => ['Advertising email', 'text'],
-        'contact_general_email' => ['General enquiries email', 'text'],
-        'contact_phone'         => ['Phone number(s) — separate several with a comma', 'text'],
-        'contact_address'       => ['Office address', 'text'],
-        'contact_map_url'       => ['Google Maps link for the office (https://maps.app.goo.gl/… or https://www.google.com/maps/…; blank = no map link)', 'text'],
-        'contact_timings'       => ['Office timings (contact page)', 'text'],
-        'editorial_email'       => ['Editorial email (content queries, contact page)', 'text'],
-        'editor_name'           => ['Editor name (shown in footer & contact page)', 'text'],
-        'prgi_reg_no'           => ['PRGI registration number', 'text'],
     ],
     'Content' => [
         'posts_per_page'      => ['Posts per page (listings)', 'number'],
@@ -244,8 +265,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $pairs = [];
     $uploadMsgs = [];
-    foreach ($fields as $keys) {
+    $errors = [];                                   // setting key => message, shown beside the field
+    $old = [];                                      // the rejected input, shown again so it can be corrected
+    $labels = [];
+    foreach ($fields as $group => $keys) {
         foreach ($keys as $key => [$label, $type]) {
+            $labels[$key] = $label;
             if ($type === 'checkbox') {
                 $pairs[$key] = isset($_POST[$key]) ? '1' : '0';
             } elseif ($type === 'number') {
@@ -266,7 +291,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } elseif (($hex = App\Theme::hex(str_starts_with($v, '#') ? $v : '#' . $v)) !== '') {
                     $pairs[$key] = $hex;
                 } else {
-                    $uploadMsgs[] = $label . ' must be a HEX colour such as #1a3e8c — left unchanged.';
+                    $errors[$key] = 'Enter a HEX colour such as #1a3e8c. The saved colour was kept.';
+                    $old[$key] = $v;
                 }
             } elseif ($type === 'siteicon') {
                 continue;                               // managed by its own buttons (App\SiteIcon), never by Save
@@ -282,9 +308,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
             } else {
-                $pairs[$key] = trim((string) ($_POST[$key] ?? ''));
+                $v = trim((string) ($_POST[$key] ?? ''));
+                $max = (int) ($fields[$group][$key][3]['maxlength'] ?? 0);
+                if ($type !== 'textarea') {
+                    $v = trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $v));   // one-line values: no line breaks or control characters
+                }
+                if ($max > 0 && mb_strlen($v) > $max) {
+                    $errors[$key] = 'At most ' . $max . ' characters (this has ' . mb_strlen($v) . ').';
+                    $old[$key] = $v;
+                    continue;
+                }
+                $pairs[$key] = $v;
             }
         }
+    }
+    $fail = static function (string $key, string $msg) use (&$pairs, &$errors, &$old): void {
+        $errors[$key] = $msg;
+        $old[$key] = (string) ($pairs[$key] ?? $_POST[$key] ?? '');
+        unset($pairs[$key]);                        // the saved value stays as it was
+    };
+    // Email addresses
+    foreach (['contact_general_email', 'contact_email', 'editorial_email', 'contact_ads_email'] as $mk) {
+        if (($pairs[$mk] ?? '') !== '' && filter_var($pairs[$mk], FILTER_VALIDATE_EMAIL) === false) {
+            $fail($mk, 'Enter one email address, e.g. desk@example.com.');
+        }
+    }
+    // Phone numbers: digits, spaces and + ( ) - . ; several separated by commas, each with at least 6 digits
+    if (($pairs['contact_phone'] ?? '') !== '') {
+        $bad = !preg_match('/^[0-9+()\-.\s,;\/]+$/', $pairs['contact_phone']);
+        foreach (preg_split('/[,;\/]+/', $pairs['contact_phone']) ?: [] as $pn) {
+            $bad = $bad || (trim($pn) !== '' && strlen((string) preg_replace('/\D+/', '', $pn)) < 6);
+        }
+        if ($bad) {
+            $fail('contact_phone', 'Use digits, spaces and + ( ) - only, e.g. +91 98765 43210; separate several numbers with a comma.');
+        }
+    }
+    if (($pairs['contact_support'] ?? '') !== '') {
+        $s = $pairs['contact_support'];
+        $ok = filter_var($s, FILTER_VALIDATE_EMAIL) !== false
+            || (preg_match('#^https://[^\s"\'<>]+$#i', $s) && filter_var($s, FILTER_VALIDATE_URL) !== false)
+            || (preg_match('/^[0-9+()\-.\s]+$/', $s) && strlen((string) preg_replace('/\D+/', '', $s)) >= 6);
+        if (!$ok) {
+            $fail('contact_support', 'Enter an email address, a phone number or a full https:// address.');
+        }
+    }
+    // Organization logo: an uploaded image or an https:// address (same rule as SEO → Canonical)
+    if (($pairs['seo_publisher_logo'] ?? '') !== '' && !preg_match('#^(/assets/[A-Za-z0-9._/-]+|https?://[^\s"<>]+)$#', $pairs['seo_publisher_logo'])) {
+        $fail('seo_publisher_logo', 'Choose an image from the media library, upload one, or enter an https:// address.');
+    }
+    if (isset($pairs['site_lang']) && $pairs['site_lang'] !== '') {
+        $pairs['site_lang'] = strtolower($pairs['site_lang']);
+        if (!preg_match('/^[a-z]{2,3}$/', $pairs['site_lang'])) {
+            $fail('site_lang', 'Use an ISO 639 language code such as en or hi.');
+        }
+    }
+    // Organization address: Unicode text, country-specific postal codes, ISO 3166-1 country
+    $addrIn = array_intersect_key($pairs, array_flip(App\Organization::ADDRESS_KEYS));
+    [$addrClean, $addrErr] = App\Organization::validate($addrIn);
+    $pairs = array_merge($pairs, $addrClean);
+    foreach ($addrErr as $ak => $am) {
+        $fail($ak, $am);
     }
     // Analytics ID: tidy it up and refuse anything that is not a Google tag ID.
     if (isset($pairs['ga_measurement_id'])) {
@@ -314,32 +397,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $ok = (bool) preg_match('#^https://(www\.)?(google\.[a-z.]+/maps|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl/maps)#i', $pairs[$uk]);
         }
         if (!$ok) {
-            $uploadMsgs[] = ($uk === 'contact_map_url' ? 'Google Maps link' : ucfirst(substr($uk, 7)) . ' URL') . ' must be a full https:// address' . ($uk === 'contact_map_url' ? ' on Google Maps' : '') . ' — not saved.';
-            unset($pairs[$uk]);
+            $fail($uk, 'Enter a full https:// address' . ($uk === 'contact_map_url' ? ' on Google Maps (maps.app.goo.gl or google.com/maps)' : ', e.g. https://www.facebook.com/yourpage') . '.');
         }
     }
-    // Reject a malformed Site URL so it can't break asset/link URLs site-wide.
-    if (isset($pairs['site_url']) && $pairs['site_url'] !== '' && !preg_match('#^https?://#i', $pairs['site_url'])) {
-        $uploadMsgs[] = 'Site URL must start with http:// or https:// — left unchanged.';
-        unset($pairs['site_url']);
+    // Reject a malformed Website URL so it can't break asset/link URLs site-wide (same rule as SEO → Canonical).
+    if (isset($pairs['site_url']) && $pairs['site_url'] !== '') {
+        $pairs['site_url'] = rtrim($pairs['site_url'], '/');
+        if (!preg_match('#^https?://[a-z0-9.-]+(:\d+)?(/[A-Za-z0-9._~/-]*)?$#i', $pairs['site_url']) || filter_var($pairs['site_url'], FILTER_VALIDATE_URL) === false) {
+            $fail('site_url', 'Enter the address like https://www.example.com (no spaces or query string).');
+        }
     }
     if (!empty($_POST['reset_colors'])) {          // "Reset all colours": every Branding colour back to its default
         foreach (array_keys(App\Theme::KEYS) as $ck) { $pairs[$ck] = ''; }
     }
-    Settings::setMany($pairs);
+    try {
+        Settings::setMany($pairs);                 // upserts by primary key: one row per setting, never duplicated
+    } catch (Throwable $e) {
+        error_log('[settings] save failed: ' . $e->getMessage());
+        $_SESSION['_settings_notice'] = ['danger', 'Settings could not be saved (database error). Nothing was changed; please try again.', []];
+        $_SESSION['_settings_old'] = array_map('strval', array_intersect_key($_POST, $labels));
+        redirect(base_url('admin/settings.php'));
+    }
     App\Settings::flush();
     App\ErrorPages::writeStatic();   // the static 5xx pages carry the site name and logo
     foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $cf) {   // cached pages carry colours, logos and names
         if (!str_starts_with(basename($cf), 'api_rl_')) { @unlink($cf); }
     }
-    $_SESSION['_admin_flash'] = $uploadMsgs === []
-        ? 'Settings saved.'
-        : 'Settings saved, except: ' . implode('  ', $uploadMsgs);
-    redirect(base_url('admin/settings.php'));
+    // Every page builds its Organization structured data from these settings on each request; nothing else to rebuild.
+    $notes = $uploadMsgs;
+    foreach ($errors as $ek => $em) {
+        $notes[] = ($labels[$ek] ?? $ek) . ': ' . $em;
+    }
+    $_SESSION['_settings_notice'] = $notes === []
+        ? ['success', 'Settings saved. The website and its structured data use the new values now.', []]
+        : ['warning', 'Settings saved, except the ' . (count($notes) === 1 ? 'field' : count($notes) . ' fields') . ' below. Those keep their previous value until corrected:', $notes];
+    $_SESSION['_settings_errors'] = $errors;
+    $_SESSION['_settings_old'] = $old;
+    redirect(base_url('admin/settings.php') . ($errors !== [] ? '#set-' . array_key_first($errors) : ''));
 }
 
-$flash = $_SESSION['_admin_flash'] ?? null;
-unset($_SESSION['_admin_flash']);
+[$noticeType, $noticeText, $noticeList] = $_SESSION['_settings_notice'] ?? [null, '', []];
+$fieldErrors = (array) ($_SESSION['_settings_errors'] ?? []);
+$oldInput = (array) ($_SESSION['_settings_old'] ?? []);
+unset($_SESSION['_settings_notice'], $_SESSION['_settings_errors'], $_SESSION['_settings_old']);
 
 $themeNow = App\Theme::resolve();
 $adminTitle  = 'Site Settings';
@@ -351,17 +451,34 @@ require __DIR__ . '/includes/head.php';
   <div><h1>Site Settings</h1><p>Configuration &mdash; all values come from the database</p></div>
 </div>
 
-<?php if ($flash !== null): ?>
-<div class="alert alert-success"><?= e((string) $flash) ?></div>
+<?php if ($noticeType !== null): ?>
+<div class="alert alert-<?= e($noticeType) ?>" role="<?= $noticeType === 'success' ? 'status' : 'alert' ?>"><?= e($noticeText) ?>
+  <?php if ($noticeList !== []): ?><ul class="set-notes"><?php foreach ($noticeList as $n): ?><li><?= e($n) ?></li><?php endforeach; ?></ul><?php endif; ?>
+</div>
 <?php endif; ?>
 
-<form method="post" enctype="multipart/form-data" autocomplete="off" style="max-width:920px">
+<?php
+$groupIntro = [
+    'Organization Information' => 'Who publishes this website. These values build the Organization entity that every page shares in its structured data.',
+    'Contact Information'      => 'Shown in the footer and on the contact page, and published as the organization\'s contact points.',
+    'Organization Address'     => 'The postal address of the organization, published as its <code>PostalAddress</code>. Fields left empty are left out of the structured data.',
+    'SEO & Structured Data'    => 'Hostname, HTTPS, sitemaps and indexing are on the <a href="seo.php?tab=canonical">SEO</a> pages.',
+];   // trusted HTML (written here, never from input)
+?>
+<form method="post" enctype="multipart/form-data" autocomplete="off" novalidate class="set-form" style="max-width:920px" data-postal="<?= e((string) json_encode(App\Organization::postalHints(), JSON_UNESCAPED_UNICODE)) ?>">
   <?= csrf_field() ?>
+  <nav class="set-toc" aria-label="Settings sections"><?php foreach (array_keys($fields) as $g): ?><a href="#<?= e(slugify($g)) ?>-settings"><?= e($g) ?></a><?php endforeach; ?></nav>
   <?php foreach ($fields as $group => $keys): ?>
   <div class="panel" style="margin-bottom:20px" id="<?= e(slugify($group)) ?>-settings">
     <div class="panel-head"><h2 class="panel-title"><?= e($group) ?></h2><?php if ($group === 'Tracking & Analytics'): ?> <a href="integrations.php" style="margin-left:auto;font-size:var(--fs-sm);font-weight:600;color:var(--brand)">Analytics, AdSense, Tag Manager and verification: Integrations &amp; Monetization</a><?php endif; ?></div>
+    <?php if (isset($groupIntro[$group])): ?><p class="hint set-intro"><?= $groupIntro[$group] ?></p><?php endif; ?>
     <div class="panel-body set-grid">
       <?php foreach ($keys as $key => [$label, $type]): $val = (string) (\App\Settings::raw($key) ?? ''); $bDef = brand($key);
+        $hint = (string) ($fields[$group][$key][2] ?? ''); $at = (array) ($fields[$group][$key][3] ?? []);
+        $fErr = (string) ($fieldErrors[$key] ?? ''); if ($fErr !== '' && array_key_exists($key, $oldInput)) { $val = (string) $oldInput[$key]; }
+        $desc = trim(($fErr !== '' ? 'err-' . $key : '') . ' ' . ($hint !== '' ? 'hint-' . $key : ''));
+        $aria = ($fErr !== '' ? ' aria-invalid="true"' : '') . ($desc !== '' ? ' aria-describedby="' . e($desc) . '"' : '');
+        $notes = ($hint !== '' ? '<span class="hint" id="hint-' . e($key) . '">' . e($hint) . '</span>' : '') . '<span class="f-err" id="err-' . e($key) . '"' . ($fErr === '' ? ' hidden' : '') . '>' . e($fErr) . '</span>';
         // Comment options that were never saved show the value that is actually in effect, so saving this page cannot switch them off by accident.
         if ($val === '' && str_starts_with($key, 'comments_')) {
             $cmDefaults = ['comments_max_depth' => '3', 'comments_report_threshold' => '5', 'comments_per_page' => '10', 'comments_replies_per_thread' => '5', 'comments_min_len' => '2', 'comments_max_len' => '2000', 'comments_max_links' => '1', 'comments_rate_limit' => '5', 'comments_edit_window' => '30'];
@@ -395,18 +512,44 @@ require __DIR__ . '/includes/head.php';
           <p class="hint clr-note" id="note-<?= e($key) ?>" aria-live="polite"></p>
         </div>
         <?php elseif (str_starts_with($type, 'select:')): ?>
-        <label class="f-label"><?= e($label) ?><select name="<?= e($key) ?>">
-          <?php foreach (explode('|', substr($type, 7)) as $opt): [$ov, $ol] = explode('=', $opt, 2); ?>
-          <option value="<?= e($ov) ?>"<?= ($val !== '' ? $val : 'newest') === $ov ? ' selected' : '' ?>><?= e($ol) ?></option>
+        <?php $opts = explode('|', substr($type, 7)); $first = explode('=', $opts[0], 2)[0]; ?>
+        <label class="f-label<?= !empty($at['full']) ? ' set-full' : '' ?>" id="set-<?= e($key) ?>-wrap"><?= e($label) ?><select id="set-<?= e($key) ?>" name="<?= e($key) ?>"<?= $aria ?>>
+          <?php foreach ($opts as $opt): [$ov, $ol] = explode('=', $opt, 2); ?>
+          <option value="<?= e($ov) ?>"<?= ($val !== '' ? $val : $first) === $ov ? ' selected' : '' ?>><?= e($ol) ?></option>
           <?php endforeach; ?>
-        </select></label>
+        </select><?= $notes ?></label>
+        <?php elseif ($type === 'country'): $cur = strtoupper($val); $cList = App\Organization::countries(); ?>
+        <label class="f-label"><?= e($label) ?><select id="set-<?= e($key) ?>" name="<?= e($key) ?>" autocomplete="<?= e((string) ($at['autocomplete'] ?? 'off')) ?>"<?= $aria ?>>
+          <option value="">Not set</option>
+          <?php if ($cur !== '' && !isset($cList[$cur])): ?><option value="<?= e($cur) ?>" selected><?= e($cur) ?> (unknown code)</option><?php endif; ?>
+          <?php foreach ($cList as $cc => $cn): ?><option value="<?= e($cc) ?>"<?= $cur === $cc ? ' selected' : '' ?>><?= e($cn) ?> (<?= e($cc) ?>)</option><?php endforeach; ?>
+        </select><?= $notes ?></label>
+        <?php elseif ($type === 'logo'): ?>
+        <div class="f-label set-full"><label for="set-<?= e($key) ?>"><?= e($label) ?></label>
+          <div class="set-logo">
+            <div id="set-<?= e($key) ?>-prev" class="media-prev media-thumb ap-img-prev"></div>
+            <div class="btn-group" style="flex-wrap:nowrap;flex:1 1 260px;min-width:0"><input id="set-<?= e($key) ?>" name="<?= e($key) ?>" value="<?= e($val) ?>" maxlength="500" placeholder="Header logo" data-preview="#set-<?= e($key) ?>-prev" style="flex:1;min-width:0"<?= $aria ?>>
+              <button type="button" class="btn ghost media-pick-btn" data-target="#set-<?= e($key) ?>" aria-label="Choose the organization logo from the media library"><i class="fa-solid fa-images" aria-hidden="true"></i></button>
+              <button type="button" class="btn ghost media-upload-btn" data-target="#set-<?= e($key) ?>" aria-label="Upload an organization logo"><i class="fa-solid fa-upload" aria-hidden="true"></i></button></div>
+          </div><?= $notes ?></div>
         <?php elseif ($type === 'textarea'): ?>
-        <label class="f-label set-full"><?= e($label) ?><textarea name="<?= e($key) ?>" rows="3" placeholder="<?= e($bDef) ?>" style="resize:vertical"><?= e($val) ?></textarea></label>
-        <?php else: ?>
-        <label class="f-label"><?= e($label) ?><input type="<?= in_array($type, ['number', 'number0'], true) ? 'number' : ($type === 'password' ? 'password' : 'text') ?>"<?= $type === 'password' ? ' autocomplete="off"' : '' ?> name="<?= e($key) ?>" value="<?= e($val) ?>" placeholder="<?= e($bDef !== '' ? $bDef . '  (default from config/brand.php)' : '') ?>"></label>
+        <label class="f-label set-full"><?= e($label) ?><textarea id="set-<?= e($key) ?>" name="<?= e($key) ?>" rows="3" placeholder="<?= e($bDef) ?>" style="resize:vertical"<?= isset($at['maxlength']) ? ' maxlength="' . (int) $at['maxlength'] . '"' : '' ?><?= $aria ?>><?= e($val) ?></textarea><?= $notes ?></label>
+        <?php else:
+            $itype = match ($type) { 'number', 'number0' => 'number', 'password' => 'password', 'email' => 'email', 'tel' => 'tel', 'url' => 'url', default => 'text' };
+            $ph = (string) ($at['placeholder'] ?? ($bDef !== '' ? $bDef . '  (default from config/brand.php)' : '')); ?>
+        <label class="f-label<?= !empty($at['full']) ? ' set-full' : '' ?>"><?= e($label) ?><input type="<?= $itype ?>" id="set-<?= e($key) ?>" name="<?= e($key) ?>" value="<?= e($val) ?>" placeholder="<?= e($ph) ?>"<?= isset($at['maxlength']) ? ' maxlength="' . (int) $at['maxlength'] . '"' : '' ?><?= isset($at['autocomplete']) ? ' autocomplete="' . e($at['autocomplete']) . '"' : ($type === 'password' ? ' autocomplete="off"' : '') ?><?= $type === 'tel' ? ' inputmode="tel"' : '' ?><?= $aria ?>><?= $notes ?></label>
         <?php endif; ?>
       <?php endforeach; ?>
     </div>
+    <?php if ($group === 'SEO & Structured Data'): $orgNode = App\Seo::organization(); $home = App\Seo::origin() . '/'; ?>
+    <div class="panel-body set-ld">
+      <h3 class="sub-h">Organization structured data</h3>
+      <p class="hint">What every page publishes now, built from the saved settings above (one entity, <code><?= e((string) $orgNode['@id']) ?></code>). Save to update it.</p>
+      <pre class="set-ld-code" tabindex="0" aria-label="Organization JSON-LD"><code><?= e((string) json_encode($orgNode, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) ?></code></pre>
+      <p class="set-ld-links"><a class="btn ghost sm" href="https://search.google.com/test/rich-results?url=<?= e(rawurlencode($home)) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>Rich Results Test<span class="sr-only"> (opens in a new tab)</span></a>
+        <a class="btn ghost sm" href="https://validator.schema.org/#url=<?= e(rawurlencode($home)) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Schema.org Validator<span class="sr-only"> (opens in a new tab)</span></a></p>
+    </div>
+    <?php endif; ?>
     <?php if ($group === 'Branding'): $apFoot = App\Theme::hex(App\Settings::raw('ap_footer_bg') ?? ''); ?>
     <div class="panel-body clr-preview-wrap">
       <h3 class="sub-h">Preview</h3>
@@ -433,6 +576,50 @@ require __DIR__ . '/includes/head.php';
 </form>
 
 <script>
+/* Inline validation: each field's problem is shown beside it (the server checks everything again on save). */
+(function () {
+  var form = document.querySelector('form.set-form');
+  if (!form) return;
+  var postal = {};
+  try { postal = JSON.parse(form.getAttribute('data-postal') || '{}'); } catch (e) { postal = {}; }
+  var country = document.getElementById('set-contact_country'), pin = document.getElementById('set-contact_postal_code');
+  var names = { email: 'Enter one email address, e.g. desk@example.com.', url: 'Enter a full https:// address.' };
+  function postalMsg() {
+    if (!pin) return '';
+    var v = pin.value.trim().toUpperCase(), cc = country ? country.value : '';
+    if (v === '') return '';
+    var rule = postal[cc];
+    if (cc === 'IN') v = v.replace(/ /g, '');
+    var ok = rule ? new RegExp('^' + rule[0] + '$').test(v) : /^[A-Z0-9][A-Z0-9 -]{0,10}[A-Z0-9]$/.test(v);
+    return ok ? '' : 'Not a valid postal code: ' + (rule ? rule[1] : 'use 2-12 letters, digits, spaces or dashes') + '.';
+  }
+  function check(el) {
+    var err = document.getElementById('err-' + el.name);
+    if (!err) return true;
+    if (el === pin) el.setCustomValidity(postalMsg());
+    var msg = '';
+    if (!el.validity.valid) {
+      msg = el.validity.customError ? el.validationMessage : (names[el.type] && (el.validity.typeMismatch || el.validity.patternMismatch) ? names[el.type] : el.validationMessage);
+    } else if (el.type === 'url' && el.value.trim() !== '' && !/^https:\/\//i.test(el.value.trim()) && el.name !== 'site_url') {
+      msg = names.url;
+    }
+    err.textContent = msg; err.hidden = msg === '';
+    if (msg) { el.setAttribute('aria-invalid', 'true'); } else { el.removeAttribute('aria-invalid'); }
+    return msg === '';
+  }
+  var els = form.querySelectorAll('.set-grid input[id^="set-"]:not([type=file]):not([type=color]), .set-grid select[id^="set-"], .set-grid textarea[id^="set-"]');
+  els.forEach(function (el) {
+    el.addEventListener('change', function () { check(el); });
+    el.addEventListener('blur', function () { if (el.value !== '' || el.hasAttribute('aria-invalid')) check(el); });
+  });
+  if (country && pin) country.addEventListener('change', function () { if (pin.value.trim() !== '') check(pin); });
+  form.addEventListener('submit', function (ev) {
+    var first = null;
+    els.forEach(function (el) { if (!el.disabled && !check(el) && !first) first = el; });
+    if (first) { ev.preventDefault(); first.focus(); }
+  });
+})();
+
 /* Branding colours: picker and HEX field stay in step, "same as primary" and "Reset to default" per colour, live preview. */
 (function () {
   var rows = {};

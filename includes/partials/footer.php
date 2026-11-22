@@ -24,7 +24,7 @@ $ftSite = site_name();
    identity line, copyright, colours, newsletter, credit) and Appearance → Navigation (footer menus). */
 $fEmail  = trim((string) setting('contact_email', ''));
 $fPhone  = trim((string) setting('contact_phone', ''));
-$fAddr   = trim((string) setting('contact_address', ''));
+$fAddr   = App\Organization::displayAddress();   // the office address line, else the separate address fields
 $fMap    = safe_http_url((string) setting('contact_map_url', ''));
 $fEd     = trim((string) setting('editor_name', ''));
 $fPrgi   = trim((string) setting('prgi_reg_no', ''));

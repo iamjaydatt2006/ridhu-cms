@@ -1011,7 +1011,7 @@ function page_body(?string $html): string
         '{{contact_ads_email}}'     => e((string) setting('contact_ads_email', '')),
         '{{contact_general_email}}' => e((string) setting('contact_general_email', '')),
         '{{contact_phone}}'         => e((string) setting('contact_phone', '')),
-        '{{contact_address}}'       => e((string) setting('contact_address', '')),
+        '{{contact_address}}'       => e(App\Organization::displayAddress()),
     ];
     $html = strtr($html, $map);
     // Generic {{setting:key}} — pull any site setting.
@@ -1056,7 +1056,7 @@ function page_text(?string $s): string
         '{{contact_ads_email}}'     => (string) setting('contact_ads_email', ''),
         '{{contact_general_email}}' => (string) setting('contact_general_email', ''),
         '{{contact_phone}}'         => (string) setting('contact_phone', ''),
-        '{{contact_address}}'       => (string) setting('contact_address', ''),
+        '{{contact_address}}'       => App\Organization::displayAddress(),
     ];
     $s = strtr($s, $map);
     return preg_replace_callback(

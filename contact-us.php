@@ -46,7 +46,7 @@ $meta = App\Seo::forStatic('contact-us', (string) ($page['title'] ?? 'Contact Us
 $cEmail = setting('contact_email', '');   // empty = not shown
 $cAds   = setting('contact_ads_email', '');
 $cPhone = trim((string) setting('contact_phone', ''));
-$cAddr  = trim((string) setting('contact_address', ''));
+$cAddr  = App\Organization::displayAddress();
 
 require __DIR__ . '/includes/partials/header.php';
 ?>

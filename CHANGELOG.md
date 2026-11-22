@@ -4,6 +4,29 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Site Settings → Organization address: Street address, City / Locality, State / Region, Postal code and Country
+  (ISO 3166-1 list), plus Legal name, Organization description, Organization logo and a Customer support contact.
+  The Organization structured data on every page now publishes them as `PostalAddress` (`streetAddress`,
+  `addressLocality`, `addressRegion`, `postalCode`, `addressCountry`), plus `legalName`, `email`, `telephone` and a
+  customer-support `ContactPoint`. Empty fields are left out; nothing is invented. A site with only the one-line office
+  address keeps publishing it as before. The footer, contact page and `{{contact_address}}` show the separate fields
+  when no one-line address is saved.
+- Site Settings is reorganised into General, Organization information, Contact information, Organization address,
+  Social media profiles and SEO & structured data (with a live preview of the Organization JSON-LD and links to
+  Google's Rich Results Test and the Schema.org validator). Each field shows its own error beside it (in the browser and
+  after the server check); rejected fields keep their saved value, the rest is saved. Postal codes are checked per
+  country (India: 6-digit PIN), names accept any script, emails, phone numbers and links are checked.
+- `tools/a11y/org-settings.mjs`: the form → database → JSON-LD chain end to end (65 checks; test copies only).
+
+### Changed
+
+- Upgrade: the structured data used to print `addressCountry: "IN"` for every office address. On upgrade, a site with
+  an office address and no saved country gets `IN` saved as its Country, so the published data stays the same and
+  can now be changed. Sites without an address are not touched.
+- `/api` site info: `contact.postal_address` with the separate address fields.
+
 ### Fixed
 
 - Push subscribers: the "Rows" selector and pager did nothing. The pager form sat inside the bulk-action form, and

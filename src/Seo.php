@@ -310,20 +310,39 @@ final class Seo
                 'contentUrl' => $logo['url'], 'width' => $logo['width'], 'height' => $logo['height'], 'caption' => SeoConfig::publisherName()]);
             $org['image'] = ['@id' => self::origin() . '/#logo'];
         }
-        if (($d = self::plain(page_text((string) setting('footer_about', '')))) !== '') {
+        $desc = trim((string) setting('site_org_description', '')) ?: (string) setting('footer_about', '');
+        if (($d = self::plain(page_text($desc))) !== '') {
             $org['description'] = self::trim($d, 300);
+        }
+        if (($legal = trim((string) setting('site_legal_name', ''))) !== '' && $legal !== $org['name']) {
+            $org['legalName'] = $legal;
         }
         if (($s = self::sameAs()) !== []) {
             $org['sameAs'] = $s;
         }
         $email = trim((string) setting('contact_email', ''));
         $phone = phone_list((string) setting('contact_phone', ''))[0][1] ?? '';
+        $general = trim((string) setting('contact_general_email', ''));
+        if (filter_var($general, FILTER_VALIDATE_EMAIL) || filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $org['email'] = filter_var($general, FILTER_VALIDATE_EMAIL) ? $general : $email;
+        }
+        if ($phone !== '') {
+            $org['telephone'] = $phone;
+        }
         if ($email !== '' || $phone !== '') {
             $org['contactPoint'] = [array_filter(['@type' => 'ContactPoint', 'contactType' => 'editorial',
                 'email' => $email ?: null, 'telephone' => $phone ?: null, 'url' => self::abs('contact-us.php')])];
         }
-        if (($addr = trim((string) setting('contact_address', ''))) !== '') {
-            $org['address'] = ['@type' => 'PostalAddress', 'streetAddress' => $addr, 'addressCountry' => 'IN'];
+        // customer support (Site Settings → Contact information): an email address, a phone number or an https:// page
+        if (($sup = trim((string) setting('contact_support', ''))) !== '') {
+            $kind = filter_var($sup, FILTER_VALIDATE_EMAIL) ? 'email' : (preg_match('#^https://#i', $sup) ? 'url' : 'telephone');
+            $sup  = $kind === 'telephone' ? (phone_list($sup)[0][1] ?? '') : $sup;
+            if ($sup !== '') {
+                $org['contactPoint'][] = ['@type' => 'ContactPoint', 'contactType' => 'customer support', $kind => $sup];
+            }
+        }
+        if (($addr = Organization::postalAddress()) !== null) {
+            $org['address'] = $addr;
         }
         return $org;
     }

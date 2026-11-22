@@ -103,6 +103,19 @@ final class Upgrade
             self::failed('typography_v2', $e);
         }
         try {
+            if (Settings::get('org_address_v1') === null) {
+                // Organization address fields (Site Settings): the structured data used to print addressCountry "IN"
+                // for every one-line office address. That country becomes a saved, editable setting, so the published
+                // data does not change on upgrade. Only when an address exists and no country was ever saved.
+                if (trim((string) Settings::get('contact_address', '')) !== '' && Settings::raw('contact_country') === null) {
+                    Settings::set('contact_country', 'IN');
+                }
+                Settings::set('org_address_v1', date('c'));
+            }
+        } catch (\Throwable $e) {
+            self::failed('org_address_v1', $e);
+        }
+        try {
             if (Settings::get('bulk_v1') === null) {
                 // Bulk actions: one job per bulk request, one item per selected record (UNIQUE: never processed twice)
                 Database::execute("CREATE TABLE IF NOT EXISTS bulk_jobs (
