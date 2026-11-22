@@ -109,14 +109,30 @@
     P.Table, P.TableToolbar, P.TableCaption, P.MediaEmbed, P.PasteFromOffice, P.Autoformat, P.TextTransformation,
     P.FindAndReplace, P.WordCount, P.GeneralHtmlSupport, P.SelectAll, P.AccessibilityHelp].filter(Boolean);
 
-  function config(counter){
+  /* Height of the admin header that stays at the top of the window (.topbar, position: sticky). CKEditor keeps its
+     sticky toolbar and its balloons (link, image, table) below this line (ui.viewportOffset), so they never cover the
+     header, the account and notification menus, or the breadcrumbs under them. In full screen the editor covers the
+     header, so the offset is 0. */
+  function headerOffset(wrap){
+    if (wrap && wrap.classList.contains('is-full')) return 0;
+    var bar = document.querySelector('.topbar');
+    if (!bar) return 0;
+    var pos = getComputedStyle(bar).position;
+    return pos === 'sticky' || pos === 'fixed' ? Math.round(bar.getBoundingClientRect().height) : 0;
+  }
+  /* Phones: one toolbar row; buttons that do not fit go in CKEditor's own "Show more items" menu. Wider screens keep
+     every button visible and let the toolbar wrap. */
+  var NARROW = window.matchMedia ? window.matchMedia('(max-width: 767px)') : { matches: false };
+
+  function config(counter, wrap){
     return {
       licenseKey: 'GPL',
+      ui: { viewportOffset: { top: headerOffset(wrap) } },
       plugins: plugins,
       extraPlugins: [MediaUpload, ImageWidth],
       toolbar: { items: ['undo','redo','|','heading','|','bold','italic','underline','strikethrough','subscript','superscript','code','removeFormat','|',
         'link','bulletedList','numberedList','outdent','indent','blockQuote','alignment','|',
-        'insertImage','insertTable','mediaEmbed','horizontalLine','codeBlock','|','findAndReplace'], shouldNotGroupWhenFull: true },
+        'insertImage','insertTable','mediaEmbed','horizontalLine','codeBlock','|','findAndReplace'], shouldNotGroupWhenFull: !NARROW.matches },
       heading: { options: [
         { model:'paragraph', title:'Paragraph', class:'ck-heading_paragraph' },
         { model:'heading2', view:'h2', title:'Heading 2', class:'ck-heading_heading2' },
@@ -204,6 +220,8 @@
   }
 
   document.querySelectorAll('textarea[data-richtext]').forEach(function(ta){
+    if (ta.dataset.richtextReady) return;   /* never two editors (two toolbars) on one field */
+    ta.dataset.richtextReady = '1';
     var wrap = el('div', { 'class': 'ed' });
     ta.parentNode.insertBefore(wrap, ta);
     var bar = el('div', { 'class': 'ed-bar' });
@@ -318,7 +336,17 @@
       bFull.setAttribute('aria-pressed', on ? 'true' : 'false');
       bFull.innerHTML = on ? '<i class="fa-solid fa-compress" aria-hidden="true"></i><span>Exit full screen</span>' : '<i class="fa-solid fa-expand" aria-hidden="true"></i><span>Full screen</span>';
       if (cm) setTimeout(function(){ cm.refresh(); }, 0);
+      syncOffset();
     }
+    /* the toolbar's top limit follows the header (its height changes with the layout) and full screen */
+    function syncOffset(){
+      if (!editor || !editor.ui) return;
+      var top = headerOffset(wrap);
+      if (!editor.ui.viewportOffset || editor.ui.viewportOffset.top !== top) { editor.ui.viewportOffset = { top: top }; }
+      editor.ui.update();   /* re-place the sticky toolbar and any open balloon now, not on the next scroll */
+    }
+    var syncTimer = 0;
+    window.addEventListener('resize', function(){ clearTimeout(syncTimer); syncTimer = setTimeout(syncOffset, 100); });
     tVis.addEventListener('click', function(){ toVisual(false); });
     tSrc.addEventListener('click', toSource);
     tabs.addEventListener('keydown', function(e){ if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); (mode === 'visual' ? tSrc : tVis).click(); (mode === 'visual' ? tVis : tSrc).focus(); } });
@@ -330,8 +358,9 @@
     document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && wrap.classList.contains('is-full') && mode === 'visual') toggleFull(false); });
 
     var original = ta.value;
-    CK.ClassicEditor.create(ta, config(setCount)).then(function(ed){
+    CK.ClassicEditor.create(ta, config(setCount, wrap)).then(function(ed){
       editor = ed;
+      syncOffset();
       ta.ridhuGetHtml = function(){ return mode === 'source' && cm ? cm.getValue() : editor.getData(); };   /* live SEO analysis reads unsaved text */
       /* replace the whole text (recovery of an autosaved working copy, collab.js); both modes */
       ta.ridhuSetHtml = function(html){ if (mode === 'source' && cm) { cm.setValue(String(html || '')); } else { editor.setData(String(html || '')); } ta.value = String(html || ''); };

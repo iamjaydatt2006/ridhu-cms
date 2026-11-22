@@ -544,8 +544,14 @@ a.stat:hover,a.kpi:hover{background:var(--fill)}
   --ck-focus-outer-shadow:none; --ck-inner-shadow:none; --ck-drop-shadow:none; --ck-drop-shadow-active:none;
 }
 .ck.ck-editor__main > .ck-editor__editable{min-height:clamp(480px,62vh,900px);font-size:var(--fs-base);line-height:var(--lh-loose)}
-.ck.ck-editor__main > .ck-editor__editable.ck-focused{border-color:var(--brand) !important;outline:2px solid var(--focus)}
+/* focus: one 2 px ring in the brand colour (the border plus a separate outline drew two lines down each side) */
+.ck.ck-editor__main > .ck-editor__editable.ck-focused{border-color:var(--brand) !important;outline:0;box-shadow:inset 0 0 0 1px var(--brand)}
 .ck.ck-editor__main > .ck-editor__editable :is(figure.image,img){max-width:100%}
+/* Sticky toolbar: CKEditor places it under the admin header (ui.viewportOffset in editor.js). While stuck it sits in
+   the admin's sticky layer, under the header and its menus, the mobile sidebar drawer, dialogs and the media library
+   (CKEditor's default layer is 1000, above all of them). Its balloons and dropdowns keep CKEditor's own layer. */
+.ck.ck-sticky-panel .ck-sticky-panel__content_sticky{z-index:var(--z-sticky)}
+.ck.ck-toolbar{max-width:100%}
 /* article editor layout: sections, jump links, publication box */
 .ae-jump{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-4);margin-bottom:var(--sp-4);padding-bottom:var(--sp-3);border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
 .ae-jump a{color:var(--muted)}

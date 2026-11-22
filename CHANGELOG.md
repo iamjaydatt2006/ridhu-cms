@@ -4,6 +4,27 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Article editor (also Pages and live updates): with the cursor in the text, scrolling down pinned the CKEditor toolbar
+  to the very top of the window (`position: fixed; top: 0`, layer 1000), over the admin header, the breadcrumbs and
+  the account and notification menus; before it stuck, its first row slid under the header. CKEditor now gets the
+  header height through its own `ui.viewportOffset` setting (recalculated on resize and in full screen), so the toolbar
+  sticks directly under the header, stays aligned with the text area and leaves with the editor at its end. While
+  stuck it sits in the admin's sticky layer, under the header menus, the mobile sidebar, dialogs and the media
+  library. Link, image and table balloons also stay below the header.
+- Phones: the editor toolbar is one row; buttons that do not fit are in CKEditor's "Show more items" menu (it wrapped
+  to four rows, about 260 px, before).
+- The text area's focus style drew two lines down each side (the border and a separate outline); it is one 2 px ring
+  in the brand colour now.
+- One editor per field, even if the editor script runs twice.
+
+### Added
+
+- `tools/a11y/editor-toolbar.mjs` (117 checks, Chrome; in the CI browser-flows job): toolbar placement while scrolling
+  through and past the editor at 320-1920 px, stacking under menus, drawer and media library, dropdowns inside the
+  viewport, full screen, resize, and every formatting, link, list, table, embed, undo / redo and HTML-source function.
+
 ## [1.2.0] - 2026-11-22
 
 Organization address settings with structured data, a responsive pass over every public page and admin screen, and
