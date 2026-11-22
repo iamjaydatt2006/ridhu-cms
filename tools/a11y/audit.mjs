@@ -90,7 +90,14 @@ async function axe(page) {
   return page.evaluate(async () => {
     const r = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] },
       rules: { region: { enabled: true }, 'color-contrast': { enabled: true }, 'meta-viewport': { enabled: !document.querySelector('amp-story') } } });
-    return r.violations.map(v => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.slice(0, 5).map(n => n.target.join(' ') + (n.failureSummary ? ' :: ' + n.failureSummary.split('\n').slice(1, 2).join('').trim() : '')), count: v.nodes.length }));
+    // nodes drawn by the AMP story runtime (Google's script from cdn.ampproject.org: i-amphtml-* elements and its canvas)
+    // are not this site's markup and cannot be changed here: reported separately as third-party, not counted as ours
+    const third = n => n.target.some(t => /i-amphtml-|^canvas$/.test(String(t))) && !!document.querySelector('amp-story');
+    return r.violations.flatMap(v => {
+      const own = v.nodes.filter(n => !third(n)), ext = v.nodes.filter(third);
+      const pack = (nodes, tp) => ({ id: v.id, impact: v.impact, help: v.help, thirdParty: tp, nodes: nodes.slice(0, 5).map(n => n.target.join(' ') + (n.failureSummary ? ' :: ' + n.failureSummary.split('\n').slice(1, 2).join('').trim() : '')), count: nodes.length });
+      return [...(own.length ? [pack(own, false)] : []), ...(ext.length ? [pack(ext, true)] : [])];
+    });
   });
 }
 
@@ -99,7 +106,7 @@ async function axe(page) {
   const page = await browser.newPage();
   const jsErrors = [];
   page.on('pageerror', e => jsErrors.push(page.url() + ' :: ' + e.message));
-  let serious = 0, custom = 0;
+  let serious = 0, custom = 0, thirdParty = 0;
   const summary = {};
   const run = async (label, url) => {
     for (const w of widths) {
@@ -111,12 +118,13 @@ async function axe(page) {
       for (const x of v) {
         summary[x.id] = summary[x.id] || { impact: x.impact, help: x.help, pages: new Set(), nodes: 0 };
         summary[x.id].pages.add(label); summary[x.id].nodes += x.count;
+        if (x.thirdParty) { thirdParty++; continue; }
         if (x.impact === 'serious' || x.impact === 'critical') serious++;
       }
       custom += c.length;
       if (v.length || c.length) {
         console.log(`\n${label} @${w}${resp && resp.status() >= 400 ? ' (HTTP ' + resp.status() + ')' : ''}`);
-        for (const x of v) console.log(`  axe ${x.impact.padEnd(8)} ${x.id} (${x.count}) — ${x.help}\n      ${x.nodes.join('\n      ')}`);
+        for (const x of v) console.log(`  axe ${(x.thirdParty ? 'AMP-runtime ' : '') + x.impact.padEnd(8)} ${x.id} (${x.count}) — ${x.help}\n      ${x.nodes.join('\n      ')}`);
         for (const x of c) console.log(`  check    ${x}`);
       }
     }
@@ -134,7 +142,7 @@ async function axe(page) {
   }
   console.log('\n=== Summary (rule: pages, nodes) ===');
   for (const [id, s] of Object.entries(summary).sort((a, b) => b[1].nodes - a[1].nodes)) console.log(`${s.impact.padEnd(8)} ${id}: ${s.pages.size} pages, ${s.nodes} nodes — ${s.help}`);
-  console.log(`serious/critical axe findings: ${serious}; custom check findings: ${custom}; JS errors: ${jsErrors.length}`);
+  console.log(`serious/critical axe findings: ${serious}; custom check findings: ${custom}; JS errors: ${jsErrors.length}` + (thirdParty ? `; in the AMP story runtime (third-party, not counted): ${thirdParty}` : ''));
   jsErrors.slice(0, 10).forEach(e => console.log('  JS ' + e));
   await browser.close();
   process.exit(serious || custom || jsErrors.length ? 1 : 0);

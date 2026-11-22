@@ -60,3 +60,24 @@ Database::execute(
     [':s' => json_encode($pages), ':c' => $cat, ':u' => $usr]
 );
 echo "seeded: /article/ci-live-blog and /web-stories/ci-web-story\n";
+
+// --layout: a few rows for the screens the layout and dialog checks open (the demo has no tags, media or messages)
+if (in_array('--layout', $argv, true)) {
+    foreach (['CI tag one', 'CI tag two', 'CI tag three'] as $i => $t) {
+        Database::execute('INSERT INTO tags (name, slug) VALUES (:n, :s)', [':n' => $t, ':s' => 'ci-tag-' . ($i + 1)]);
+    }
+    foreach ([['Asha', 'asha@test.invalid', 'Correction request', 'The caption names the wrong district.'], ['Ravi', 'ravi@test.invalid', 'Tip', 'A long message body that wraps over several lines on a phone, to check the list layout.']] as [$n, $e, $s, $b]) {
+        Database::execute('INSERT INTO contact_messages (name, email, subject, body, ip) VALUES (:n, :e, :s, :b, :ip)', [':n' => $n, ':e' => $e, ':s' => $s, ':b' => $b, ':ip' => '127.0.0.1']);
+    }
+    foreach (['og-cover.jpg' => 'image/jpeg', 'logo.webp' => 'image/webp', 'logo-light.webp' => 'image/webp', 'favicon-512.png' => 'image/png'] as $f => $mime) {
+        $path = dirname(__DIR__) . '/assets/demo/' . $f;
+        [$w, $h] = getimagesize($path) ?: [0, 0];
+        Database::execute(
+            "INSERT INTO media (url, type, alt_text, title, width, height, bytes, size_kb, mime, filename, original_name, format, uploaded_by)
+             VALUES (:url, 'image', :alt, :t, :w, :h, :b, :kb, :m, :fn, :on, :fmt, :u)",
+            [':url' => 'assets/demo/' . $f, ':alt' => 'CI image ' . $f, ':t' => pathinfo($f, PATHINFO_FILENAME), ':w' => $w, ':h' => $h,
+             ':b' => filesize($path), ':kb' => (int) ceil(filesize($path) / 1024), ':m' => $mime, ':fn' => $f, ':on' => $f, ':fmt' => pathinfo($f, PATHINFO_EXTENSION), ':u' => $usr]
+        );
+    }
+    echo "seeded for the layout checks: 3 tags, 2 contact messages, 4 media items\n";
+}

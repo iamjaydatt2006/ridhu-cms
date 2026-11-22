@@ -4,6 +4,41 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Push subscribers: the "Rows" selector and pager did nothing. The pager form sat inside the bulk-action form, and
+  browsers drop a nested form; it now sits outside it. (No other admin screen nests forms; all 176 were checked.)
+- Header "More" menu: Escape now closes it (keyboard focus inside no longer kept it open), and on short screens
+  (landscape phones) it is limited to the space below the button and scrolls instead of running off the screen.
+- Admin account and notification menus fit a 375 px tall landscape phone (height follows the viewport and scrolls).
+
+### Changed
+
+- Responsive layout, 320 to 2560 px, landscape, touch and 200% zoom:
+  - Page padding is fluid (`clamp`), and the public site and admin respect notches and rounded corners
+    (`viewport-fit=cover` and safe-area insets).
+  - Admin lists (articles, categories, tags, pages, live updates, assignments, revisions, web stories, error pages,
+    push history and subscribers, author view) show each row as a card under 768 px, with a "Sort by" strip for the
+    sortable columns. Wide matrices (permissions, notification settings, push details) keep sideways scrolling.
+  - Touch screens: links and controls have at least a 24 px tap area (headline links, lists, labels above headlines,
+    breadcrumbs, live-blog facts, sitemap and error-page links, bulk checkboxes), without moving any text.
+
+### Added
+
+- `tools/a11y/layout-audit.mjs`: finds every public template and admin screen by itself and checks each at 19 widths,
+  four landscape sizes and 200% zoom for sideways overflow, overlap, clipped text, small tap targets, tiny text,
+  oversized media and console errors (`--selftest` proves each check fires). `tools/a11y/overlay-check.mjs` opens every
+  menu and dialog on phone, landscape, tablet and desktop sizes and checks it fits, scrolls, and closes with Escape.
+- CI `layout` job runs both on a demo install. Notes in `docs/RESPONSIVE.md`.
+- The accessibility audit lists findings inside Google's AMP story runtime (its own buttons) as third-party; they are
+  shown but do not fail the run.
+
+### Tests
+
+- `tools/desk-test.php` waits for the fake mail server to accept connections instead of a fixed 0.4 s pause.
+- `tools/ci-seed.php --layout` adds three tags, two contact messages and four media items (images from
+  `assets/demo`), so the CI layout job opens the bulk, confirmation and media checks on screens that have rows.
+
 ## [1.1.0] - 2026-11-22
 
 First tagged release. Everything since the 1.0.0 baseline of 2026-11-18. It is backward-compatible: existing sites

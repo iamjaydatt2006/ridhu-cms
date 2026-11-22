@@ -45,7 +45,11 @@ echo "\n[mail over SMTP]\n";
 $port = 25000 + random_int(0, 3000);
 $srv = proc_open([PHP_BINARY, __DIR__ . '/fake-smtp.php', '--port=' . $port, '--dir=' . $tmp . '/mail', '--reject=bounce@test.local', '--auth=desk@test.local:right-pass', '--pidfile=' . $tmp . '/smtp.pid'],
     [1 => ['file', $tmp . '/smtp.log', 'a'], 2 => ['file', $tmp . '/smtp.log', 'a']], $pipes);
-usleep(400000);
+for ($i = 0; $i < 100; $i++) {                         // wait until the test server accepts connections (up to 10 s on a busy machine)
+    $probe = @stream_socket_client('tcp://127.0.0.1:' . $port, $en, $es, 0.2);
+    if ($probe) { fclose($probe); break; }
+    usleep(100000);
+}
 $GLOBALS['app_config']['mail'] = ['transport' => 'smtp', 'host' => '127.0.0.1', 'port' => $port, 'encryption' => 'none', 'username' => 'desk@test.local',
     'password' => 'right-pass', 'from_email' => 'desk@test.local', 'from_name' => 'Desk, "Ridhu" Times'];
 $r = Mailer::send('reader@test.local', "Re: question\r\nBcc: evil@test.local", ".starts with a dot\nline two\n.\nafter a lone dot", ['reply_to' => 'news@test.local']);

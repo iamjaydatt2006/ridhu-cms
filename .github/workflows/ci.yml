@@ -404,6 +404,75 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  layout:
+    name: Layout on every page (discovered pages, phones to desktop, touch, menus and dialogs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+          MYSQL_DATABASE: ridhu_layout_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -pci" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, mbstring, openssl, dom, libxml, gd, fileinfo, exif, imagick, zip
+          coverage: none
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Demo site and an admin account
+        run: |
+          set -e
+          mysql -h127.0.0.1 -uroot -pci ridhu_layout_test < database/install.sql
+          mysql -h127.0.0.1 -uroot -pci ridhu_layout_test < database/demo/demo.sql
+          cat > config/config.local.php <<'CFG'
+          <?php
+          $c = require __DIR__ . '/config.sample.php';
+          $c['db'] = ['host' => '127.0.0.1', 'port' => 3306, 'name' => 'ridhu_layout_test', 'user' => 'root', 'pass' => 'ci', 'charset' => 'utf8mb4'];
+          $c['app']['base_url'] = 'http://127.0.0.1:8099';
+          return $c;
+          CFG
+          cp -r database/admin admin
+          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8099 router.php > /tmp/php.log 2>&1 &
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8099/ && break; sleep 1; done
+          curl -sf -o /dev/null http://127.0.0.1:8099/ || (cat /tmp/php.log; exit 1)
+          php tools/ci-seed.php --yes --layout
+          php -r 'require "includes/bootstrap.php"; App\Database::execute("INSERT INTO users (name, email, username, password_hash, role, status, created_at) VALUES (\"CI Layout\", \"ci-layout@test.invalid\", \"ci-layout\", :h, \"admin\", \"active\", NOW())", [":h" => password_hash("CI-Layout-Pass-1!", PASSWORD_DEFAULT)]);'
+          cd tools/a11y && npm ci --no-audit --no-fund
+      - name: The layout audit detects every kind of fault (self-test)
+        run: cd tools/a11y && node layout-audit.mjs --selftest
+      - name: Every public template and every admin screen at 320, 390, 768, 1024 and 1440 px
+        run: |
+          cd tools/a11y
+          node layout-audit.mjs http://127.0.0.1:8099 --user=ci-layout --pass='CI-Layout-Pass-1!' --widths=320,390,768,1024,1440 \
+            --max-public=40 --max-admin=200 --json=/tmp/layout-report.json
+      - name: Menus and dialogs opened on phones, tablets and desktop
+        run: cd tools/a11y && node overlay-check.mjs http://127.0.0.1:8099 --user=ci-layout --pass='CI-Layout-Pass-1!'
+      - name: Drawers, rail, media picker, bulk bar
+        run: cd tools/a11y && node responsive-behaviour.mjs http://127.0.0.1:8099 --user=ci-layout --pass='CI-Layout-Pass-1!'
+      - name: PHP log (fails on fatal errors, warnings and parse errors)
+        if: always()
+        run: |
+          if grep -E 'PHP (Fatal|Warning|Parse)' /tmp/php.log; then echo "::error::PHP errors in the server log (above)"; exit 1; fi
+          echo "no PHP fatal errors, warnings or parse errors"
+      - name: Layout report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: layout-report
+          path: |
+            /tmp/layout-report.json
+            /tmp/php.log
+          if-no-files-found: ignore
+          retention-days: 14
+
   package:
     name: Release package (build, contents, fresh install from the ZIP)
     runs-on: ubuntu-latest
