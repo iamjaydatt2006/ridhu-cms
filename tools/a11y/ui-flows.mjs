@@ -373,7 +373,7 @@ if (ONLY.includes('upload')) {
   const br = await page.evaluate(() => document.querySelector('[data-fi-text]').textContent);
   ok(/damaged|cannot be opened/.test(br), 'a truncated JPEG is refused as damaged', br);
   await page.click('[data-fi-dismiss]');
-  // large image over a slow link (a local proxy that forwards the browser's request body at 1 MB/s): real progress,
+  // large image over a slow link (a local proxy that forwards the browser's request body at about 512 KB/s): real progress,
   // cancel, retry. Chrome's own throttling does not slow uploads, so the proxy is used instead.
   const target = new URL(BASE);
   const proxy = net.createServer((client) => {
@@ -381,10 +381,10 @@ if (ONLY.includes('upload')) {
     let budget = 0, last = Date.now();
     client.on('data', (chunk) => {
       client.pause();
-      const now = Date.now(); budget = Math.max(0, budget - (now - last) * 1024); last = now;
+      const now = Date.now(); budget = Math.max(0, budget - (now - last) * 512); last = now;
       budget += chunk.length;
-      const wait = Math.max(0, budget / 1024 - 0);           // ~1 MB/s: 1 KB per ms
-      setTimeout(() => { up.write(chunk); client.resume(); }, Math.min(wait, 400));
+      const wait = budget / 512;                               // ~512 KB/s: half a KB per ms
+      setTimeout(() => { up.write(chunk); client.resume(); }, Math.min(wait, 1000));
     });
     up.pipe(client);
     client.on('error', () => up.destroy()); up.on('error', () => client.destroy());
@@ -396,7 +396,7 @@ if (ONLY.includes('upload')) {
   const before2 = +sql('SELECT COUNT(*) FROM media');
   await page.evaluate(() => { window.__pcts = []; const t = document.querySelector('[data-fi-text]'); new MutationObserver(() => { const m = /Uploading (\d+)%/.exec(t.textContent); if (m) window.__pcts.push(+m[1]); }).observe(t, { childList: true, characterData: true, subtree: true }); });
   await (await fileInput()).uploadFile(join(dir, 'uitest-large.jpg'));
-  await page.waitForFunction(() => new Set(window.__pcts).size >= 4 || window.__pcts.some(p => p >= 70), { timeout: 60000 }).catch(() => {});
+  await page.waitForFunction(() => new Set(window.__pcts).size >= 4 || window.__pcts.some(p => p >= 95), { timeout: 90000 }).catch(() => {});
   const seenPcts = await page.evaluate(() => window.__pcts.slice());
   const midText = await page.$eval('[data-fi-text]', e => e.textContent);
   ok(new Set(seenPcts).size >= 3 && seenPcts.every((p, i) => i === 0 || p >= seenPcts[i - 1]), 'upload progress reports real, increasing percentages', seenPcts.slice(0, 15).join(','));
