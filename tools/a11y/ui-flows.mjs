@@ -282,9 +282,11 @@ if (ONLY.includes('upload')) {
   execFileSync('php', ['-r', `
     $make = function ($w, $h, $n, $f) { $im = imagecreatetruecolor($w, $h); for ($i = 0; $i < $n; $i++) { imagesetpixel($im, mt_rand(0, $w - 1), mt_rand(0, $h - 1), mt_rand(0, 0xFFFFFF)); } imagefilledellipse($im, (int) ($w / 2), (int) ($h / 2), (int) ($w / 3), (int) ($h / 3), 0x2255aa); imagejpeg($im, $f, 95); };
     $make(1600, 1000, 30000, '${dir}/uitest-small.jpg');
-    // a large photo-sized file that stays under the 10 MB default limit whatever the JPEG encoder (sizes differ by libgd version)
-    $q = 92; do { $make(3800, 2500, 900000, '${dir}/uitest-large.jpg'); $im = imagecreatefromjpeg('${dir}/uitest-large.jpg'); imagejpeg($im, '${dir}/uitest-large.jpg', $q); clearstatcache(); $q -= 8; } while (filesize('${dir}/uitest-large.jpg') > 8 * 1048576 && $q > 40);
-    if (filesize('${dir}/uitest-large.jpg') < 3 * 1048576) { fwrite(STDERR, "large test image is only " . filesize('${dir}/uitest-large.jpg') . " bytes\n"); }
+    // a large upload: a 2600 x 2400 PNG of random pixels (about 18 MB, incompressible), larger than any socket buffer,
+    // so the upload progress has many steps even on a fast machine; the test raises the upload limit to 40 MB for it
+    $im = imagecreatetruecolor(2600, 2400);
+    for ($y = 0; $y < 2400; $y++) { for ($x = 0; $x < 2600; $x++) { imagesetpixel($im, $x, $y, mt_rand(0, 0xFFFFFF)); } }
+    imagepng($im, '${dir}/uitest-large.png', 1);
     $d = file_get_contents('${dir}/uitest-small.jpg'); file_put_contents('${dir}/uitest-broken.jpg', substr($d, 0, (int) (strlen($d) * 0.55)));
     file_put_contents('${dir}/uitest-notes.txt', 'plain text');
     file_put_contents('${dir}/uitest-fake.jpg', '<?php echo 1; ?> not an image');
@@ -395,7 +397,11 @@ if (ONLY.includes('upload')) {
   await page.goto(PROXY + '/admin/article-edit.php?id=' + art, { waitUntil: 'networkidle2' });
   const before2 = +sql('SELECT COUNT(*) FROM media');
   await page.evaluate(() => { window.__pcts = []; const t = document.querySelector('[data-fi-text]'); new MutationObserver(() => { const m = /Uploading (\d+)%/.exec(t.textContent); if (m) window.__pcts.push(+m[1]); }).observe(t, { childList: true, characterData: true, subtree: true }); });
-  await (await fileInput()).uploadFile(join(dir, 'uitest-large.jpg'));
+  const limitWas = sql("SELECT setting_value FROM settings WHERE setting_key = 'media_max_upload_mb'");
+  sql("REPLACE INTO settings (setting_key, setting_value) VALUES ('media_max_upload_mb', '40')");
+  await page.reload({ waitUntil: 'networkidle2' });                 // the field reads the limit when the page is built
+  await page.evaluate(() => { window.__pcts = []; const t = document.querySelector('[data-fi-text]'); new MutationObserver(() => { const m = /Uploading (\d+)%/.exec(t.textContent); if (m) window.__pcts.push(+m[1]); }).observe(t, { childList: true, characterData: true, subtree: true }); });
+  await (await fileInput()).uploadFile(join(dir, 'uitest-large.png'));
   await page.waitForFunction(() => new Set(window.__pcts).size >= 4 || window.__pcts.some(p => p >= 95), { timeout: 90000 }).catch(() => {});
   const seenPcts = await page.evaluate(() => window.__pcts.slice());
   const midText = await page.$eval('[data-fi-text]', e => e.textContent);
@@ -415,7 +421,8 @@ if (ONLY.includes('upload')) {
   ok(lg.done, 'Retry uploads the large image to the end', lg.t);
   const lid = +sql(`SELECT id FROM media WHERE url = '${esc(lg.url.replace(/^\//, ''))}'`);
   const lm = sql(`SELECT original_width, width, original_bytes, bytes FROM media WHERE id = ${lid}`).split('\t');
-  ok(+lm[0] === 3800 && +lm[1] === 1280 && +lm[3] < +lm[2], 'the large image was scaled down (no upscaling) and compressed', lm.join('|'));
+  ok(+lm[0] === 2600 && +lm[1] === 1280 && +lm[3] < +lm[2], 'the large image was scaled down (no upscaling) and compressed', lm.join('|'));
+  if (limitWas === '') sql("DELETE FROM settings WHERE setting_key = 'media_max_upload_mb'"); else sql(`REPLACE INTO settings (setting_key, setting_value) VALUES ('media_max_upload_mb', '${esc(limitWas)}')`);
   proxy.close();
   await go('article-edit.php?id=' + art, 1440, 900);
   // transparency: PNG fallback, never JPEG
