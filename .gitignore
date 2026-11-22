@@ -15,6 +15,7 @@ config/install.lock
 *.sql
 !database/install.sql
 !database/demo/demo.sql
+!tools/migrate-down-workflow.sql
 *.sql.gz
 *.sql.zip
 *.bak

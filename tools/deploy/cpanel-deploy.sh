@@ -95,6 +95,7 @@ list_files() {
 # never deployed: version control, CI, documentation, development tools, the dev router, the deploy scripts
 excluded() {
   case "$1" in
+    lib/vendor/*|assets/vendor/*) return 1 ;;  # third-party code ships whole, with its licence files
     .git/*|.github/*|.gitignore|.gitattributes|.editorconfig|.cpanel.yml) return 0 ;;
     docs/*|reference/*|*.md|composer.json|composer.lock|router.php) return 0 ;;
     tools/.htaccess|tools/cron.php|tools/backup.php|tools/resanitize.php|tools/xsd/*.xsd) return 1 ;;
