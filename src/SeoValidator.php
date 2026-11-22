@@ -6,7 +6,7 @@ namespace App;
 
 /**
  * Validates the generated sitemaps and feeds in-process (no HTTP), for the admin dashboard,
- * tools/feeds-validate.php and cron.
+ * tools/sitemap-validate.php and cron.
  *
  * Sitemaps: well-formed XML, root element and namespaces, the official sitemaps.org XSD
  * (tools/xsd/), absolute URLs on the production host, ISO 8601 dates, no duplicate URLs within

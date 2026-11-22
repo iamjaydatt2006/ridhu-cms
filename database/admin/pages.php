@@ -87,7 +87,7 @@ require __DIR__ . '/includes/head.php';
         <thead><tr><th scope="col">Page</th><th scope="col">URL</th><th scope="col">Updated</th><th scope="col">Action</th></tr></thead>
         <tbody>
         <?php if ($pages === []): ?>
-          <tr><td colspan="4" style="text-align:center;padding:32px;color:var(--muted)">No pages found. Run <code>php database/migrate_pages.php</code>.</td></tr>
+          <tr><td colspan="4" style="text-align:center;padding:32px;color:var(--muted)">No pages found. The standard pages (About, Contact, Privacy, Terms…) are created by the installer; restore them from a backup if they were removed.</td></tr>
         <?php else: foreach ($pages as $p): ?>
           <tr>
             <td><div class="t-title"><?= e($p['title']) ?></div></td>

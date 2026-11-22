@@ -31,7 +31,7 @@ final class AmpValidator
             return ['ok' => false, 'reason' => 'Node.js was not found on the server.'];
         }
         if (!is_dir(APP_ROOT . '/tools/amp/node_modules/amphtml-validator')) {
-            return ['ok' => false, 'reason' => 'Run "npm install" in tools/amp to install the validator.'];
+            return ['ok' => false, 'reason' => 'The AMP validator is a development tool and is not part of the release package. To use it on this server, copy tools/amp/ from the source repository and run "npm ci" in it.'];
         }
         return ['ok' => true, 'reason' => ''];
     }

@@ -94,6 +94,13 @@ If nginx only sits in front of Apache (cPanel with ea-nginx, Engintron, LiteSpee
 configuration, `/sitemap.xml` and `/robots.txt` may show the host's 404 page. Turn on *SEO → Sitemap Manager →
 Static copies* (see docs/SITEMAPS.md). With your own nginx server, use the rules below.
 
+> **Not tested, and not complete.** The tested servers are Apache / LiteSpeed with the bundled `.htaccess` and PHP's
+> built-in server (`router.php`). The rules below cover the main routes only. Before going live on nginx, translate
+> every rule of `.htaccess`, including `/tag/`, `/author/`, `/search`, `/web-stories`, `/web-story/`, `/gallery/`,
+> `/api/v1/`, the feeds, `/ads.txt` and the verification files, and the deny rules: hidden files and `.git`,
+> `*.sql`, `*.md`, `*.lock`, the folders `src/`, `includes/`, `database/`, `config/`, `storage/`, `lib/`,
+> `tools/`, `admin/includes/`, and **no PHP execution under `assets/uploads/`**.
+
 **Subfolder installs** (e.g. `https://example.com/news/`): set the site address to that URL in Settings. In
 `.htaccess`, uncomment `RewriteBase /news/` and change the `ErrorDocument` paths to `/news/404.php` and
 `/news/error.php`. A domain root or a subdomain is recommended: robots.txt must be at the root of the host.

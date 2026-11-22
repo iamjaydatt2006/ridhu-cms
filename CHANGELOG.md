@@ -4,6 +4,75 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-22
+
+First tagged release. Everything since the 1.0.0 baseline of 2026-11-18. It is backward-compatible: existing sites
+upgrade on the first request after the files are replaced (no manual SQL, no data removed). Upgrade steps and the
+installation from the release ZIP are in README.md.
+
+### Security
+
+- Pages could print any setting: an editor with the "Pages" permission could put `{{setting:vapid_private}}` (or any
+  API key, backup secret or the permission table) in a page body and read it on the public page. `{{setting:…}}` now
+  only resolves public keys (site identity, contact details, social links, logos; never names that look secret).
+- Login throttling could be reset: signing in to one's own account from an IP deleted every failure recorded from that
+  IP, so an attacker with any account could keep guessing another account's password. Now only that account's own
+  failures from that IP are cleared.
+- Visitor IP behind a proxy or CDN: `app.trusted_proxies` (IPs / CIDR ranges) makes rate limits, login throttling
+  and logs use `CF-Connecting-IP` / `X-Forwarded-For`, only for requests from those proxies. Without the setting
+  nothing changes.
+- Debug output can no longer be switched on with a forged `Host: localhost` header: it also requires a request from
+  this machine or the local network (and `app.debug`).
+- Sessions: strict mode (an unknown session id is never adopted), cookies only, and the `Secure` flag also behind a
+  TLS-terminating proxy (`X-Forwarded-Proto: https`).
+- `admin/includes/` (page fragments) refuses direct requests (`.htaccess`).
+- The headline lookup used by pickers returned draft and trashed titles to any staff account; people without the
+  publish or review right now get published headlines only.
+- Test tools: puppeteer-core 25 (the 24.x dependency chain had published advisories: basic-ftp, extract-zip). These
+  packages are only used by the tests under `tools/` and were never part of the site.
+
+### Fixed (release audit)
+
+- Database migrations: one failing step stopped every later step on every request (one try block around about 70
+  steps). Each step now has its own error handling and is retried on the next request; a MySQL named lock lets only
+  one request run them; a complete run records a signature so later requests skip the checks.
+- The demo-content steps (rebranding, seeded stories, house ads, demo categories) could run on a real site installed
+  before install profiles existed. They now run only on demo installs (profile "demo", or no profile and still the
+  demo name); a site with its own name is never rebranded or re-seeded.
+- New push tables are created with the same collation as every other table (`utf8mb4_unicode_ci`).
+- Release package: third-party licence files in `assets/vendor` and `lib/vendor` were dropped by the `*.md`
+  exclusion; README, CHANGELOG, INSTALL, DEPLOYMENT and SECURITY are now included (the `.htaccess` refuses `*.md`).
+  The ZIP is named after the version (`ridhu-cms-v1.1.0.zip`), checked against `App\Cms::VERSION`, and has a
+  `.sha256` file.
+- `tools/migrate-down-workflow.sql`, referenced by the workflow migration, was ignored by `*.sql` and missing from
+  the repository.
+- Backup test 35 assumed the site had a logo and a favicon (it failed on a clean CI install); it now provides them.
+- Messages that pointed to files that do not exist (`database/migrate_pages.php`, `tools/feeds-validate.php`, the
+  AMP validator's `npm install` hint on deployed sites).
+
+### Changed (CI)
+
+- Every third-party action pinned to a commit SHA; minimum permissions (`contents: read`); one run per ref at a time;
+  runs on release tags and on demand.
+- New checks: workflow lint (actionlint), secret scan of the whole history (gitleaks), `composer validate` and
+  `composer audit`, `lib/vendor` matches `composer.lock`, `npm audit` of the test tools, the browser flows
+  (`tools/a11y/ui-flows.mjs`) and the desk services test, responsive layout at 10 widths, and a package job that
+  builds the release ZIP, checks its contents and installs it with the web installer on PHP 8.1 and a clean
+  database. The PHP server log now fails the job on fatal errors, warnings and parse errors (it only printed them).
+
+### Known Issues
+
+- Nginx: the example in INSTALL.md is partial and untested; Apache / LiteSpeed with `.htaccess` is the tested setup.
+- Tested databases: MySQL 8.0 (CI) and 8.4. MariaDB and MySQL 5.7 are expected to work but were not tested.
+- Real Web Push delivery was tested with Chrome (Google FCM) and Firefox (Mozilla) on Linux
+  (`tools/a11y/push-real.mjs`); Safari / iOS and Android devices were not tested.
+- AVIF and JPEG copies are generated and verified, but public pages still serve WebP (no `<picture>` markup yet).
+- `database/install.sql` drops and recreates every table: use it only on an empty database (the web installer checks).
+- The public API's view / like / share counters are rate-limited per IP but not de-duplicated per reader.
+- About 20 older `confirm()` / `alert()` calls in admin scripts do not use the shared dialog yet.
+- Migrations still run inside the first web request after an update (they are short on normal sites); a very
+  large site may want to open one page right after uploading.
+
 ### Fixed (admin)
 
 - **Every `<dialog>` opened in the top-left corner unless it set its own margin** (the push "Check before sending"
