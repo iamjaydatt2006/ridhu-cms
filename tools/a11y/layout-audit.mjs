@@ -27,8 +27,10 @@
 import puppeteer from 'puppeteer-core';
 import { existsSync, mkdirSync, writeFileSync, readFileSync, appendFileSync } from 'fs';
 
-const args = Object.fromEntries(process.argv.slice(3).map(a => { const s = a.replace(/^--/, ''); const i = s.indexOf('='); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; }));
-const BASE = (process.argv[2] || 'http://127.0.0.1:8188').replace(/\/$/, '');
+// the site URL is the first argument that is not an option (none is needed for --selftest)
+const argv = process.argv.slice(2);
+const args = Object.fromEntries(argv.filter(a => a.startsWith('--')).map(a => { const s = a.replace(/^--/, ''); const i = s.indexOf('='); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; }));
+const BASE = (argv.find(a => !a.startsWith('--')) || 'http://127.0.0.1:8188').replace(/\/$/, '');
 const ORIGIN = new URL(BASE).origin;
 const chrome = ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find(existsSync);
 const tall = w => (w <= 480 ? 760 : w <= 1024 ? 1000 : 900);
