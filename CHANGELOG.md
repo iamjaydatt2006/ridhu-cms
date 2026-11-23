@@ -4,32 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Fixed
+## [1.3.0] - 2026-11-23
 
-- Story page, end of the story:
-  - Source and Tags are now two separate bands. Each has a line above and below, and a band that follows another
-    shares its line, so no line is doubled. The labels (SOURCE, TAGS) sit in one fixed column so the source name and
-    the tags start at the same place. Tags wrap inside their band, and the Source label uses the same style as the
-    Tags and Share labels. Before, only Source had a line above it, Tags had none, and the Share block's top line
-    stood in as the line under Tags.
-  - Phones and tablets (≤ 768 px): two lines 32 px apart between Related stories and Previous / Next. The last
-    related story's separator and the Previous / Next block's own top line were both drawn; the block now uses the
-    list's line.
-  - `tools/a11y/article-layout.mjs` checks the story page at 14 widths (320 to 1920 px): the bands and lines, column
-    widths, sidebar position, related images, Previous / Next cards, the comment form and overflow.
-- Phones and tablets (≤ 768 px): a 3 px strip of white page background showed between the footer and the fixed
-  bottom navigation bar. The page reserved 60 px for a 57 px bar (56 px links + 1 px border) and ignored the iPhone
-  home-indicator area, so on notched phones the footer's last line could sit under the bar. The space is now the
-  footer's own bottom padding, `--bnav-space` = bar height + border + `env(safe-area-inset-bottom)`, so the footer
-  colour runs under the bar and its content ends exactly above it; the back-to-top button, push prompt, toast and
-  reading-tools panel use the same value. The "Stories" item is now marked active on `/web-stories/` (it compared
-  against the address with its trailing slash, which never matched). `tools/a11y/bottom-nav.mjs` checks it (9 widths,
-  with and without a safe-area inset).
-- Homepage "Visual Stories" showed the latest news articles whenever no web story was published (a fallback in
-  `includes/partials/home/visual_stories.php`). It now shows published Web Stories only, from `web_stories` (drafts,
-  pending, scheduled and archived stories are excluded by the query, and so are published stories with no page a
-  reader can open yet), with each story's own cover and address; with none the section is not shown. Cards are 9:16,
-  six to a row on desktop, four on tablets and a sideways-scrolling row on phones; titles get up to four lines.
+One-click CMS updates from GitHub Releases, versioned database migrations, author profiles, complete autosave in the
+article editor, and layout fixes on phones. Backward-compatible: an existing 1.2.x site upgrades on the first request
+after the files are replaced, or from *Admin → System → Updates* for later releases. Every migration is additive; no
+table or setting is removed.
 
 ### Added
 
@@ -75,31 +55,6 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Users → edit: profile address (made from the name, editable, unique, validated), "Public profile" and "Describe
   this person in structured data" switches. My Profile: the address. An old address answers a 301 to the new one.
 - `tools/authors-test.php` (63 checks; in CI).
-
-### Changed
-
-- Bylines, feeds, live blogs, the author box, structured data and sitemaps link to `/author/{slug}/` through
-  `author_url()`; an account without a public profile is named without a link and gets no Person URL. Author feeds use
-  the address (`/feed/author/{slug}.xml`; the login-name feed URLs still answer).
-- Author sitemap: public authors with published stories only; the page sitemap lists `/author/`.
-- Accounts created without an address (install data, scripts) get one on the next request, as the migration does.
-
-### Database migrations
-
-- `authors_v1` (additive): `users.author_slug` (unique), `users.author_public`, `users.author_schema` and the table
-  `author_slug_redirects`. Every account gets an address from its name. Reporters, authors and anyone with a public
-  byline on a published story are public; other staff (for example administrators who never wrote) stay private
-  until switched on. Login names that were public addresses before are kept as redirects to the new address.
-  Rollback: older code ignores the new columns and table (they can be dropped by hand:
-  `ALTER TABLE users DROP COLUMN author_slug, DROP COLUMN author_public, DROP COLUMN author_schema; DROP TABLE author_slug_redirects;`
-  and `DELETE FROM settings WHERE setting_key = 'authors_v1';`).
-- New tables (additive), created on the first request: `schema_migrations` (the record of versioned migrations) and,
-  by the first migration files `202611250001_baseline` and `202611250002_cms_updates`, the update history
-  `cms_updates` (not part of database backups, so a restore never erases the record of an update). The table list
-  in Backup & Restore now also reads `database/migrations/*.php`. Rollback: older code ignores both tables.
-
-### Added
-
 - Article editor autosave and draft recovery. Every field is autosaved, not only the text: headline, summary, text
   (CKEditor's document), SEO and social fields, canonical, robots, schema type, featured image with alt text, caption,
   credit and photographer, categories, tags, byline, assignment, teams, takeaways, corrections, switches, publication
@@ -121,32 +76,62 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     newest. History → Your autosaved copies lists, compares and loads them (only your own).
   - `beforeunload` asks only while a change is not confirmed by the server.
 - `tools/a11y/autosave.mjs` (56 checks, in the CI browser-flows job).
+- `tools/a11y/editor-toolbar.mjs` (117 checks, Chrome; in the CI browser-flows job): toolbar placement while scrolling
+  through and past the editor at 320-1920 px, stacking under menus, drawer and media library, dropdowns inside the
+  viewport, full screen, resize, and every formatting, link, list, table, embed, undo / redo and HTML-source function.
+- CI:
+  - an Apache job installs the release ZIP with mod_php and with PHP-FPM and checks pretty URLs, uploads, refused
+    private files and scripts, and the admin sign-in;
+  - an upgrade job installs the previous published release from its ZIP (checksum verified) with the demo content and
+    upgrades it with the new package (`tools/upgrade-test.php`: rows, settings, credentials, uploads, config, stories,
+    sign-in, migrations, the pre-update backup);
+  - the layout job runs `tools/update-test.php`, `tools/a11y/bottom-nav.mjs` and `tools/a11y/article-layout.mjs`;
+  - the GitHub Release is published only when every job has passed; actionlint (with shellcheck) findings fixed.
 
 ### Changed
 
+- Bylines, feeds, live blogs, the author box, structured data and sitemaps link to `/author/{slug}/` through
+  `author_url()`; an account without a public profile is named without a link and gets no Person URL. Author feeds use
+  the address (`/feed/author/{slug}.xml`; the login-name feed URLs still answer).
+- Author sitemap: public authors with published stories only; the page sitemap lists `/author/`.
+- Accounts created without an address (install data, scripts) get one on the next request, as the migration does.
 - Autosave API (`collab-api.php?action=autosave`): answers 200 saved / 200 stale / 409 conflict / 429 throttled /
   413 too large / 403 / 419 with `article_id`, `draft_key`, `rev`, `revision_id`, `saved_at` and `message` (a
   throttled save was `ok: true` before). Autosave needs the right to change the story (opening it was enough before).
 - Discarding a working copy keeps its last state as a checkpoint.
 
-### Database migrations
-
-- `collab_autosave_v1` (additive): `article_drafts` gets `draft_key`, `rev`, `client_id`, `client_seq`, `client_hash`
-  and `checkpoint_at`, and a unique key on (`user_id`, `draft_key`); new table `article_draft_checkpoints`. New-story
-  working copies made before get a draft key, so they stay recoverable. Nothing is dropped or rewritten; older code
-  ignores the new columns.
-
 ### Fixed
 
+- Story page, end of the story:
+  - Source and Tags are now two separate bands. Each has a line above and below, and a band that follows another
+    shares its line, so no line is doubled. The labels (SOURCE, TAGS) sit in one fixed column so the source name and
+    the tags start at the same place. Tags wrap inside their band, and the Source label uses the same style as the
+    Tags and Share labels. Before, only Source had a line above it, Tags had none, and the Share block's top line
+    stood in as the line under Tags.
+  - Phones and tablets (≤ 768 px): two lines 32 px apart between Related stories and Previous / Next. The last
+    related story's separator and the Previous / Next block's own top line were both drawn; the block now uses the
+    list's line.
+  - `tools/a11y/article-layout.mjs` checks the story page at 14 widths (320 to 1920 px): the bands and lines, column
+    widths, sidebar position, related images, Previous / Next cards, the comment form and overflow.
+- Phones and tablets (≤ 768 px): a 3 px strip of white page background showed between the footer and the fixed
+  bottom navigation bar. The page reserved 60 px for a 57 px bar (56 px links + 1 px border) and ignored the iPhone
+  home-indicator area, so on notched phones the footer's last line could sit under the bar. The space is now the
+  footer's own bottom padding, `--bnav-space` = bar height + border + `env(safe-area-inset-bottom)`, so the footer
+  colour runs under the bar and its content ends exactly above it; the back-to-top button, push prompt, toast and
+  reading-tools panel use the same value. The "Stories" item is now marked active on `/web-stories/` (it compared
+  against the address with its trailing slash, which never matched). `tools/a11y/bottom-nav.mjs` checks it (9 widths,
+  with and without a safe-area inset).
+- Homepage "Visual Stories" showed the latest news articles whenever no web story was published (a fallback in
+  `includes/partials/home/visual_stories.php`). It now shows published Web Stories only, from `web_stories` (drafts,
+  pending, scheduled and archived stories are excluded by the query, and so are published stories with no page a
+  reader can open yet), with each story's own cover and address; with none the section is not shown. Cards are 9:16,
+  six to a row on desktop, four on tablets and a sideways-scrolling row on phones; titles get up to four lines.
 - Article editor: after Preview (which opens in a new tab), Update, Save and every other button stayed disabled until
   the page was reloaded. The double-submit guard now ignores submissions into another window.
 - Autosave stopped in a tab after Preview (the preview submission was taken for the real one).
 - All new-story tabs of one person shared one working copy, and saving any new story deleted all of them.
 - Restoring a working copy put the first value into every repeated field (all takeaways became the first one), lost
   added correction rows, and did not redraw categories, team and multi-select choices.
-
-### Fixed
-
 - Article editor (also Pages and live updates): with the cursor in the text, scrolling down pinned the CKEditor toolbar
   to the very top of the window (`position: fixed; top: 0`, layer 1000), over the admin header, the breadcrumbs and
   the account and notification menus; before it stuck, its first row slid under the header. CKEditor now gets the
@@ -160,11 +145,62 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in the brand colour now.
 - One editor per field, even if the editor script runs twice.
 
-### Added
+### Security
 
-- `tools/a11y/editor-toolbar.mjs` (117 checks, Chrome; in the CI browser-flows job): toolbar placement while scrolling
-  through and past the editor at 320-1920 px, stacking under menus, drawer and media library, dropdowns inside the
-  viewport, full screen, resize, and every formatting, link, list, table, embed, undo / redo and HTML-source function.
+- Uploaded media on PHP-FPM / CGI hosts (most shared hosting): `assets/uploads/.htaccess` used `php_flag engine
+  off`, a directive Apache only knows with mod_php, so every uploaded image could answer 500. It is now guarded by
+  `<IfModule mod_php.c>`; scripts in the uploads folder are refused either way (`FilesMatch`). The new CI job runs the
+  package on Apache with mod_php and with PHP-FPM and checks every rule.
+- `release.json` (the file list of the installed release) is not served by Apache or the development router.
+
+### Performance
+
+- Advertisements: every active ad is read with one query per request instead of one query per ad slot (about a
+  dozen per page). Measured on the demo copy: home page 48 → 15 queries, story page 45 → 34; the rendered ads are
+  identical.
+
+### Database migrations
+
+- `authors_v1` (additive): `users.author_slug` (unique), `users.author_public`, `users.author_schema` and the table
+  `author_slug_redirects`. Every account gets an address from its name. Reporters, authors and anyone with a public
+  byline on a published story are public; other staff (for example administrators who never wrote) stay private
+  until switched on. Login names that were public addresses before are kept as redirects to the new address.
+  Rollback: older code ignores the new columns and table (they can be dropped by hand:
+  `ALTER TABLE users DROP COLUMN author_slug, DROP COLUMN author_public, DROP COLUMN author_schema; DROP TABLE author_slug_redirects;`
+  and `DELETE FROM settings WHERE setting_key = 'authors_v1';`).
+- New tables (additive), created on the first request: `schema_migrations` (the record of versioned migrations) and,
+  by the first migration files `202611250001_baseline` and `202611250002_cms_updates`, the update history
+  `cms_updates` (not part of database backups, so a restore never erases the record of an update). The table list
+  in Backup & Restore now also reads `database/migrations/*.php`. Rollback: older code ignores both tables.
+- `collab_autosave_v1` (additive): `article_drafts` gets `draft_key`, `rev`, `client_id`, `client_seq`, `client_hash`
+  and `checkpoint_at`, and a unique key on (`user_id`, `draft_key`); new table `article_draft_checkpoints`. New-story
+  working copies made before get a draft key, so they stay recoverable. Nothing is dropped or rewritten; older code
+  ignores the new columns.
+
+### Upgrade from 1.2.x
+
+1. Take a backup: Admin → System → Backup & Restore (the upgrade also makes one before the database changes).
+2. Upload the new files over the old ones; keep `config/`, `storage/` and `assets/uploads/`. Delete `install.php`
+   afterwards on an installed site.
+3. Open any page: the upgrade steps and migrations run once (`authors_v1`, `collab_autosave_v1`, `schema_migrations`,
+   `cms_updates`). Check Admin → System → Health and the PHP error log for `[Upgrade]` lines.
+4. Run `tools/cron.php` from cron (every minute) so update checks run in the background.
+
+From 1.3.0 on, later releases can be installed from *Admin → System → Updates*.
+
+Rollback: restore the backup from step 1 (or the automatic "Before an update" backup) and upload the 1.2.0 files
+again. 1.2.0 ignores the added columns and tables.
+
+### Known issues
+
+- Release packages are not signed yet (`App\Cms::RELEASE_PUBLIC_KEY` is empty): the one-click updater checks the
+  SHA-256 published with each release, which proves the download is complete and unchanged, but not who published it.
+- 1.2.0 cannot update itself: it has no updater. Upgrade it to 1.3.0 by replacing the files (above).
+- The updater needs the site to reach its own address over HTTP (it runs the new version's migrations through a
+  request); a host that blocks this is reported by the requirements check, and nothing is changed.
+- Tested on PHP 8.1, 8.2 and 8.3 (syntax), PHP 8.1 and 8.3 at runtime, MySQL 8.0 / 8.4, Apache 2.4 (mod_php and
+  PHP-FPM) and the PHP built-in server, in headless Chrome. Safari / iOS, Firefox, MariaDB, MySQL 5.7 and real cPanel /
+  LiteSpeed hosting were not tested for this release.
 
 ## [1.2.0] - 2026-11-22
 

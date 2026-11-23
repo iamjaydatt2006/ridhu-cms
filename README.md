@@ -224,6 +224,7 @@ There are no manual migration steps. `src/Upgrade.php` runs on the first request
 - every step has its own error handling: a step that fails is logged (`[Upgrade] step … failed`) and retried on the next request without blocking the others;
 - a MySQL named lock lets one request at a time run them; when a run completes without failures, later requests skip the checks entirely;
 - the demo-content steps run only on demo installs (install profile "demo", or an old install that still carries the demo name); a site with its own name in Settings, or with no name saved, is never rebranded or re-seeded.
+- after those steps, versioned migrations in `database/migrations/YYYYMMDDNNNN_name.php` run once each, in order, and are recorded in the `schema_migrations` table ([docs/UPDATES.md](docs/UPDATES.md#database-migrations)).
 
 One-click updates: *Admin → System → Updates* checks the official GitHub Releases (every 6 hours from the cron job, or "Check again"), shows the release notes and installs a new version with a verified full backup first, SHA-256 (and signature) checks, maintenance mode, the new version's database migrations, a check of the installed site and automatic rollback on any failure. Details in [docs/UPDATES.md](docs/UPDATES.md).
 
