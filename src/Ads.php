@@ -15,26 +15,33 @@ final class Ads
     public const CODE_TYPES = ['html', 'script', 'adsense', 'iframe'];
     public const FORMATS = ['auto' => 'Responsive (auto)', 'fluid' => 'In-article (fluid)', 'rectangle' => 'Rectangle', 'horizontal' => 'Horizontal', 'vertical' => 'Vertical'];
 
-    /** Active, date-valid ads of a placement for the visitor's page, highest priority first. */
+    /**
+     * Active, date-valid ads of a placement for the visitor's page, highest priority first. Every placement's ads are
+     * read with one query on the first call of the request (a page has about a dozen slots).
+     */
     public static function eligible(string $placement): array
     {
-        static $memo = [];
-        if (!isset($memo[$placement])) {
+        static $byPlacement = null;
+        if ($byPlacement === null) {
+            $byPlacement = [];
             try {
-                $memo[$placement] = Database::select(
-                    "SELECT id, title, ad_type, ad_client, ad_slot, ad_format, image, html_code, target_url, devices, priority, min_height, session_cap
+                foreach (Database::select(
+                    "SELECT id, title, ad_type, ad_client, ad_slot, ad_format, image, html_code, target_url, devices, priority, min_height, session_cap, placement
                        FROM advertisements
-                      WHERE placement = :p AND is_active = 1
+                      WHERE is_active = 1
                         AND (start_date IS NULL OR start_date <= CURDATE())
                         AND (end_date   IS NULL OR end_date   >= CURDATE())
-                   ORDER BY priority DESC, id DESC",
-                    [':p' => $placement]
-                );
+                   ORDER BY priority DESC, id DESC"
+                ) as $row) {
+                    $p = (string) $row['placement'];
+                    unset($row['placement']);
+                    $byPlacement[$p][] = $row;
+                }
             } catch (\Throwable) {
-                $memo[$placement] = [];
+                $byPlacement = [];
             }
         }
-        return $memo[$placement];
+        return $byPlacement[$placement] ?? [];
     }
 
     /** One active, date-valid ad for a placement (random pick if several). */
