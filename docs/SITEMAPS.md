@@ -92,7 +92,7 @@ Admin → SEO → **Canonical URL settings** (`SeoConfig`): production URL (the 
 
 - Served by `robots.php` from the setting `robots_txt`, or the generated default when it is empty. Nothing is written to the web root.
 - `{{origin}}` and `{{sitemap}}` are replaced with the production URLs when served, so the file follows the domain.
-- The editor (CodeMirror with line numbers and highlighting) validates while you type: unknown directives, rules before a User-agent, paths not starting with `/` or `*`, relative or foreign Sitemap URLs, duplicates, Allow/Disallow conflicts, `Disallow: /`, rules that block `/article/`, `/category/` and other paths the news site needs, and the 500 KiB limit. Errors block saving; warnings need a confirmation tick.
+- The editor (CodeMirror 6 with line numbers and highlighting) validates while you type: unknown directives, rules before a User-agent, paths not starting with `/` or `*`, relative or foreign Sitemap URLs, duplicates, Allow/Disallow conflicts, `Disallow: /`, rules that block `/article/`, `/category/` and other paths the news site needs, and the 500 KiB limit. Errors block saving; warnings need a confirmation tick.
 - Each save stores the previous version in `robots_history` (who, when, note; last 50 kept) and writes an `error_log` line. *Restore* and *Reset to default* are versioned too. Line endings follow the existing file.
 - Development hosts always get `Disallow: /`; the admin preview shows the production version.
 

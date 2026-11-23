@@ -136,7 +136,7 @@ function inspect(touch) {
     }
     return null;
   };
-  const skip = el => el.closest('.sr-only,.visually-hidden,.skip-link,script,style,noscript,template,.se-canvas,.se-pages,.ck-editor__editable');
+  const skip = el => el.closest('.sr-only,.visually-hidden,.skip-link,script,style,noscript,template,.se-canvas,.se-pages,.jodit-wysiwyg,.cm-editor');
   const all = Array.from(document.body.querySelectorAll('*'));
   // ---- overflow offenders
   const bad = new Set();

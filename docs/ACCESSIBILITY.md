@@ -65,7 +65,7 @@ Light theme only. Brand colour can be changed in Appearance, and the ratio is th
 - The admin focus ring was a faint 28% tint of the brand colour. It is now solid.
 - Admin placeholder text and sitemap page greys were below 4.5:1.
 - Several advertisement slots shared the same landmark name.
-- The mobile drawer, admin dialogs and CKEditor embed dialog had no focus management. They now share one pattern.
+- The mobile drawer, admin dialogs and the editor's embed dialog had no focus management. They now share one pattern.
 - The breaking ticker moved with no way to pause it.
 - The web story player had no landmark, no slide semantics and no pause control.
 - Admin tables had no `<caption>`. The comment and contact forms reported errors in one place only.
@@ -84,7 +84,7 @@ Light theme only. Brand colour can be changed in Appearance, and the ratio is th
 ## Known limitations
 
 - **Admin table captions and scroll-region labels are added by JavaScript** (`admin.js`). Without JavaScript they are missing.
-- CKEditor 5 and CodeMirror internals were excluded from custom checks. Only their wrappers and labels were tested.
+- Jodit and CodeMirror 6 internals are excluded from the custom checks. Their wrappers, labels, touch sizes and keyboard use are tested by `tools/a11y/editor.mjs`.
 - Editors can still publish images without alt text. The CMS now has a field and a hint, but does not block it.
 - Captions, transcripts or audio description for video that editors embed are not provided or enforced.
 

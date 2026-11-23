@@ -134,9 +134,8 @@ foreach ($nav as $k => [, $items]) {
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/fontawesome.min.css')) ?>?v=<?= $faV ?>">
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/solid.min.css')) ?>?v=<?= $faV ?>">
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/regular.min.css')) ?>?v=<?= $faV ?>">
-<?php if (!empty($adminRichText)): $edV = (string) filemtime(APP_ROOT . '/assets/vendor/ckeditor5/ckeditor5.css'); ?>
-<link rel="stylesheet" href="<?= e(base_url('assets/vendor/ckeditor5/ckeditor5.css')) ?>?v=<?= $edV ?>">
-<link rel="stylesheet" href="<?= e(base_url('assets/vendor/codemirror/codemirror.css')) ?>?v=<?= $edV ?>">
+<?php if (!empty($adminRichText)): /* rich-text editor (editor.js): Jodit's stylesheet; CodeMirror 6 brings its own styles */ ?>
+<link rel="stylesheet" href="<?= e(base_url('assets/vendor/jodit/jodit.min.css')) ?>?v=<?= (int) filemtime(APP_ROOT . '/assets/vendor/jodit/jodit.min.css') ?>">
 <?php endif; ?>
 <script src="a11y.js?v=<?= filemtime(dirname(__DIR__) . '/a11y.js') ?>"></script>
 <link rel="stylesheet" href="admin.css?v=<?= filemtime(dirname(__DIR__) . '/admin.css') ?>">

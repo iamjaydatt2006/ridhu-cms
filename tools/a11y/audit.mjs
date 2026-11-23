@@ -51,7 +51,7 @@ function pageChecks() {
   if (h1.length > 1) out.push(`${h1.length} <h1> elements: ${h1.map(h => h.textContent.trim().slice(0, 30)).join(' | ')}`);
   let prev = 0;
   for (const h of document.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
-    if (h.closest('[hidden], template, .ck-editor__editable, .dyn-article-body, .prose, .page-body')) continue;
+    if (h.closest('[hidden], template, .jodit-wysiwyg, .dyn-article-body, .prose, .page-body')) continue;
     const lvl = +h.tagName[1];
     if (prev && lvl > prev + 1) out.push(`heading level skipped: h${prev} → h${lvl} “${h.textContent.trim().slice(0, 40)}”`);
     prev = lvl;
@@ -61,7 +61,7 @@ function pageChecks() {
   else { const t = document.querySelector(skip.getAttribute('href')); if (!t) out.push('skip link target missing'); }
   // every visible focusable element must get a visible focus indicator
   const focusables = [...document.querySelectorAll('a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')]
-    .filter(el => vis(el) && !el.closest('.ck-editor, .CodeMirror'));
+    .filter(el => vis(el) && !el.closest('.jodit-container, .cm-editor'));
   let noFocus = [];
   for (const el of focusables.slice(0, 120)) {
     const before = getComputedStyle(el), b = { o: before.outlineStyle + before.outlineWidth, s: before.boxShadow, bc: before.borderColor, bg: before.backgroundColor, c: before.color, td: before.textDecorationLine };
@@ -78,7 +78,7 @@ function pageChecks() {
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
   const bgOf = el => { for (let e = el; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c.length === 3 || (c.length === 4 && c[3] > 0.9)) return c; } return [255, 255, 255]; };
   const weak = [...document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=submit]):not([type=button]):not([type=range]):not([type=color]), select, textarea')]
-    .filter(el => vis(el) && !el.closest('.ck-editor, .CodeMirror, .hp-field'))
+    .filter(el => vis(el) && !el.closest('.jodit-container, .cm-editor, .hp-field'))
     .filter(el => { const cs = getComputedStyle(el); if (parseFloat(cs.borderTopWidth) < 1) return false; const bc = rgb(cs.borderTopColor); return ratio(bc, el.matches('input, select, textarea') ? (rgb(cs.backgroundColor).length ? rgb(cs.backgroundColor).slice(0, 3) : bgOf(el)) : bgOf(el)) < 3; });
   if (weak.length) out.push(`${weak.length} form field(s) with a border under 3:1 contrast: ${weak.slice(0, 5).map(e => e.tagName + '#' + (e.id || e.name)).join(', ')}`);
   if (noFocus.length) out.push(`${noFocus.length} element(s) without a visible focus style: ${noFocus.slice(0, 6).join('; ')}`);

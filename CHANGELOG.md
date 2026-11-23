@@ -4,6 +4,48 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The rich-text editor (story text, live-blog updates, static pages) is now Jodit 4.21 for visual editing and
+  CodeMirror 6 for HTML source. It replaces CKEditor 5 and CodeMirror 5. Stored HTML and the database are
+  unchanged, and existing stories open as before. See [docs/EDITOR.md](docs/EDITOR.md).
+  - Visual toolbar: headings 1–6, font (the site's fonts only), size, bold, italic, underline, strikethrough,
+    sub/superscript, inline code, highlight, text and background colour, remove formatting, lists with marker
+    styles, indent, alignment, line spacing, quotation, horizontal line, links (new tab, nofollow), tables, special
+    characters, and find and replace.
+  - Image dialog: Media Library, uploads with progress and Cancel, type and size checks before sending, duplicate
+    detection, required alternative text (or "decorative"), caption, credit, title, position and width. Edit an
+    image by double-clicking it or with the pencil in its toolbar.
+  - Video or embed dialog: links and embed code become the stored media embed; video files become `<video>`.
+  - HTML source (CodeMirror 6): highlighting, matching tags, auto-closing, autocompletion, folding, multiple
+    cursors, diagnostics (structure, and what the server will remove), and the tools Format, Find, Replace,
+    Undo, Redo, Copy all, Select all, Wrap, Line numbers and Full screen.
+  - Switching modes keeps one canonical HTML. Text not edited since the last switch comes back exactly as it was,
+    and markup the visual editor would drop is listed before it switches. Scripts, event handlers and
+    `javascript:` links never run in the admin. Switching modes is autosaved.
+  - Phones: one compact toolbar row with a "…" menu, menus inside the screen, 44 px touch targets, and the
+    toolbar sticks under the header. Full screen keeps the toolbar at the top while the text scrolls.
+  - robots.txt (*SEO*) and custom code (*Integrations*) use CodeMirror 6 too.
+- Editor files are built from pinned npm packages (`tools/editor-build`, not shipped). CI audits them and checks
+  that the committed files match a fresh build.
+- Article HTML allow-list: HTML5 text elements (`mark`, `del`/`ins` with dates, `small`, `abbr`, `cite`, `q`,
+  `dfn`, `time`, `data`, `kbd`, `samp`, `var`, `bdi`/`bdo`, `ruby`, `wbr`), description lists, `details` and
+  `summary`, sectioning elements, `col`/`colgroup`, list numbering (`start`, `type`, `reversed`, `value`),
+  `lang`/`dir`, and native `video`, `audio`, `picture`, `source` and `track` with checked addresses. Inline styles
+  may now hold text colour, highlight colour, font (the site's fonts), size, line height and indent; every
+  value is validated. Plugin objects become a trusted host's iframe or are removed.
+- Rendering: tables are wrapped in a labelled, keyboard-scrollable region; code blocks can be scrolled with the
+  keyboard; images get lazy loading, asynchronous decoding and their size; embedded frames get a title, a sandbox
+  and their aspect ratio.
+
+### Fixed
+
+- Map embeds (Google Maps, Bing Maps), which the sanitiser accepted, were blocked by the Content Security Policy.
+
+### Removed
+
+- `assets/vendor/ckeditor5` and `assets/vendor/codemirror` (CodeMirror 5).
+
 ## [1.3.0] - 2026-11-23
 
 One-click CMS updates from GitHub Releases, versioned database migrations, author profiles, complete autosave in the

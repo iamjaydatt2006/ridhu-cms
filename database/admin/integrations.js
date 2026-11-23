@@ -1,4 +1,4 @@
-/* Admin → Integrations & Monetization: code editor (CodeMirror 5, HTML mode with line numbers), Format / Copy / Clear,
+/* Admin → Integrations & Monetization: code editor (CodeMirror 6, HTML mode with line numbers), Format / Copy / Clear,
  * the "I trust this code" step before executable code goes live, copy buttons, and a confirmation before saving an
  * ads.txt that drops existing lines. Without JavaScript every form still works (plain textareas, server checks). */
 (function () {
@@ -40,11 +40,8 @@
       if (kinds) { kinds.textContent = k.length ? k.join(', ') : (v.trim() ? 'HTML / text' : 'nothing yet'); }
     }
     function boot() {
-      if (!window.CodeMirror || cm) { return; }
-      cm = window.CodeMirror.fromTextArea(ta, { mode: 'htmlmixed', lineNumbers: true, lineWrapping: true, tabSize: 2, indentUnit: 2, viewportMargin: Infinity });
-      cm.on('change', function () { refreshTrust(); detect(); });
-      var label = document.querySelector('label[for="s-code"]');
-      if (label) { cm.getInputField().setAttribute('aria-label', 'Code'); }
+      if (!window.RidhuCodeMirror || cm) { return; }
+      cm = window.RidhuCodeMirror.fromTextArea(ta, { lang: 'html', label: 'Code', className: 'int-cm', onChange: function () { refreshTrust(); detect(); } });
     }
     if (document.readyState === 'complete') { boot(); } else { window.addEventListener('load', boot); }
     ta.addEventListener('input', function () { refreshTrust(); detect(); });

@@ -223,7 +223,6 @@ $adminActive = 'integrations';
 require __DIR__ . '/includes/head.php';
 $cm = static fn (string $f): string => e(base_url('assets/vendor/' . $f)) . '?v=' . (int) @filemtime(APP_ROOT . '/assets/vendor/' . $f);
 ?>
-<link rel="stylesheet" href="<?= $cm('codemirror/codemirror.css') ?>">
 <div class="page-head">
   <div><h1>Integrations &amp; Monetization</h1><p>AdSense, Analytics, Tag Manager, verification, custom code and consent for the public website. Admin pages never load any of it.</p></div>
   <div class="page-actions"><a class="btn ghost" href="<?= e($back('overview', ['test' => 1])) ?>#test"><i class="fa-solid fa-vial" aria-hidden="true"></i>Test configuration</a></div>
@@ -588,7 +587,7 @@ $cm = static fn (string $f): string => e(base_url('assets/vendor/' . $f)) . '?v=
 </section>
 <?php endif; ?>
 
-<script src="<?= $cm('codemirror/codemirror.min.js') ?>" defer></script>
+<script src="<?= $cm('codemirror6/ridhu-codemirror.min.js') ?>" defer></script>
 <script src="<?= $cm('js-beautify/beautify-html.min.js') ?>" defer></script>
 <script src="integrations.js?v=<?= (int) @filemtime(__DIR__ . '/integrations.js') ?>" defer></script>
 <?php require __DIR__ . '/includes/foot.php';

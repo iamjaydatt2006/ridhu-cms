@@ -42,7 +42,7 @@ async function login(ctx, user, pw) {
   await Promise.all([p.waitForNavigation(), p.click('button[type=submit]')]);
   return p;
 }
-const ready = async p => { await p.waitForFunction(() => { const t = document.getElementById('f-content'); return !!(t && t.ridhuGetHtml && document.querySelector('.ck-editor__editable')); }, { timeout: 20000 }); await wait(500); };
+const ready = async p => { await p.waitForFunction(() => { const t = document.getElementById('f-content'); return !!(t && t.ridhuReady && t.ridhuGetHtml && document.querySelector('.jodit-wysiwyg')); }, { timeout: 20000 }); await wait(500); };
 const state = p => p.evaluate(() => { const s = document.getElementById('cbSave'); return s ? s.getAttribute('data-state') + '|' + s.textContent.trim() : ''; });
 async function waitSaved(p, ms = 15000) {
   const t0 = Date.now();
@@ -52,7 +52,7 @@ async function waitSaved(p, ms = 15000) {
 const setv = (p, sel, v) => p.evaluate((sel, v) => { const e = document.querySelector(sel); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, sel, v);
 const getv = (p, sel) => p.$eval(sel, e => e.type === 'checkbox' ? String(e.checked) : e.value);
 const editorHtml = p => p.evaluate(() => document.getElementById('f-content').ridhuGetHtml());
-const setHtml = (p, html) => p.evaluate(h => { const ed = document.querySelector('.ck-editor__editable').ckeditorInstance; ed.setData(h); }, html);
+const setHtml = (p, html) => p.evaluate(h => { document.getElementById('f-content').ridhuSetHtml(h); }, html);
 const draftRows = () => +sql(`SELECT COUNT(*) FROM article_drafts WHERE user_id = ${me} AND article_id IS NULL`);
 const fieldOfDraft = (key, name) => sql(`SELECT JSON_UNQUOTE(JSON_EXTRACT(fields, '$."${name}"')) FROM article_drafts WHERE user_id = ${me} AND draft_key = '${key}'`);
 

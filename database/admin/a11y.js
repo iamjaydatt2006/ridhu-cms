@@ -45,6 +45,7 @@
       var s = stack.splice(i, 1)[0];
       el.classList.remove('open');
       if (stack.length === 0) { setInert(null, false); d.removeEventListener('keydown', onKey, true); }
+      else { setInert(null, false); setInert(stack[stack.length - 1].el, true); }   // a dialog opened from another: the first one works again
       if (s.onClose) s.onClose();
       if (s.back && d.contains(s.back) && s.back.focus) s.back.focus();
     },

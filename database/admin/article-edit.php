@@ -982,7 +982,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . (($form['type'] ?? '') === 'live_blo
   var site = <?= json_encode(App\Seo::siteName()) ?>, fallbackImg = <?= json_encode((App\Seo::defaultImage())['url']) ?>;
   function plain(s){ var d = document.createElement('div'); d.innerHTML = s || ''; return (d.textContent || '').replace(/\s+/g, ' ').trim(); }
   function cut(s, n){ if (s.length <= n) return s; s = s.slice(0, n - 1); var i = s.lastIndexOf(' '); return (i > n * 0.6 ? s.slice(0, i) : s).replace(/[ ,;:.\-–—]+$/, '') + '…'; }
-  function bodyText(){ var ed = (document.querySelector('.ck-editor__editable') || {}).ckeditorInstance; return plain(ed && ed.getData ? ed.getData() : ($('f-content') || {}).value); }
+  function bodyText(){ var ta = $('f-content'); return plain(ta && ta.ridhuGetHtml ? ta.ridhuGetHtml() : (ta || {}).value); }
   function val(id){ var el = $(id); return el ? el.value.trim() : ''; }
   function imgUrl(v){ return v ? (/^https?:/.test(v) ? v : '/' + v.replace(/^\//, '')) : ''; }
   function render(){
@@ -1003,7 +1003,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . (($form['type'] ?? '') === 'live_blo
     });
   }
   ['f-title','f-meta-title','f-meta-desc','f-og-title','f-og-desc','f-tw-title','f-tw-desc','og_image','tw_image','fe_image'].forEach(function(id){ var el = $(id); if (el) el.addEventListener('input', render); });
-  setInterval(render, 2500);   // picks up CKEditor text changes without hooking the editor
+  setInterval(render, 2500);   // picks up editor text changes without hooking the editor
   render();
   var tabs = [].slice.call(document.querySelectorAll('.seo-box [role=tab]'));
   tabs.forEach(function(t){ t.addEventListener('click', function(){

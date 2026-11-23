@@ -38,7 +38,7 @@
 
   /* ------------------------------------------------------------------ form state */
   var ta = form.querySelector('[name="content"]');
-  function contentHtml() { return ta && ta.ridhuGetHtml ? ta.ridhuGetHtml() : (ta ? ta.value : ''); }   // CKEditor's own document (getData), not the textarea
+  function contentHtml() { return ta && ta.ridhuGetHtml ? ta.ridhuGetHtml() : (ta ? ta.value : ''); }   // the editor's current HTML (either mode), not the textarea
   var CONTROL = ['_csrf', 'wf_action', 'draft_key'];
   function fields() {
     var out = {};
@@ -622,8 +622,11 @@
 
   /* ------------------------------------------------------------------ comments drawer */
   var drawer = $('#clDrawer'), scrim = $('#clScrim'), openBtn = $('#cbComments'), listEl = $('#clList'), filter = 'open', lastFocus = null;
+  /* the story's blocks: from the visual editor, or parsed from the HTML source (inert template) in source mode */
+  function editable() { return ta && ta.ridhuEditable ? ta.ridhuEditable() : null; }
+  function blockRoot() { var r = editable(); if (r) return r; var t = document.createElement('template'); t.innerHTML = contentHtml(); return t.content; }
   function paragraphs() {
-    var root = $('.ck-editor__editable');
+    var root = blockRoot();
     var nodes = root ? $$(':scope > *', root) : [];
     return nodes.map(function (n) { return (n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim(); }).filter(function (t) { return t.length > 0; });
   }
@@ -643,7 +646,8 @@
     openBtn.setAttribute('aria-expanded', 'true');
     fillAnchors(); loadComments();
     var s = window.getSelection && String(window.getSelection()).trim();
-    if (s && $('.ck-editor__editable') && $('.ck-editor__editable').contains(window.getSelection().anchorNode)) { $('#clFrom').value = s.slice(0, 2000); }
+    var ed0 = editable();
+    if (s && ed0 && ed0.contains(window.getSelection().anchorNode)) { $('#clFrom').value = s.slice(0, 2000); }
     setTimeout(function () { $('#clBody').focus(); }, 30);
   }
   function closeDrawer() {
@@ -720,7 +724,8 @@
   if (listEl) listEl.addEventListener('click', function (e) {
     var an = e.target.closest('.cl-anchor');
     if (an) {
-      var want = an.getAttribute('data-anchor').slice(0, 60), root = $('.ck-editor__editable');
+      var want = an.getAttribute('data-anchor').slice(0, 60), root = editable();
+      if (!root) { notice('The paragraph is shown in the visual editor: switch from HTML source to Visual to see it.', 'info'); return; }
       var hit = root && $$(':scope > *', root).filter(function (n) { return (n.innerText || '').replace(/\s+/g, ' ').trim().indexOf(want) === 0; })[0];
       if (hit) { hit.scrollIntoView({ block: 'center', behavior: 'smooth' }); hit.classList.add('rc-flash'); setTimeout(function () { hit.classList.remove('rc-flash'); }, 2200); if (matchMedia('(max-width: 1024px)').matches) closeDrawer(); }
       else { notice('That paragraph has changed since the comment was made.', 'info'); }

@@ -216,7 +216,7 @@ final class Media
 
     /**
      * Store one uploaded file ($_FILES entry). The single upload path for the library, the editors and
-     * CKEditor. With 'sync' => true (the default, used by the editors) the image is optimised before
+     * the article editor. With 'sync' => true (the default, used by the editors) the image is optimised before
      * this returns, so the URL handed back is the final one. The library upload passes false and the
      * optimisation runs as a background job.
      *

@@ -20,7 +20,7 @@ Code: `src/Media.php`, `src/ImageEngine.php`, `src/MediaTrash.php`, `src/MediaJo
 5. Back ends: Imagick → GD → ffmpeg (CLI, no shell), each only for formats it can really read and write
    (Media Settings shows what this server has). Without any encoder, files are stored and delivered as uploaded.
 
-Editors (featured image, CKEditor, error pages, web stories) use the same path synchronously, so the URL they receive is final.
+Editors (featured image, the article editor, error pages, web stories) use the same path synchronously, so the URL they receive is final.
 
 6. **Integrity.** A file cut off during the transfer keeps a valid header, so `ImageEngine::integrity()` also checks the
    end of the file (JPEG end-of-image marker, PNG `IEND`, GIF trailer, WebP RIFF size, AVIF `ftyp`) and decodes JPEG and

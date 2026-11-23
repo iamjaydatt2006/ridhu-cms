@@ -60,7 +60,7 @@ Indexable pages use `index, follow, max-snippet:-1, max-image-preview:large, max
 
 - **Validation.** Uploads are checked for size (2 MB), for being a real upload, and for real content (`getimagesize` and `finfo` must agree on JPEG/PNG/GIF/WebP).
 - **Processing.** Images are re-encoded to WebP where GD supports it, with metadata stripped, and 480 px and 800 px variants are written for `srcset`.
-- **File names** are `{descriptive-words}-{unix timestamp}.webp`, taken from the headline (featured image, CKEditor) or the alt text or original name (media library). Camera prefixes such as `IMG_` are stripped.
+- **File names** are `{descriptive-words}-{unix timestamp}.webp`, taken from the headline (featured image, the article editor) or the alt text or original name (media library). Camera prefixes such as `IMG_` are stripped.
 - **Duplicate uploads** (identical bytes, SHA-1) reuse the existing file.
 - **Alt text** for the lead image is the editor's alt text, then the caption when it says more than the headline, then the headline. Nothing is generated about what an image shows.
 - **Captions** that only repeat the headline are not shown, and the image credit is shown as "Photo: …".

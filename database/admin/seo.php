@@ -320,7 +320,7 @@ $issuesFor = static function (string $where) use ($lastVal): array {
 $adminTitle  = $tabs[$tab][0];
 $adminActive = 'seo-' . $tab;
 require __DIR__ . '/includes/head.php';
-$cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.js');
+$cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror6/ridhu-codemirror.min.js');
 ?>
 <div class="page-head">
   <div><h1><?= e($tabs[$tab][0]) ?></h1><p>Sitemaps, feeds and robots.txt are built from the live database and follow every publish, edit and deletion.</p></div>
@@ -569,8 +569,7 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror/codemirror.min.j
     </section>
   </div>
 </div>
-<link rel="stylesheet" href="<?= e(base_url('assets/vendor/codemirror/codemirror.css')) ?>?v=<?= $cmV ?>">
-<script src="<?= e(base_url('assets/vendor/codemirror/codemirror.min.js')) ?>?v=<?= $cmV ?>"></script>
+<script src="<?= e(base_url('assets/vendor/codemirror6/ridhu-codemirror.min.js')) ?>?v=<?= $cmV ?>"></script>
 
 <?php elseif ($tab === 'feeds'): ?>
 <div class="grid2">

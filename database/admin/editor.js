@@ -1,226 +1,406 @@
-/* Ridhu CMS: article editor (CKEditor 5 visual mode + CodeMirror HTML source mode). Loaded by includes/foot.php when $adminRichText is set. */
-(function(){
-  var CK = window.CKEDITOR, CFG = window.RIDHU_EDITOR || {};
-  if (!CK || !CK.ClassicEditor) return;
-  var CSRF = CFG.csrf || '';
-  function MediaUpload(editor){
-    editor.plugins.get('FileRepository').createUploadAdapter = function(loader){
-      return {
-        upload: function(){
-          return loader.file.then(function(file){
-            return new Promise(function(resolve, reject){
-              var data = new FormData(); data.append('file', file);
-              var ht = document.getElementById('f-title'); if (ht && ht.value.trim()) { data.append('hint', ht.value.trim()); }   // descriptive file name
-              var xhr = new XMLHttpRequest();
-              xhr.open('POST', CFG.upload || 'media-upload.php', true);
-              xhr.setRequestHeader('X-CSRF', CSRF);
-              xhr.responseType = 'json';
-              xhr.onload = function(){
-                var r = xhr.response || {};
-                if (xhr.status >= 200 && xhr.status < 300 && r.url) resolve({ default: r.url });
-                else reject((r.error && r.error.message) || 'Upload failed');
-              };
-              xhr.onerror = function(){ reject('Upload failed'); };
-              xhr.send(data);
-            });
-          });
-        },
-        abort: function(){}
-      };
-    };
-  }
+/* Ridhu CMS: rich-text editor — Jodit (visual) + CodeMirror 6 (HTML source), one component for every
+ * <textarea data-richtext> (article text, live updates, pages). Loaded by includes/foot.php when $adminRichText is set,
+ * after assets/vendor/jodit/jodit.min.js and assets/vendor/codemirror6/ridhu-codemirror.min.js.
+ *
+ * One canonical HTML per field: the editor of the active mode holds the latest text, getHtml() reads it from there,
+ * and the textarea (what the form submits) is updated on every change and again on submit. Switching modes moves the
+ * text explicitly (never on every keystroke, never in a loop):
+ *   visual → source  the visual HTML, formatted for reading — or, when nothing was edited in the visual editor since the
+ *                    last switch, the source exactly as it was left (no whitespace churn);
+ *   source → visual  structure checked, script / event handler / javascript: links / untrusted frames removed (they
+ *                    must never run inside the admin), then loaded; anything else the visual editor would drop is
+ *                    reported first and the switch is only made when the writer agrees.
+ * The server sanitises every save (App\Html::forStorage); nothing here replaces that.
+ *
+ * Contract used by collab.js (autosave), article-kit.js, article-edit.php:
+ *   ta.ridhuGetHtml()  ta.ridhuSetHtml(html)  ta.ridhuInsertHtml(html)  ta.ridhuMode()  ta.ridhuEditable()
+ *   ta.ridhuReady      events on the textarea: richtext-ready, richtext-change, richtext-blur, richtext-count {words, characters}
+ */
+(function () {
+  'use strict';
+  var J = window.Jodit, CMX = window.RidhuCodeMirror, CFG = window.RIDHU_EDITOR || {};
+  if (!J && !CMX) return;                                         // the vendor files did not load: the plain textarea stays usable
+  var CSRF = CFG.csrf || ((document.querySelector('meta[name="admin-csrf"]') || {}).content || '');
 
-  /* ImageWidth — lets an image carry a CSS width (%), rendered as an inline
-     style on the <figure> (block) or <img> (inline). No build plugin needed;
-     the size buttons below the editor drive it. */
-  function ImageWidth(editor){
-    var schema = editor.model.schema;
-    ['imageBlock','imageInline'].forEach(function(n){
-      if (schema.isRegistered(n)) schema.extend(n, { allowAttributes: ['dataWidth'] });
-    });
-    function imgOf(v){
-      if (!v) return null;
-      if (v.is && v.is('element','img')) return v;
-      if (v.getChildren) { for (var c of v.getChildren()){ var r = imgOf(c); if (r) return r; } }
-      return null;
-    }
-    function downcast(evt, data, api){
-      if (!api.consumable.consume(data.item, evt.name)) return;
-      var w = data.attributeNewValue, writer = api.writer;
-      var viewEl = api.mapper.toViewElement(data.item);
-      if (!viewEl) return;
-      var target = data.item.is('element','imageInline') ? (imgOf(viewEl) || viewEl) : viewEl;
-      if (w) writer.setStyle('width', w, target); else writer.removeStyle('width', target);
-    }
-    ['editingDowncast','dataDowncast'].forEach(function(p){
-      editor.conversion.for(p).add(function(d){
-        d.on('attribute:dataWidth:imageBlock', downcast, { priority:'low' });
-        d.on('attribute:dataWidth:imageInline', downcast, { priority:'low' });
-      });
-    });
-    editor.conversion.for('upcast').add(function(d){
-      function up(evt, data, api){
-        var w = data.viewItem.getStyle && data.viewItem.getStyle('width');
-        if (!w || !data.modelRange) return;
-        for (var it of data.modelRange.getItems()){
-          if (it.is('element','imageBlock') || it.is('element','imageInline')){
-            if (schema.checkAttribute(it, 'dataWidth')) api.writer.setAttribute('dataWidth', w, it);
-            break;
-          }
-        }
-      }
-      d.on('element:figure', up, { priority:'low' });
-      d.on('element:img', up, { priority:'low' });
-    });
-  }
-  function selectedImage(editor){
-    var el = editor.model.document.selection.getSelectedElement();
-    return el && (el.is('element','imageBlock') || el.is('element','imageInline')) ? el : null;
-  }
-  /* batch (optional): reuse one batch while dragging/sliding so it is a single undo step */
-  function setImageWidth(editor, w, batch){
-    var el = selectedImage(editor); if (!el) return;
-    var fn = function(writer){ if (w) writer.setAttribute('dataWidth', w, el); else writer.removeAttribute('dataWidth', el); };
-    if (batch) editor.model.enqueueChange(batch, fn); else editor.model.change(fn);
-  }
-
-  /* ---------------------------------------------------------------------------
-     Editor set-up: CKEditor 5 (visual) + CodeMirror 5 (HTML source), one textarea.
-     The textarea is what the form submits. In source mode its value is the raw HTML
-     (the server sanitises it with HTML Purifier either way).
-     --------------------------------------------------------------------------- */
-  var ALLOWED_TAGS = {}, ALLOWED_ATTR = {}, ALLOWED_CSS = {};
-  (CFG.elements || []).forEach(function(t){ ALLOWED_TAGS[t] = 1; });
-  (CFG.attributes || []).forEach(function(a){ ALLOWED_ATTR[a] = 1; });
-  (CFG.css || []).forEach(function(p){ ALLOWED_CSS[p] = 1; });
-  ALLOWED_TAGS.oembed = 1; ALLOWED_TAGS.iframe = 1;   // media embeds: kept when the provider is trusted (checked on the server)
+  /* ------------------------------------------------------------------ the site's HTML rules (the server's lists) */
+  var ALLOWED_TAGS = {}, ALLOWED_ATTR = {};
+  (CFG.elements || []).concat(CFG.media || []).forEach(function (t) { ALLOWED_TAGS[t] = 1; });
+  (CFG.attributes || []).forEach(function (a) { ALLOWED_ATTR[a] = 1; });
+  ALLOWED_TAGS.oembed = 1; ALLOWED_TAGS.iframe = 1; ALLOWED_TAGS.h1 = 1;   // iframe: trusted hosts only; h1 becomes h2
+  ['video.src', 'video.poster', 'video.controls', 'video.preload', 'video.width', 'video.height', 'video.loop', 'video.muted', 'video.playsinline', 'video.autoplay',
+    'audio.src', 'audio.controls', 'audio.preload', 'audio.loop', 'audio.muted', 'source.src', 'source.srcset', 'source.type', 'source.media', 'source.sizes',
+    'track.src', 'track.kind', 'track.srclang', 'track.label', 'track.default', 'oembed.url',
+    'iframe.src', 'iframe.width', 'iframe.height', 'iframe.title', 'iframe.allow', 'iframe.allowfullscreen', 'iframe.frameborder', 'iframe.loading'].forEach(function (a) { ALLOWED_ATTR[a] = 1; });
   var FRAME_HOSTS = CFG.frames || [];
-  function trustedFrame(src){
+  function trustedFrame(src) {
     var m = String(src || '').match(/^(?:https?:)?\/\/([^\/?#:]+)/i); if (!m) return false;
     var h = m[1].toLowerCase();
-    return FRAME_HOSTS.some(function(a){ return h === a || h.slice(-(a.length + 1)) === '.' + a; });
+    return FRAME_HOSTS.some(function (a) { return h === a || h.slice(-(a.length + 1)) === '.' + a; });
   }
-  var FRAME_RE = new RegExp('^https://([a-z0-9-]+\\.)*(' + FRAME_HOSTS.map(function(h){ return h.replace(/[.]/g, '\\.'); }).join('|') + ')/', 'i');
+  function unsafeUrl(v) { return /^\s*(javascript|vbscript|data):/i.test(String(v || '').replace(/[\u0000-\u0020]+/g, '')) && !/^\s*data:image\/(png|jpe?g|gif|webp);/i.test(v); }
 
-  var P = CK;
-  var plugins = [P.Essentials, P.Paragraph, P.Heading, P.Bold, P.Italic, P.Underline, P.Strikethrough, P.Subscript, P.Superscript,
-    P.Code, P.RemoveFormat, P.Link, P.AutoLink, P.List, P.Indent, P.BlockQuote, P.Alignment, P.HorizontalLine, P.CodeBlock,
-    P.Image, P.ImageCaption, P.ImageStyle, P.ImageToolbar, P.ImageUpload, P.ImageInsert, P.ImageTextAlternative,
-    P.Table, P.TableToolbar, P.TableCaption, P.MediaEmbed, P.PasteFromOffice, P.Autoformat, P.TextTransformation,
-    P.FindAndReplace, P.WordCount, P.GeneralHtmlSupport, P.SelectAll, P.AccessibilityHelp].filter(Boolean);
-
-  /* Height of the admin header that stays at the top of the window (.topbar, position: sticky). CKEditor keeps its
-     sticky toolbar and its balloons (link, image, table) below this line (ui.viewportOffset), so they never cover the
-     header, the account and notification menus, or the breadcrumbs under them. In full screen the editor covers the
-     header, so the offset is 0. */
-  function headerOffset(wrap){
+  /* Tags and attributes, as "tag" / "tag[attr]" keys with counts: what a round trip through the visual editor lost.
+     raw: count the tags as written in the text, not as the browser parsed them, so markup the HTML parser itself
+     drops (a <td> outside a table, a stray </div>) is reported too. Attributes are counted on the parsed document. */
+  var ALIAS = { b: 'strong', i: 'em', strike: 's' };
+  function rawTags(html) {
+    var out = {}, m, re = /<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/g;
+    var text = String(html || '').replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|textarea|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '<$1>');
+    while ((m = re.exec(text))) { var t = m[1].toLowerCase(); t = ALIAS[t] || t; out[t] = (out[t] || 0) + 1; }
+    return out;
+  }
+  function inventory(html, raw) {
+    var doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html'), out = raw ? rawTags(html) : {};
+    var alias = ALIAS;
+    doc.body.querySelectorAll('*').forEach(function (n) {
+      var t = n.tagName.toLowerCase(); t = alias[t] || t;
+      if (!raw) out[t] = (out[t] || 0) + 1;
+      Array.prototype.forEach.call(n.attributes, function (a) {
+        if (/^(target|rel|contenteditable|spellcheck|data-jodit.*)$/.test(a.name)) return;
+        var k = t + '[' + a.name.toLowerCase() + ']';
+        out[k] = (out[k] || 0) + 1;
+      });
+    });
+    return out;
+  }
+  function lost(before, after) {
+    var a = inventory(before, true), b = inventory(after), miss = [];
+    Object.keys(a).forEach(function (k) {
+      if ((b[k] || 0) >= a[k]) return;
+      if (/^(br|p|span)$/.test(k)) return;                          // normalised, not lost
+      miss.push(k);
+    });
+    return miss;
+  }
+  /* What the server's allow-list will remove when the story is saved. */
+  function serverIssues(html) {
+    var doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html'), out = {};
+    doc.body.querySelectorAll('*').forEach(function (n) {
+      var t = n.tagName.toLowerCase();
+      if (!ALLOWED_TAGS[t]) { out['<' + t + '>'] = 1; return; }
+      Array.prototype.forEach.call(n.attributes, function (a) {
+        var an = a.name.toLowerCase();
+        if (/^on/.test(an)) { out[an + ' (event handler)'] = 1; return; }
+        if ((an === 'href' || an === 'src' || an === 'poster' || an === 'url') && unsafeUrl(a.value)) { out[an + '="' + a.value.slice(0, 16) + '…"'] = 1; return; }
+        if (t === 'iframe' && an === 'src' && !trustedFrame(a.value)) { out['<iframe> from ' + (String(a.value).replace(/^https?:\/\//, '').split('/')[0] || 'unknown host')] = 1; return; }
+        if (!ALLOWED_ATTR['*.' + an] && !ALLOWED_ATTR[t + '.' + an] && !/^(data-|aria-)/.test(an)) out[t + ' ' + an + '=""'] = 1;
+      });
+    });
+    return Object.keys(out);
+  }
+  /* Before HTML goes into the visual editor (a live DOM inside the admin): nothing in it may run. */
+  function inert(html) {
+    var doc = new DOMParser().parseFromString('<body>' + String(html || '') + '</body>', 'text/html');
+    doc.body.querySelectorAll('script, object, embed, applet, base, meta, link, form, frame, frameset').forEach(function (n) { n.remove(); });
+    doc.body.querySelectorAll('*').forEach(function (n) {
+      Array.prototype.slice.call(n.attributes).forEach(function (a) {
+        var an = a.name.toLowerCase();
+        if (/^on/.test(an) || an === 'srcdoc' || an === 'formaction' || (/^(href|src|poster|action|xlink:href|data)$/.test(an) && unsafeUrl(a.value))) n.removeAttribute(a.name);
+      });
+      if (n.tagName === 'IFRAME' && !trustedFrame(n.getAttribute('src'))) n.remove();
+    });
+    var out = doc.body.innerHTML;
+    return out === String(html || '') ? html : out;
+  }
+  function beautify(html) {
+    if (typeof window.html_beautify !== 'function') return html;
+    return window.html_beautify(html, { indent_size: 2, wrap_line_length: 0, preserve_newlines: true, max_preserve_newlines: 1, end_with_newline: false,
+      inline: ['a', 'abbr', 'b', 'bdi', 'bdo', 'big', 'br', 'cite', 'code', 'data', 'del', 'dfn', 'em', 'i', 'img', 'ins', 'kbd', 'mark', 'q', 'rp', 'rt', 'ruby', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'wbr'],
+      content_unformatted: ['pre', 'textarea'] });
+  }
+  function plainOf(html) { var t = document.createElement('template'); t.innerHTML = html; return t.content.textContent || ''; }   // <template> is inert
+  function words(text) { var m = String(text || '').trim().match(/\S+/g); return m ? m.length : 0; }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function el(tag, attrs, html) {
+    var n = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (k === 'class') n.className = attrs[k]; else n.setAttribute(k, attrs[k]); });
+    if (html != null) n.innerHTML = html;
+    return n;
+  }
+  function fire(ta, name, detail) { ta.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: detail })); }
+  /* the admin header stays at the top of the window: the sticky toolbar goes under it (0 in full screen) */
+  function headerOffset(wrap) {
     if (wrap && wrap.classList.contains('is-full')) return 0;
     var bar = document.querySelector('.topbar');
     if (!bar) return 0;
     var pos = getComputedStyle(bar).position;
     return pos === 'sticky' || pos === 'fixed' ? Math.round(bar.getBoundingClientRect().height) : 0;
   }
-  /* Phones: one toolbar row; buttons that do not fit go in CKEditor's own "Show more items" menu. Wider screens keep
-     every button visible and let the toolbar wrap. */
+
+  /* Markup only the visual editor uses (media placeholders are not editable text) is added on the way in and removed
+     on the way out, so the stored HTML never carries it. */
+  var MEDIA_SEL = 'figure.media, figure.raw-html-embed';
+  function toVisualHtml(html) {
+    if (!/<(figure|iframe|video|audio)\b/i.test(html)) return html;
+    var doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html');
+    doc.body.querySelectorAll(MEDIA_SEL).forEach(function (f) { f.setAttribute('contenteditable', 'false'); });
+    return doc.body.innerHTML;
+  }
+  function fromVisualHtml(html) {
+    return String(html || '').replace(/\s+contenteditable="false"/g, '').replace(/\s+data-jodit-[a-z-]+="[^"]*"/g, '').replace(/^<p><br><\/p>$/, '');
+  }
+
+  /* ------------------------------------------------------------------ uploads (Media Library: media-upload.php) */
+  var UP = CFG.upload || 'media-upload.php';
+  var MAX = +CFG.maxBytes || 0;
+  var ACCEPT = String(CFG.accept || 'image/jpeg,image/png,image/gif,image/webp').split(',');
+  function human(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB'; }
+  function checkFile(file, kinds) {
+    if (!file) return 'Choose a file.';
+    var okType = ACCEPT.indexOf(file.type) !== -1 && (!kinds || kinds.some(function (k) { return file.type.indexOf(k + '/') === 0; }));
+    var ext = (file.name.split('.').pop() || '').toLowerCase();
+    var okExt = /^(jpe?g|png|gif|webp|avif|svg|mp4|webm)$/.test(ext);
+    if (!okType || !okExt) return 'This file type is not accepted here (' + (file.type || ext || 'unknown') + '). Allowed: ' + ACCEPT.filter(function (t) { return !kinds || kinds.some(function (k) { return t.indexOf(k + '/') === 0; }); }).map(function (t) { return t.split('/')[1].toUpperCase(); }).join(', ') + '.';
+    if (MAX && file.size > MAX) return 'The file is ' + human(file.size) + '; the limit is ' + human(MAX) + '.';
+    if (!file.size) return 'The file is empty.';
+    return '';
+  }
+  /* one upload with real progress; resolves {url, width, height, duplicate}; abort() cancels */
+  function upload(file, onProgress) {
+    var xhr = new XMLHttpRequest();
+    var p = new Promise(function (resolve, reject) {
+      var data = new FormData(); data.append('file', file);
+      var ht = document.getElementById('f-title'); if (ht && ht.value.trim()) data.append('hint', ht.value.trim());   // descriptive file name
+      xhr.open('POST', UP, true);
+      xhr.setRequestHeader('X-CSRF', CSRF);
+      xhr.responseType = 'json';
+      xhr.upload.onprogress = function (e) { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+      xhr.onload = function () {
+        var r = xhr.response || {};
+        if (xhr.status >= 200 && xhr.status < 300 && r.url) resolve(r);
+        else reject(new Error((r.error && r.error.message) || (xhr.status === 419 ? 'Your session expired. Reload the page and try again.' : 'The upload failed (HTTP ' + xhr.status + ').')));
+      };
+      xhr.onerror = function () { reject(new Error('The connection was lost during the upload. Check the connection and try again.')); };
+      xhr.onabort = function () { reject(new Error('Upload cancelled.')); };
+      xhr.send(data);
+    });
+    p.abort = function () { try { xhr.abort(); } catch (e) {} };
+    return p;
+  }
+
+  /* ------------------------------------------------------------------ dialogs */
+  function dialog(title, bodyHtml, okLabel) {
+    var id = 'edd' + Date.now().toString(36);
+    var ov = el('div', { 'class': 'ed-dialog' });
+    ov.innerHTML = '<div class="ed-dialog-box ed-dialog-wide"><h2 class="ed-dialog-h" id="' + id + '">' + esc(title) + '</h2>' + bodyHtml
+      + '<p class="ed-dialog-err" role="alert"></p><div class="ed-dialog-act"><button type="button" class="btn ghost" data-x><i class="fa-solid fa-xmark" aria-hidden="true"></i>Cancel</button>'
+      + '<button type="button" class="btn" data-ok><i class="fa-solid fa-check" aria-hidden="true"></i>' + esc(okLabel || 'Insert') + '</button></div></div>';
+    var api = {
+      el: ov, err: ov.querySelector('.ed-dialog-err'), onClose: null,
+      open: function (focusSel) {
+        window.RidhuDialog.open(ov, { labelledby: id, focus: focusSel, onClose: function () { if (api.onClose) api.onClose(); setTimeout(function () { ov.remove(); }, 0); } });
+      },
+      close: function () { window.RidhuDialog.close(ov); },
+      q: function (s) { return ov.querySelector(s); }
+    };
+    ov.addEventListener('mousedown', function (e) { if (e.target === ov) api.close(); });
+    ov.querySelector('[data-x]').addEventListener('click', api.close);
+    return api;
+  }
+
+  /* Image: Media Library, upload (with progress) or address; alt text, title, caption, credit, alignment, width. */
+  var ALIGN = [['center', 'Centred'], ['left', 'Left, text wraps'], ['right', 'Right, text wraps'], ['full', 'Full width'], ['inline', 'In the line of text']];
+  function readImage(node) {
+    var fig = node && node.closest ? node.closest('figure.image') : null;
+    var img = fig ? fig.querySelector('img') : (node && node.tagName === 'IMG' ? node : null);
+    if (!img) return null;
+    var cap = fig && fig.querySelector('figcaption'), credit = cap && cap.querySelector('.credit');
+    var capText = '';
+    if (cap) { var c = cap.cloneNode(true); var cr = c.querySelector('.credit'); if (cr) cr.remove(); capText = c.textContent.trim(); }
+    var cls = fig ? fig.className : '';
+    var align = !fig ? 'inline' : /image-style-align-left/.test(cls) ? 'left' : /(image-style-side|image-style-align-right)/.test(cls) ? 'right' : /full|width:\s*100%/.test(cls + (fig.getAttribute('style') || '')) ? 'full' : 'center';
+    var width = ((fig || img).style.width || '').trim();
+    return { node: fig || img, src: img.getAttribute('src') || '', alt: img.getAttribute('alt') || '', title: img.getAttribute('title') || '', caption: capText,
+      credit: credit ? credit.textContent.trim() : '', align: align, width: width, w: img.getAttribute('width') || '', h: img.getAttribute('height') || '',
+      decorative: img.hasAttribute('alt') && img.getAttribute('alt') === '' && img.getAttribute('role') === 'presentation' };
+  }
+  function imageHtml(v) {
+    var dims = (v.w ? ' width="' + esc(v.w) + '"' : '') + (v.h ? ' height="' + esc(v.h) + '"' : '');
+    var img = '<img src="' + esc(v.src) + '" alt="' + esc(v.decorative ? '' : v.alt) + '"' + (v.title ? ' title="' + esc(v.title) + '"' : '') + dims;
+    if (v.align === 'inline') return img + (v.width ? ' style="width:' + esc(v.width) + '"' : '') + '>';
+    var cls = 'image' + ({ left: ' image-style-align-left', right: ' image-style-side', center: '', full: ' image_resized' }[v.align] || '');
+    var width = v.align === 'full' ? '100%' : v.width;
+    if (width && v.align !== 'full') cls += ' image_resized';
+    var cap = (v.caption || v.credit) ? '<figcaption>' + esc(v.caption) + (v.credit ? (v.caption ? ' ' : '') + '<span class="credit">' + esc(v.credit) + '</span>' : '') + '</figcaption>' : '';
+    return '<figure class="' + cls + '"' + (width ? ' style="width:' + esc(width) + '"' : '') + '>' + img + '>' + cap + '</figure>';
+  }
+  function imageDialog(start, onDone) {
+    var v = Object.assign({ src: '', alt: '', title: '', caption: '', credit: '', align: 'center', width: '', w: '', h: '', decorative: false }, start || {});
+    var editing = !!(start && start.src);
+    var d = dialog(editing ? 'Image details' : 'Insert image',
+      '<div class="ed-img-src"><div class="ed-img-prev" aria-live="polite">' + (v.src ? '<img src="' + esc(v.src) + '" alt="">' : '<span>No image chosen</span>') + '</div>'
+      + '<div class="ed-img-pick"><button type="button" class="btn ghost sm" data-lib><i class="fa-solid fa-photo-film" aria-hidden="true"></i>Media Library</button>'
+      + '<label class="btn ghost sm ed-upload-btn"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload<input type="file" class="sr-only" accept="' + esc(ACCEPT.filter(function (t) { return t.indexOf('image/') === 0; }).join(',')) + '"></label>'
+      + '<progress class="ed-up-bar" max="1" value="0" hidden></progress><button type="button" class="btn text sm" data-cancel-up hidden>Cancel upload</button></div>'
+      + '<label class="f-label">Image address<input type="url" name="src" value="' + esc(v.src) + '" placeholder="https://… or /assets/uploads/…" inputmode="url"></label></div>'
+      + '<label class="f-label">Alternative text (what the image shows)<input type="text" name="alt" maxlength="300" value="' + esc(v.alt) + '" aria-describedby="edAltHelp"></label>'
+      + '<p class="hint" id="edAltHelp">Read aloud to people who cannot see the image and shown if it cannot load.</p>'
+      + '<label class="check"><input type="checkbox" name="decorative"' + (v.decorative ? ' checked' : '') + '> Decorative image (no description needed)</label>'
+      + '<label class="f-label">Caption<input type="text" name="caption" maxlength="500" value="' + esc(v.caption) + '"></label>'
+      + '<div class="row"><label class="f-label">Credit<input type="text" name="credit" maxlength="160" value="' + esc(v.credit) + '" placeholder="Photo: …"></label>'
+      + '<label class="f-label">Title (tooltip)<input type="text" name="title" maxlength="200" value="' + esc(v.title) + '"></label></div>'
+      + '<div class="row"><label class="f-label">Position<select name="align">' + ALIGN.map(function (a) { return '<option value="' + a[0] + '"' + (v.align === a[0] ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select></label>'
+      + '<label class="f-label">Width<select name="width">' + [['', 'Original size'], ['25%', '25%'], ['33%', '33%'], ['50%', '50%'], ['66%', '66%'], ['75%', '75%']].map(function (o) { return '<option value="' + o[0] + '"' + (v.width === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('')
+      + (v.width && !/^(25|33|50|66|75)%$/.test(v.width) ? '<option value="' + esc(v.width) + '" selected>' + esc(v.width) + '</option>' : '') + '</select></label></div>',
+      editing ? 'Update' : 'Insert');
+    var f = function (n) { return d.q('[name="' + n + '"]'); };
+    var prev = d.q('.ed-img-prev'), bar = d.q('.ed-up-bar'), cancel = d.q('[data-cancel-up]'), ok = d.q('[data-ok]'), job = null;
+    function setSrc(url, meta) {
+      v.src = url; f('src').value = url;
+      if (meta) { v.w = meta.width ? String(meta.width) : ''; v.h = meta.height ? String(meta.height) : ''; if (meta.alt && !f('alt').value) f('alt').value = meta.alt; }
+      prev.innerHTML = url && /^(https?:\/\/|\/)/i.test(url) && !unsafeUrl(url) ? '<img src="' + esc(url) + '" alt="">' : '<span>' + (url ? 'The address must start with https:// or /' : 'No image chosen') + '</span>';
+    }
+    f('src').addEventListener('change', function () { if (f('src').value.trim() !== v.src) { v.w = v.h = ''; setSrc(f('src').value.trim()); } });
+    d.q('[data-lib]').addEventListener('click', function () {
+      if (!window.RidhuMediaPicker) { d.err.textContent = 'The Media Library is not available on this page.'; return; }
+      window.RidhuMediaPicker(function (url, alt, item) { setSrc(url, { width: item && item.width, height: item && item.height, alt: alt }); f('alt').focus(); });
+    });
+    d.q('input[type=file]').addEventListener('change', function (e) {
+      var file = e.target.files && e.target.files[0]; e.target.value = '';
+      if (job) return;                                               // one upload at a time (no double submission)
+      var problem = checkFile(file, ['image']);
+      if (problem) { d.err.textContent = problem; return; }
+      d.err.textContent = ''; bar.hidden = false; bar.value = 0; cancel.hidden = false; ok.disabled = true;
+      prev.innerHTML = '<span>Uploading ' + esc(file.name) + '…</span>';
+      job = upload(file, function (r) { bar.value = r; });
+      job.then(function (r) { setSrc(r.url, r); if (r.duplicate) d.err.textContent = 'This image is already in the Media Library; that copy is used.'; f('alt').focus(); })
+        .catch(function (er) { d.err.textContent = er.message; setSrc(v.src); })
+        .then(function () { job = null; bar.hidden = true; cancel.hidden = true; ok.disabled = false; });
+    });
+    cancel.addEventListener('click', function () { if (job) job.abort(); });
+    d.onClose = function () { if (job) job.abort(); };
+    ok.addEventListener('click', function () {
+      var src = f('src').value.trim();
+      if (!src) { d.err.textContent = 'Choose an image from the Media Library, upload one or enter its address.'; return; }
+      if (!/^(https?:\/\/|\/)/i.test(src) || unsafeUrl(src)) { d.err.textContent = 'The image address must start with https:// or / (an image on this site).'; f('src').focus(); return; }
+      var dec = f('decorative').checked;
+      if (!dec && !f('alt').value.trim()) { d.err.textContent = 'Describe the image (alternative text), or tick “Decorative image”.'; f('alt').focus(); return; }
+      if (src !== v.src) { v.w = v.h = ''; }
+      var out = { src: src, alt: f('alt').value.trim(), title: f('title').value.trim(), caption: f('caption').value.trim(), credit: f('credit').value.trim(),
+        align: f('align').value, width: f('width').value, w: v.w, h: v.h, decorative: dec };
+      d.close(); onDone(imageHtml(out));
+    });
+    d.open(editing ? '[name=alt]' : '[data-lib]');
+  }
+
+  /* Video and embeds: a link (YouTube, Vimeo, X, Instagram, TikTok, Facebook, Spotify …), pasted embed code, or a video
+     file from the Media Library / an upload. Links become <figure class="media"><oembed url> (the site renders them),
+     video files a native <video> with controls. */
+  function urlFromEmbed(code) {
+    code = String(code || '').trim();
+    if (/^https?:\/\/\S+$/i.test(code)) return code;
+    var m = code.match(/<iframe[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/i); if (m) return m[1];
+    m = code.match(/data-instgrm-permalink\s*=\s*["']([^"'?]+)/i); if (m) return m[1];
+    m = code.match(/\bcite\s*=\s*["'](https?:\/\/[^"']+)/i); if (m) return m[1];
+    m = code.match(/href\s*=\s*["'](https?:\/\/(?:www\.)?(?:twitter\.com|x\.com)\/[^"']+\/status\/[^"']+)/i); if (m) return m[1];
+    m = code.match(/https?:\/\/[^\s"'<>]+/i); return m ? m[0] : null;
+  }
+  function mediaDialog(onDone) {
+    var videoOk = ACCEPT.some(function (t) { return t.indexOf('video/') === 0; });
+    var d = dialog('Insert video or embed',
+      '<label class="f-label">Link or embed code<textarea name="code" rows="4" aria-describedby="edMedHelp" placeholder="https://www.youtube.com/watch?v=… or <iframe …>"></textarea></label>'
+      + '<p class="hint" id="edMedHelp">YouTube (also Shorts), Vimeo, Dailymotion, X, Instagram, TikTok, Facebook, Spotify or Google Maps.</p>'
+      + '<p class="ed-or">or a video file</p>'
+      + (videoOk ? '<div class="ed-img-pick"><label class="btn ghost sm ed-upload-btn"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload MP4 / WebM<input type="file" class="sr-only" accept="video/mp4,video/webm"></label>'
+        + '<progress class="ed-up-bar" max="1" value="0" hidden></progress><button type="button" class="btn text sm" data-cancel-up hidden>Cancel upload</button></div>' : '')
+      + '<label class="f-label">Video file address (MP4 or WebM)<input type="url" name="video" placeholder="/assets/uploads/…mp4 or https://…mp4"></label>'
+      + '<label class="f-label">Poster image address (optional)<input type="url" name="poster" placeholder="/assets/uploads/…jpg"></label>'
+      + '<label class="f-label">Caption (optional)<input type="text" name="caption" maxlength="500"></label>', 'Insert');
+    var job = null, bar = d.q('.ed-up-bar'), cancel = d.q('[data-cancel-up]'), ok = d.q('[data-ok]');
+    var fileIn = d.q('input[type=file]');
+    if (fileIn) fileIn.addEventListener('change', function (e) {
+      var file = e.target.files && e.target.files[0]; e.target.value = '';
+      if (job) return;
+      var problem = checkFile(file, ['video']);
+      if (problem) { d.err.textContent = problem; return; }
+      d.err.textContent = ''; bar.hidden = false; cancel.hidden = false; ok.disabled = true;
+      job = upload(file, function (r) { bar.value = r; });
+      job.then(function (r) { d.q('[name=video]').value = r.url; }).catch(function (er) { d.err.textContent = er.message; })
+        .then(function () { job = null; bar.hidden = true; cancel.hidden = true; ok.disabled = false; });
+    });
+    if (cancel) cancel.addEventListener('click', function () { if (job) job.abort(); });
+    d.onClose = function () { if (job) job.abort(); };
+    ok.addEventListener('click', function () {
+      var cap = d.q('[name=caption]').value.trim(), capHtml = cap ? '<figcaption>' + esc(cap) + '</figcaption>' : '';
+      var vid = d.q('[name=video]') ? d.q('[name=video]').value.trim() : '';
+      if (vid) {
+        if (!/^(https?:\/\/|\/)/i.test(vid) || unsafeUrl(vid)) { d.err.textContent = 'The video address must start with https:// or /.'; return; }
+        var poster = d.q('[name=poster]').value.trim();
+        if (poster && (!/^(https?:\/\/|\/)/i.test(poster) || unsafeUrl(poster))) { d.err.textContent = 'The poster address must start with https:// or /.'; return; }
+        d.close();
+        onDone('<figure class="media"><video controls preload="metadata"' + (poster ? ' poster="' + esc(poster) + '"' : '') + '><source src="' + esc(vid) + '" type="video/' + (/\.webm(\?|$)/i.test(vid) ? 'webm' : 'mp4') + '">Your browser cannot play this video.</video>' + capHtml + '</figure>');
+        return;
+      }
+      var url = urlFromEmbed(d.q('[name=code]').value);
+      if (!url) { d.err.textContent = 'Paste a link or an embed code, or choose a video file.'; d.q('[name=code]').focus(); return; }
+      if (!/^https?:\/\//i.test(url)) { d.err.textContent = 'The link must start with https://.'; return; }
+      d.close();
+      onDone('<figure class="media"><oembed url="' + esc(url) + '"></oembed>' + '</figure>' + (cap ? '<p>' + esc(cap) + '</p>' : ''));
+    });
+    d.open('[name=code]');
+  }
+
+  /* ------------------------------------------------------------------ the component */
+  var FONTS = { '': 'Default (site font)', 'Faustina,Georgia,serif': 'Faustina (serif)', 'Montserrat,Arial,sans-serif': 'Montserrat (sans-serif)',
+    'Georgia,serif': 'Georgia', 'Arial,Helvetica,sans-serif': 'Arial', "'Times New Roman',Times,serif": 'Times New Roman', 'ui-monospace,Consolas,monospace': 'Monospace' };
   var NARROW = window.matchMedia ? window.matchMedia('(max-width: 767px)') : { matches: false };
 
-  function config(counter, wrap){
+  function joditOptions(ctx) {
+    var B = ['undo', 'redo', '|', 'paragraph', 'font', 'fontsize', '|', 'bold', 'italic', 'underline', 'strikethrough', 'subscript', 'superscript',
+      'ridhuCode', 'ridhuMark', 'brush', 'eraser', '|', 'ul', 'ol', 'outdent', 'indent', 'align', 'lineHeight', '|',
+      'ridhuQuote', 'hr', 'link', 'ridhuImage', 'ridhuMedia', 'table', 'symbols', '|', 'find'];
     return {
-      licenseKey: 'GPL',
-      ui: { viewportOffset: { top: headerOffset(wrap) } },
-      plugins: plugins,
-      extraPlugins: [MediaUpload, ImageWidth],
-      toolbar: { items: ['undo','redo','|','heading','|','bold','italic','underline','strikethrough','subscript','superscript','code','removeFormat','|',
-        'link','bulletedList','numberedList','outdent','indent','blockQuote','alignment','|',
-        'insertImage','insertTable','mediaEmbed','horizontalLine','codeBlock','|','findAndReplace'], shouldNotGroupWhenFull: !NARROW.matches },
-      heading: { options: [
-        { model:'paragraph', title:'Paragraph', class:'ck-heading_paragraph' },
-        { model:'heading2', view:'h2', title:'Heading 2', class:'ck-heading_heading2' },
-        { model:'heading3', view:'h3', title:'Heading 3', class:'ck-heading_heading3' },
-        { model:'heading4', view:'h4', title:'Heading 4', class:'ck-heading_heading4' }
-      ] },
-      alignment: { options: ['left', 'center', 'right', 'justify'] },
-      codeBlock: { languages: [ { language:'plaintext', label:'Plain text' }, { language:'html', label:'HTML' }, { language:'css', label:'CSS' },
-        { language:'javascript', label:'JavaScript' }, { language:'php', label:'PHP' }, { language:'json', label:'JSON' }, { language:'bash', label:'Shell' } ] },
-      image: { toolbar: ['toggleImageCaption','imageTextAlternative','|','imageStyle:inline','imageStyle:block','imageStyle:side'], insert: { integrations: ['upload', 'url'] } },
-      table: { contentToolbar: ['tableColumn','tableRow','mergeTableCells','toggleTableCaption'] },
-      link: { addTargetToExternalLinks: true, defaultProtocol: 'https://' },
-      mediaEmbed: { previewsInData: false, extraProviders: [
-        { name: 'x-twitter', url: /^(?:www\.)?x\.com\/\S+/ },
-        { name: 'generic', url: /^\S+/ }   // any URL; rendered server-side or as a link
-      ] },
-      /* Keep the HTML the site allows (same list as the server) even where CKEditor has no feature for it. */
-      htmlSupport: {
-        allow: [
-          { name: /^(p|h[2-6]|blockquote|ul|ol|li|figure|figcaption|table|thead|tbody|tfoot|tr|th|td|caption|pre|code|div|span|a|img|hr|sub|sup|strong|em|u|s)$/,
-            classes: true, attributes: { id: true, title: true, scope: true, colspan: true, rowspan: true, loading: true, decoding: true } },
-          { name: 'iframe', attributes: { src: FRAME_RE, width: true, height: true, title: true, allow: true, allowfullscreen: true, frameborder: true } }
-        ],
-        disallow: [ { name: /.*/, attributes: /^on/i }, { name: /.*/, attributes: { href: /^\s*(javascript|vbscript|data):/i, src: /^\s*(javascript|vbscript):/i } } ]
+      language: 'en', theme: 'default', iframe: false, spellcheck: true,
+      toolbarAdaptive: NARROW.matches,                              // wide screens: every button, wrapped; phones: the rest in the … menu
+      toolbarSticky: true, toolbarDisableStickyForMobile: false, toolbarStickyOffset: headerOffset(ctx.wrap),
+      minHeight: 480, height: 'auto', maxHeight: 'none', direction: '', tabIndex: 0,
+      buttons: B,
+      buttonsMD: ['undo', 'redo', '|', 'paragraph', 'bold', 'italic', 'underline', '|', 'ul', 'ol', 'align', '|', 'link', 'ridhuImage', 'ridhuMedia', 'table', '|', 'dots'],
+      buttonsSM: ['undo', 'redo', '|', 'paragraph', 'bold', 'italic', '|', 'ul', 'ol', '|', 'link', 'ridhuImage', '|', 'dots'],
+      buttonsXS: ['paragraph', 'bold', 'italic', '|', 'link', 'ridhuImage', '|', 'dots'],
+      showCharsCounter: false, showWordsCounter: false, showXPathInStatusbar: false, statusbar: false,
+      disablePlugins: ['source', 'ai-assistant', 'speech-recognize', 'powered-by-jodit', 'about', 'print', 'preview', 'file', 'image-processor', 'image-properties', 'video', 'iframe', 'drag-and-drop-element'],
+      askBeforePasteHTML: false, askBeforePasteFromWord: false, defaultActionOnPaste: 'insert_clear_html', defaultActionOnPasteFromWord: 'insert_clear_html',
+      enter: 'p', beautifyHTML: false, useSearch: true,
+      cleanHTML: { denyTags: 'script,style,object,embed,applet,form,frame,frameset,base,meta,link', fillEmptyParagraph: false, removeEmptyElements: false, replaceNBSP: false },
+      controls: {
+        paragraph: { list: { p: 'Paragraph', h1: 'Heading 1', h2: 'Heading 2', h3: 'Heading 3', h4: 'Heading 4', h5: 'Heading 5', h6: 'Heading 6', blockquote: 'Quote', pre: 'Code block' } },
+        // J.atom: replace Jodit's own lists instead of merging into them (only fonts the site allows)
+        font: { list: J.atom(FONTS) },
+        fontsize: { list: J.atom(['12', '14', '16', '18', '20', '24', '28', '32']) },
+        lineHeight: { list: J.atom({ '': 'Default', '1.2': '1.2', '1.5': '1.5', '1.7': '1.7', '2.0': '2' }) },
+        ridhuImage: { icon: 'image', tooltip: 'Image (Media Library, upload, address)', exec: function () { ctx.image(); } },
+        ridhuMedia: { icon: 'video', tooltip: 'Video or embed (YouTube, X, Instagram, video file …)', exec: function () { ctx.media(); } },
+        ridhuQuote: { iconURL: '', text: '❝ Quote', tooltip: 'Quotation (blockquote)', exec: function (ed) { ed.execCommand('formatBlock', false, 'blockquote'); } },
+        ridhuCode: { iconURL: '', text: '</>', tooltip: 'Inline code', exec: function (ed) { ed.s.commitStyle({ element: 'code' }); } },
+        ridhuMark: { iconURL: '', text: 'Mark', tooltip: 'Highlight (mark)', exec: function (ed) { ed.s.commitStyle({ element: 'mark' }); } }
       },
-      wordCount: { onUpdate: function(s){ counter(s.words, s.characters); } }
+      popup: {
+        img: J.atom([
+          { name: 'ridhuImgEdit', icon: 'pencil', tooltip: 'Image details: description, caption, credit, position, width', exec: function () { ctx.image(ctx.currentImage()); } },
+          { name: 'ridhuImgDelete', icon: 'bin', tooltip: 'Remove image', exec: function () { ctx.removeImage(); } }
+        ])
+      },
+      link: { noFollowCheckbox: true, openInNewTabCheckbox: true, processVideoLink: false, processPastedLink: true },
+      image: { openOnDblClick: false, editSrc: false, useImageEditor: false, editTitle: false, editAlt: false, editLink: false, editSize: false, editBorderRadius: false, editMargins: false, editClass: false, editStyle: false, editId: false, editAlign: false },
+      uploader: {
+        url: UP, insertImageAsBase64URI: false, format: 'json', withCredentials: true, headers: { 'X-CSRF': CSRF },
+        filesVariableName: function () { return 'file'; },
+        isSuccess: function (r) { return !!(r && r.url); },
+        getMessage: function (r) { return (r && r.error && r.error.message) || 'The upload failed.'; },
+        process: function (r) { return { files: r && r.url ? [r.url] : [], path: '', baseurl: '', error: r && r.url ? 0 : 1, msg: (r && r.error && r.error.message) || '', width: r && r.width, height: r && r.height }; },
+        defaultHandlerSuccess: function (data) {
+          (data.files || []).forEach(function (u) { ctx.insert('<figure class="image"><img src="' + esc(u) + '" alt=""' + (data.width ? ' width="' + (+data.width) + '" height="' + (+data.height) + '"' : '') + '></figure>'); });
+          ctx.notice('Image uploaded to the Media Library. Double-click it to add its description (alternative text), caption and credit.', 'info');
+        },
+        defaultHandlerError: function (e) { ctx.notice(esc((e && e.message) || 'The upload failed.'), 'error'); }
+      },
+      events: {}
     };
   }
 
-  /* Tags and attributes the visual editor or the server would drop, as "tag" / "tag[attr]" keys with counts. */
-  function inventory(html){
-    var doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html'), out = {};
-    var alias = { b: 'strong', i: 'em', strike: 's', del: 's' };
-    doc.body.querySelectorAll('*').forEach(function(n){
-      var t = n.tagName.toLowerCase(); t = alias[t] || t;
-      out[t] = (out[t] || 0) + 1;
-      Array.prototype.forEach.call(n.attributes, function(a){
-        var k = t + '[' + a.name.toLowerCase() + ']';
-        if (/^(target|rel|data-.*|contenteditable|spellcheck)$/.test(a.name)) return;
-        out[k] = (out[k] || 0) + 1;
-      });
-    });
-    return out;
-  }
-  function lost(before, after){
-    var a = inventory(before), b = inventory(after), miss = [];
-    Object.keys(a).forEach(function(k){
-      if ((b[k] || 0) >= a[k]) return;
-      if (/^(br|p|figure|span)$/.test(k) || /\[(style|width|height)\]$/.test(k)) return;   // normalised, not lost
-      miss.push(k);
-    });
-    return miss;
-  }
-  /* What the server's allow-list will remove: unknown tags, attributes, event handlers, unsafe URLs. */
-  function serverIssues(html){
-    var doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html'), out = {};
-    doc.body.querySelectorAll('*').forEach(function(n){
-      var t = n.tagName.toLowerCase();
-      if (t === 'h1') return;   // converted to h2
-      if (!ALLOWED_TAGS[t]) { out['<' + t + '>'] = 1; return; }
-      Array.prototype.forEach.call(n.attributes, function(a){
-        var an = a.name.toLowerCase();
-        if (/^on/.test(an)) { out[an + ' (event handler)'] = 1; return; }
-        if ((an === 'href' || an === 'src') && /^\s*(javascript|vbscript|data):/i.test(a.value)) { out[an + '="' + a.value.slice(0, 16) + '…"'] = 1; return; }
-        if (t === 'iframe') { if (an === 'src' && !trustedFrame(a.value)) out['<iframe> from ' + (String(a.value).replace(/^https?:\/\//, '').split('/')[0] || 'unknown host')] = 1; return; }
-        if (t === 'oembed') return;
-        if (!ALLOWED_ATTR['*.' + an] && !ALLOWED_ATTR[t + '.' + an] && !/^data-/.test(an)) out[t + ' ' + an + '=""'] = 1;
-      });
-    });
-    return Object.keys(out);
-  }
-  function beautify(html){
-    if (typeof window.html_beautify !== 'function') return html;
-    return window.html_beautify(html, { indent_size: 2, wrap_line_length: 0, preserve_newlines: true, max_preserve_newlines: 1, end_with_newline: false,
-      inline: ['a','abbr','b','code','em','i','s','small','span','strong','sub','sup','u','br','img'], content_unformatted: ['pre'] });
-  }
-  function words(text){ var m = String(text || '').trim().match(/\S+/g); return m ? m.length : 0; }
-  function plainOf(html){ var t = document.createElement('template'); t.innerHTML = html; return t.content.textContent || ''; }   // <template> is inert: no image loads or event handlers run
-
-  function el(tag, attrs, html){
-    var n = document.createElement(tag);
-    Object.keys(attrs || {}).forEach(function(k){ if (k === 'class') n.className = attrs[k]; else n.setAttribute(k, attrs[k]); });
-    if (html != null) n.innerHTML = html;
-    return n;
-  }
-
-  document.querySelectorAll('textarea[data-richtext]').forEach(function(ta){
-    if (ta.dataset.richtextReady) return;   /* never two editors (two toolbars) on one field */
+  function init(ta) {
+    if (ta.dataset.richtextReady) return;                           // never two editors on one field
     ta.dataset.richtextReady = '1';
     var wrap = el('div', { 'class': 'ed' });
     ta.parentNode.insertBefore(wrap, ta);
@@ -229,13 +409,22 @@
     var tVis = el('button', { type: 'button', role: 'tab', 'aria-selected': 'true', 'class': 'ed-tab' }, '<i class="fa-solid fa-eye" aria-hidden="true"></i>Visual');
     var tSrc = el('button', { type: 'button', role: 'tab', 'aria-selected': 'false', 'class': 'ed-tab' }, '<i class="fa-solid fa-code" aria-hidden="true"></i>HTML source');
     tabs.appendChild(tVis); tabs.appendChild(tSrc);
-    var tools = el('div', { 'class': 'ed-tools' });
-    var bFmt = el('button', { type: 'button', 'class': 'ed-tool', title: 'Format HTML', hidden: '' }, '<i class="fa-solid fa-align-left" aria-hidden="true"></i><span>Format</span>');
-    var bFind = el('button', { type: 'button', 'class': 'ed-tool', title: 'Find (Ctrl+F)', hidden: '' }, '<i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span>Find</span>');
-    var bRepl = el('button', { type: 'button', 'class': 'ed-tool', title: 'Replace (Shift+Ctrl+F)', hidden: '' }, '<i class="fa-solid fa-right-left" aria-hidden="true"></i><span>Replace</span>');
-    var bWrap = el('button', { type: 'button', 'class': 'ed-tool', title: 'Wrap long lines', 'aria-pressed': 'true', hidden: '' }, '<i class="fa-solid fa-text-width" aria-hidden="true"></i><span>Wrap</span>');
-    var bFull = el('button', { type: 'button', 'class': 'ed-tool', title: 'Full screen (Esc to exit)', 'aria-pressed': 'false' }, '<i class="fa-solid fa-expand" aria-hidden="true"></i><span>Full screen</span>');
-    [bFmt, bFind, bRepl, bWrap, bFull].forEach(function(b){ tools.appendChild(b); });
+    var tools = el('div', { 'class': 'ed-tools', role: 'toolbar', 'aria-label': 'Source tools' });
+    function tool(icon, label, title, pressed) {
+      var b = el('button', { type: 'button', 'class': 'ed-tool', title: title || label }, '<i class="fa-solid ' + icon + '" aria-hidden="true"></i><span>' + label + '</span>');
+      if (pressed !== undefined) b.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+      return b;
+    }
+    var srcTools = {
+      fmt: tool('fa-align-left', 'Format', 'Format HTML (indent the code)'), find: tool('fa-magnifying-glass', 'Find', 'Find (Ctrl+F)'),
+      repl: tool('fa-right-left', 'Replace', 'Find and replace (Ctrl+F, then the replace field)'), undo: tool('fa-rotate-left', 'Undo', 'Undo (Ctrl+Z)'),
+      redo: tool('fa-rotate-right', 'Redo', 'Redo (Ctrl+Y)'), copy: tool('fa-copy', 'Copy all', 'Copy the whole HTML'), all: tool('fa-i-cursor', 'Select all', 'Select all (Ctrl+A)'),
+      wrapT: tool('fa-text-width', 'Wrap', 'Wrap long lines', true), nums: tool('fa-list-ol', 'Line numbers', 'Show line numbers', true),
+      back: tool('fa-eye', 'Visual editor', 'Return to the visual editor')
+    };
+    Object.keys(srcTools).forEach(function (k) { srcTools[k].hidden = true; tools.appendChild(srcTools[k]); });
+    var bFull = tool('fa-expand', 'Full screen', 'Full screen (Esc to exit)', false);
+    tools.appendChild(bFull);
     bar.appendChild(tabs); bar.appendChild(tools);
     wrap.appendChild(bar);
     var notice = el('div', { 'class': 'ed-notice', role: 'status', 'aria-live': 'polite', hidden: '' });
@@ -243,324 +432,250 @@
     var visHost = el('div', { 'class': 'ed-visual' });
     var srcHost = el('div', { 'class': 'ed-source', hidden: '' });
     wrap.appendChild(visHost); wrap.appendChild(srcHost);
-    visHost.appendChild(ta);
     var status = el('div', { 'class': 'ed-status', 'aria-live': 'off' }, '<span data-s="mode">Visual</span><span data-s="words">0 words</span><span data-s="chars">0 characters</span><span data-s="read">1 min read</span>');
     wrap.appendChild(status);
-    var mode = 'visual', cm = null, editor = null;
     var modeInput = el('input', { type: 'hidden', name: ta.name + '_mode', value: 'visual' });
     wrap.appendChild(modeInput);
+    visHost.appendChild(ta);
 
-    function setCount(w, c){
-      status.querySelector('[data-s=words]').textContent = w.toLocaleString() + ' word' + (w === 1 ? '' : 's');
-      status.querySelector('[data-s=chars]').textContent = c.toLocaleString() + ' characters';
-      status.querySelector('[data-s=read]').textContent = Math.max(1, Math.ceil(w / (CFG.wpm || 200))) + ' min read';
-      ta.dispatchEvent(new CustomEvent('richtext-count', { bubbles: true, detail: { words: w, characters: c } }));
-    }
-    function show(msg, kind, actions){
+    var S = { mode: 'visual', jodit: null, cm: null, srcLeft: null, visAtSwitch: null, srcAtSwitch: null, quiet: 0, countT: 0, lintT: 0 };
+
+    function show(msg, kind, actions) {
       notice.hidden = !msg; notice.className = 'ed-notice' + (kind ? ' is-' + kind : '');
       notice.innerHTML = '';
       if (!msg) return;
       var p = el('p', null); p.innerHTML = msg; notice.appendChild(p);
-      if (actions) { var row = el('div', { 'class': 'ed-notice-act' }); actions.forEach(function(a){ var b = el('button', { type: 'button', 'class': 'btn sm' + (a.ghost ? ' ghost' : '') }, a.label); b.addEventListener('click', a.run); row.appendChild(b); }); notice.appendChild(row); }
+      if (actions) {
+        var row = el('div', { 'class': 'ed-notice-act' });
+        actions.forEach(function (a) { var b = el('button', { type: 'button', 'class': 'btn sm' + (a.ghost ? ' ghost' : '') }, a.label); b.addEventListener('click', a.run); row.appendChild(b); });
+        notice.appendChild(row);
+      }
     }
-    function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); }
-    function lintSource(){
-      if (!cm) return;
-      var issues = serverIssues(cm.getValue());
-      if (issues.length) show('<b>Will be removed when saved</b> (not allowed on the site): ' + issues.slice(0, 12).map(function(i){ return '<code>' + esc(i) + '</code>'; }).join(' ') + (issues.length > 12 ? ' …' : ''), 'warn');
-      else if (notice.classList.contains('is-warn')) show('');
+    function visualHtml() { return S.jodit ? fromVisualHtml(S.jodit.value) : ta.value; }
+    /** the canonical HTML: from the editor of the active mode */
+    function getHtml() { return S.mode === 'source' && S.cm ? S.cm.getValue() : visualHtml(); }
+    function count() {
+      clearTimeout(S.countT);
+      S.countT = setTimeout(function () {
+        var tx = plainOf(getHtml()), w = words(tx), c = tx.replace(/\s+/g, ' ').trim().length;
+        status.querySelector('[data-s=words]').textContent = w.toLocaleString() + ' word' + (w === 1 ? '' : 's');
+        status.querySelector('[data-s=chars]').textContent = c.toLocaleString() + ' characters';
+        status.querySelector('[data-s=read]').textContent = Math.max(1, Math.ceil(w / (CFG.wpm || 200))) + ' min read';
+        fire(ta, 'richtext-count', { words: w, characters: c });
+      }, 250);
     }
-    function ensureCm(){
-      if (cm || !window.CodeMirror) return cm;
-      cm = window.CodeMirror(srcHost, {
-        mode: 'htmlmixed', lineNumbers: true, lineWrapping: true, indentUnit: 2, tabSize: 2, styleActiveLine: true,
-        matchTags: { bothTags: true }, autoCloseTags: true, viewportMargin: 50,
-        extraKeys: { 'Ctrl-F': 'find', 'Cmd-F': 'find', 'Shift-Ctrl-F': 'replace', 'Shift-Cmd-Alt-F': 'replace', 'Alt-G': 'jumpToLine',
-          'Esc': function(){ if (wrap.classList.contains('is-full')) toggleFull(false); }, 'Tab': function(c){ c.execCommand('indentMore'); }, 'Shift-Tab': function(c){ c.execCommand('indentLess'); } }
+    /* every change: the textarea follows (what the form submits), autosave and the analysis hear about it */
+    function changed() {
+      if (S.quiet) return;
+      ta.value = getHtml();
+      fire(ta, 'richtext-change');
+      count();
+    }
+    function sourceLint(text) {
+      var out = [];
+      serverIssues(text).slice(0, 20).forEach(function (issue) {
+        var needle = issue.replace(/^<|>.*$|\s.*$/g, '');
+        var at = text.indexOf(needle.charAt(0) === '<' ? needle : (issue.charAt(0) === '<' ? '<' + needle : needle));
+        out.push({ from: Math.max(0, at), to: Math.max(0, at) + Math.max(1, needle.length), severity: 'warning', message: 'Removed when saved (not allowed on the site): ' + issue });
       });
-      cm.getInputField().setAttribute('aria-label', 'Story HTML source');
-      cm.getInputField().setAttribute('aria-multiline', 'true');
-      var tmr;
-      cm.on('change', function(){
-        ta.value = cm.getValue();
-        var tx = plainOf(ta.value); setCount(words(tx), tx.replace(/\s+/g, ' ').trim().length);
-        clearTimeout(tmr); tmr = setTimeout(lintSource, 400);
+      return out;
+    }
+    function ensureCm() {
+      if (S.cm || !CMX) return S.cm;
+      S.cm = CMX.create(srcHost, {
+        doc: '', lang: 'html', label: 'Story HTML source', wrap: true, lineNumbers: true, lint: sourceLint,
+        onChange: function () { changed(); },
+        onBlur: function () { ta.value = getHtml(); fire(ta, 'richtext-blur'); },
+        onKey: { 'Escape': function () { if (wrap.classList.contains('is-full')) { toggleFull(false); return true; } return false; } }
       });
-      return cm;
+      return S.cm;
     }
-    function toSource(){
-      if (mode === 'source') return;
-      var html = editor ? editor.getData() : ta.value;
-      ensureCm(); if (!cm) { show('The HTML source editor could not be loaded.', 'error'); return; }
-      cm.setValue(beautify(html)); cm.clearHistory();
-      mode = 'source'; modeInput.value = 'html';
-      visHost.hidden = true; srcHost.hidden = false;
-      [bFmt, bFind, bRepl, bWrap].forEach(function(b){ b.hidden = false; });
-      tVis.setAttribute('aria-selected', 'false'); tSrc.setAttribute('aria-selected', 'true');
-      status.querySelector('[data-s=mode]').textContent = 'HTML source';
-      setTimeout(function(){ cm.refresh(); cm.focus(); lintSource(); }, 0);
+    function setModeUi(mode) {
+      S.mode = mode; modeInput.value = mode === 'source' ? 'html' : 'visual';
+      visHost.hidden = mode !== 'visual'; srcHost.hidden = mode !== 'source';
+      Object.keys(srcTools).forEach(function (k) { srcTools[k].hidden = mode !== 'source'; });
+      tVis.setAttribute('aria-selected', mode === 'visual' ? 'true' : 'false'); tSrc.setAttribute('aria-selected', mode === 'source' ? 'true' : 'false');
+      tVis.tabIndex = mode === 'visual' ? 0 : -1; tSrc.tabIndex = mode === 'source' ? 0 : -1;
+      status.querySelector('[data-s=mode]').textContent = mode === 'source' ? 'HTML source' : 'Visual';
     }
-    function applyVisual(){
-      mode = 'visual'; modeInput.value = 'visual';
-      visHost.hidden = false; srcHost.hidden = true;
-      [bFmt, bFind, bRepl, bWrap].forEach(function(b){ b.hidden = true; });
-      tVis.setAttribute('aria-selected', 'true'); tSrc.setAttribute('aria-selected', 'false');
-      status.querySelector('[data-s=mode]').textContent = 'Visual';
-      editor.editing.view.focus();
+    function toSource() {
+      if (S.mode === 'source') return;
+      if (!ensureCm()) { show('The HTML source editor could not be loaded.', 'error'); return; }
+      var html = visualHtml();
+      // nothing edited visually since the last switch: the source exactly as it was left
+      var text = S.srcLeft !== null && S.visAtSwitch === html ? S.srcLeft : beautify(html);
+      S.quiet++; S.cm.setValue(text); S.quiet--;
+      S.srcAtSwitch = text;
+      setModeUi('source');
+      ta.value = getHtml();
+      fire(ta, 'richtext-change');                                     // the mode and the text's form are part of the draft
+      setTimeout(function () { S.cm.focus(); }, 0);
     }
-    function toVisual(force){
-      if (mode === 'visual' || !editor) return;
-      var src = cm.getValue(), prev = editor.getData();
-      editor.setData(src);
-      // Markup the security filter removes anyway is not "lost" by switching; only warn about the rest.
+    function loadVisual(html) {
+      S.quiet++;
+      S.jodit.value = toVisualHtml(inert(html));
+      S.quiet--;
+    }
+    function toVisual(force) {
+      if (S.mode === 'visual') return;
+      if (!S.jodit) { show('The visual editor is not available. Keep writing in HTML source.', 'error'); return; }
+      var src = S.cm.getValue();
+      if (src === S.srcAtSwitch) {                                     // no source edits: the visual editor as it was
+        setModeUi('visual'); ta.value = getHtml(); fire(ta, 'richtext-change'); S.jodit.s.focus(); return;
+      }
+      var prev = S.jodit.value;
+      loadVisual(src);
       var doomed = serverIssues(src).join(' ');
-      var miss = lost(src, editor.getData()).filter(function(k){
+      var miss = lost(src, visualHtml()).filter(function (k) {
         var tag = k.split('[')[0], at = (k.match(/\[(.+)\]/) || [])[1];
-        return doomed.indexOf('<' + tag + '>') < 0 && !(at && (/^on/.test(at) || doomed.indexOf(tag + ' ' + at + '=') >= 0)) && !(tag === 'iframe' && doomed.indexOf('<iframe> from') >= 0);
+        return doomed.indexOf('<' + tag + '>') < 0 && !(at && (/^on/.test(at) || doomed.indexOf(tag + ' ' + at + '=') >= 0)) && !(tag === 'iframe' && doomed.indexOf('<iframe> from') >= 0) && !/^(script|object|embed|form|style|link|meta|base)$/.test(tag);
       });
       if (miss.length && !force) {
-        editor.setData(prev);
-        show('<b>The visual editor cannot keep some of this HTML:</b> ' + miss.slice(0, 10).map(function(k){ return '<code>' + esc(k) + '</code>'; }).join(' ')
+        S.quiet++; S.jodit.value = prev; S.quiet--;
+        show('<b>The visual editor cannot keep some of this HTML:</b> ' + miss.slice(0, 10).map(function (k) { return '<code>' + esc(k) + '</code>'; }).join(' ')
           + '. Switching converts it and those parts are removed. Stay in HTML source to keep them: the story is saved as written, apart from what the security filter removes.', 'warn',
-          [ { label: '<i class="fa-solid fa-code" aria-hidden="true"></i>Keep editing HTML', ghost: true, run: function(){ show(''); cm.focus(); } },
-            { label: '<i class="fa-solid fa-eye" aria-hidden="true"></i>Convert and switch', run: function(){ show(''); toVisual(true); } } ]);
+          [{ label: '<i class="fa-solid fa-code" aria-hidden="true"></i>Keep editing HTML', ghost: true, run: function () { show(''); S.cm.focus(); } },
+            { label: '<i class="fa-solid fa-eye" aria-hidden="true"></i>Convert and switch', run: function () { show(''); toVisual(true); } }]);
         return;
       }
       show('');
-      ta.value = editor.getData();
-      applyVisual();
+      S.srcLeft = src; S.visAtSwitch = visualHtml();
+      setModeUi('visual');
+      ta.value = getHtml();
+      fire(ta, 'richtext-change');
+      S.jodit.s.focus();
     }
-    function toggleFull(on){
+    function toggleFull(on) {
       on = on === undefined ? !wrap.classList.contains('is-full') : on;
       wrap.classList.toggle('is-full', on); document.documentElement.classList.toggle('ed-lock', on);
       bFull.setAttribute('aria-pressed', on ? 'true' : 'false');
       bFull.innerHTML = on ? '<i class="fa-solid fa-compress" aria-hidden="true"></i><span>Exit full screen</span>' : '<i class="fa-solid fa-expand" aria-hidden="true"></i><span>Full screen</span>';
-      if (cm) setTimeout(function(){ cm.refresh(); }, 0);
       syncOffset();
     }
-    /* the toolbar's top limit follows the header (its height changes with the layout) and full screen */
-    function syncOffset(){
-      if (!editor || !editor.ui) return;
-      var top = headerOffset(wrap);
-      if (!editor.ui.viewportOffset || editor.ui.viewportOffset.top !== top) { editor.ui.viewportOffset = { top: top }; }
-      editor.ui.update();   /* re-place the sticky toolbar and any open balloon now, not on the next scroll */
+    function syncOffset() {
+      if (!S.jodit) return;
+      S.jodit.o.toolbarStickyOffset = headerOffset(wrap);
+      S.jodit.e.fire('resize');
     }
-    var syncTimer = 0;
-    window.addEventListener('resize', function(){ clearTimeout(syncTimer); syncTimer = setTimeout(syncOffset, 100); });
-    tVis.addEventListener('click', function(){ toVisual(false); });
+
+    tVis.addEventListener('click', function () { toVisual(false); });
     tSrc.addEventListener('click', toSource);
-    tabs.addEventListener('keydown', function(e){ if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); (mode === 'visual' ? tSrc : tVis).click(); (mode === 'visual' ? tVis : tSrc).focus(); } });
-    bFmt.addEventListener('click', function(){ if (cm) { var c = cm.getCursor(); cm.setValue(beautify(cm.getValue())); cm.setCursor(c); cm.focus(); } });
-    bFind.addEventListener('click', function(){ if (cm) { cm.focus(); cm.execCommand('find'); } });
-    bRepl.addEventListener('click', function(){ if (cm) { cm.focus(); cm.execCommand('replace'); } });
-    bWrap.addEventListener('click', function(){ if (!cm) return; var on = !cm.getOption('lineWrapping'); cm.setOption('lineWrapping', on); bWrap.setAttribute('aria-pressed', on ? 'true' : 'false'); });
-    bFull.addEventListener('click', function(){ toggleFull(); });
-    document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && wrap.classList.contains('is-full') && mode === 'visual') toggleFull(false); });
+    tabs.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault();
+      if (S.mode === 'visual') { toSource(); tSrc.focus(); } else { toVisual(false); if (S.mode === 'visual') tVis.focus(); }
+    });
+    srcTools.back.addEventListener('click', function () { toVisual(false); });
+    srcTools.fmt.addEventListener('click', function () { if (!S.cm) return; var c = S.cm.cursor(); S.cm.setValue(beautify(S.cm.getValue()), { keepHistory: true }); S.cm.setCursor(c); S.cm.focus(); });
+    srcTools.find.addEventListener('click', function () { if (S.cm) S.cm.find(); });
+    srcTools.repl.addEventListener('click', function () { if (S.cm) S.cm.replace(); });
+    srcTools.undo.addEventListener('click', function () { if (S.cm) { S.cm.undo(); S.cm.focus(); } });
+    srcTools.redo.addEventListener('click', function () { if (S.cm) { S.cm.redo(); S.cm.focus(); } });
+    srcTools.all.addEventListener('click', function () { if (S.cm) S.cm.selectAll(); });
+    srcTools.copy.addEventListener('click', function () {
+      if (!S.cm) return;
+      S.cm.copyAll().then(function (ok) { show(ok ? 'The whole HTML is copied.' : 'Copying was blocked by the browser: use Select all, then Ctrl+C.', ok ? 'info' : 'warn'); setTimeout(function () { if (notice.classList.contains('is-info')) show(''); }, 3000); });
+    });
+    srcTools.wrapT.addEventListener('click', function () { var on = srcTools.wrapT.getAttribute('aria-pressed') !== 'true'; S.cm.setWrap(on); srcTools.wrapT.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    srcTools.nums.addEventListener('click', function () { var on = srcTools.nums.getAttribute('aria-pressed') !== 'true'; S.cm.setLineNumbers(on); srcTools.nums.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    bFull.addEventListener('click', function () { toggleFull(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && wrap.classList.contains('is-full') && S.mode === 'visual' && !document.querySelector('.ed-dialog, .media-modal.open, .jodit-popup, .jodit-dialog')) toggleFull(false); });
+    var resizeT = 0;
+    window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(syncOffset, 100); });
+
+    /* ---- public contract */
+    ta.ridhuGetHtml = getHtml;
+    ta.ridhuMode = function () { return S.mode; };
+    ta.ridhuEditable = function () { return S.mode === 'visual' && S.jodit ? S.jodit.editor : null; };
+    ta.ridhuSetHtml = function (html) {
+      html = String(html == null ? '' : html);
+      if (S.mode === 'source' && S.cm) { S.quiet++; S.cm.setValue(html); S.quiet--; S.srcAtSwitch = null; }
+      else if (S.jodit) { loadVisual(html); S.srcLeft = null; }
+      ta.value = html; count();
+      fire(ta, 'richtext-change');                                   // the text changed: autosave and the analysis follow
+    };
+    ta.ridhuInsertHtml = function (html) {
+      if (S.mode === 'source' && S.cm) { S.cm.insert(html); return; }
+      insertVisual(html);
+    };
+    if (ta.form) ta.form.addEventListener('submit', function () { ta.value = getHtml(); }, true);   // before every other submit handler
+
+    /* ---- visual editor helpers */
+    var saved = null;
+    /* where the cursor was when a dialog opened: a copy of the range, not Jodit's marker elements (those are written into
+       the text and would change it while the dialog is open) */
+    function remember() {
+      saved = null;
+      var sel = window.getSelection();
+      if (S.jodit && sel && sel.rangeCount && S.jodit.editor.contains(sel.getRangeAt(0).commonAncestorContainer)) saved = sel.getRangeAt(0).cloneRange();
+    }
+    function insertVisual(html) {
+      if (!S.jodit) return;
+      S.jodit.s.focus();
+      if (saved && S.jodit.editor.contains(saved.commonAncestorContainer)) { try { S.jodit.s.selectRange(saved); } catch (e) {} }
+      saved = null;
+      S.jodit.s.insertHTML(toVisualHtml(inert(html)));
+      S.jodit.synchronizeValues();
+      changed();
+    }
+    var imgTarget = null;
+    var ctx = {
+      wrap: wrap,
+      notice: function (m, k) { show(m, k); },
+      insert: insertVisual,
+      currentImage: function () { return imgTarget; },
+      image: function (node) {
+        var cur = node ? readImage(node) : null;
+        remember();
+        imageDialog(cur, function (html) {
+          if (cur && cur.node && S.jodit.editor.contains(cur.node)) {
+            var t = document.createElement('template'); t.innerHTML = toVisualHtml(inert(html));
+            cur.node.replaceWith(t.content);
+            S.jodit.synchronizeValues(); changed();
+          } else { insertVisual(html); }
+        });
+      },
+      removeImage: function () {
+        var n = imgTarget && (imgTarget.closest('figure.image') || imgTarget);
+        if (n && S.jodit.editor.contains(n)) { n.remove(); S.jodit.synchronizeValues(); changed(); }
+      },
+      media: function () { remember(); mediaDialog(insertVisual); }
+    };
 
     var original = ta.value;
-    CK.ClassicEditor.create(ta, config(setCount, wrap)).then(function(ed){
-      editor = ed;
-      syncOffset();
-      ta.ridhuGetHtml = function(){ return mode === 'source' && cm ? cm.getValue() : editor.getData(); };   /* live SEO analysis reads unsaved text */
-      /* replace the whole text (recovery of an autosaved working copy, collab.js); both modes */
-      ta.ridhuSetHtml = function(html){ if (mode === 'source' && cm) { cm.setValue(String(html || '')); } else { editor.setData(String(html || '')); } ta.value = String(html || ''); };
-      /* insert HTML at the cursor (Article experience → Read Also card); works in both modes */
-      ta.ridhuInsertHtml = function(html){
-        if (mode === 'source' && cm) { cm.replaceSelection(html); cm.focus(); return; }
-        editor.model.change(function(){ editor.model.insertContent(editor.data.toModel(editor.data.processor.toView(html))); });
-        editor.editing.view.focus();
-      };
-      if (ta.form) ta.form.addEventListener('submit', function(){
-        if (mode === 'source' && cm) ta.value = cm.getValue(); else editor.updateSourceElement();
+    try {
+      if (!J) throw new Error('Jodit is not loaded');
+      S.jodit = J.make(ta, joditOptions(ctx));
+      visHost.classList.add('has-jodit');
+      loadVisual(original);
+      S.jodit.events.on('change', function () { changed(); });
+      S.jodit.events.on('blur', function () { ta.value = getHtml(); fire(ta, 'richtext-blur'); });
+      S.jodit.events.on('click', function (e) { var t = e && e.target; imgTarget = t && t.tagName === 'IMG' ? t : (t && t.closest && t.closest('figure.image') ? t.closest('figure.image').querySelector('img') : imgTarget); });
+      S.jodit.events.on('dblclick', function (e) {
+        var t = e && e.target;
+        if (t && (t.tagName === 'IMG' || (t.closest && t.closest('figure.image')))) { imgTarget = t.tagName === 'IMG' ? t : t.closest('figure.image').querySelector('img'); ctx.image(imgTarget); return false; }
       });
-      attachEmbedTool(editor);
-      attachSizeTool(editor);
-      editor.model.document.on('change:data', function(){ ta.dispatchEvent(new CustomEvent('richtext-change', { bubbles: true })); });
-      /* CKEditor's built-in video previews come without a title: give screen readers a name for each frame */
-      (function(root){
-        if (!root || !window.MutationObserver) return;
-        var name = function(){ root.querySelectorAll('iframe:not([title])').forEach(function(f){ f.setAttribute('title', 'Embedded media preview'); }); };
-        new MutationObserver(name).observe(root, { childList: true, subtree: true }); name();
-      })(editor.ui.view.editable && editor.ui.view.editable.element);
-      attachResizeHandles(editor);
-      editor.ui.focusTracker.on('change:isFocused', function(evt, name, focused){
-        if (focused) return;
-        editor.updateSourceElement();
-        ta.dispatchEvent(new CustomEvent('richtext-blur', { bubbles: true }));
-      });
-      // Stored HTML the visual editor would rewrite (legacy markup, embeds, custom blocks): open in source mode instead.
-      var miss = original.trim() ? lost(original, editor.getData()) : [];
-      if (miss.length) {
-        toSource(); cm.setValue(beautify(original)); cm.clearHistory();
-        show('<b>Opened in HTML source</b> because this story contains markup the visual editor would change: ' + miss.slice(0, 8).map(function(k){ return '<code>' + esc(k) + '</code>'; }).join(' ') + '. Nothing has been changed.', 'info');
-        cm.on('change', function(){ ta.dispatchEvent(new CustomEvent('richtext-change', { bubbles: true })); });
+      S.jodit.editor.setAttribute('aria-label', ta.labels && ta.labels[0] ? ta.labels[0].textContent.trim() : 'Story text');
+      // stored HTML the visual editor would rewrite (legacy markup, custom blocks): open in source mode instead
+      var miss = original.trim() ? lost(original, visualHtml()).filter(function (k) { return !/^(script|object|embed|form|style)$/.test(k.split('[')[0]) && !/\[on/.test(k); }) : [];
+      if (miss.length && CMX) {
+        S.srcLeft = null; toSource();
+        S.quiet++; S.cm.setValue(original); S.quiet--; S.srcAtSwitch = null;   // returning to visual checks what it would change
+        show('<b>Opened in HTML source</b> because this story contains markup the visual editor would change: ' + miss.slice(0, 8).map(function (k) { return '<code>' + esc(k) + '</code>'; }).join(' ') + '. Nothing has been changed.', 'info');
       }
-      ta.ridhuReady = true;
-      ta.dispatchEvent(new CustomEvent('richtext-ready', { bubbles: true }));
-    }).catch(function(e){
-      console.error(e);
-      // The editor failed to start: fall back to the HTML source editor so writing is never blocked.
-      visHost.hidden = true; ta.hidden = true; tVis.disabled = true;
-      ensureCm(); if (cm) { mode = 'source'; modeInput.value = 'html'; srcHost.hidden = false; cm.setValue(original); [bFmt, bFind, bRepl, bWrap].forEach(function(b){ b.hidden = false; }); }
-      show('The visual editor could not start. You can keep writing in HTML source.', 'error');
-    });
-  });
-
-  /* "Embed code" helper — paste a platform embed snippet (YouTube / X / Instagram /
-     TikTok / Facebook …); the media URL is extracted and inserted via MediaEmbed. */
-  function urlFromEmbed(code){
-    code = String(code || '').trim();
-    if (/^https?:\/\/\S+$/i.test(code)) return code;                                  // plain URL
-    var m = code.match(/<iframe[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/i); if (m) return m[1];  // iframe embeds
-    m = code.match(/data-instgrm-permalink\s*=\s*["']([^"'?]+)/i); if (m) return m[1];    // instagram
-    m = code.match(/\bcite\s*=\s*["'](https?:\/\/[^"']+)/i); if (m) return m[1];          // tiktok
-    m = code.match(/href\s*=\s*["'](https?:\/\/(?:www\.)?(?:twitter\.com|x\.com)\/[^"']+\/status\/[^"']+)/i);
-    if (m) return m[1];                                                                   // twitter/x
-    m = code.match(/https?:\/\/[^\s"'<>]+/i); return m ? m[0] : null;                     // fallback: first URL
-  }
-  function embedDialog(onInsert){
-    var ov = document.createElement('div');
-    ov.className = 'ed-dialog';
-    ov.innerHTML =
-      '<div class="ed-dialog-box">' +
-      '<h2 class="ed-dialog-h" id="embedTitle">Embed code</h2>' +
-      '<p class="hint" id="embedHelp">Paste an embed code or a link from YouTube, X (Twitter), Instagram, TikTok or Facebook.</p>' +
-      '<label class="sr-only" for="embedCode">Embed code or link</label>' +
-      '<textarea id="embedCode" rows="6" aria-describedby="embedHelp embedErr" placeholder=\'<iframe src="https://www.youtube.com/embed/…"></iframe>\'></textarea>' +
-      '<p class="ed-dialog-err" id="embedErr" role="alert"></p>' +
-      '<div class="ed-dialog-act">' +
-      '<button type="button" class="btn ghost" data-x><i class="fa-solid fa-xmark" aria-hidden="true"></i>Cancel</button>' +
-      '<button type="button" class="btn" data-ok><i class="fa-solid fa-check" aria-hidden="true"></i>Insert</button>' +
-      '</div></div>';
-    var ta = ov.querySelector('textarea'), err = ov.querySelector('#embedErr');
-    function close(){ RidhuDialog.close(ov); }
-    RidhuDialog.open(ov, { labelledby: 'embedTitle', focus: '#embedCode', onClose: function(){ setTimeout(function(){ ov.remove(); }, 0); } });
-    ov.addEventListener('click', function(e){ if (e.target === ov) close(); });
-    ov.querySelector('[data-x]').addEventListener('click', close);
-    ov.querySelector('[data-ok]').addEventListener('click', function(){
-      var url = urlFromEmbed(ta.value);
-      if (!url) { ta.setAttribute('aria-invalid', 'true'); err.textContent = 'No link was found in this code. Paste the full embed code or the post’s address.'; ta.focus(); return; }
-      ta.removeAttribute('aria-invalid');
-      close(); onInsert(url);
-    });
-  }
-  /* Size buttons — appear under the editor only when an image is selected;
-     click sets its width (%). Works with the ImageWidth plugin above. */
-  function attachSizeTool(editor){
-    var box = editor.ui.view.element; if (!box || !box.parentNode) return;
-    var bar = document.createElement('div');
-    bar.style.cssText = 'display:none;gap:6px;align-items:center;margin-top:7px;flex-wrap:wrap;font-size:var(--fs-sm)';
-    var lbl = document.createElement('span');
-    lbl.textContent = 'Image size:';
-    lbl.style.cssText = 'font-weight:600;color:#555555';
-    bar.appendChild(lbl);
-    // slider: 5–100 % of the content width, one undo step per slide
-    var range = document.createElement('input');
-    range.type = 'range'; range.setAttribute('aria-label', 'Image width (%)'); range.min = '5'; range.max = '100'; range.step = '1';
-    range.style.cssText = 'width:180px;accent-color:var(--brand);cursor:pointer';
-    var val = document.createElement('b');
-    val.style.cssText = 'min-width:58px;color:inherit';
-    var batch = null;
-    range.addEventListener('input', function(){
-      if (!batch) batch = editor.model.createBatch ? editor.model.createBatch() : null;
-      setImageWidth(editor, range.value + '%', batch); val.textContent = range.value + '%';
-    });
-    range.addEventListener('change', function(){ batch = null; });
-    bar.appendChild(range); bar.appendChild(val);
-    [['25%','25%'],['50%','50%'],['75%','75%'],['100%','100%'],['Original','']].forEach(function(s){
-      var b = document.createElement('button');
-      b.type = 'button'; b.textContent = s[0];
-      b.style.cssText = 'padding:5px 11px;font-weight:600;border:1px solid #d0d0d0;border-radius:0;background:none;color:inherit;cursor:pointer';
-      b.addEventListener('click', function(){ setImageWidth(editor, s[1]); editor.editing.view.focus(); sync(); });
-      bar.appendChild(b);
-    });
-    var tip = document.createElement('span');
-    tip.textContent = '— या image के कोने को खींचकर छोटा/बड़ा करें';
-    tip.style.cssText = 'color:#777777';
-    bar.appendChild(tip);
-    box.parentNode.insertBefore(bar, box.nextSibling);
-    function sync(){
-      var el = selectedImage(editor);
-      bar.style.display = el ? 'flex' : 'none';
-      if (!el) return;
-      var w = String(el.getAttribute('dataWidth') || '');
-      var pct = /%$/.test(w) ? parseInt(w, 10) : 100;
-      range.value = String(pct); val.textContent = w ? pct + '%' : 'Original';
+    } catch (e) {
+      if (window.console) console.error(e);
+      // the visual editor failed to start: the HTML source editor keeps writing possible
+      S.jodit = null; tVis.disabled = true; ta.hidden = true;
+      if (ensureCm()) { S.quiet++; S.cm.setValue(original); S.quiet--; setModeUi('source'); show('The visual editor could not start. You can keep writing in HTML source.', 'error'); }
+      else { ta.hidden = false; visHost.hidden = false; show('The editor could not start. You can keep writing in the plain text box.', 'error'); }
     }
-    editor.model.document.selection.on('change', sync);
-    editor.model.document.on('change:data', sync);
+    ta.value = getHtml() || original;
+    count();
+    ta.ridhuReady = true;
+    fire(ta, 'richtext-ready');
   }
 
-  /* Corner handles on the selected image: drag to resize (sets width in % of the
-     content area, same as the slider). Pointer events, so it works with touch too. */
-  function attachResizeHandles(editor){
-    var view = editor.editing.view, editable = editor.ui.view.editable.element;
-    var handles = ['l','r'].map(function(dir){
-      var h = document.createElement('div'); h.className = 'img-rs-handle'; h.dataset.dir = dir; h.style.display = 'none';
-      document.body.appendChild(h); return h;
-    });
-    var badge = document.createElement('div'); badge.className = 'img-rs-badge'; badge.style.display = 'none';
-    document.body.appendChild(badge);
-
-    function imageDom(){
-      var el = selectedImage(editor); if (!el) return null;
-      var v = editor.editing.mapper.toViewElement(el); if (!v) return null;
-      var dom = view.domConverter.mapViewToDom(v); if (!dom) return null;
-      return dom.querySelector && dom.querySelector('img') || dom;
-    }
-    function place(){
-      var img = imageDom();
-      var show = !!img && editor.ui.focusTracker.isFocused;
-      handles.forEach(function(h){ h.style.display = show ? 'block' : 'none'; });
-      if (!show) return;
-      var r = img.getBoundingClientRect();
-      handles[0].style.left = (r.left - 7) + 'px'; handles[0].style.top = (r.bottom - 7) + 'px';
-      handles[1].style.left = (r.right - 7) + 'px'; handles[1].style.top = (r.bottom - 7) + 'px';
-    }
-    editor.model.document.selection.on('change', function(){ requestAnimationFrame(place); });
-    view.on('render', function(){ requestAnimationFrame(place); });
-    editor.ui.focusTracker.on('change:isFocused', function(){ setTimeout(place, 0); });
-    window.addEventListener('scroll', place, true);
-    window.addEventListener('resize', place);
-
-    handles.forEach(function(h){
-      h.addEventListener('pointerdown', function(e){
-        var img = imageDom(); if (!img) return;
-        e.preventDefault(); h.setPointerCapture(e.pointerId);
-        var el = selectedImage(editor);
-        var cs = getComputedStyle(editable);
-        var areaW = editable.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-        // a centred block image grows on both sides, so it moves twice as fast as the pointer
-        var centred = el.is('element','imageBlock') && el.getAttribute('imageStyle') !== 'side';
-        var startX = e.clientX, startW = img.getBoundingClientRect().width;
-        var sign = h.dataset.dir === 'r' ? 1 : -1, batch = editor.model.createBatch ? editor.model.createBatch() : null;
-        function move(ev){
-          var w = startW + sign * (ev.clientX - startX) * (centred ? 2 : 1);
-          var pct = Math.max(5, Math.min(100, Math.round(w / areaW * 100)));
-          setImageWidth(editor, pct + '%', batch);
-          badge.textContent = pct + '%'; badge.style.display = 'block';
-          badge.style.left = (ev.clientX + 14) + 'px'; badge.style.top = (ev.clientY + 14) + 'px';
-        }
-        function up(){
-          h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
-          badge.style.display = 'none'; view.focus(); place();
-        }
-        h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
-      });
-    });
-  }
-  function attachEmbedTool(editor){
-    var box = editor.ui.view.element; if (!box || !box.parentNode) return;
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.innerHTML = '&lt;/&gt; Embed code <span style="font-weight:400;color:var(--muted)">— YouTube, X, Instagram, TikTok…</span>';
-    btn.style.cssText = 'margin-top:7px;padding:6px 12px;font-size:var(--fs-sm);font-weight:600;border:1px solid #d0d0d0;border-radius:0;background:none;color:inherit;cursor:pointer';
-    box.parentNode.insertBefore(btn, box.nextSibling);
-    btn.addEventListener('click', function(){
-      embedDialog(function(url){
-        editor.execute('mediaEmbed', url);
-        editor.editing.view.focus();
-      });
-    });
-  }
+  document.querySelectorAll('textarea[data-richtext]').forEach(init);
+  window.RidhuEditor = { init: init, inert: inert, lost: lost, serverIssues: serverIssues, beautify: beautify };
 })();

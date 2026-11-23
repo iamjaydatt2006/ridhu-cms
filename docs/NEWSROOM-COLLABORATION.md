@@ -84,7 +84,7 @@ This is not simultaneous typing in one document (no CRDT/OT): two people editing
 get a conflict to resolve, never a silent overwrite.
 
 **Autosave and recovery (working copy).** Every field of the editor is autosaved, not only the text: headline,
-summary, text (read from CKEditor's own document), SEO and social fields, canonical and robots, structured-data type,
+summary, text (read from the editor of the active mode, visual or HTML source), SEO and social fields, canonical and robots, structured-data type,
 featured image and its alt text, caption, credit and photographer, categories and main category, tags, byline and roles,
 assignment, editorial teams, takeaways, corrections, article-experience switches, publication time and flags. Nobody
 has to press Save draft to keep their work.

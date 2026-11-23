@@ -214,7 +214,7 @@
       }
       inp.addEventListener('input', upd); upd();
     });
-    /* (rich-text editing is handled by CKEditor 5 — see foot.php) */
+    /* (rich-text editing: editor.js, Jodit + CodeMirror 6 — loaded by includes/foot.php) */
   })();
 
   /* ---------- sidebar groups: expand / collapse (state persisted; the current page's group always opens) ---------- */

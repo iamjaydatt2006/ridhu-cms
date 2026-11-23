@@ -46,7 +46,7 @@ Ridhu CMS carries no website brand of its own. A fresh install is a neutral, emp
 **Admin panel** (`/admin/`)
 
 - Dashboard: story, view, comment and message stats, a 14-day publishing chart, top categories, most read and a "needs attention" list
-- Articles: an editor in sections (basic info, content, featured image, SEO and social, advanced, publication, category and tags, author); title and summary counters; slug validation with a URL preview; CKEditor 5 with headings, lists, links, images, tables, code blocks, alignment, find and replace and word/character/reading-time counts; an **HTML source mode** (CodeMirror: syntax highlighting, line numbers, formatting, find and replace, full screen) that warns before the visual editor would drop markup
+- Articles: an editor in sections (basic info, content, featured image, SEO and social, advanced, publication, category and tags, author); title and summary counters; slug validation with a URL preview; a visual editor (Jodit) with headings, inline styles, colour, font, size, line spacing, lists, indent, alignment, quotes, links, images from the Media Library with caption, credit, position and width, video and embeds, tables, special characters, find and replace and word/character/reading-time counts; an **HTML source mode** (CodeMirror 6: syntax highlighting, matching tags, auto-closing, autocompletion, diagnostics, folding, multiple cursors, formatting, find and replace, full screen) that warns before the visual editor would drop markup ([docs/EDITOR.md](docs/EDITOR.md))
 - Bulk actions ([docs/BULK.md](docs/BULK.md)): select rows, pages or every matching record in the admin lists; status, category, author, tag, feature, comment and delete actions run as server-side batch jobs with a per-record report and retry
 - One-click CMS updates from GitHub Releases ([docs/UPDATES.md](docs/UPDATES.md)): update checks and notices, release notes, verified backup, checksum and signature checks, maintenance mode, versioned database migrations, post-update verification, automatic rollback and history
 - Backup & Restore ([docs/BACKUPS.md](docs/BACKUPS.md)): verified full backups (database, media, configuration) with optional AES-256, import with full integrity and safety checks, staged restore with a recovery snapshot and automatic rollback, schedules and retention
@@ -73,12 +73,12 @@ Ridhu CMS carries no website brand of its own. A fresh install is a neutral, emp
 | Database | MySQL 5.7+ / MariaDB 10.4+ via PDO (native prepared statements, utf8mb4) |
 | Web server | Apache or LiteSpeed with `mod_rewrite` (`.htaccess` included); PHP's built-in server for development. Nginx needs hand-written rules (see Requirements) |
 | Front end | Plain HTML, CSS and JavaScript, with no framework and no bundler |
-| Editor | CKEditor 5 (vendored in `assets/vendor/ckeditor5`) |
+| Editor | Jodit 4 (visual) and CodeMirror 6 (HTML source), MIT licensed, built from pinned npm packages by `tools/editor-build` into `assets/vendor/jodit` and `assets/vendor/codemirror6` (the built files are committed) |
 | Icons | Font Awesome Free 6.7.2, the one icon set for the whole CMS. Admin: self-hosted webfont in `assets/vendor/fontawesome`. Public site: the same glyphs inlined as SVG by `icon()` in `includes/helpers.php` (no font download) |
 | Fonts | Website: Montserrat (interface) and Faustina (headlines and article text), Google Fonts, configurable in Appearance; admin: Inter. Web stories keep Inter (designed text frames) |
 | PHP extensions | See [Requirements](#requirements) |
 
-There is no Composer or npm dependency to install: HTML Purifier, the only PHP library, is committed in `lib/vendor/`; CKEditor 5 and Font Awesome are in `assets/vendor/`. The Node packages under `tools/` are test tools only and are not part of a release.
+There is no Composer or npm dependency to install: HTML Purifier, the only PHP library, is committed in `lib/vendor/`; the editor (Jodit, CodeMirror 6, js-beautify) and Font Awesome are in `assets/vendor/`. The Node packages under `tools/` are build and test tools only and are not part of a release.
 
 ## Screenshots
 
@@ -116,7 +116,7 @@ There is no Composer or npm dependency to install: HTML Purifier, the only PHP l
 │   ├── js/main.js, js/push.js                 Public interactions, push opt-in
 │   ├── img/                                   Logos, favicons, Open Graph image
 │   ├── uploads/                               Uploaded media (sample ad banners included)
-│   └── vendor/                                CKEditor 5, Font Awesome
+│   └── vendor/                                Jodit, CodeMirror 6, js-beautify, Font Awesome
 ├── storage/cache/                             File cache (must be writable)
 └── docs/screenshots/                          README images
 ```

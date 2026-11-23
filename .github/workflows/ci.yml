@@ -118,7 +118,7 @@ jobs:
           /tmp/gitleaks dir --no-banner --redact --exit-code 1 . 2>&1 | tail -3
 
   dependencies:
-    name: Dependencies (composer validate and audit, npm audit of the test tools)
+    name: Dependencies (composer validate and audit, npm audit of the build and test tools, editor files rebuilt)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -144,10 +144,17 @@ jobs:
           have=$(php -r '$i=json_decode(file_get_contents("lib/vendor/composer/installed.json"),true); foreach(($i["packages"]??$i) as $p) echo $p["name"],"@",$p["version"],"\n";')
           echo "lock: $want"; echo "vendor: $have"
           [ "$want" = "$have" ] || { echo "::error::lib/vendor does not match composer.lock (run composer install --no-dev)"; exit 1; }
-      - name: npm audit (tools/a11y, tools/amp; test tools only, not shipped)
+      - name: npm audit (tools/a11y, tools/amp, tools/editor-build; build and test tools only, not shipped)
         run: |
           set -e
-          for d in tools/a11y tools/amp; do (cd "$d" && npm ci --no-fund --ignore-scripts && npm audit --audit-level=moderate); done
+          for d in tools/a11y tools/amp tools/editor-build; do (cd "$d" && npm ci --no-fund --ignore-scripts && npm audit --audit-level=moderate); done
+      - name: The committed editor files (Jodit, CodeMirror 6) are exactly what the pinned packages build
+        run: |
+          set -e
+          cd tools/editor-build && npm run build && cd ../..
+          git status --porcelain -- assets/vendor/jodit assets/vendor/codemirror6
+          git diff --exit-code --stat -- assets/vendor/jodit assets/vendor/codemirror6 || { echo "::error::assets/vendor/jodit or assets/vendor/codemirror6 differ from a fresh build (cd tools/editor-build && npm ci && npm run build)"; exit 1; }
+          [ -z "$(git status --porcelain -- assets/vendor/jodit assets/vendor/codemirror6)" ] || { echo "::error::the build adds files that are not committed"; exit 1; }
 
   clean-install:
     name: Fresh install through install.php has no demo branding
@@ -385,8 +392,8 @@ jobs:
         run: php tools/desk-test.php --yes --any-db
       - name: Autosave and draft recovery (every field, new stories, offline, retry, crash, published stories, two tabs, two editors, checkpoints)
         run: cd tools/a11y && node autosave.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
-      - name: Article editor toolbar (stays under the admin header while scrolling, aligned, stacking, full screen, functions; 8 widths)
-        run: cd tools/a11y && node editor-toolbar.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!'
+      - name: Rich-text editor (Jodit + CodeMirror 6; every tool, source mode, sync, images, embeds, autosave, saving, 6 widths, full screen, live updates, pages)
+        run: cd tools/a11y && SITE_ROOT="$GITHUB_WORKSPACE" node editor.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
       - name: Responsive layout (admin and public pages, 10 widths)
         run: |
           cd tools/a11y
@@ -531,12 +538,12 @@ jobs:
           unzip -Z1 "$zip" | sort > /tmp/files.txt
           echo "$(wc -l < /tmp/files.txt) files"
           for f in index.php install.php .htaccess admin/login.php admin/includes/.htaccess database/install.sql src/Cms.php src/Upgrade.php \
-                   includes/bootstrap.php lib/vendor/autoload.php assets/vendor/ckeditor5/LICENSE.md tools/cron.php tools/backup.php config/config.sample.php \
+                   includes/bootstrap.php lib/vendor/autoload.php assets/vendor/jodit/LICENSE.txt assets/vendor/codemirror6/LICENSE tools/cron.php tools/backup.php config/config.sample.php \
                    storage/.htaccess assets/uploads/.htaccess sw.js README.md CHANGELOG.md INSTALL.md release.json src/Update/Updater.php admin/updates.php \
                    database/migrations/202611250001_baseline.php; do
             grep -qx "$f" /tmp/files.txt || { echo "::error::missing from the package: $f"; exit 1; }
           done
-          bad=$(grep -E '^(config/config(\.local)?\.php|config/install\.lock|\.git/|\.github/|\.env|docs/|reference/|tools/a11y/|tools/amp/|router\.php|dist/)|\.(sql\.gz|bak|pem|key|log)$|node_modules/' /tmp/files.txt | grep -vE '^database/(install|demo/demo)\.sql$' || true)
+          bad=$(grep -E '^(config/config(\.local)?\.php|config/install\.lock|\.git/|\.github/|\.env|docs/|reference/|tools/a11y/|tools/amp/|tools/editor-build/|router\.php|dist/)|\.(sql\.gz|bak|pem|key|log)$|node_modules/' /tmp/files.txt | grep -vE '^database/(install|demo/demo)\.sql$' || true)
           [ -z "$bad" ] || { echo "::error::must not be in the package: $bad"; exit 1; }
           dumps=$(grep -E '\.sql$' /tmp/files.txt | grep -vE '^database/(install\.sql|demo/demo\.sql)$' || true)
           [ -z "$dumps" ] || { echo "::error::database dumps in the package: $dumps"; exit 1; }

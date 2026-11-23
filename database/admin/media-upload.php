@@ -12,14 +12,14 @@ Auth::requirePermission('media');
 header('Content-Type: application/json; charset=utf-8');
 header('X-Robots-Tag: noindex');
 
-/** Fail helper — CKEditor expects { error: { message } }. */
+/** Fail helper — the editor (editor.js) reads { error: { message } }. */
 $fail = static function (string $msg, int $code = 400): never {
     http_response_code($code);
     echo json_encode(['error' => ['message' => $msg]]);
     exit;
 };
 
-// CSRF via header (the CKEditor XHR adapter) or form field.
+// CSRF via header (the editor's upload request) or form field.
 $token = (string) ($_SERVER['HTTP_X_CSRF'] ?? ($_POST['_csrf'] ?? ''));
 if (!csrf_verify($token)) {
     $fail('Security check failed — please reload the page.', 419);
@@ -42,6 +42,6 @@ try {
 } catch (\RuntimeException $e) {
     $fail($e->getMessage());
 }
-// CKEditor SimpleUploadAdapter-style response.
+// The editor's response: the permanent URL of the stored file and its size.
 // Root-relative URL so embedded images keep working across domains (dev → production).
 echo json_encode(['url' => $up['url'], 'width' => $up['width'], 'height' => $up['height'], 'duplicate' => $up['duplicate']]);

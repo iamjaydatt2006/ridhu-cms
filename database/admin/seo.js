@@ -1,4 +1,4 @@
-/* Admin → SEO: copy buttons, robots.txt editor (CodeMirror + live validation). */
+/* Admin → SEO: copy buttons, robots.txt editor (CodeMirror 6 + live validation). */
 (function () {
   'use strict';
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -23,26 +23,10 @@
   var ta = $('#robotsText'), form = $('#robotsForm');
   if (!ta || !form) return;
   var cm = null;
-  if (window.CodeMirror) {
-    CodeMirror.defineMode('robots', function () {
-      return {
-        startState: function () { return { val: false }; },
-        token: function (s, st) {
-          if (s.sol()) st.val = false;
-          if (s.match(/^\s*#.*/)) return 'comment';
-          if (!st.val && s.match(/^\s*(user-agent|allow|disallow|sitemap|crawl-delay|host|clean-param)(?=\s*:)/i)) { return 'keyword'; }
-          if (!st.val && s.match(/^\s*[A-Za-z-]+(?=\s*:)/)) return 'error';
-          if (!st.val && s.eat(':')) { st.val = true; return 'operator'; }
-          if (s.match(/\{\{(origin|sitemap)\}\}/)) return 'variable-2';
-          if (s.match(/[*$]/)) return 'atom';
-          s.next(); return st.val ? 'string' : null;
-        }
-      };
-    });
-    cm = CodeMirror.fromTextArea(ta, { mode: 'robots', lineNumbers: true, lineWrapping: true, readOnly: ta.readOnly ? 'nocursor' : false, viewportMargin: Infinity });
-    cm.getWrapperElement().classList.add('robots-cm');
-    cm.getInputField().setAttribute('aria-label', 'robots.txt');
-    cm.getInputField().setAttribute('aria-describedby', 'robotsIssues');
+  if (window.RidhuCodeMirror) {
+    // CodeMirror 6 (assets/vendor/codemirror6): robots.txt highlighting, line numbers; the textarea keeps the value
+    cm = RidhuCodeMirror.fromTextArea(ta, { lang: 'robots', label: 'robots.txt', describedBy: 'robotsIssues', className: 'robots-cm', readOnly: ta.readOnly,
+      onChange: function () { clearTimeout(timer); timer = setTimeout(check, 500); } });
   }
   var issues = $('#robotsIssues'), prev = $('#robotsPreview'), confirmRow = $('#robotsConfirmRow'), timer = 0;
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -63,8 +47,7 @@
       })
       .catch(function () { issues.innerHTML = '<p class="ri ri-error">Could not validate. Check your connection.</p>'; });
   }
-  if (cm) cm.on('change', function () { clearTimeout(timer); timer = setTimeout(check, 500); });
-  else ta.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(check, 500); });
+  if (!cm) ta.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(check, 500); });
   var btn = $('#robotsCheck'); if (btn) btn.addEventListener('click', check);
   /* Sitemap directive management: append the sitemap index / news lines that are missing */
   var sm = $('#robotsSitemaps');
