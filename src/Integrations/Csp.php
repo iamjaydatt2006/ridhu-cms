@@ -24,7 +24,8 @@ final class Csp
         'img-src'     => ["'self'", 'data:', 'blob:', 'https:'],
         // article embeds (must mirror App\Html's provider allow-list)
         'frame-src'   => ["'self'", 'https://www.youtube-nocookie.com', 'https://www.youtube.com', 'https://td.doubleclick.net', 'https://player.vimeo.com', 'https://www.dailymotion.com', 'https://geo.dailymotion.com',
-                          'https://platform.twitter.com', 'https://www.instagram.com', 'https://www.facebook.com', 'https://open.spotify.com', 'https://www.tiktok.com', 'https://embed.redditmedia.com'],
+                          'https://platform.twitter.com', 'https://www.instagram.com', 'https://www.facebook.com', 'https://open.spotify.com', 'https://www.tiktok.com', 'https://embed.redditmedia.com',
+                          'https://www.google.com/maps/', 'https://maps.google.com', 'https://www.bing.com/maps/'],   // map embeds (paths only)
         'connect-src' => ["'self'", 'https://cdn.ampproject.org', 'https://cloudflareinsights.com', 'https://ad.doubleclick.net', 'https://www.googletagmanager.com', 'https://www.google-analytics.com',
                           'https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://www.googleadservices.com', 'https://googleads.g.doubleclick.net', 'https://stats.g.doubleclick.net',
                           'https://www.google.com', 'https://cdn.syndication.twimg.com'],

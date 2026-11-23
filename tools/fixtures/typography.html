@@ -1,0 +1,58 @@
+<p>This story exercises every element article text may contain. It opens with a long paragraph so the measure, line height and rhythm can be judged: the quick brown fox jumps over the lazy dog while the editors check that the text stays readable on a 320 pixel phone and on a 2560 pixel screen alike, with no word clipped and no line running wider than the column.</p>
+<h1>A level-one heading in the text becomes level two</h1>
+<h2>Heading level two</h2>
+<p>Paragraph after a level-two heading.</p>
+<h3>Heading level three</h3>
+<p>Paragraph after a level-three heading.</p>
+<h4>Heading level four</h4>
+<h5>Heading level five</h5>
+<h6>Heading level six</h6>
+<p>Text semantics: <strong>strong</strong>, <b>bold</b>, <em>emphasis</em>, <i>italic</i>, <u>underlined</u>, <s>no longer accurate</s>, <del datetime="2026-11-20T10:00:00+05:30" cite="https://example.com/correction">deleted</del>, <ins datetime="2026-11-21">inserted</ins>, <mark>highlighted</mark>, <small>small print</small>, <big>big (legacy)</big>, H<sub>2</sub>O, E = mc<sup>2</sup>, <abbr title="World Health Organization">WHO</abbr>, <cite>The Ridhu Times Style Guide</cite>, <q cite="https://example.com/speech">an inline quotation</q>, <dfn>typography</dfn>, <time datetime="2026-11-23T09:30:00+05:30">23 November 2026, 9:30</time>, <data value="398">four hundred minus two</data>, <code>inline code</code>, <kbd>Ctrl</kbd> + <kbd>C</kbd>, <samp>Error 404</samp>, <var>x</var>, <bdi>إيان</bdi>, <bdo dir="rtl">reversed</bdo>, <span lang="hi">हिन्दी</span>, a line<br>break, and a very<wbr>long<wbr>compound<wbr>word.</p>
+<p>Ruby annotation: <ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp>字<rp>(</rp><rt>ji</rt><rp>)</rp></ruby>.</p>
+<p>A long URL that must never widen the page: https://example.com/this/is/a/very/long/address/without/spaces/that/goes/on/and/on/and/on/until/it/is/far/wider/than/any/phone/screen/index.html?with=query&amp;and=more-parameters-to-make-it-longer and a long unbroken string: Supercalifragilisticexpialidocious-Pneumonoultramicroscopicsilicovolcanoconiosis-Floccinaucinihilipilification.</p>
+<address>The Ridhu Times, MG Road, Pune 411001</address>
+<ul><li>Unordered item one</li><li>Unordered item two with enough text to wrap onto a second line on a narrow phone screen so the hanging indent can be checked<ul><li>Nested level two<ul><li>Nested level three</li></ul></li></ul></li><li>Unordered item three</li></ul>
+<ol><li>Ordered one</li><li>Ordered two<ol><li>Second level (letters)<ol><li>Third level (roman)</li></ol></li></ol></li></ol>
+<ol type="a"><li>Alphabetical a</li><li>Alphabetical b</li></ol>
+<ol type="I" start="4"><li>Roman four</li><li>Roman five</li></ol>
+<ol reversed><li>Countdown three</li><li>Countdown two</li><li>Countdown one</li></ol>
+<ol style="list-style-type:lower-roman;"><li>Lower roman by style</li><li>Second</li></ol>
+<ol start="98"><li>Ninety-eight</li><li>Ninety-nine</li><li value="120">One hundred and twenty</li></ol>
+<dl><dt>Term</dt><dd>Its definition, long enough to wrap onto a second line on a narrow phone screen.</dd><dt>Another term</dt><dd>Another definition.</dd><div><dt>Grouped term</dt><dd>Grouped definition (dt and dd inside a div).</dd></div></dl>
+<blockquote cite="https://example.com/source"><p>A pull quotation that runs across two lines so the border and the spacing can be checked.</p><cite>A Named Source</cite><blockquote><p>A nested quotation inside it.</p></blockquote></blockquote>
+<p>Inline <code>const value = computeSomethingVeryLongWithoutBreaks(argumentOne, argumentTwo, argumentThree);</code> inside a paragraph.</p>
+<pre><code class="language-bash">curl -sSL "https://example.com/an/extremely/long/command/line/that/does/not/fit/on/any/phone/and/must/scroll/sideways/inside/its/box?query=1&amp;more=2" | sha256sum
+	indented with a tab
+    indented with four spaces
+</code></pre>
+<hr>
+<hr>
+<figure class="image image-style-align-left"><img src="/assets/uploads/ads/ad-sidebar-v1.jpg" alt="Left-aligned image"><figcaption>Left-aligned image with caption — Photo: Agency</figcaption></figure>
+<p>Text wrapping beside a left-aligned image. Text wrapping beside a left-aligned image. Text wrapping beside a left-aligned image. Text wrapping beside a left-aligned image.</p>
+<figure class="image image-style-side"><img src="/assets/uploads/ads/ad-sidebar-v1.jpg" alt="Right-aligned image" width="300" height="250"><figcaption>Right-aligned image</figcaption></figure>
+<p>Text wrapping beside a right-aligned image. Text wrapping beside a right-aligned image. Text wrapping beside a right-aligned image. Text wrapping beside a right-aligned image.</p>
+<figure class="image image-style-align-center image_resized" style="width:60%;"><img src="/assets/uploads/ads/ad-sidebar-v1.jpg" alt="Centred image at 60 percent" width="300" height="250"><figcaption>Centred image, 60% wide</figcaption></figure>
+<figure class="image image_resized" style="width:100%;"><img src="/assets/uploads/ads/ad-leaderboard-v1.jpg" alt="Full-width image" width="728" height="90"><figcaption>Full-width image</figcaption></figure>
+<figure class="image"><img src="/assets/uploads/ads/ad-footer-v1.jpg" alt="Original-size image"><figcaption>Original size (not stretched)</figcaption></figure>
+<p>An inline image <img src="/assets/uploads/ads/ad-sidebar-v1.jpg" alt="Inline image" width="300" height="250" style="width:40px;"> sits inside the line of text.</p>
+<figure class="image"><picture><source srcset="/assets/uploads/ads/ad-sidebar-v1.jpg 300w" type="image/jpeg" media="(min-width: 600px)"><img src="/assets/uploads/ads/ad-sidebar-v1.jpg" alt="Picture element with a source" width="300" height="250"></picture><figcaption>A picture element</figcaption></figure>
+<figure class="image"><img src="/assets/uploads/does-not-exist.jpg" alt="A missing image" width="400" height="300"><figcaption>A broken image keeps its box and shows its description</figcaption></figure>
+<figure class="media"><video controls preload="metadata" poster="/assets/uploads/typography-test/poster.jpg" width="640" height="360"><source src="/assets/uploads/typography-test/clip.webm" type="video/webm"><source src="/assets/uploads/typography-test/clip.mp4" type="video/mp4"><track kind="captions" src="/assets/uploads/typography-test/captions.vtt" srclang="en" label="English" default>Your browser does not support HTML5 video.</video><figcaption>A native video with two sources and captions</figcaption></figure>
+<figure class="media"><audio controls src="/assets/uploads/typography-test/tone.ogg">Your browser does not support audio.</audio><figcaption>Native audio</figcaption></figure>
+<figure class="media"><oembed url="https://www.youtube.com/watch?v=aqz-KE-bpKQ"></oembed></figure>
+<figure class="media"><oembed url="https://www.youtube.com/shorts/aqz-KE-bpKQ"></oembed></figure>
+<figure class="media"><iframe src="https://player.vimeo.com/video/76979871" width="640" height="360" title="Vimeo video" allow="autoplay; fullscreen; picture-in-picture; camera; microphone" allowfullscreen></iframe></figure>
+<p><iframe src="https://www.google.com/maps/embed?pb=!1m14!1m12!1m3!1d1000!2d73.8!3d18.5" title="Map of the office" allowfullscreen></iframe></p>
+<p><iframe src="https://www.youtube.com/embed/aqz-KE-bpKQ" width="400" height="300"></iframe></p>
+<object data="https://www.youtube.com/v/aqz-KE-bpKQ" width="640" height="360"><param name="movie" value="https://www.youtube.com/v/aqz-KE-bpKQ"></object>
+<figure class="table"><table><caption>Wide table: results by state</caption><colgroup><col span="1"><col span="6"></colgroup><thead><tr><th scope="col">State</th><th scope="col">Party A votes</th><th scope="col">Party B votes</th><th scope="col">Party C votes</th><th scope="col">Turnout</th><th scope="col">Seats</th><th scope="col">Notes</th></tr></thead><tbody><tr><th scope="row">Maharashtra</th><td>12,345,678</td><td>11,234,567</td><td>1,234,567</td><td>61.2%</td><td>48</td><td>Counting continued late into the night in several constituencies, see https://example.com/maharashtra/results/2026/full-report.html</td></tr><tr><th scope="row" rowspan="2">Uttar Pradesh</th><td colspan="3">Combined: 45,678,901</td><td>59.1%</td><td>80</td><td>Two-phase poll</td></tr><tr><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>Second row of a rowspan</td></tr></tbody><tfoot><tr><th scope="row">Total</th><td>58,024,579</td><td colspan="5">Figures provisional</td></tr></tfoot></table></figure>
+<table><caption>A table without the editor's figure</caption><tr><th>A</th><th>B</th></tr><tr><td>Short</td><td>Cell</td></tr></table>
+<details><summary>Read the methodology</summary><p>Hidden details shown on demand.</p></details>
+<section><header><h3>A section with a header</h3></header><p>Section content.</p><footer><p>Section footer.</p></footer></section>
+<aside><p>An aside inside the story.</p></aside>
+<main><p>Text from a main element (unwrapped).</p></main>
+<p>[gallery id=TYPO_GALLERY]</p>
+<p></p>
+<p><span></span></p>
+<p>Malformed <b>bold <i>both</b> italic</i> and an unclosed <em>emphasis</p>
+<p>The end.</p>

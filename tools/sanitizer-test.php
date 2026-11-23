@@ -41,6 +41,17 @@ $attacks = [
     'unknown script src'  => '<script src="https://evil.example/x.js"></script>',
     'broken nesting'      => '<p><b><i>x</p></b><img src=x onerror=alert(1)//',
     'placeholder forgery' => '<p>KEEPEMBED000000000000X0Z</p>',
+    // HTML5 media and the editor's style properties
+    'video js src'        => '<video src="javascript:alert(1)" onplay="alert(1)" controls></video>',
+    'source js src'       => '<video controls><source src="javascript:alert(1)" type="video/mp4"></video>',
+    'track data src'      => '<video controls><source src="/a.mp4"><track src="data:text/vtt,x" kind="captions"></video>',
+    'video poster js'     => '<video controls poster="javascript:alert(1)"><source src="/a.mp4"></video>',
+    'audio onerror'       => '<audio controls onerror="alert(1)"><source src="/a.mp3"></audio>',
+    'img srcset js'       => '<img src="/a.jpg" alt="a" srcset="javascript:alert(1) 1x, /b.jpg 2x">',
+    'details ontoggle'    => '<details open ontoggle="alert(1)"><summary>s</summary>x</details>',
+    'font-family inject'  => '<p style="font-family:expression(alert(1)), Arial">x</p>',
+    'color url'           => '<p style="color:url(javascript:alert(1));background-color:url(https://evil.example/x.png)">x</p>',
+    'picture js srcset'   => '<picture><source srcset="javascript:alert(1)"><img src="/a.jpg" alt="a"></picture>',
 ];
 $mustNotContain = ['<script', 'onerror', 'onload', 'onmouseover', 'onfocus', 'javascript:', 'vbscript:', 'data:', '<iframe', '<object', '<embed',
     '<form', '<input', '<meta', '<style', '<svg', '<math', 'expression(', 'url(', '<link', '<base', 'position:fixed', 'evil.example'];
@@ -52,11 +63,19 @@ $keep = [
     'blockquote'   => ['<blockquote><p>q</p></blockquote>', ['<blockquote><p>q</p></blockquote>']],
     'figure'       => ['<figure class="image"><img src="/assets/a.jpg" alt="A" width="800" height="450" loading="lazy" decoding="async"><figcaption>Cap</figcaption></figure>', ['<figure class="image">', 'loading="lazy"', 'decoding="async"', '<figcaption>Cap</figcaption>']],
     'table'        => ['<table><caption>T</caption><thead><tr><th scope="col">H</th></tr></thead><tbody><tr><td colspan="2">D</td></tr></tbody><tfoot><tr><td>F</td></tr></tfoot></table>', ['<caption>T</caption>', 'scope="col"', 'colspan="2"', '<tfoot>']],
-    'pre code'     => ['<pre><code class="language-php">echo 1;</code></pre>', ['<pre><code class="language-php">echo 1;</code></pre>']],
+    'pre code'     => ['<pre><code class="language-php">echo 1;</code></pre>', ['<code class="language-php">echo 1;</code></pre>']],
     'hr div span'  => ['<div class="note" id="n1"><span class="x">t</span></div><hr>', ['<div class="note" id="n1">', '<span class="x">t</span>', '<hr']],
     'new tab link' => ['<a href="https://example.com" target="_blank">x</a>', ['target="_blank"', 'noopener']],
     'mailto link'  => ['<a href="mailto:desk@example.com">m</a>', ['href="mailto:desk@example.com"']],
-    'align style'  => ['<p style="text-align:center;color:red">c</p>', ['text-align:center']],
+    'align style'  => ['<p style="text-align:center;position:absolute">c</p>', ['text-align:center']],
+    'editor style' => ['<p style="color:rgb(255,0,0);background-color:#ff0;font-size:18px;font-family:Faustina,Georgia,serif;line-height:1.5;margin-left:20px">s</p>',
+        ['color:rgb(255,0,0)', 'background-color:#ff0', 'font-size:18px', 'font-family:Faustina, Georgia, serif', 'line-height:1.5', 'margin-left:20px']],
+    'text html5'   => ['<p><mark>m</mark> <del datetime="2026-01-01">d</del> <ins>i</ins> <small>s</small> <abbr title="T">A</abbr> <cite>c</cite> <q>q</q> <dfn>d</dfn> <time datetime="2026-11-23">t</time> <kbd>k</kbd> <samp>s</samp> <var>v</var> <bdi>b</bdi> <bdo dir="rtl">o</bdo> a<wbr>b <ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp></ruby></p>',
+        ['<mark>m</mark>', '<del datetime="2026-01-01">', '<ins>i</ins>', '<abbr title="T">', '<q>q</q>', '<time datetime="2026-11-23">', '<kbd>k</kbd>', '<bdo dir="rtl">', '<wbr', '<rt>kan</rt>']],
+    'lists html5'  => ['<ol start="3" type="a" reversed><li value="5">x</li></ol><dl><dt>T</dt><dd>D</dd></dl>', ['start="3"', 'type="a"', 'reversed', 'value="5"', '<dt>T</dt>', '<dd>D</dd>']],
+    'details'      => ['<details open><summary>More</summary><p>x</p></details>', ['<details open', '<summary>More</summary>']],
+    'video file'   => ['<figure class="media"><video controls preload="metadata"><source src="/assets/uploads/a.mp4" type="video/mp4"></video><figcaption>V</figcaption></figure>', ['<video', 'controls', 'src="/assets/uploads/a.mp4"', '<figcaption>V</figcaption>']],
+    'indent'       => ['<p style="margin-left:40px">x</p>', ['margin-left:40px']],
     'youtube'      => ['<figure class="media"><oembed url="https://www.youtube.com/watch?v=dQw4w9WgXcQ"></oembed></figure>', ['https://www.youtube.com/embed/dQw4w9WgXcQ']],
     'yt iframe'    => ['<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" onload="alert(1)"></iframe>', ['src="https://www.youtube.com/embed/dQw4w9WgXcQ"']],
 ];
@@ -81,7 +100,7 @@ foreach ($keep as $name => [$html, $needles]) {
             printf("FAIL  keep %-15s missing %s in: %s\n", $name, $n, $out);
         }
     }
-    if (str_contains(strtolower($out), 'color:red') || str_contains(strtolower($out), 'onload')) {
+    if (str_contains(strtolower($out), 'position:') || str_contains(strtolower($out), 'onload')) {
         $fail++;
         printf("FAIL  keep %-15s leaked disallowed attribute: %s\n", $name, $out);
     }
@@ -90,7 +109,12 @@ foreach ($keep as $name => [$html, $needles]) {
 $st = Html::forStorage($keep['youtube'][0]);
 if (!str_contains($st, '<oembed url="https://www.youtube.com/watch?v=dQw4w9WgXcQ">')) { $fail++; echo "FAIL  storage oembed: $st\n"; }
 if (Html::forStorage($st) !== $st) { $fail++; echo "FAIL  storage not idempotent\n"; }
+// Fonts the editor does not offer are removed; storing twice changes nothing.
+$ff = Html::forStorage('<p style="font-family:Comic Sans MS, Papyrus">x</p>');
+if (str_contains($ff, 'font-family')) { $fail++; echo "FAIL  unknown font kept: $ff\n"; }
+$ed = Html::forStorage($keep['editor style'][0] . $keep['text html5'][0] . $keep['video file'][0]);
+if (Html::forStorage($ed) !== $ed) { $fail++; echo "FAIL  editor markup storage not idempotent\n"; }
 
-$total = count($attacks) * 2 + count($keep) + 2;
+$total = count($attacks) * 2 + count($keep) + 4;
 echo $fail === 0 ? "OK    sanitizer: {$total} checks passed\n" : "\n{$fail} failure(s)\n";
 exit($fail === 0 ? 0 : 1);
