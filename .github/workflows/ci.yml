@@ -388,6 +388,8 @@ jobs:
           cd tools/a11y && npm ci --no-audit --no-fund
           SITE_ROOT="$GITHUB_WORKSPACE" node ui-flows.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test \
             --mysql="mysql -h127.0.0.1 -uroot -pci" --smtp-dir=/tmp/smtp-out --yes
+      - name: Messages inbox layout (14 widths, zoom, phone list and message with Back / Forward)
+        run: cd tools/a11y && node messages-layout.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
       - name: Newsroom desk services (mail over SMTP with a local fake server, messages, assignment search and counts, image integrity and AVIF / JPEG copies, push to nobody)
         run: php tools/desk-test.php --yes --any-db
       - name: Autosave and draft recovery (every field, new stories, offline, retry, crash, published stories, two tabs, two editors, checkpoints)

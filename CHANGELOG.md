@@ -54,6 +54,24 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Story pages: a headline of two or more lines no longer leaves an empty area beside it. Headlines were set with
+  balanced lines, which made both lines about half the column wide; the first line now fills the column (and the
+  last line is still never a single word). Nothing else stood beside the headline: empty ad slots are not printed,
+  and an AdSense slot that returns no ad now takes no space.
+- Story pages on phones: tags were 44 px high and shared a row with the "Tags" label column, so most tags took a row
+  of their own. Tags are now 32 px (a 24 px target with 8 px between tags), as wide as their names, and long names
+  wrap inside the tag. Under 480 px the Source and Tags labels sit above their values, which get the full width.
+- Phones and tablets: related-story pictures shrank inside their 16:9 frames (touch padding on the image link).
+- Admin → Messages:
+  - The message header follows its panel's width. A long subject no longer squeezes the sender and address into a
+    narrow column beside the actions.
+  - The list keeps its own height instead of stretching to the length of the open message, and is 280–440 px wide.
+  - The message, its replies and the reply form share one reading measure.
+  - The open message is marked across the whole row, check box included.
+  - On phones, opening a message is a step in the browser history, so the phone's Back button returns to the list
+    with that message still marked and focused, and Forward opens it again. "Inbox" is now "Back to messages", and
+    the inbox-wide buttons (mark all read, delete read) are hidden while a message is open.
+- Admin story editor: a very long tag name no longer widens the page.
 - Map embeds (Google Maps, Bing Maps), which the sanitiser accepted, were blocked by the Content Security Policy.
 - The admin's table enhancements (sort buttons, screen-reader captions) also changed tables inside the editor, and
   those changes would have been saved into the story.

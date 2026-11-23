@@ -1,6 +1,8 @@
 /* Ridhu CMS: Messages inbox (database/admin/messages.php). The page works without this file (links and forms);
  * this opens messages in place, marks read / unread and deletes with fetch, sends replies with fetch and shows the
- * real result, and switches between the list and the message on narrow screens (≤ 860px, see admin.css). */
+ * real result, and switches between the list and the message on narrow screens (≤ 860px, see admin.css). There,
+ * opening a message is a step in the browser history: the phone's Back button (or "Back to messages") returns to the
+ * list, with the message that was open still marked and focused, and Forward opens it again. */
 (function () {
   'use strict';
   var inbox = document.getElementById('inbox');
@@ -44,9 +46,14 @@
     return u.pathname + u.search;
   }
   function showList(focus) {
+    // the message was opened as a history step: going back is the same as the phone's Back button
+    if (history.state && history.state.inboxMsg && narrow.matches) { history.back(); return; }
+    listView(focus);
+  }
+  function listView(focus) {
     inbox.classList.remove('open');
     history.replaceState(null, '', urlWith(null));
-    if (focus && cur) cur.focus();
+    if (cur) { cur.scrollIntoView({ block: 'nearest' }); if (focus) cur.focus({ preventScroll: true }); }
   }
   function setToggle(btn, read) {
     btn.value = read ? 'unread' : 'read';
@@ -152,7 +159,10 @@
     detail.appendChild(document.importNode(tpl.content, true));
     var view = detail.querySelector('.iv');
     inbox.classList.add('open');
-    if (!preview) history.replaceState(null, '', urlWith(el.dataset.id));
+    if (!preview) {
+      if (narrow.matches && !(history.state && history.state.inboxMsg)) history.pushState({ inboxMsg: el.dataset.id }, '', urlWith(el.dataset.id));
+      else history.replaceState(narrow.matches ? { inboxMsg: el.dataset.id } : null, '', urlWith(el.dataset.id));
+    }
     if (el.dataset.read === '0' && !preview) {
       setRead(el, true);
       var t = view.querySelector('.js-toggle-read'); if (t) setToggle(t, true);
@@ -177,6 +187,13 @@
     var n = vis[Math.min(vis.length - 1, Math.max(0, i + (e.key === 'ArrowDown' ? 1 : -1)))];
     n.focus();
     if (!narrow.matches) open(n, false);
+  });
+  // Back / Forward on a phone: the URL says which view to show
+  window.addEventListener('popstate', function (e) {
+    var id = (e.state && e.state.inboxMsg) || new URL(location.href).searchParams.get('id');
+    var el = id ? itemFor(id) : null;
+    if (el) { if (cur !== el || !inbox.classList.contains('open')) open(el, true, true); inbox.classList.add('open'); }
+    else { inbox.classList.remove('open'); if (cur) { cur.scrollIntoView({ block: 'nearest' }); cur.focus({ preventScroll: true }); } }
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && narrow.matches && inbox.classList.contains('open') && !document.querySelector('dialog[open]')) showList(true);

@@ -133,7 +133,7 @@ $detail = static function (array $m, array $replies) use ($initial, $here): stri
     ob_start(); ?>
     <article class="iv" data-id="<?= $id ?>" aria-labelledby="iv-h-<?= $id ?>">
       <div class="iv-head">
-        <a class="btn ghost sm iv-back" href="<?= e($here) ?>" data-back><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Inbox</a>
+        <a class="btn ghost sm iv-back" href="<?= e($here) ?>" data-back><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Back to messages</a>
         <h2 id="iv-h-<?= $id ?>" tabindex="-1"><?= e($subj) ?></h2>
         <div class="iv-from">
           <span class="av" aria-hidden="true"><?= e($initial((string) $m['name'])) ?></span>

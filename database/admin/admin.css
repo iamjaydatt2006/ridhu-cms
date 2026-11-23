@@ -765,8 +765,8 @@ html.ed-lock,html.ed-lock body{overflow:hidden}
 
 /* ---- articles / editor ---- */
 .tag-chips{display:flex;flex-wrap:wrap;gap:var(--sp-1);margin-top:var(--sp-2)}
-.tag-chips .chip{display:inline-flex;align-items:center;gap:var(--sp-1);padding:2px var(--sp-1) 2px var(--sp-2);border:1px solid var(--line-2);font-size:var(--fs-xs);font-weight:var(--fw-m)}
-.tag-chips .chip button{display:grid;place-items:center;width:16px;height:16px;color:var(--muted);font-size:10px}
+.tag-chips .chip{display:inline-flex;align-items:center;gap:var(--sp-1);max-width:100%;min-width:0;padding:2px var(--sp-1) 2px var(--sp-2);border:1px solid var(--line-2);font-size:var(--fs-xs);font-weight:var(--fw-m);overflow-wrap:anywhere}   /* a long tag wraps inside its chip */
+.tag-chips .chip button{display:grid;flex:0 0 auto;place-items:center;width:16px;height:16px;color:var(--muted);font-size:10px}
 .tag-chips .chip button:hover{color:var(--danger)}
 .tag-sugg{padding:2px var(--sp-2);border:1px dashed var(--line-2);background:var(--white);color:var(--soft);font-size:var(--fs-sm);cursor:pointer}
 .tag-sugg:hover{color:var(--brand);border-color:var(--brand)}
@@ -812,11 +812,14 @@ html.ed-lock,html.ed-lock body{overflow:hidden}
 .wp-modal-info dd{font-weight:var(--fw-m);overflow-wrap:anywhere}
 
 /* ---- messages (inbox) ----
-   Two panels on desktop; one view at a time ≤860px (list ⇄ message).
+   Two panels on desktop: the list (280–440 px, about a third) and the message (the rest); one view at a time ≤860px
+   (list ⇄ message, with "Back to messages" and the browser's Back button). Each panel is as tall as its content: the
+   list scrolls inside itself when it is longer than the window, and never stretches to the height of a long message.
    Each row is a 2-column grid [avatar | text]; the text column is a grid of
    rows (name+date / subject / preview) with min-width:0, so long names,
-   subjects or e-mails truncate or wrap instead of colliding. */
-.inbox{display:grid;grid-template-columns:clamp(300px,32%,460px) minmax(0,1fr);gap:var(--sp-6);align-items:stretch;min-height:min(640px,calc(100vh - 220px));min-height:min(640px,calc(100dvh - 220px))}
+   subjects or e-mails truncate or wrap instead of colliding.
+   The message header follows the width of its own panel (container query), not the window's. */
+.inbox{--iv-measure:75ch;display:grid;grid-template-columns:clamp(280px,32%,440px) minmax(0,1fr);gap:var(--sp-5);align-items:start}
 .inbox-list,.inbox-view{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--white);border:1px solid var(--line)}
 .inbox-tools{display:flex;gap:var(--sp-2);align-items:center;padding:var(--sp-3);border-bottom:1px solid var(--line)}
 .inbox-tools .search-field{flex:1 1 auto;min-width:0}
@@ -847,10 +850,10 @@ html.ed-lock,html.ed-lock body{overflow:hidden}
 .im .sj{font-size:var(--fs-sm);font-weight:var(--fw-m);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .im.read .sj{color:var(--soft)}
 .im .sn{font-size:var(--fs-sm);line-height:1.45;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.inbox-view{min-height:0}
+.inbox-view{container:iv / inline-size;min-height:min(420px,calc(100dvh - 220px))}
 .iv{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
 #mDetail{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
-.iv-head{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"back back" "title act" "from act";gap:var(--sp-2) var(--sp-4);align-items:start;padding:var(--sp-4) var(--sp-6);border-bottom:1px solid var(--line)}
+.iv-head{display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"back" "title" "from" "act";gap:var(--sp-3);align-items:start;padding:var(--sp-4);border-bottom:1px solid var(--line)}
 .iv-head h2{grid-area:title}
 .iv-head h2:focus{outline:none}
 .iv-head .iv-back{grid-area:back;justify-self:start}
@@ -858,16 +861,19 @@ html.ed-lock,html.ed-lock body{overflow:hidden}
 .iv-head .iv-act{grid-area:act}
 .iv-act form{display:contents}
 .iv-head h2,.iv-head h3{font-size:var(--fs-h3);font-weight:var(--fw-sb);line-height:1.3;overflow-wrap:anywhere}
-.iv-from{display:grid;grid-template-columns:40px minmax(0,1fr);gap:var(--sp-3);align-items:center;margin-top:var(--sp-2)}
+.iv-from{display:grid;grid-template-columns:40px minmax(0,1fr);gap:var(--sp-3);align-items:center;min-width:0}
 .iv-from .av{width:40px;height:40px;font-size:var(--fs-md)}
 .iv-from b{display:block;font-size:var(--fs-md);font-weight:var(--fw-sb);overflow-wrap:anywhere}
 .iv-meta{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-3);font-size:var(--fs-sm);color:var(--muted)}
 .iv-meta a{color:var(--brand);font-weight:var(--fw-m);overflow-wrap:anywhere;word-break:break-word}
 .iv-meta a:hover{text-decoration:underline}
-.iv-act{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--sp-2)}
-.iv-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:var(--sp-6);font-size:var(--fs-base);line-height:var(--lh-loose);white-space:pre-wrap;overflow-wrap:anywhere;max-width:80ch}
+.iv-act{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:var(--sp-2)}
+.iv-act .btn{white-space:nowrap}
+/* the message, the replies and the reply form share one reading measure */
+.iv-body{padding:var(--sp-4);font-size:var(--fs-base);line-height:var(--lh-loose);white-space:pre-wrap;overflow-wrap:anywhere}
+.iv-body,.iv-rlist,.iv-reply > *{max-width:var(--iv-measure)}
 .iv-back{display:none !important}
-.iv-replies{padding:var(--sp-4) var(--sp-6);border-top:1px solid var(--line)}
+.iv-replies{padding:var(--sp-4);border-top:1px solid var(--line)}
 .iv-replies h3,.iv-reply h3{margin-bottom:var(--sp-3);font-size:var(--fs-base)}
 .iv-rlist{display:flex;flex-direction:column;gap:var(--sp-3)}
 .iv-r{padding:var(--sp-3) var(--sp-4);border:1px solid var(--line);border-left:3px solid var(--success)}
@@ -876,15 +882,21 @@ html.ed-lock,html.ed-lock body{overflow:hidden}
 .iv-r-err{margin-top:var(--sp-1);font-size:var(--fs-sm);color:var(--danger)}
 .iv-r-s{margin-top:var(--sp-2);font-weight:var(--fw-sb);overflow-wrap:anywhere}
 .iv-r-b{margin-top:var(--sp-1);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-md)}
-.iv-reply{padding:var(--sp-4) var(--sp-6) var(--sp-5);border-top:1px solid var(--line);background:var(--fill)}
-.iv-reply .field{max-width:80ch}
+.iv-reply{padding:var(--sp-4) var(--sp-4) var(--sp-5);border-top:1px solid var(--line);background:var(--fill)}
 .iv-reply-st:empty{display:none}
 .iv-reply-st{margin-bottom:var(--sp-3);padding:var(--sp-2) var(--sp-3);border-left:3px solid var(--brand);background:var(--white);font-size:var(--fs-sm)}
 .iv-reply-st.ok{border-left-color:var(--success)}
 .iv-reply-st.bad{border-left-color:var(--danger);color:var(--danger)}
-.iv-reply-act{display:flex;flex-wrap:wrap;gap:var(--sp-2);justify-content:flex-end;max-width:80ch}
+.iv-reply-act{display:flex;flex-wrap:wrap;gap:var(--sp-2);justify-content:flex-end}
+/* (after the panel's base rules, which it overrides) */
+/* a wide panel: subject and actions on one row, the sender on the full width below */
+@container iv (min-width:880px){
+  .iv-head{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"back back" "title act" "from from";column-gap:var(--sp-5);padding:var(--sp-5) var(--sp-6)}
+  .iv-head .iv-act{justify-content:flex-end}
+  .iv-body{padding:var(--sp-6)}
+  .iv-replies,.iv-reply{padding-left:var(--sp-6);padding-right:var(--sp-6)}
+}
 .inbox-view .iv-empty{flex:1}
-#mDetail{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
 
 /* ---- push notifications ---- */
 /* ---- push notifications (push*.php, push.js): composer + preview, lists, charts ---- */
@@ -1150,10 +1162,8 @@ html[data-width="fixed"]{--content-max:1280px}
   .t-user-tx{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}   /* name stays the button's accessible name */
   .t-user{padding:0;margin-left:0}
   .page-head h1{font-size:var(--fs-h3)}
-  .iv-head{grid-template-columns:minmax(0,1fr);grid-template-areas:"back" "title" "from" "act";padding:var(--sp-4)}
-  .iv-replies,.iv-reply{padding-left:var(--sp-4);padding-right:var(--sp-4)}
-  .iv-act{justify-content:flex-start}
-  .iv-body{padding:var(--sp-4)}
+  /* a message is open: the inbox-wide actions (mark all read, delete read) belong to the list view */
+  .page-head:has(~ .inbox.open) .page-actions{display:none}
 }
 @media (max-width:560px){
   .page-actions,.qbtns{width:100%}
@@ -2058,8 +2068,11 @@ tr.bulk-on > td{background:var(--fill)}
   table.tbl-cards .cm-adm-body{min-width:0;max-width:none}
 }
 @media (pointer:coarse){.bulk-cell input,.bulk-all,.bulk-check{width:24px !important;height:24px !important}.crumb a{padding-block:4px}}   /* WCAG 2.2: 24 px targets */
-.inbox-items li.bulk-row{display:flex;align-items:stretch}
-.inbox-items li.bulk-row > .im{flex:1 1 auto;min-width:0}
+.inbox-items li.bulk-row{display:flex;align-items:stretch;border-left:3px solid transparent}
+.inbox-items li.bulk-row > .im{flex:1 1 auto;min-width:0;border-left:0}
+/* the open message: the whole row (check box included) is marked */
+.inbox-items li.bulk-row:has(> .im.is-active){border-left-color:var(--ink)}
+.inbox-items li.bulk-row:has(> .im.is-active) .im-ck{background:var(--fill)}
 .inbox-items .im-ck{display:flex;align-items:flex-start;padding:var(--sp-4) 0 0 var(--sp-3);border-bottom:1px solid var(--line);background:var(--white)}
 .inbox-items li.bulk-on .im-ck,.inbox-items li.bulk-on .im{background:var(--fill)}
 .bulk-mall{display:none}

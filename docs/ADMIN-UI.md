@@ -14,7 +14,7 @@ pieces instead of page-specific CSS or inline styles.
 | Forms | `--form-col` 220 px: narrowest column of a `.fields` grid |
 | Layers | `--z-raised` 5 · `--z-sticky` 20 · `--z-topbar` 30 · `--z-dropdown` 40 · `--z-menu` 50 · `--z-drawer` 60 · `--z-fullscreen` 1000 · `--z-overlay` 1100 · `--z-toast` 1200 |
 
-Breakpoints: sidebar becomes a drawer at ≤ 1024 px; ≤ 860 px inbox shows one panel; ≤ 768 px forms stack; ≤ 575 /
+Breakpoints: sidebar becomes a drawer at ≤ 1024 px; ≤ 860 px inbox shows one panel (opening a message is a browser-history step, so Back returns to the list; the message header itself follows its panel's width with a container query); ≤ 768 px forms stack; ≤ 575 /
 480 px compact. Content grids use `minmax(0, …)` so long words never push the page sideways.
 
 ## Dialogs

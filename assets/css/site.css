@@ -646,7 +646,7 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
    ========================================================================== */
 .dyn-article { min-width: 0; }   /* width = the grid track (layout minus sidebar and gap); every part of the story follows it */
 .dyn-tags { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
-.dyn-article h1 { font-size: var(--fs-h1); }
+.dyn-article h1 { font-size: var(--fs-h1); text-wrap: pretty; }   /* lines filled across the column (balanced lines left a gap beside short two-line headlines); pretty still avoids a one-word last line */
 .dyn-article .lede { margin-top: var(--sp-3); font-size: var(--fs-xl); line-height: var(--lh-normal); color: var(--muted); }
 .dyn-byline { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-6); margin-top: var(--sp-4); padding-block: var(--sp-3); border-block: var(--bw) solid var(--line); font-size: var(--fs-sm); color: var(--muted); }
 .dyn-byline .lbl { color: var(--faint); }
@@ -720,6 +720,8 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 @media (max-width: 767.98px) { .rt-dev:not(.rt-dev-m), :is(.tp-ad, .ad-box, .ad-slot):has(.rt-dev:not(.rt-dev-m)) { display: none; } }
 @media (min-width: 768px) and (max-width: 1023.98px) { .rt-dev:not(.rt-dev-t), :is(.tp-ad, .ad-box, .ad-slot):has(.rt-dev:not(.rt-dev-t)) { display: none; } }
 @media (min-width: 1024px) { .rt-dev:not(.rt-dev-d), :is(.tp-ad, .ad-box, .ad-slot):has(.rt-dev:not(.rt-dev-d)) { display: none; } }
+/* an ad network slot that came back without an ad (AdSense marks it) takes no space and leaves no label or rules */
+:is(.tp-ad, .ad-box, .ad-slot):has(ins.adsbygoogle[data-ad-status="unfilled"]) { display: none; }
 /* Cookie consent banner */
 .rtc { position: fixed; inset: auto 0 0; z-index: 120; padding: var(--sp-3); pointer-events: none; }
 .rtc[hidden] { display: none; }
@@ -762,10 +764,14 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 .art-source, .dyn-article-tags { display: grid; grid-template-columns: var(--meta-lbl-w, 6.5rem) minmax(0, 1fr); align-items: baseline; column-gap: var(--sp-3);
   margin: var(--sp-6) 0 0; padding-block: var(--sp-3); border-block: var(--bw) solid var(--line); font-size: var(--fs-sm); line-height: var(--lh-normal); color: var(--muted); }
 .art-source + .dyn-article-tags, :is(.art-source, .dyn-article-tags) + .dyn-share { margin-top: 0; border-top: 0; }
-.dyn-tags-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.dyn-tags-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; list-style: none; }
 .art-source-l, .dyn-tags-lbl, .dyn-share-lbl { margin-right: var(--sp-2); font-size: var(--fs-h6); font-weight: var(--fw-bold); letter-spacing: var(--ls-caps); text-transform: uppercase; color: var(--ink); }
 .art-source-l, .dyn-article-tags .dyn-tags-lbl { margin: 0; }   /* in the label column */
-.art-tag { display: inline-flex; align-items: center; height: var(--ctl-h-sm); padding: 0 var(--sp-3); border: var(--bw) solid var(--line-2); font-size: var(--fs-sm); color: var(--ink-2); }
+/* narrow phones: the label above its values, so the values (several tags a row) get the full width */
+@media (max-width: 479.98px) { .art-source, .dyn-article-tags { grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-2); } }
+/* a tag is as wide as its name (a long name wraps inside it, never past the row), as tall as its text plus padding:
+   32 px, also on touch screens (a target of at least 24 px with 8 px between tags, WCAG 2.5.8) */
+.art-tag { display: inline-flex; align-items: center; max-width: 100%; min-height: 32px; padding: var(--sp-1) var(--sp-3); border: var(--bw) solid var(--line-2); font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--ink-2); overflow-wrap: anywhere; }
 .art-tag:hover { border-color: var(--ink); color: var(--ink); }
 .dyn-share { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-4); margin-top: var(--sp-6); padding-block: var(--sp-4); border-block: var(--bw) solid var(--line); }
 .dyn-share .dyn-share-lbl { flex: 0 0 auto; margin: 0; }
@@ -1754,7 +1760,7 @@ a.art-source-i:hover { text-decoration-thickness: 2px; }
    padding enlarges what a finger can hit without moving the text (padding of an inline box does not change the line
    layout). List links that are blocks get a minimum height instead. */
 @media (pointer: coarse) {
-  :is(h1, h2, h3, h4) > a, .headline-list a, .grid3 a, .err-list li > a, .ak-author-n a, .tc-name a { padding-block: 3px; }
+  :is(h1, h2, h3, h4) > a, .headline-list a, .grid3 a:not(.media-frame), .err-list li > a, .ak-author-n a, .tc-name a { padding-block: 3px; }   /* (not an image link: its picture would shrink inside its 16:9 frame) */
   .dyn-head .more a, .err-links a { padding-block: 4px; }   /* 13-14 px text */
   .lv-facts dd a { padding-block: 5px; }                     /* 12 px text in the live-blog fact list */
   :is(.rank-list, .tg-rank, .timeline, .err-list) li > a, .ak-author-more { display: block; min-height: 24px; min-width: 24px; }
