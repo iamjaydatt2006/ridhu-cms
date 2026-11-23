@@ -40,7 +40,10 @@ $DBU = (string) ($o['db-user'] ?? 'root');
 $DBW = (string) ($o['db-pass'] ?? '');
 $SRC = (string) ($o['source-db'] ?? 'btn');             // the database the copy is cloned from (never written)
 if (!preg_match('/^[A-Za-z0-9_]+$/', $SRC)) { fwrite(STDERR, "invalid --source-db\n"); exit(2); }
-$conn = '-h' . escapeshellarg($DBH) . ' -P' . $DBP . ' -u' . escapeshellarg($DBU) . ($DBW !== '' ? ' -p' . escapeshellarg($DBW) : '');
+// the password goes to the mysql / mysqldump commands in the environment: never on a command line, and no
+// "insecure password" warning ends up in a dump that is written with 2>&1
+putenv('MYSQL_PWD=' . $DBW);
+$conn = '-h' . escapeshellarg($DBH) . ' -P' . $DBP . ' -u' . escapeshellarg($DBU);
 $mysql = 'mysql ' . $conn;
 
 $pass = 0;
@@ -105,6 +108,10 @@ $setting('site_url', $SITE);
 foreach (['seo_redirect_host', 'seo_force_https', 'seo_host_pref'] as $k) { $setting($k, null); }
 $setting('backup_schedule', 'off');
 $sh('cd ' . escapeshellarg($D) . ' && php -r ' . escapeshellarg('require "includes/bootstrap.php"; App\ErrorPages::writeStatic();'));
+// The copy runs this code under the version number 1.2.0, so the scenarios can publish fixed newer versions
+// (1.2.1 patch, 1.3.0 minor, 2.0.0 major …) whatever App\Cms::VERSION the working tree carries. Only the constant
+// differs; every file is the code under test.
+file_put_contents($D . '/src/Cms.php', (string) preg_replace("/const VERSION = '[^']+'/", "const VERSION = '1.2.0'", (string) file_get_contents($D . '/src/Cms.php')));
 $version = (static fn (string $f): string => preg_match("/const VERSION = '([^']+)'/", (string) file_get_contents($f), $m) ? $m[1] : '')($D . '/src/Cms.php');
 echo "  copy of $version at $D\n";
 
@@ -247,6 +254,10 @@ $publish = static function (array $releases, string $mode = 'ok') use ($F): void
 $publish([$rel($version, ['assets' => []])]);
 
 // ---------------------------------------------------------------------- servers
+foreach ([8188, 8199] as $port) {                         // another server on these ports would answer instead of the copy
+    $fp = @fsockopen('127.0.0.1', $port, $en, $es, 0.5);
+    if ($fp !== false) { fclose($fp); fwrite(STDERR, "Port $port is in use; stop that server first.\n"); exit(1); }
+}
 $start = static function (string $dir, string $addr, string $router, string $log) use (&$pids): void {
     $cmd = 'cd ' . escapeshellarg($dir) . ' && PHP_CLI_SERVER_WORKERS=6 exec php -d max_execution_time=0 -S ' . $addr . ' ' . escapeshellarg($router) . ' > ' . escapeshellarg($log) . ' 2>&1 & echo $!';
     $pids[] = (int) trim((string) shell_exec($cmd));
