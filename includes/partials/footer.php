@@ -167,7 +167,7 @@ $ftCols    = App\Appearance::on('ap_ft_show');
   <ul class="bottom-nav-list">
     <li><a href="<?= e(base_url()) ?>"<?= $bnAt('', '/index.php') ?>><?= icon('home') ?><span>Home</span></a></li>
     <li><a href="<?= e(base_url('about-us.php')) ?>"<?= $bnAt('/about-us.php', '/about-us') ?>><?= icon('info') ?><span>About</span></a></li>
-    <li><a href="<?= e(base_url('web-stories/')) ?>"<?= $bnAt('/web-stories/', '/web-story') ?>><?= icon('stories') ?><span>Stories</span></a></li>
+    <li><a href="<?= e(base_url('web-stories/')) ?>"<?= $bnPath === '/web-stories' || $bnPath === '/web-stories.php' || str_starts_with($bnPath, '/web-story/') ? ' class="active" aria-current="page"' : '' ?>><?= icon('stories') ?><span>Stories</span></a></li>
     <li><a href="<?= e(base_url('contact-us.php')) ?>"<?= $bnAt('/contact-us.php', '/contact-us') ?>><?= icon('phone') ?><span>Contact</span></a></li>
     <li><a href="#drawer" id="bnMenu" aria-controls="drawer"><?= icon('menu') ?><span>Menu</span></a></li>
   </ul>

@@ -6,6 +6,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Phones and tablets (≤ 768 px): a 3 px strip of white page background showed between the footer and the fixed
+  bottom navigation bar. The page reserved 60 px for a 57 px bar (56 px links + 1 px border) and ignored the iPhone
+  home-indicator area, so on notched phones the footer's last line could sit under the bar. The space is now the
+  footer's own bottom padding, `--bnav-space` = bar height + border + `env(safe-area-inset-bottom)`, so the footer
+  colour runs under the bar and its content ends exactly above it; the back-to-top button, push prompt, toast and
+  reading-tools panel use the same value. The "Stories" item is now marked active on `/web-stories/` (it compared
+  against the address with its trailing slash, which never matched). `tools/a11y/bottom-nav.mjs` checks it (9 widths,
+  with and without a safe-area inset).
 - Homepage "Visual Stories" showed the latest news articles whenever no web story was published (a fallback in
   `includes/partials/home/visual_stories.php`). It now shows published Web Stories only, from `web_stories` (drafts,
   pending, scheduled and archived stories are excluded by the query, and so are published stories with no page a

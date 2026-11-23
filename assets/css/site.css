@@ -779,7 +779,7 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 .rtc-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .rtc-acts .btn { min-height: 44px; }
 @media (max-width: 768px) {   /* above the bottom navigation bar */
-  .rtc { padding: 0; bottom: calc(57px + env(safe-area-inset-bottom)); }
+  .rtc { padding: 0; bottom: var(--bnav-space); }
   .rtc-box { padding: var(--sp-4); max-height: calc(100dvh - 72px); }
 }
 @media (max-width: 575.98px) { .rtc-acts .btn { flex: 1 1 100%; justify-content: center; } }
@@ -1409,8 +1409,11 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
 
 /* md ≤768 (phones, tablet portrait): single column, content first, compact header */
 @media (max-width: 768px) {
-  :root { --pad: var(--sp-4); --gap: var(--sp-5); --nav-h: 44px; }
-  body { padding-bottom: 60px; }                    /* room for the bottom nav */
+  /* the fixed bottom bar: its links, its top border and the home-indicator area of notched phones */
+  :root { --pad: var(--sp-4); --gap: var(--sp-5); --nav-h: 44px; --bnav-h: 56px; --bnav-space: calc(var(--bnav-h) + var(--bw) + env(safe-area-inset-bottom)); }
+  /* room for the bar inside the footer, so the footer's own background runs under it (no strip of page background
+     between them) and its last line stays above the bar */
+  .site-footer { padding-bottom: var(--bnav-space); }
 
   .util-hide-sm, .util-upd { display: none !important; }
   .util-list > li { padding: 0; border-left: 0; }
@@ -1466,17 +1469,17 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
   .wsx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4) var(--sp-3); }
 
 
-  html { scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom)); }   /* focused or scrolled-to items stay clear of the bottom bar */
+  html { scroll-padding-bottom: calc(var(--bnav-space) + var(--sp-2)); }   /* focused or scrolled-to items stay clear of the bottom bar */
   .bottom-nav { position: fixed; inset: auto 0 0; z-index: 80; display: block; padding-bottom: env(safe-area-inset-bottom); border-top: var(--bw) solid var(--line-2); background: var(--bg); }
   .bottom-nav-list { display: grid; grid-template-columns: repeat(5, 1fr); }
-  .bottom-nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); height: 56px; font-size: var(--fs-2xs); font-weight: var(--fw-medium); color: var(--muted); }
+  .bottom-nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); height: var(--bnav-h); font-size: var(--fs-2xs); font-weight: var(--fw-medium); color: var(--muted); }
   .bottom-nav .icon { width: var(--icon-md); height: var(--icon-md); }
   .bottom-nav a.active { color: var(--ink); font-weight: var(--fw-bold); }
   .bottom-nav a:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-  .to-top { right: var(--sp-3); bottom: 72px; }
-  .push-ask, .push-ask[class*="push-ask--"] { right: var(--sp-3); bottom: 72px; left: var(--sp-3); top: auto; max-width: none; transform: none; }
+  .to-top { right: var(--sp-3); bottom: calc(var(--bnav-space) + var(--sp-4)); }
+  .push-ask, .push-ask[class*="push-ask--"] { right: var(--sp-3); bottom: calc(var(--bnav-space) + var(--sp-4)); left: var(--sp-3); top: auto; max-width: none; transform: none; }
   .push-ask.push-ask--top-center { top: calc(var(--nav-h) + var(--sp-3)); bottom: auto; }
-  .push-toast { bottom: 80px; }
+  .push-toast { bottom: calc(var(--bnav-space) + var(--sp-6)); }
 }
 
 /* sm ≤480 */
