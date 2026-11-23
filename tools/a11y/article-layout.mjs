@@ -68,7 +68,8 @@ for (const PATH of PATHS) for (const w of WIDTHS) {
       adj: adj && { top: cs(adj).borderTopWidth, y0: R(adj).top, w: R(adj).width, cards: cards.map(c => ({ l: R(c).left, w: R(c).width, t: R(c).top, fit: c.scrollWidth <= c.clientWidth + 1 && R(c.querySelector('.adj-title')).right <= R(c).right + 0.5 })) },
       form: form && { w: R(form).width, fields: fields.map(f => ({ l: R(f).left, r: R(f).right, w: R(f).width, name: f.name })), formL: R(form).left, formR: R(form).right,
         submit: (() => { const s = form.querySelector('button[type=submit]'); if (!s) return null; const r = R(s); return { r: r.right, h: r.height }; })() },
-      broken: imgs.filter(i => i.complete && i.naturalWidth === 0).map(i => i.currentSrc || i.src).slice(0, 3),
+      // the site's own images only: test data and real stories may point at other hosts, which this check cannot vouch for
+      broken: imgs.filter(i => i.complete && i.naturalWidth === 0 && new URL(i.currentSrc || i.src, location.href).origin === location.origin).map(i => i.currentSrc || i.src).slice(0, 3),
       unloaded: imgs.filter(i => !i.complete).length,
     };
   });
@@ -121,7 +122,7 @@ for (const PATH of PATHS) for (const w of WIDTHS) {
     ok(ta && ta.w >= m.form.w - 2 * 24 - 2, `${t} comment box uses the form width`, JSON.stringify([ta, m.form.w]));
     ok(!m.form.submit || (m.form.submit.r <= m.form.formR + 0.5 && m.form.submit.h >= 24), `${t} submit button reachable`, JSON.stringify(m.form.submit));
   }
-  ok(m.broken.length === 0, `${t} no broken images`, m.broken.join(' '));
+  ok(m.broken.length === 0, `${t} no broken images on this site`, m.broken.join(' '));
   ok(errs.length === 0, `${t} no console errors`, errs.join(' | '));
   await p.close();
 }
