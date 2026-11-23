@@ -51,6 +51,13 @@ require __DIR__ . '/includes/head.php';
     <div class="field"><label for="cs-dl">Deadline reminder</label>
       <select id="cs-dl" name="deadline_hours"><?php foreach ([1, 2, 3, 6, 12, 24] as $h): ?><option value="<?= $h ?>"<?= CC::deadlineHours() === $h ? ' selected' : '' ?>><?= $h ?> hour<?= $h === 1 ? '' : 's' ?> before</option><?php endforeach; ?></select></div>
     <label class="check" style="min-height:32px;margin-bottom:var(--sp-2)"><input type="checkbox" name="email" value="1"<?= CC::emailOn() ? ' checked' : '' ?>> Send email notifications (each person chooses which ones in Notifications → Preferences)</label>
+    <div class="row">
+      <div class="field"><label for="cs-cpm">Autosave checkpoint every</label>
+        <select id="cs-cpm" name="checkpoint_minutes"><?php foreach ([1, 2, 5, 10, 15, 30, 60] as $m): ?><option value="<?= $m ?>"<?= CC::checkpointMinutes() === $m ? ' selected' : '' ?>><?= $m ?> minute<?= $m === 1 ? '' : 's' ?> while editing</option><?php endforeach; ?></select></div>
+      <div class="field"><label for="cs-cpk">Checkpoints kept per person and story</label>
+        <input id="cs-cpk" name="checkpoint_keep" type="number" min="5" max="200" value="<?= CC::checkpointKeep() ?>"></div>
+    </div>
+    <p class="hint">Autosave stores every change at once; checkpoints are the snapshots of the working copy listed under History → Your autosaved copies. The newest one is never removed.</p>
     <p class="hint">Emails use the server’s mail function. Who may assign stories and set bylines: <a href="permissions.php">Permissions</a> (Assignments, Bylines &amp; credits).</p>
     <button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save settings</button>
   </div>

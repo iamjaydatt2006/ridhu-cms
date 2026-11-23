@@ -17,6 +17,7 @@
       });
       count.textContent = c + r === 0 ? 'Nobody selected' : (c + r) + ' selected · ' + c + ' contributor' + (c === 1 ? '' : 's') + ', ' + r + ' reviewer' + (r === 1 ? '' : 's');
     }
+    document.addEventListener('ridhu-restored', update);   // a recovered working copy set the checkboxes
     tp.addEventListener('change', function (e) {
       var i = e.target;
       if (!i.matches || !i.matches('[data-tp-role]')) return;

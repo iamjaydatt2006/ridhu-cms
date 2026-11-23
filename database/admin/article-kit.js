@@ -45,6 +45,7 @@
       return li;
     }
     list.addEventListener('input', preview);
+    document.addEventListener('ridhu-restored', renumber);   // a recovered working copy added or filled rows
     $('#kit-take').addEventListener('click', function (e) {
       var b = e.target.closest('[data-take]');
       if (!b) { return; }

@@ -83,14 +83,45 @@ a private working copy and short polling:
 This is not simultaneous typing in one document (no CRDT/OT): two people editing the same paragraph at the same time
 get a conflict to resolve, never a silent overwrite.
 
-**Working copy and recovery.** While typing, the editor keeps a copy on the device (localStorage) and, 3 seconds after
-the last change (at most every 20 seconds of typing, at least 4 seconds apart), a private copy on the server
-(`article_drafts`). Neither changes the story. Opening the story again offers to restore it; a copy made on an older
-version is merged on the next save. Offline or server errors: the copy stays on the device and autosave retries with
-back-off. Leaving with unsaved changes asks first.
+**Autosave and recovery (working copy).** Every field of the editor is autosaved, not only the text: headline,
+summary, text (read from CKEditor's own document), SEO and social fields, canonical and robots, structured-data type,
+featured image and its alt text, caption, credit and photographer, categories and main category, tags, byline and roles,
+assignment, editorial teams, takeaways, corrections, article-experience switches, publication time and flags. Nobody
+has to press Save draft to keep their work.
 
-**Save status** (toolbar): All changes saved · Unsaved changes · Working copy saved HH:MM · Offline: kept on this
-device. Plus the version and who saved it.
+* **Where it goes.** `article_drafts` holds each person's private working copy of a story (one per person and story).
+  It never changes the story: publishing, scheduling, notifications, sitemaps and caches only follow an explicit Save,
+  Update, Publish or Schedule. A published story keeps its public version until Update ("not on the site until you
+  press Update" in the status). Preview shows the working version in a new tab.
+* **New stories.** The first autosave gets a draft key from the server (`?draft=KEY` in the address, so a reload or a
+  later visit continues it). Every new story has its own copy; repeated autosaves update it (`UNIQUE user_id +
+  draft_key`), and no story row exists until Save. **Add New** lists your unsaved new stories. Save turns the copy into
+  the story and moves its checkpoints there.
+* **When.** 1.5 s after the last keystroke (at most 10 s of typing without a save), 0.3 s after a choice (checkbox,
+  select, picker), on leaving a field or a section, when the tab is hidden or closed (`keepalive`), and every 10 s
+  whatever the server has not confirmed. One request at a time per tab, at least a second apart.
+* **Order and conflicts.** Each request carries the tab id, a sequence number and the copy revision it builds on. An
+  older request arriving late is ignored ("stale"). A copy saved meanwhile from another tab or device is never
+  overwritten: the tab says so and offers "Keep this tab's version" (the other one is kept as a checkpoint) or "Load
+  the other version". Another person's save of the story is announced (presence), and Save merges as described above.
+* **This device.** Pending changes are written to IndexedDB (`ridhu-editor`; localStorage if it is unavailable) and
+  removed only after the server confirmed exactly that state.
+* **Status.** Saving… · All changes saved HH:MM (only after the server confirmed exactly what is in the form) · Unsaved
+  changes · You are offline. Changes are stored locally and will sync when connection returns · Unable to save changes.
+  Retrying... (with Retry now; back-off 2 s to 60 s) · Recovered unsaved changes · session expired (a fresh token is
+  fetched after you sign in again) · read only. Plus the version and who saved it.
+* **Recovery.** On opening a story the server copy and the device copy are compared by revision, not by clock: a
+  device copy that builds on the latest server copy is offered first; an older one is only used if you choose it (the
+  server copy is then kept as a checkpoint). Restoring puts every field back (repeated rows such as takeaways and
+  corrections included) and saves it. A copy made on an older story version is merged on Save.
+* **Leaving.** The browser asks only while something is not confirmed by the server.
+* **Checkpoints.** `article_draft_checkpoints`: the first autosave, then one every few minutes of editing (Settings →
+  Newsroom Collaboration, default 5), and one before a copy is discarded, replaced or recovered. 30 are kept per person
+  and story by default (5-200); the newest is never removed. History → **Your autosaved copies** lists, compares and
+  loads them (only your own).
+* **API** (`collab-api.php`): `autosave` answers 200 saved / 200 stale / 409 conflict / 429 throttled / 413 too large
+  (3 MB) / 403 / 419, with `article_id`, `draft_key`, `rev`, `revision_id` (checkpoint), `saved_at` and `message`;
+  `draft`, `draft_discard`, `checkpoint`, `token`. Autosave needs the right to change the story.
 
 **Presence.** Each open editor tab reports every 20 seconds (60 when the tab is hidden; back-off on errors; at most one
 stored report per 4 seconds). The toolbar shows who is here: Editing (unsaved changes), Reviewing (an editor who is not
@@ -139,9 +170,10 @@ email for assignments, mentions, submissions, change requests and deadlines.
 
 ## Tables
 
-`article_authors`, `article_assignments`, `article_collaborators`, `article_presence`, `article_drafts`,
+`article_authors`, `article_assignments`, `article_collaborators`, `article_presence`, `article_drafts`, `article_draft_checkpoints`,
 `article_revisions`, `article_revision_fields`, `article_comments`, `article_comment_replies`, `article_activity_logs`,
 `article_notifications`, `collab_notification_prefs`, `staff_push_subscriptions`, and the column `articles.version`.
 All InnoDB with foreign keys (story rows cascade; people keep history with `SET NULL`) and indexes on the story and
 person columns. Created by `App\Collab\Schema::ensure()` (migration `collab_v1`, nothing dropped); existing stories are
-credited to their author.
+credited to their author. Autosave v2 (`collab_autosave_v1`, `Schema::ensureAutosave()`) only adds columns to
+`article_drafts`, a unique key and the checkpoint table; older new-story copies get a draft key.

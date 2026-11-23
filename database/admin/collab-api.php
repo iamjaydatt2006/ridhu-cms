@@ -10,9 +10,14 @@ declare(strict_types=1);
  *   POST beat               id, tab, dirty (0/1), activity, version     presence + what changed since: version, who saved,
  *                                                                          people here, open comments, unread notifications
  *   POST leave              id, tab                                      the tab closed
- *   POST autosave           id (0 = new story), base_version, fields    the person's private working copy
- *   GET  draft              id (0 = new story)                           the working copy (recovery)
- *   POST draft_discard      id
+ *   POST autosave           id (0 = new story) | draft (key), base_version, fields, client {id, seq, rev, hash, source, force}
+ *                                                                          the person's private working copy (Drafts::save):
+ *                                                                          200 saved | 200 stale (ignored) | 409 conflict |
+ *                                                                          429 throttled | 413 too large | 403 | 419 | 500
+ *   GET  draft              id | draft                                   the working copy (recovery)
+ *   POST draft_discard      id | draft                                   (its last state is kept as a checkpoint)
+ *   GET  checkpoint         cp                                           one of the person's own checkpoints (load into the editor)
+ *   GET  token                                                           a fresh CSRF token for this session (after a sign-in)
  *   GET  comments           id, filter (open|all)
  *   POST comment            id, kind (comment|suggestion), body, anchor, from, to
  *   POST reply              comment_id, body
@@ -50,6 +55,9 @@ $fail = static function (string $msg, int $code = 400) use ($out): never {   // 
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $raw = $method === 'POST' ? (string) file_get_contents('php://input') : '';
+if (strlen($raw) > Drafts::MAX_BYTES + 262144) {                 // refuse before decoding (the working copy limit plus room)
+    $fail('This story is too large to autosave; press Save to keep your work.', 413);
+}
 $in = $method === 'POST' ? ((str_starts_with((string) ($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') ? json_decode($raw, true) : null) ?: $_POST) : $_GET;
 $in = is_array($in) ? $in : [];
 $action = (string) ($in['action'] ?? $_GET['action'] ?? '');
@@ -71,6 +79,26 @@ $story = static function (int $id) use ($fail): array {
         $fail('You do not work on this story.', 403);
     }
     return $a;
+};
+/**
+ * The working copy a request is about: [article id or null, draft key or null, current story version].
+ * A story: the person must be able to open it, and to change it when $write. A new story: its draft key (32 hex);
+ * every lookup is also scoped to the signed-in person, so a key never reaches anyone else's copy.
+ */
+$target = static function (array $in, bool $write) use ($story, $fail): array {
+    $id = (int) ($in['id'] ?? 0);
+    if ($id > 0) {
+        $a = $story($id);
+        if ($write && !Access::canEdit($a)) {
+            $fail('You can read this story but not change it. Your changes are kept on this device.', 403);
+        }
+        return [$id, null, (int) $a['version']];
+    }
+    $key = (string) ($in['draft'] ?? '');
+    if ($key !== '' && !preg_match('/^[a-f0-9]{32}$/', $key)) {
+        $fail('Unknown working copy.', 422);
+    }
+    return [null, $key !== '' ? $key : null, 0];
 };
 $commentStory = static function (int $commentId) use ($story, $fail): array {
     $aid = (int) Database::scalar('SELECT article_id FROM article_comments WHERE id = :c', [':c' => $commentId]);
@@ -126,34 +154,60 @@ try {
         }
         case 'autosave': {
             if ($method !== 'POST') { $fail('POST only.', 405); }
-            $id = (int) ($in['id'] ?? 0);
-            if ($id > 0) {
-                $story($id);
-            }
+            [$aid, $key, $version] = $target($in, true);
             $fields = $in['fields'] ?? null;
-            if (!is_array($fields)) {
-                $fail('Nothing to save.');
+            if (!is_array($fields) || $fields === []) {
+                $fail('Nothing to save.', 422);
             }
-            $r = Drafts::save($id > 0 ? $id : null, $me, max(0, (int) ($in['base_version'] ?? 0)), $fields);
-            $out(['ok' => $r['saved'] || ($r['reason'] ?? '') === 'throttled', 'saved' => $r['saved'], 'reason' => $r['reason'] ?? '', 'at' => $r['updated_at'] !== '' ? date('c', (int) strtotime($r['updated_at'])) : '']
-                + (($r['reason'] ?? '') === 'too_large' ? ['error' => 'This story is too large to autosave; save it to keep your work.'] : []));
+            $client = is_array($in['client'] ?? null) ? $in['client'] : [];
+            $r = Drafts::save($aid, $key, $me, max(0, (int) ($in['base_version'] ?? 0)), $fields, $client);
+            $iso = static fn (string $t): string => $t !== '' ? date('c', (int) strtotime($t)) : '';
+            $common = ['article_id' => $aid, 'draft_key' => $r['draft_key'], 'draft_id' => $r['draft_id'], 'rev' => $r['rev'], 'latest_version' => $version,
+                'seq' => (int) ($client['seq'] ?? 0), 'client_hash' => (string) ($client['hash'] ?? '')];
+            switch ($r['status']) {
+                case 'saved':
+                case 'unchanged':
+                    $out(['ok' => true, 'success' => true, 'saved' => true, 'status' => 'saved', 'unchanged' => $r['status'] === 'unchanged',
+                        'revision_id' => $r['checkpoint_id'], 'saved_at' => $iso($r['updated_at']), 'at' => $iso($r['updated_at']),
+                        'message' => 'All changes saved.'] + $common);
+                case 'stale':
+                    $out(['ok' => true, 'success' => false, 'saved' => false, 'status' => 'stale', 'message' => 'A newer save of this tab was already stored; this one was ignored.'] + $common);
+                case 'conflict':
+                    $out(['ok' => false, 'success' => false, 'saved' => false, 'status' => 'conflict', 'server' => ['rev' => (int) $r['server']['rev'], 'at' => $iso((string) $r['server']['at'])],
+                        'error' => 'Your working copy of this story was saved from another tab or device in the meantime. Nothing was overwritten.'] + $common, 409);
+                case 'throttled':
+                    header('Retry-After: 1');
+                    $out(['ok' => false, 'success' => false, 'saved' => false, 'status' => 'throttled', 'retry_after' => 1, 'error' => 'Saving too often; trying again in a moment.'] + $common, 429);
+                case 'too_large':
+                    $out(['ok' => false, 'success' => false, 'saved' => false, 'status' => 'too_large', 'error' => 'This story is too large to autosave; press Save to keep your work.'] + $common, 413);
+            }
+            $fail('Not saved.', 500);
         }
         case 'draft': {
-            $id = (int) ($in['id'] ?? 0);
-            if ($id > 0) {
-                $story($id);
-            }
-            $d = Drafts::get($id > 0 ? $id : null, $me);
-            $out(['ok' => true, 'draft' => $d === null ? null : ['fields' => $d['data'], 'base_version' => (int) $d['base_version'], 'at' => date('c', (int) strtotime((string) $d['updated_at']))]]);
+            [$aid, $key] = $target($in, false);
+            $d = Drafts::get($aid, $key, $me);
+            $out(['ok' => true, 'draft' => $d === null ? null : ['fields' => $d['data'], 'base_version' => (int) $d['base_version'], 'rev' => (int) $d['rev'],
+                'draft_key' => $d['draft_key'], 'client_hash' => (string) $d['client_hash'], 'at' => date('c', (int) strtotime((string) $d['updated_at']))]]);
         }
         case 'draft_discard': {
             if ($method !== 'POST') { $fail('POST only.', 405); }
-            $id = (int) ($in['id'] ?? 0);
-            if ($id > 0) {
-                $story($id);
-            }
-            Drafts::discard($id > 0 ? $id : null, $me);
+            [$aid, $key] = $target($in, false);
+            Drafts::discard($aid, $key, $me);
             $out(['ok' => true]);
+        }
+        case 'checkpoint': {
+            $cp = Drafts::checkpointGet((int) ($in['cp'] ?? 0), $me);    // only the person's own checkpoints
+            if ($cp === null) {
+                $fail('Checkpoint not found.', 404);
+            }
+            if ($cp['article_id'] !== null) {
+                $story((int) $cp['article_id']);
+            }
+            $out(['ok' => true, 'checkpoint' => ['id' => (int) $cp['id'], 'fields' => $cp['data'], 'base_version' => (int) $cp['base_version'],
+                'source' => (string) $cp['source'], 'at' => date('c', (int) strtotime((string) $cp['created_at']))]]);
+        }
+        case 'token': {
+            $out(['ok' => true, 'csrf' => csrf_token()]);
         }
         case 'comments': {
             $a = $story((int) ($in['id'] ?? 0));

@@ -330,9 +330,11 @@
   /* Double-submit guard (bubble phase, so forms handled by their own JS have already called preventDefault). */
   document.addEventListener('submit', function(e){
     var f = e.target; if(!(f instanceof HTMLFormElement)) return;
-    if(e.defaultPrevented || f.method.toLowerCase() !== 'post' || f.hasAttribute('data-no-guard') || (f.target && f.target !== '_self')) return;
-    if(f.dataset.submitting === '1'){ e.preventDefault(); return; }
     var btn = e.submitter || null;
+    // a submission into another window (Preview: formtarget="_blank") leaves this page as it is: no guard, nothing disabled
+    var other = (btn && btn.getAttribute('formtarget')) || f.target;
+    if(e.defaultPrevented || f.method.toLowerCase() !== 'post' || f.hasAttribute('data-no-guard') || (other && other !== '_self')) return;
+    if(f.dataset.submitting === '1'){ e.preventDefault(); return; }
     f.dataset.submitting = '1';
     f.setAttribute('aria-busy', 'true');
     setTimeout(function(){ $$('button[type=submit],button:not([type]),input[type=submit]', f).forEach(function(b){ if(b.formTarget === '_blank') return; b.disabled = true; if(b === btn) b.classList.add('is-loading'); }); }, 0);

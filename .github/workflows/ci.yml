@@ -381,6 +381,8 @@ jobs:
             --mysql="mysql -h127.0.0.1 -uroot -pci" --smtp-dir=/tmp/smtp-out --yes
       - name: Newsroom desk services (mail over SMTP with a local fake server, messages, assignment search and counts, image integrity and AVIF / JPEG copies, push to nobody)
         run: php tools/desk-test.php --yes --any-db
+      - name: Autosave and draft recovery (every field, new stories, offline, retry, crash, published stories, two tabs, two editors, checkpoints)
+        run: cd tools/a11y && node autosave.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
       - name: Article editor toolbar (stays under the admin header while scrolling, aligned, stacking, full screen, functions; 8 widths)
         run: cd tools/a11y && node editor-toolbar.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!'
       - name: Responsive layout (admin and public pages, 10 widths)

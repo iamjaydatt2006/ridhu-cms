@@ -13,8 +13,7 @@
   var $ = function (s, c) { return (c || document).querySelector(s); };
   var $$ = function (s, c) { return Array.prototype.slice.call((c || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-  var tab = (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 12);
-  var LS = 'rc-work-' + (RC.id || 'new') + '-' + RC.me.id;
+  var tab = (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, 12);   // this tab (request order, presence)
 
   function api(action, data, method) {
     var get = method === 'GET';
@@ -25,7 +24,8 @@
       headers: get ? {} : { 'Content-Type': 'application/json', 'X-CSRF': RC.csrf },
       body: get ? undefined : JSON.stringify(Object.assign({ action: action }, data || {}))
     }).then(function (r) {
-      return r.json().catch(function () { return { ok: false, error: 'The server answered ' + r.status + '.' }; }).then(function (d) { d._status = r.status; return d; });
+      // a page instead of JSON (the sign-in page after a session expired): _html
+      return r.json().catch(function () { return { ok: false, _html: true, error: 'The server answered ' + r.status + '.' }; }).then(function (d) { d._status = r.status; if (r.redirected) d._html = true; return d; });
     });
   }
   function timeOf(iso) { var d = iso ? new Date(iso) : new Date(); return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
@@ -38,11 +38,12 @@
 
   /* ------------------------------------------------------------------ form state */
   var ta = form.querySelector('[name="content"]');
-  function contentHtml() { return ta && ta.ridhuGetHtml ? ta.ridhuGetHtml() : (ta ? ta.value : ''); }
+  function contentHtml() { return ta && ta.ridhuGetHtml ? ta.ridhuGetHtml() : (ta ? ta.value : ''); }   // CKEditor's own document (getData), not the textarea
+  var CONTROL = ['_csrf', 'wf_action', 'draft_key'];
   function fields() {
     var out = {};
     new FormData(form).forEach(function (v, k) {
-      if (typeof v !== 'string' || k === '_csrf' || k === 'wf_action') return;
+      if (typeof v !== 'string' || CONTROL.indexOf(k) !== -1) return;
       if (/\[\]$/.test(k)) { (out[k] = out[k] || []).push(v); return; }
       out[k] = v;
     });
@@ -50,11 +51,20 @@
     return out;
   }
   function fingerprint(f) {
-    var c = Object.assign({}, f); delete c.base_version; delete c.resolved_rev; delete c.orig_push; delete c.orig_live;
+    var c = Object.assign({}, f); delete c.base_version; delete c.resolved_rev; delete c.orig_push; delete c.orig_live; delete c.confirm_duplicate;
     return JSON.stringify(Object.keys(c).sort().map(function (k) { return [k, c[k]]; }));
+  }
+  /* cyrb53: a fast 53-bit hash of the form state; the server echoes it back, which is how a save is confirmed */
+  function hashOf(str) {
+    var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (var i = 0, ch; i < str.length; i++) { ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
   }
   var baseline = null, dirty = !!RC.unsaved, submitting = false;
   function setBaseline() { baseline = fingerprint(fields()); }
+  /** the form differs from the story as it was loaded (presence "editing", merge notices) */
   function checkDirty() {
     if (baseline === null) return dirty;
     var d = RC.unsaved || fingerprint(fields()) !== baseline;
@@ -63,143 +73,357 @@
   }
 
   /* ------------------------------------------------------------------ save status */
-  var saveEl = $('#cbSave'), saveTx = saveEl ? $('.cb-save-t', saveEl) : null;
-  function status(state, text) {
+  var saveEl = $('#cbSave'), saveTx = saveEl ? $('.cb-save-t', saveEl) : null, retryBtn = $('#cbRetry');
+  var STATES = { saved: 'fa-circle-check', recovered: 'fa-circle-check', dirty: 'fa-pen', saving: 'fa-rotate', offline: 'fa-cloud-arrow-down', error: 'fa-triangle-exclamation', conflict: 'fa-code-branch', readonly: 'fa-lock', new: 'fa-circle-check' };
+  function status(state, text, retry) {
     if (!saveEl) return;
     saveEl.setAttribute('data-state', state);
-    var ic = { saved: 'fa-circle-check', dirty: 'fa-pen', saving: 'fa-rotate', local: 'fa-cloud-arrow-down', error: 'fa-triangle-exclamation', new: 'fa-circle-check' }[state] || 'fa-circle';
-    var i = $('i', saveEl); if (i) i.className = 'fa-solid ' + ic;
+    var i = $('i', saveEl); if (i) i.className = 'fa-solid ' + (STATES[state] || 'fa-circle');
     saveTx.textContent = text;
+    if (retryBtn) retryBtn.hidden = !retry;
   }
 
-  /* ------------------------------------------------------------------ autosave (working copy) */
-  var timer = null, firstChange = 0, lastSent = '', failures = 0, retryTimer = null;
-  function local(f) {
-    try { localStorage.setItem(LS, JSON.stringify({ fields: f, base: +RC.version || 0, at: new Date().toISOString() })); return true; } catch (e) { return false; }
+  /* ------------------------------------------------------------------ this device's copy (IndexedDB, else localStorage) */
+  var Local = (function () {
+    var LSP = 'rc-work2-', dbp = null;
+    function db() {
+      if (!dbp) dbp = new Promise(function (res, rej) {
+        if (!window.indexedDB) { rej(new Error('no IndexedDB')); return; }
+        var r = indexedDB.open('ridhu-editor', 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore('work', { keyPath: 'k' }); };
+        r.onsuccess = function () { res(r.result); };
+        r.onerror = function () { rej(r.error); };
+        r.onblocked = function () { rej(new Error('blocked')); };
+      });
+      return dbp;
+    }
+    function run(mode, fn) {
+      return db().then(function (d) {
+        return new Promise(function (res, rej) {
+          var t = d.transaction('work', mode), req = fn(t.objectStore('work'));
+          t.oncomplete = function () { res(req ? req.result : undefined); };
+          t.onerror = t.onabort = function () { rej(t.error); };
+        });
+      });
+    }
+    function lsGet(k) { try { return JSON.parse(localStorage.getItem(LSP + k) || 'null'); } catch (e) { return null; } }
+    function lsPut(e) { try { localStorage.setItem(LSP + e.k, JSON.stringify(e)); return true; } catch (x) { return false; } }
+    function lsDel(k) { try { localStorage.removeItem(LSP + k); } catch (e) {} }
+    function lsAll() { var out = []; try { for (var i = 0; i < localStorage.length; i++) { var n = localStorage.key(i); if (n && n.indexOf(LSP) === 0) { var v = lsGet(n.slice(LSP.length)); if (v) out.push(v); } } } catch (e) {} return out; }
+    return {
+      put: function (e) { return run('readwrite', function (s) { return s.put(e); }).then(function () { lsDel(e.k); }).catch(function () { lsPut(e); }); },
+      get: function (k) { return run('readonly', function (s) { return s.get(k); }).then(function (v) { return v || lsGet(k); }).catch(function () { return lsGet(k); }); },
+      del: function (k) { lsDel(k); return run('readwrite', function (s) { return s.delete(k); }).catch(function () {}); },
+      all: function () { return run('readonly', function (s) { return s.getAll(); }).then(function (v) { return (v || []).concat(lsAll()); }).catch(function () { return lsAll(); }); }
+    };
+  })();
+  /* A new story's copy is keyed by this tab until the server issues its draft key (sessionStorage: survives a reload). */
+  var newTab = (function () { try { var t = sessionStorage.getItem('rc-new-tab'); if (!t) { t = tab; sessionStorage.setItem('rc-new-tab', t); } return t; } catch (e) { return tab; } })();
+  var S = {
+    key: RC.draftKey || (RC.draft && RC.draft.key) || null,   // a new story's draft key
+    rev: RC.draft ? +RC.draft.rev : 0,                        // the server copy this tab builds on
+    confirmed: null, confirmedAt: '',                         // hash of the state the server confirmed, and when
+    seq: 0, inflight: null, queued: null, failures: 0, lastSent: 0,
+    blocked: null,                                            // conflict | forbidden | session | too_large
+    force: false, replace: !!RC.draft,                        // replace: the server copy was not taken over; keep it as a checkpoint
+    recovered: false
+  };
+  function localKey() { return RC.me.id + ':' + (RC.id ? 'a' + RC.id : (S.key ? 'd' + S.key : 'n' + newTab)); }
+  var localT = null;
+  function keepLocal(now) {
+    clearTimeout(localT);
+    var write = function () {
+      var f = fields(), h = hashOf(fingerprint(f));
+      if (h === S.confirmed) { Local.del(localKey()); return; }   // nothing the server does not have
+      Local.put({ k: localKey(), user: RC.me.id, article: RC.id || 0, key: S.key, fields: f, hash: h, rev: S.rev,
+        base: +(($('#f-base-version') || {}).value || RC.version || 0), at: Date.now(), title: String(f.title || '') });
+    };
+    if (now) write(); else localT = setTimeout(write, 400);
   }
-  function autosave(force) {
-    clearTimeout(timer); timer = null;
-    if (submitting || !checkDirty()) return;
-    var f = fields(), key = fingerprint(f);
-    if (key === lastSent && !force) return;
-    var base = +(($('#f-base-version') || {}).value || RC.version || 0);
-    local(f);
-    status('saving', 'Saving your working copy…');
-    api('autosave', { id: RC.id || 0, base_version: base, fields: f }).then(function (d) {
-      if (d.ok && d.saved) {
-        lastSent = key; failures = 0;
-        status('dirty', 'Working copy saved ' + timeOf(d.at) + ' · press Save to update the story');
-      } else if (d.ok && d.reason === 'throttled') {
-        later(true);
-      } else {
-        throw new Error(d.error || 'not saved');
-      }
-    }).catch(function () {
-      failures++;
-      status('local', navigator.onLine === false ? 'Offline: your changes are kept on this device' : 'Could not reach the server: your changes are kept on this device');
-      clearTimeout(retryTimer);
-      retryTimer = setTimeout(function () { autosave(true); }, Math.min(120000, 5000 * Math.pow(2, failures - 1)));   // safe retry with back-off
-    });
+
+  /* ------------------------------------------------------------------ autosave (the person's private working copy) */
+  var timer = null, firstChange = 0, retryTimer = null;
+  function currentHash() { return hashOf(fingerprint(fields())); }
+  function unsynced() { return RC.canEdit !== false && (currentHash() !== S.confirmed || !!S.inflight); }
+  function savedText() {
+    var t = S.confirmedAt ? ' · ' + timeOf(S.confirmedAt) : '';
+    return (S.recovered ? 'Recovered unsaved changes' + (t ? ' · saved' + t : '') : 'All changes saved' + t)
+      + (RC.published && checkDirty() ? ' · not on the site until you press Update' : '');
   }
-  function later(soon) {
-    if (!checkDirty()) { if (RC.id) status('saved', 'All changes saved'); return; }
+  function onChange(kind) {
+    if (RC.canEdit === false || baseline === null) return;           // widgets setting themselves up before start() are not edits
+    keepLocal();
+    if (S.blocked) return;
+    if (currentHash() === S.confirmed && !S.inflight) { status(S.recovered ? 'recovered' : 'saved', savedText()); return; }
     status('dirty', 'Unsaved changes');
     var now = Date.now();
     if (!firstChange) firstChange = now;
-    clearTimeout(timer);
-    // debounced: 3 s after the last change, but never more than 20 s of typing without a copy
-    timer = setTimeout(function () { firstChange = 0; autosave(); }, soon ? 4500 : (now - firstChange > 20000 ? 0 : 3000));
+    // text: 1.5 s after the last keystroke, but never more than 10 s of typing without a save; choices: at once
+    schedule(now - firstChange > 10000 ? 0 : (kind === 'text' ? 1500 : 300));
   }
-  form.addEventListener('input', function () { later(); });
-  form.addEventListener('change', function () { later(); });
-  document.addEventListener('richtext-change', function () { later(); });
-  window.addEventListener('online', function () { if (dirty) autosave(true); });
-  form.addEventListener('submit', function () {
+  function schedule(ms, source) { clearTimeout(timer); timer = setTimeout(function () { flush(source || 'auto'); }, ms); }
+  function setKey(k) {
+    if (!k || RC.id || S.key === k) return;
+    var old = localKey();
+    S.key = k;
+    var hid = $('#f-draft-key'); if (hid) hid.value = k;
+    try { history.replaceState(history.state, '', 'article-edit.php?draft=' + k + location.hash); } catch (e) {}
+    Local.get(old).then(function (e) { if (e) { e.k = localKey(); e.key = k; Local.put(e); Local.del(old); } });
+  }
+  function payload(source) {
+    var f = fields();
+    return { f: f, h: hashOf(fingerprint(f)), body: { id: RC.id || 0, draft: RC.id ? '' : (S.key || ''), base_version: +(($('#f-base-version') || {}).value || RC.version || 0), fields: f,
+      client: { id: tab, seq: ++S.seq, rev: S.rev, hash: '', source: source, force: S.force, replace: S.replace } } };
+  }
+  function flush(source) {
+    clearTimeout(timer); timer = null;
+    if (submitting || RC.canEdit === false || S.blocked) return;
+    var h = currentHash();
+    if (h === S.confirmed) { firstChange = 0; return; }
+    if (S.inflight) { S.queued = source || 'auto'; return; }        // one request at a time: the next one carries the latest state
+    var gap = Date.now() - S.lastSent;
+    if (gap < 1100 && source !== 'leave') { schedule(1100 - gap, source); return; }   // the server stores at most one copy a second
+    var p = payload(source || 'auto');
+    p.body.client.hash = p.h;
+    var seq = p.body.client.seq;
+    S.inflight = { seq: seq, hash: p.h }; S.lastSent = Date.now();
+    firstChange = 0;
+    status('saving', 'Saving…');
+    api('autosave', p.body).then(function (d) { answer(d, seq, p.h); }, function () { answer(null, seq, p.h); });
+  }
+  function answer(d, seq, sentHash) {
+    S.inflight = null;
+    var code = d ? d._status : 0;
+    if (d && d.status === 'saved' && d.seq === seq && d.client_hash === sentHash) {
+      S.rev = +d.rev || S.rev; S.confirmed = sentHash; S.confirmedAt = d.saved_at || new Date().toISOString();
+      S.failures = 0; S.force = false; S.replace = false;
+      if (d.draft_key) setKey(d.draft_key);
+      clearTimeout(retryTimer);
+      if (currentHash() === S.confirmed) { status(S.recovered ? 'recovered' : 'saved', savedText()); Local.del(localKey()); }
+      else { status('dirty', 'Unsaved changes'); schedule(300); }
+    } else if (d && d.status === 'stale') {
+      /* a newer request of this tab was stored first: nothing to do */
+    } else if (code === 409 && d && d.status === 'conflict') {
+      S.blocked = 'conflict';
+      status('conflict', 'Not saved: this working copy was changed in another tab or device', false);
+      offerConflict(d.server || {});
+    } else if (code === 429) {
+      schedule(((d && d.retry_after) || 1) * 1000 + 250, 'retry');
+    } else if (code === 403) {
+      S.blocked = 'forbidden';
+      status('readonly', (d && d.error) || 'You cannot change this story. Your changes are kept on this device.');
+    } else if (code === 413) {
+      S.blocked = 'too_large';
+      status('error', (d && d.error) || 'Too large to autosave: press Save to keep your work.');
+    } else if (code === 419 || (d && d._html)) {
+      S.blocked = 'session';
+      status('error', 'Your session has expired. Sign in again (for example in another tab); your changes are stored on this device and sync when you come back here.', true);
+      retryLater(refreshToken);
+    } else {
+      var off = navigator.onLine === false || !d;
+      status(off && navigator.onLine === false ? 'offline' : 'error', off && navigator.onLine === false
+        ? 'You are offline. Changes are stored locally and will sync when connection returns.'
+        : 'Unable to save changes. Retrying...', true);
+      retryLater(function () { flush('retry'); });
+    }
+    if (S.queued && !S.blocked) { var q = S.queued; S.queued = null; flush(q); }
+  }
+  function retryLater(fn) {
+    S.failures++;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(fn, Math.min(60000, 2000 * Math.pow(2, S.failures - 1)));   // 2, 4, 8 … 60 s
+  }
+  function refreshToken() {
+    fetch(RC.api + '?action=token', { credentials: 'same-origin', redirect: 'manual' }).then(function (r) {
+      if (r.type === 'opaqueredirect' || !r.ok) throw new Error('signed out');
+      return r.json();
+    }).then(function (d) {
+      if (!d || !d.ok || !d.csrf) throw new Error('no token');
+      RC.csrf = d.csrf; S.blocked = null; S.failures = 0; flush('retry');
+    }).catch(function () { retryLater(refreshToken); });
+  }
+  if (retryBtn) retryBtn.addEventListener('click', function () {
+    S.failures = 0; clearTimeout(retryTimer);
+    if (S.blocked === 'session') refreshToken(); else { if (S.blocked !== 'conflict') S.blocked = null; flush('retry'); }
+  });
+  form.addEventListener('input', function (e) { onChange(e.target && /^(TEXTAREA|INPUT)$/.test(e.target.tagName) && !/checkbox|radio|hidden/.test(e.target.type) ? 'text' : 'choice'); });
+  form.addEventListener('change', function () { onChange('choice'); });
+  document.addEventListener('richtext-change', function () { onChange('text'); });
+  document.addEventListener('richtext-blur', function () { if (timer) flush('blur'); });
+  form.addEventListener('focusout', function () { if (timer) setTimeout(function () { if (timer) flush('blur'); }, 0); });
+  // moving to another section of the editor saves what is pending
+  var lastSec = null;
+  form.addEventListener('focusin', function (e) { var sec = e.target.closest && e.target.closest('.ae-sec'); if (sec && lastSec && sec !== lastSec && timer) flush('section'); if (sec) lastSec = sec; });
+  $$('.ae-jump a').forEach(function (a) { a.addEventListener('click', function () { if (timer) flush('section'); }); });
+  window.addEventListener('online', function () { if (S.blocked !== 'conflict' && S.blocked !== 'forbidden') { if (S.blocked === 'session') { refreshToken(); return; } S.blocked = null; S.failures = 0; flush('retry'); } });
+  window.addEventListener('offline', function () { if (unsynced()) status('offline', 'You are offline. Changes are stored locally and will sync when connection returns.', true); });
+  // every 10 s: anything the server has not confirmed is sent again
+  setInterval(function () { if (!submitting && RC.canEdit !== false && !S.blocked && !S.inflight && baseline !== null && currentHash() !== S.confirmed) flush('retry'); }, 10000);
+  /* leaving or hiding the page: keep the copy on this device now, and send it (keepalive survives the page) */
+  function leaveSave() {
+    if (submitting || RC.canEdit === false || baseline === null) return;
+    keepLocal(true);
+    if (S.blocked || currentHash() === S.confirmed) return;
+    var p = payload('leave'); p.body.client.hash = p.h;
+    var body = JSON.stringify(Object.assign({ action: 'autosave' }, p.body));
+    if (body.length < 60000) {
+      try { fetch(RC.api + '?action=autosave', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF': RC.csrf }, body: body }); } catch (e) {}
+    }
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) leaveSave(); });
+  window.addEventListener('pagehide', leaveSave);
+  form.addEventListener('submit', function (e) {
+    var sub = e.submitter;
+    if (sub && (sub.formTarget === '_blank' || sub.getAttribute('formtarget') === '_blank')) { flush('manual'); return; }   // Preview opens a new tab: this page stays and keeps autosaving
     submitting = true;
-    try { local(fields()); sessionStorage.setItem('rc-submitted', LS); } catch (e) {}
+    keepLocal(true);
+    try { sessionStorage.setItem('rc-submitted', localKey()); sessionStorage.removeItem('rc-new-tab'); } catch (e) {}
   });
   window.addEventListener('beforeunload', function (e) {
-    if (submitting || !checkDirty()) return;
-    local(fields());
+    // only when something is not confirmed by the server; autosave, not this prompt, is what keeps the work
+    if (submitting || baseline === null || !unsynced()) return;
+    keepLocal(true);
     e.preventDefault(); e.returnValue = '';
   });
 
-  /* ------------------------------------------------------------------ recovery */
-  var KEEP = ['base_version', 'resolved_rev', 'orig_push', 'orig_live', 'authors[]', 'primary_author', 'content', '_csrf'];
+  /* ------------------------------------------------------------------ putting a copy back into the form */
+  var KEEP = ['base_version', 'resolved_rev', 'orig_push', 'orig_live', 'authors[]', 'primary_author', 'content', '_csrf', 'draft_key'];
+  function ensureRows(f) {
+    // key takeaways: as many rows as the copy has
+    var tl = $('[data-kit-take]'), add = $('[data-take="add"]'), want = (f['ax_take[]'] || []).length;
+    if (tl && add) { var guard = 0; while ($$('.kit-take-i', tl).length < want && !add.disabled && guard++ < 10) add.click(); }
+    // corrections & updates: the rows of the copy, by their own index; rows the copy no longer has are removed
+    var cl = $('[data-cor-list]'), tpl = $('[data-cor-tpl]');
+    if (cl && tpl) {
+      var idx = {}; Object.keys(f).forEach(function (k) { var m = k.match(/^ax_cor\[([A-Za-z0-9_]+)\]\[/); if (m) idx[m[1]] = true; });
+      $$('[data-cor-row]', cl).forEach(function (row) { var n = $('input[name^="ax_cor["]', row), m = n && n.name.match(/^ax_cor\[([A-Za-z0-9_]+)\]/); if (m && !idx[m[1]]) row.remove(); else if (m) delete idx[m[1]]; });
+      Object.keys(idx).forEach(function (i) { var w = document.createElement('div'); w.innerHTML = tpl.innerHTML.replace(/__I__/g, i); if (w.firstElementChild) cl.appendChild(w.firstElementChild); });
+    }
+  }
   function applyFields(f, base) {
-    var missing = [];
-    Object.keys(f).forEach(function (name) {
+    ensureRows(f);
+    var missing = [], seen = {};
+    $$('input[name], select[name], textarea[name]', form).forEach(function (el) { if (el.type !== 'file') (seen[el.name] = seen[el.name] || []).push(el); });
+    Object.keys(f).forEach(function (n) { if (!seen[n] && KEEP.indexOf(n) === -1) missing.push(n); });
+    Object.keys(seen).forEach(function (name) {
       if (KEEP.indexOf(name) !== -1) return;
-      var els = $$('[name="' + name.replace(/"/g, '\\"') + '"]', form);
-      if (!els.length) { missing.push(name); return; }
-      var val = f[name];
+      var els = seen[name], val = f[name], has = Object.prototype.hasOwnProperty.call(f, name), list = Array.isArray(val) ? val : (has ? [val] : []), at = 0;
       els.forEach(function (el) {
         if (el.type === 'checkbox' || el.type === 'radio') {
-          el.checked = Array.isArray(val) ? val.indexOf(el.value) !== -1 : String(val) === el.value;
+          el.checked = list.indexOf(el.value) !== -1;                   // not in the copy = not ticked
         } else if (el.tagName === 'SELECT' && el.multiple) {
-          $$('option', el).forEach(function (o) { o.selected = Array.isArray(val) && val.indexOf(o.value) !== -1; });
+          $$('option', el).forEach(function (o) { o.selected = list.indexOf(o.value) !== -1; });
+        } else if (has) {
+          el.value = list[at] !== undefined ? list[at] : ''; at++;       // repeated names (takeaways, hidden lists) in order
         } else {
-          el.value = Array.isArray(val) ? val[0] : val;
+          return;                                                       // a field the copy does not know keeps its value
         }
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
       });
     });
-    // checkboxes that were not ticked in the working copy are absent from it
-    $$('input[type=checkbox]', form).forEach(function (cb) { if (cb.name && !(cb.name in f) && KEEP.indexOf(cb.name) === -1) cb.checked = false; });
     if (f['authors[]'] && Picker.set) Picker.set(f['authors[]'], f.primary_author);
     if (typeof f.content === 'string' && ta) { if (ta.ridhuSetHtml) ta.ridhuSetHtml(f.content); else ta.value = f.content; }
-    var bv = $('#f-base-version'); if (bv && base) bv.value = base;      // the save merges with anything newer
-    RC.unsaved = true; dirty = true; later();
+    var bv = $('#f-base-version'); if (bv && base) bv.value = base;      // a later Save merges with anything newer
+    form.dispatchEvent(new CustomEvent('ridhu-restored', { bubbles: true }));   // widgets redraw (chips, pickers, previews)
+    RC.unsaved = true; dirty = true;
     return missing;
   }
-  function recovery() {
-    var box = $('#cbRecover');
-    var loc = null;
-    try { loc = JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) {}
-    var submitted = null; try { submitted = sessionStorage.getItem('rc-submitted'); sessionStorage.removeItem('rc-submitted'); } catch (e) {}
-    if (RC.saved && submitted === LS) { try { localStorage.removeItem(LS); } catch (e) {} loc = null; }   // that save went through
-    var server = box ? { at: box.getAttribute('data-updated'), base: +box.getAttribute('data-base') } : null;
-    var cur = fingerprint(fields());
-    function differs(f) { return f && fingerprint(f) !== cur; }
-    var pick = function (src) {
-      if (!box) {   // only a device copy: build the notice
-        box = document.createElement('div');
-        box.className = 'alert alert-warning cb-recover'; box.id = 'cbRecover'; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'Unsaved work');
-        box.innerHTML = '<p><strong>Unsaved changes found.</strong> <span class="cb-recover-t"></span></p><div class="btn-group"><button type="button" class="btn sm" data-recover="restore"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Restore them</button><button type="button" class="btn ghost sm" data-recover="discard">Discard</button></div>';
-        var bar = $('#collabBar'); bar.parentNode.insertBefore(box, bar.nextSibling);
+
+  /* ------------------------------------------------------------------ recovery */
+  var box = $('#cbRecover');
+  function fmt(t) { return new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); }
+  function restore(src, msg) {
+    var miss = applyFields(src.fields, src.base);
+    if (src.where === 'server') { S.replace = false; S.rev = Math.max(S.rev, +src.rev || 0); }
+    S.recovered = true;
+    if (box) box.hidden = true;
+    notice(esc(msg) + (miss.length ? ' Some fields could not be put back automatically (' + esc(miss.slice(0, 6).join(', ')) + (miss.length > 6 ? '…' : '') + '); add them again by hand.' : ''), miss.length ? 'warning' : 'info', !!miss.length);
+    setTimeout(function () { flush('recover'); }, 50);
+  }
+  function offer(main, alt) {
+    if (!box) return;
+    var stale = main.base && RC.id && main.base < RC.version;
+    $('.cb-recover-h', box).textContent = main.where === 'checkpoint' ? 'Load this checkpoint?' : 'Unsaved changes found.';
+    $('.cb-recover-t', box).textContent = (main.where === 'device' ? 'Kept on this device, from ' : main.where === 'checkpoint' ? 'Autosaved ' : 'Autosaved on the server, from ') + fmt(main.at) + '.'
+      + (stale ? ' The story was saved since (version ' + main.base + ' → ' + RC.version + '); when you save, both are merged and anything you both changed is shown to you to decide.' : '');
+    var altBtn = $('[data-recover="alt"]', box);
+    altBtn.hidden = !alt;
+    if (alt) altBtn.textContent = 'Use the ' + (alt.where === 'device' ? 'copy on this device' : 'server copy') + ' from ' + fmt(alt.at) + ' instead';
+    box.hidden = false;
+    box.onclick = function (e) {
+      var b = e.target.closest('[data-recover]'); if (!b) return;
+      var act = b.getAttribute('data-recover');
+      if (act === 'restore' || act === 'alt') {
+        var src = act === 'alt' ? alt : main;
+        if (src.where !== 'server' && src.olderThanServer) { S.force = true; }   // chosen on purpose: the server copy is kept as a checkpoint
+        restore(src, 'Recovered unsaved changes from ' + fmt(src.at) + (src.where === 'device' ? ' (this device)' : '') + '. They are being saved now.');
+      } else {
+        box.hidden = true;
+        Local.del(localKey());
+        if (main.where !== 'checkpoint') api('draft_discard', { id: RC.id || 0, draft: RC.id ? '' : (S.key || '') }).then(function () { S.replace = false; S.rev = 0; });
+        notice('Discarded. The last state stays in the story history for a while, should you need it.', 'info');
       }
-      var stale = src.base && RC.id && src.base < RC.version;
-      $('.cb-recover-t', box).textContent = 'From ' + new Date(src.at).toLocaleString() + (src.where === 'device' ? ' (kept on this device)' : '') + '.'
-        + (stale ? ' The story was saved by someone else since (version ' + src.base + ' → ' + RC.version + '); restoring keeps both: your save will be merged with the newer version.' : '');
-      box.hidden = false;
-      box.addEventListener('click', function (e) {
-        var b = e.target.closest('[data-recover]'); if (!b) return;
-        if (b.getAttribute('data-recover') === 'restore') {
-          var miss = applyFields(src.fields, src.base);
-          box.hidden = true;
-          notice('Your unsaved changes are back in the form. Press Save to keep them.'
-            + (miss.length ? ' Some rows could not be put back automatically (' + esc(miss.slice(0, 6).join(', ')) + (miss.length > 6 ? '…' : '') + '); add them again by hand.' : ''), miss.length ? 'warning' : 'info', !!miss.length);
-        } else {
-          try { localStorage.removeItem(LS); } catch (x) {}
-          api('draft_discard', { id: RC.id || 0 });
-          box.hidden = true;
-        }
+    };
+  }
+  function offerConflict(server) {
+    if (!box) return;
+    $('.cb-recover-h', box).textContent = 'This working copy changed elsewhere.';
+    $('.cb-recover-t', box).textContent = 'It was saved from another tab or device at ' + (server.at ? fmt(server.at) : 'a moment ago') + '. Nothing was overwritten, and your changes here are kept on this device.';
+    var r = $('[data-recover="restore"]', box), alt = $('[data-recover="alt"]', box), dis = $('[data-recover="discard"]', box);
+    r.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>Keep this tab\'s version';
+    alt.hidden = false; alt.textContent = 'Load the other version';
+    dis.hidden = true;
+    box.hidden = false;
+    box.onclick = function (e) {
+      var b = e.target.closest('[data-recover]'); if (!b) return;
+      box.hidden = true; dis.hidden = false;
+      r.innerHTML = '<i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Restore them';
+      if (b.getAttribute('data-recover') === 'restore') { S.blocked = null; S.force = true; flush('manual'); return; }   // the other version is kept as a checkpoint
+      api('draft', { id: RC.id || 0, draft: RC.id ? '' : (S.key || '') }, 'GET').then(function (d) {
+        var dr = d && d.draft; S.blocked = null;
+        if (!dr) { flush('manual'); return; }
+        keepLocal(true);
+        S.rev = +dr.rev; S.confirmed = null;
+        restore({ fields: dr.fields, base: dr.base_version, at: dr.at, rev: dr.rev, where: 'server' }, 'Loaded the version saved elsewhere (' + fmt(dr.at) + '). This tab\'s version was kept on this device.');
       });
     };
-    var useLocal = function () { if (loc && differs(loc.fields)) pick({ fields: loc.fields, base: loc.base, at: loc.at, where: 'device' }); };
-    if (server) {
-      api('draft', { id: RC.id || 0 }, 'GET').then(function (d) {
-        var dr = d && d.draft;
-        var localNewer = loc && dr && new Date(loc.at) > new Date(dr.at) && differs(loc.fields);
-        if (localNewer) return useLocal();
-        if (dr && differs(dr.fields)) return pick({ fields: dr.fields, base: dr.base_version, at: dr.at, where: 'server' });
-        if (box) box.hidden = true;
-        useLocal();
-      }).catch(useLocal);
-    } else {
-      useLocal();
-    }
+  }
+  function recovery() {
+    var cur = currentHash();
+    var submitted = null; try { submitted = sessionStorage.getItem('rc-submitted'); sessionStorage.removeItem('rc-submitted'); } catch (e) {}
+    var legacyKey = 'rc-work-' + (RC.id || 'new') + '-' + RC.me.id, legacy = null;
+    try { legacy = JSON.parse(localStorage.getItem(legacyKey) || 'null'); localStorage.removeItem(legacyKey); } catch (e) {}
+    var getDraft = RC.draft ? api('draft', { id: RC.id || 0, draft: RC.id ? '' : (S.key || '') }, 'GET').then(function (d) { return d && d.ok ? d.draft : null; }, function () { return null; }) : Promise.resolve(null);
+    var getLocal = Local.get(localKey()).then(function (e) {
+      if (e && RC.saved && submitted === e.k) { Local.del(e.k); return null; }        // that copy was saved by the form
+      if (!e && legacy && legacy.fields) e = { fields: legacy.fields, base: legacy.base, rev: 0, at: new Date(legacy.at).getTime(), hash: hashOf(fingerprint(legacy.fields)) };
+      return e;
+    });
+    var getOrphan = !RC.id && !S.key ? Local.all().then(function (all) {   // a new story on this device that never reached the server
+      return all.filter(function (e) { return e.user === RC.me.id && !e.article && !e.key && e.k !== localKey() && e.hash !== cur; }).sort(function (a, b) { return b.at - a.at; })[0] || null;
+    }) : Promise.resolve(null);
+    var getCp = RC.checkpoint ? api('checkpoint', { cp: RC.checkpoint }, 'GET').then(function (d) { return d && d.ok ? d.checkpoint : null; }, function () { return null; }) : Promise.resolve(null);
+    Promise.all([getDraft, getLocal, getOrphan, getCp]).then(function (r) {
+      var dr = r[0], loc = r[1], orphan = r[2], cp = r[3];
+      var server = dr ? { fields: dr.fields, base: dr.base_version, at: dr.at, rev: +dr.rev, hash: hashOf(fingerprint(dr.fields)), where: 'server' } : null;
+      var device = loc && loc.fields ? { fields: loc.fields, base: loc.base, at: loc.at, rev: +loc.rev || 0, hash: loc.hash, where: 'device' } : null;
+      if (device && server && device.hash === server.hash) device = null;        // the same state
+      if (device && device.hash === cur) device = null;
+      if (cp) {                                                                   // "Load into the editor" from the history page
+        offer({ fields: cp.fields, base: cp.base_version, at: cp.at, where: 'checkpoint', olderThanServer: !!server }, null);
+        return;
+      }
+      if (RC.openDraft && server) {                                               // ?draft=KEY: continue that story without asking
+        var pick = device && device.rev >= server.rev ? device : server;          // never an older copy over a newer one
+        restore(pick, 'Continuing your unsaved story, autosaved ' + fmt(pick.at) + (pick.where === 'device' ? ' (newer changes from this device)' : '') + '.');
+        return;
+      }
+      if (server && server.hash === cur) server = null;
+      if (device && (!server || device.rev >= server.rev)) { offer(device, server); return; }   // the device copy builds on the latest server copy
+      if (server) { if (device) device.olderThanServer = true; offer(server, device); return; }
+      if (orphan) { offer({ fields: orphan.fields, base: orphan.base, at: orphan.at, where: 'device', rev: 0 }, null); Local.del(orphan.k); }
+    });
   }
 
   /* ------------------------------------------------------------------ notices */
@@ -528,7 +752,11 @@
   /* ------------------------------------------------------------------ start */
   function start() {
     setBaseline();
-    if (RC.unsaved) { dirty = true; status('dirty', 'Not saved yet: fix the problems shown above, then Save'); }
+    S.confirmed = RC.unsaved ? null : hashOf(baseline);        // what the page shows is what the server has
+    clearTimeout(timer); timer = null;
+    if (RC.canEdit === false) { status('readonly', 'Read only: you can comment and suggest edits'); }
+    else if (!RC.unsaved) { status(RC.id ? 'saved' : 'new', RC.id ? 'All changes saved' : 'Not saved yet'); }
+    else if (RC.unsaved) { dirty = true; status('dirty', 'Not saved yet: fix the problems shown above, then Save'); schedule(300); }
     recovery();
     beat();
   }

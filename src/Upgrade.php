@@ -435,6 +435,14 @@ final class Upgrade
             self::failed('Collab\Schema::VERSION', $e);
         }
         try {
+            if (Settings::get(Collab\Schema::AUTOSAVE_VERSION) === null && Settings::get(Collab\Schema::VERSION) !== null) {
+                Collab\Schema::ensureAutosave();        // autosave v2: draft keys, request order, checkpoints (columns added only)
+                Settings::set(Collab\Schema::AUTOSAVE_VERSION, date('c'));
+            }
+        } catch (\Throwable $e) {
+            self::failed('Collab\Schema::AUTOSAVE_VERSION', $e);
+        }
+        try {
             if (Settings::get(Integrations\Schema::VERSION) === null) {
                 Integrations\Schema::ensure();          // Settings → Integrations & Monetization
                 Settings::set(Integrations\Schema::VERSION, date('c'));

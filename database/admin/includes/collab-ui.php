@@ -17,7 +17,7 @@ use App\Collab\Revisions;
 
 $latest   = $editing ? Revisions::latest($id) : null;
 $openN    = $editing ? App\Collab\Notes::openCount($id) : 0;
-$hasDraft = App\Collab\Drafts::get($editing ? $id : null, $meId);
+$newDrafts = !$editing && $draftKey === null ? App\Collab\Drafts::newStories($meId) : [];
 $asLabel  = $assign !== null ? (CC::ASSIGNMENT_STATUSES[(string) $assign['status']] ?? '') : '';
 $dueTs    = $assign !== null && !empty($assign['deadline']) ? (int) strtotime((string) $assign['deadline']) : 0;
 $canSubmitTop = $editing && in_array('submit', $wfAllowed, true);
@@ -31,6 +31,7 @@ $verLabel = $editing ? 'Version ' . (int) $baseVersion . ($latest !== null && !e
   <span class="pill cb-assign as-<?= e((string) $assign['status']) ?>" title="Assignment status"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><?= e($asLabel) ?><?php if ($dueTs): ?><span class="cb-due<?= $dueTs < time() && $assign['status'] !== 'published' ? ' is-late' : '' ?>"> · due <?= e(date('M j, H:i', $dueTs)) ?></span><?php endif; ?></span>
   <?php endif; ?>
   <span class="cb-save" id="cbSave" data-state="<?= $editing ? 'saved' : 'new' ?>" aria-live="polite"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><span class="cb-save-t"><?= $editing ? 'All changes saved' : 'Not saved yet' ?></span></span>
+  <button type="button" class="btn ghost sm cb-retry" id="cbRetry" hidden><i class="fa-solid fa-rotate-right" aria-hidden="true"></i>Retry now</button>
   <span class="cb-ver" id="cbVer"><?= e($verLabel) ?></span>
   <div class="cb-actions">
     <?php if ($editing): ?>
@@ -43,11 +44,20 @@ $verLabel = $editing ? 'Version ' . (int) $baseVersion . ($latest !== null && !e
   </div>
 </div>
 <div class="alert alert-info cb-notice" id="cbNotice" role="status" hidden></div>
-<?php if ($hasDraft !== null): ?>
-<div class="alert alert-warning cb-recover" id="cbRecover" role="region" aria-label="Unsaved work" hidden
-     data-updated="<?= e((string) $hasDraft['updated_at']) ?>" data-base="<?= (int) $hasDraft['base_version'] ?>">
-  <p><strong>Unsaved changes found.</strong> <span class="cb-recover-t"></span></p>
-  <div class="btn-group"><button type="button" class="btn sm" data-recover="restore"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Restore them</button><button type="button" class="btn ghost sm" data-recover="discard">Discard</button></div>
+<div class="alert alert-warning cb-recover" id="cbRecover" role="region" aria-label="Unsaved work" hidden>
+  <p><strong class="cb-recover-h">Unsaved changes found.</strong> <span class="cb-recover-t"></span></p>
+  <div class="btn-group"><button type="button" class="btn sm" data-recover="restore"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Restore them</button><button type="button" class="btn ghost sm" data-recover="alt" hidden></button><button type="button" class="btn ghost sm" data-recover="discard">Discard</button></div>
+</div>
+<?php if ($newDrafts !== []): ?>
+<div class="alert alert-info cb-drafts" role="region" aria-label="Your unsaved new stories">
+  <p><strong>Your unsaved new stories</strong> (autosaved, only you can see them):</p>
+  <ul class="cb-drafts-l">
+    <?php foreach ($newDrafts as $nd): ?>
+    <li><a href="article-edit.php?draft=<?= e($nd['draft_key']) ?>"><?= e($nd['title'] !== '' ? $nd['title'] : 'Untitled story') ?></a>
+      <small class="muted"><?= (int) $nd['words'] ?> words · <?= e(date('M j, H:i', (int) strtotime((string) $nd['updated_at']))) ?></small>
+      <a class="muted" href="revisions.php?draft=<?= e($nd['draft_key']) ?>">History</a></li>
+    <?php endforeach; ?>
+  </ul>
 </div>
 <?php endif; ?>
 <?php if (!$canEditStory): ?>

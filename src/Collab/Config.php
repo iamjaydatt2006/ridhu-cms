@@ -90,6 +90,20 @@ final class Config
         return (string) (Settings::raw('collab_email') ?? '1') === '1';
     }
 
+    /** Minutes between two autosave checkpoints of one working copy (1-60, default 5). */
+    public static function checkpointMinutes(): int
+    {
+        $m = (int) (Settings::raw('collab_checkpoint_minutes') ?? '5');
+        return $m >= 1 && $m <= 60 ? $m : 5;
+    }
+
+    /** Autosave checkpoints kept per person and story (5-200, default 30); the newest is never removed. */
+    public static function checkpointKeep(): int
+    {
+        $n = (int) (Settings::raw('collab_checkpoint_keep') ?? '30');
+        return $n >= 5 && $n <= 200 ? $n : 30;
+    }
+
     /** @param array<string,mixed> $in */
     public static function save(array $in): void
     {
@@ -102,5 +116,9 @@ final class Config
         $h = (int) ($in['deadline_hours'] ?? 2);
         Settings::set('collab_deadline_hours', (string) ($h >= 1 && $h <= 72 ? $h : 2));
         Settings::set('collab_email', !empty($in['email']) ? '1' : '0');
+        $m = (int) ($in['checkpoint_minutes'] ?? 5);
+        Settings::set('collab_checkpoint_minutes', (string) ($m >= 1 && $m <= 60 ? $m : 5));
+        $k = (int) ($in['checkpoint_keep'] ?? 30);
+        Settings::set('collab_checkpoint_keep', (string) ($k >= 5 && $k <= 200 ? $k : 30));
     }
 }

@@ -11,16 +11,62 @@ declare(strict_types=1);
  *   revisions.php?id=N&rev=R           one revision (a conflicting save is compared with the current version)
  *   revisions.php?id=N&a=V&b=W         compare version V with version W
  *   POST restore=R                     restore (needs the right to change the story)
+ *   revisions.php?id=N&cp=C            one of your autosave checkpoints, compared with the one before it
+ *   revisions.php?draft=KEY[&cp=C]     the checkpoints of a new story that was never saved
+ * Autosave checkpoints (src/Collab/Drafts.php) are private: everyone sees only their own.
  */
 
 require __DIR__ . '/includes/guard.php';
 
 use App\Collab\Access;
+use App\Collab\Drafts;
 use App\Collab\Merge;
 use App\Collab\Revisions;
 use App\Database;
 
+$meId = (int) App\Auth::id();
 $id = (int) ($_GET['id'] ?? 0);
+$draftKey = $id === 0 && preg_match('/^[a-f0-9]{32}$/', (string) ($_GET['draft'] ?? '')) ? (string) $_GET['draft'] : null;
+$cpRows = Drafts::checkpoints($id > 0 ? $id : null, $draftKey, $meId);
+$cpView = null;
+if (isset($_GET['cp'])) {
+    $cp = Drafts::checkpointGet((int) $_GET['cp'], $meId);
+    if ($cp === null || ($id > 0 ? (int) $cp['article_id'] !== $id : $cp['draft_key'] !== $draftKey)) {
+        http_response_code(404);
+        exit('Checkpoint not found.');
+    }
+    $prevId = 0;
+    foreach ($cpRows as $i => $r) { if ((int) $r['id'] === (int) $cp['id']) { $prevId = (int) ($cpRows[$i + 1]['id'] ?? 0); break; } }
+    $prev = $prevId > 0 ? Drafts::checkpointGet($prevId, $meId) : null;
+    $cpView = ['cp' => $cp, 'prev' => $prev];
+}
+$cpSources = ['auto' => 'Autosave', 'blur' => 'Autosave', 'section' => 'Autosave', 'retry' => 'Autosave (after a retry)', 'leave' => 'Leaving the page', 'recover' => 'Recovered copy',
+    'manual' => 'Kept on purpose', 'discard' => 'Before it was discarded', 'replaced' => 'Replaced by another tab'];
+/** form field name → label, for comparing two checkpoints (the form fields as the editor shows them) */
+$cpLabel = static function (string $k): string {
+    $map = ['title' => 'Headline', 'subtitle' => 'Short description', 'slug' => 'Address (slug)', 'content' => 'Story text', 'featured_image' => 'Featured image', 'image_alt' => 'Image alt text',
+        'image_caption' => 'Image caption', 'image_credit' => 'Image credit', 'image_photographer' => 'Photographer', 'image_description' => 'Image description', 'meta_title' => 'SEO title',
+        'meta_desc' => 'Meta description', 'focus_keyword' => 'Focus keyword', 'meta_keywords' => 'Tags', 'canonical_url' => 'Canonical URL', 'robots' => 'Robots', 'schema_type' => 'Schema type',
+        'og_title' => 'Open Graph title', 'og_desc' => 'Open Graph description', 'og_image' => 'Open Graph image', 'twitter_title' => 'X title', 'twitter_desc' => 'X description', 'twitter_image' => 'X image',
+        'category_id' => 'Main category', 'categories[]' => 'Categories', 'authors[]' => 'Byline', 'primary_author' => 'Primary author', 'published_at' => 'Publication time', 'type' => 'Story type',
+        'source' => 'Source', 'video_url' => 'Video', 'live[teams][]' => 'Editorial teams', 'ax_take[]' => 'Key takeaways'];
+    return $map[$k] ?? $k;
+};
+
+if ($draftKey !== null) {   // a new story that was never saved: only its checkpoints (no versions yet)
+    if ($cpRows === [] && $cpView === null) {
+        http_response_code(404);
+        exit('No autosaved copies of this story.');
+    }
+    $adminTitle = 'Autosaved copies';
+    $adminActive = 'articles';
+    require __DIR__ . '/includes/head.php';
+    echo '<div class="page-head"><div><h1>Autosaved copies</h1><p>A new story that was not saved yet. Only you can see these.</p></div><div class="btn-group">'
+        . '<a class="btn ghost" href="article-edit.php?draft=' . e($draftKey) . '"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Back to the editor</a></div></div>';
+    require __DIR__ . '/includes/checkpoints.php';
+    require __DIR__ . '/includes/foot.php';
+    exit;
+}
 $article = $id > 0 ? Database::selectOne('SELECT id, title, status, author_id, version, slug FROM articles WHERE id = :id', [':id' => $id]) : null;
 if ($article === null) {
     http_response_code(404);
@@ -108,6 +154,7 @@ require __DIR__ . '/includes/head.php';
 <?php if ($flash !== null): ?><div class="alert alert-success" role="status"><?= e((string) $flash) ?></div><?php endif; ?>
 <?php if ($flashErr !== null): ?><div class="alert alert-danger" role="alert"><?= e((string) $flashErr) ?></div><?php endif; ?>
 
+<?php if ($cpView !== null): require __DIR__ . '/includes/checkpoints.php'; require __DIR__ . '/includes/foot.php'; exit; endif; ?>
 <?php if (count($versions) > 1): ?>
 <form method="get" class="panel" style="margin-bottom:var(--sp-5)">
   <div class="panel-body rv-pick">
@@ -189,5 +236,6 @@ require __DIR__ . '/includes/head.php';
     <?php endif; ?>
   </div>
 </section>
+<?php require __DIR__ . '/includes/checkpoints.php'; ?>
 <?php endif; ?>
 <?php require __DIR__ . '/includes/foot.php';

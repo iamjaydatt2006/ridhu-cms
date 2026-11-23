@@ -71,6 +71,13 @@ $extraCats = ($article['id'] ?? 0) ? Articles::additionalCategoryIds((int) $arti
 
 /* ---- Newsroom collaboration (src/Collab): credits, versions, assignment, team ---- */
 $meId        = (int) (App\Auth::id() ?? 0);
+// Working copy of a new story (?draft=KEY, issued by the autosave): only the signed-in person's own copy is ever read.
+$draftKey    = !$editing && preg_match('/^[a-f0-9]{32}$/', (string) ($_GET['draft'] ?? $_POST['draft_key'] ?? '')) ? (string) ($_GET['draft'] ?? $_POST['draft_key']) : null;
+$draftRow    = App\Collab\Drafts::get($editing ? $id : null, $draftKey, $meId);
+if (!$editing && $draftKey !== null && $draftRow === null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+    $draftKey = null;                                   // gone (saved or discarded elsewhere): a fresh new story
+}
+$checkpointId = max(0, (int) ($_GET['checkpoint'] ?? 0));   // "Load into the editor" from the history page
 $credits     = $editing ? App\Collab\Credits::forArticle($id) : [];
 $creditList  = $editing ? array_map(static fn (array $c): array => ['user_id' => (int) $c['user_id'], 'role' => (string) $c['role']], $credits)
                         : [['user_id' => (int) $form['author_id'], 'role' => 'lead']];
@@ -428,7 +435,12 @@ if ($editing && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST
         $conflict['rev'] = App\Collab\Revisions::conflict($id, $mine, $baseVersion, $conflict['current'], $conflict['state'] + ['post_kit' => [$kitIn, $kitCorIn], 'theirs_info' => $conflict['theirs']]);
     }
     if ($errors === [] && $conflict === null) {
-        App\Collab\Drafts::discard($editing ? $id : null, $meId);
+        // the working copy is now the saved story: remove it (a new story's checkpoints move to the new story)
+        if ($editing) {
+            App\Collab\Drafts::settle((int) $id, null, $meId);
+        } else {
+            App\Collab\Drafts::settle(null, $draftKey, $meId, (int) $id);
+        }
         if ($resolvedRev > 0) {
             $rr = App\Collab\Revisions::get($resolvedRev);
             if ($rr !== null && (int) $rr['user_id'] === $meId && (int) $rr['article_id'] === (int) $id) {
@@ -538,6 +550,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . (($form['type'] ?? '') === 'live_blo
   <?= csrf_field() ?>
   <input type="hidden" name="base_version" value="<?= (int) $baseVersion ?>" id="f-base-version">
   <input type="hidden" name="resolved_rev" value="<?= (int) $resolvedRev ?>">
+  <?php if (!$editing): ?><input type="hidden" name="draft_key" id="f-draft-key" value="<?= e((string) $draftKey) ?>"><?php endif; ?>
   <?php if ($editing): ?>
   <input type="hidden" name="orig_push" value="<?= e(is_string($_POST['orig_push'] ?? null) ? $_POST['orig_push'] : $pushHash($id)) ?>"><input type="hidden" name="orig_live" value="<?= e(is_string($_POST['orig_live'] ?? null) ? $_POST['orig_live'] : $liveHash($id)) ?>">
   <?php endif; ?>
@@ -1021,6 +1034,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . (($form['type'] ?? '') === 'live_blo
     if(!cb.checked && main.value === chip.dataset.id) main.value = firstOn();
     paint();
   });
+  document.addEventListener('ridhu-restored', paint);   // a recovered working copy set the boxes and the main category
   box.addEventListener('click', function(e){
     var star = e.target.closest('.cat-star'), chip = star && star.closest('.cat-chip');
     if(!chip) return;
@@ -1233,6 +1247,14 @@ window.RC = <?= json_encode([
     'roles' => (static function (): array { $o = []; foreach (App\Collab\Config::ROLES as $k => $r) { $o[$k] = [$r[0], App\Collab\Config::isPublicRole($k)]; } return $o; })(),
     'saved' => $flash !== null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET',
     'unsaved' => ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST',   // a re-shown form (errors, conflict, resolved choices) is not saved
+    'canEdit' => (bool) $canEditStory,
+    // the person's working copy on the server (its fields are fetched by collab.js), and how this page was opened
+    'draft' => $draftRow === null ? null : ['key' => $draftRow['draft_key'], 'rev' => (int) $draftRow['rev'], 'base' => (int) $draftRow['base_version'],
+        'hash' => (string) $draftRow['client_hash'], 'at' => date('c', (int) strtotime((string) $draftRow['updated_at']))],
+    'draftKey' => $draftKey,
+    'openDraft' => !$editing && $draftKey !== null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET',   // ?draft=: continue that story
+    'checkpoint' => $checkpointId,
+    'published' => in_array($status, ['published', 'scheduled'], true),
 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 </script>
 <script src="collab.js?v=<?= (int) @filemtime(__DIR__ . '/collab.js') ?>" defer></script>

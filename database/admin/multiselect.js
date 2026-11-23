@@ -115,6 +115,7 @@
     tog.addEventListener('click', function () { if (list.hidden) { input.focus(); open(); } else { close(); } });
     box.addEventListener('mousedown', function (ev) { if (ev.target === box) { ev.preventDefault(); input.focus(); } });
     window.addEventListener('resize', function () { if (!list.hidden) { place(); } });
+    document.addEventListener('ridhu-restored', function () { renderChips(); });   // a recovered working copy set the native select
     function toggle(o) {
       if (!o.selected && o.hasAttribute('data-inactive')) { return; }
       o.selected = !o.selected;

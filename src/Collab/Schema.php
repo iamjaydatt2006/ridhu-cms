@@ -32,6 +32,9 @@ final class Schema
 {
     public const VERSION = 'collab_v1';
 
+    /** Autosave v2: draft keys for new stories, request sequencing, working-copy revisions and checkpoints. */
+    public const AUTOSAVE_VERSION = 'collab_autosave_v1';
+
     private const T = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 
     public static function ensure(): void
@@ -238,5 +241,54 @@ final class Schema
             "INSERT IGNORE INTO article_authors (article_id, user_id, role, position, added_by, added_at)
              SELECT a.id, a.author_id, 'lead', 0, NULL, COALESCE(a.created_at, NOW()) FROM articles a"
         );
+    }
+    /**
+     * Autosave v2 (additive; nothing is dropped or rewritten):
+     *  - article_drafts.draft_key: the id of a new story's working copy (article_id NULL), issued by the server, so every
+     *    new story has its own copy and repeated autosaves never create a second one (UNIQUE user_id + draft_key);
+     *  - rev / client_id / client_seq / client_hash: the copy's own revision counter and the last request applied, so an
+     *    older request that arrives late is ignored and another tab's newer copy is never overwritten silently;
+     *  - article_draft_checkpoints: periodic snapshots of a working copy (kept per person and story, the newest always).
+     * Working copies made before this have no key yet: each gets one, so they are listed and can still be recovered.
+     */
+    public static function ensureAutosave(): void
+    {
+        $has = static fn (string $c): bool => (bool) Database::scalar(
+            "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'article_drafts' AND COLUMN_NAME = :c", [':c' => $c]);
+        foreach ([
+            'draft_key'     => "ADD COLUMN draft_key CHAR(32) NULL AFTER user_id",
+            'rev'           => "ADD COLUMN rev INT UNSIGNED NOT NULL DEFAULT 0 AFTER base_version",
+            'client_id'     => "ADD COLUMN client_id VARCHAR(24) NOT NULL DEFAULT '' AFTER fields_hash",
+            'client_seq'    => "ADD COLUMN client_seq INT UNSIGNED NOT NULL DEFAULT 0 AFTER client_id",
+            'client_hash'   => "ADD COLUMN client_hash VARCHAR(40) NOT NULL DEFAULT '' AFTER client_seq",
+            'checkpoint_at' => "ADD COLUMN checkpoint_at DATETIME NULL AFTER client_hash",
+        ] as $col => $ddl) {
+            if (!$has($col)) {
+                Database::execute('ALTER TABLE article_drafts ' . $ddl);
+            }
+        }
+        if (!Database::scalar("SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'article_drafts' AND INDEX_NAME = 'uq_dr_user_key'")) {
+            Database::execute('ALTER TABLE article_drafts ADD UNIQUE KEY uq_dr_user_key (user_id, draft_key)');
+        }
+        foreach (Database::select('SELECT id FROM article_drafts WHERE article_id IS NULL AND draft_key IS NULL') as $r) {
+            Database::execute('UPDATE article_drafts SET draft_key = :k WHERE id = :id', [':k' => bin2hex(random_bytes(16)), ':id' => (int) $r['id']]);
+        }
+        Database::execute("CREATE TABLE IF NOT EXISTS article_draft_checkpoints (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            user_id BIGINT UNSIGNED NOT NULL,
+            article_id BIGINT UNSIGNED NULL,
+            draft_key CHAR(32) NULL,
+            source VARCHAR(16) NOT NULL DEFAULT 'auto',
+            base_version INT UNSIGNED NOT NULL DEFAULT 0,
+            fields MEDIUMTEXT NOT NULL,
+            fields_hash CHAR(40) NOT NULL,
+            words INT UNSIGNED NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL,
+            PRIMARY KEY (id),
+            KEY idx_dc_article (user_id, article_id, id),
+            KEY idx_dc_key (user_id, draft_key, id),
+            CONSTRAINT fk_dc_article FOREIGN KEY (article_id) REFERENCES articles (id) ON DELETE CASCADE,
+            CONSTRAINT fk_dc_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+        )" . self::T);
     }
 }

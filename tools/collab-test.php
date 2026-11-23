@@ -228,11 +228,18 @@ try {
     $d2 = $api('r2', 'draft', ['id' => $storyId], false);
     $check($d2['ok'] === true && array_key_exists('draft', $d2) && $d2['draft'] === null, 'a working copy is private to its owner');
     $a2 = $api('r1', 'autosave', ['id' => $storyId, 'base_version' => $e1['base'], 'fields' => ['title' => 'Changed again', 'content' => '<p>Autosaved text 2.</p>']]);
-    $check($a2['ok'] === true && $a2['saved'] === false && $a2['reason'] === 'throttled', 'autosave is throttled (no write storm)');
+    $check($a2['ok'] === false && $a2['saved'] === false && ($a2['status'] ?? '') === 'throttled' && $a2['_code'] === 429, 'autosave is throttled (no write storm): 429, retried by the editor');
     $api('r1', 'draft_discard', ['id' => $storyId]);
     $d1 = $api('r1', 'draft', ['id' => $storyId], false);
     $check(array_key_exists('draft', $d1) && $d1['draft'] === null, 'a working copy can be discarded');
     $check((int) $q('SELECT COUNT(*) FROM article_notifications WHERE article_id = :a', [':a' => $storyId]) === $notesBeforeAutosave, 'autosaves notify nobody');
+    // a new-story working copy from before autosave v2 (no draft key) gets a key from the migration; running it again is harmless
+    Database::execute("INSERT INTO article_drafts (article_id, user_id, base_version, fields, fields_hash, updated_at) VALUES (NULL, :u, 0, '{\"title\":\"Old copy\"}', REPEAT('b', 40), NOW())", [':u' => $rep1]);
+    $oldId = Database::lastInsertId();
+    App\Collab\Schema::ensureAutosave();
+    App\Collab\Schema::ensureAutosave();
+    $check(preg_match('/^[a-f0-9]{32}$/', (string) $q('SELECT draft_key FROM article_drafts WHERE id = :i', [':i' => $oldId])) === 1, 'migration: an old new-story working copy gets a draft key (repeatable)');
+    Database::execute('DELETE FROM article_drafts WHERE id = :i', [':i' => $oldId]);
 
     // ------------------------------------------------------------ Scenario 4: both edit; different paragraphs merge
     $r1save = $save('r1', $storyId, $e1, ['content' => '<p>Para one, reporter one.</p><p>Para two.</p><p>Para three.</p><p>Para four.</p>']);

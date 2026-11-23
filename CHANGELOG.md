@@ -4,6 +4,53 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Article editor autosave and draft recovery. Every field is autosaved, not only the text: headline, summary, text
+  (CKEditor's document), SEO and social fields, canonical, robots, schema type, featured image with alt text, caption,
+  credit and photographer, categories, tags, byline, assignment, teams, takeaways, corrections, switches, publication
+  time and flags. Pressing Save draft is no longer needed to keep work.
+  - Typing is debounced (1.5 s, at most 10 s of typing without a save); choices save at once; leaving a field or
+    section, hiding or closing the tab, and a 10-second check send whatever the server has not confirmed.
+  - New stories get their own server draft key (`?draft=KEY`), so a reload continues them and repeated autosaves
+    never create a second copy; Add New lists your unsaved new stories. No story row exists until Save.
+  - Pending changes are kept in IndexedDB (localStorage as a fallback) and removed only after the server confirmed
+    that exact state. Offline, failed and session-expired saves are retried (a fresh CSRF token is fetched).
+  - Status: Saving… · All changes saved with the time (only after the server confirmed the current state) · Unsaved
+    changes · offline · Unable to save changes. Retrying... with Retry now · Recovered unsaved changes · read only.
+  - Recovery compares the server copy and this device's copy by revision, never by clock; an older copy never
+    replaces a newer one unless you choose it, and then the newer one is kept as a checkpoint.
+  - Requests are ordered per tab (a late, older one is ignored) and a copy saved from another tab or device is never
+    overwritten silently ("Keep this tab's version" / "Load the other version").
+  - Autosave checkpoints (`article_draft_checkpoints`): every few minutes while editing, before a copy is discarded,
+    replaced or recovered; 30 kept per person and story by default (Settings → Newsroom Collaboration), never the
+    newest. History → Your autosaved copies lists, compares and loads them (only your own).
+  - `beforeunload` asks only while a change is not confirmed by the server.
+- `tools/a11y/autosave.mjs` (56 checks, in the CI browser-flows job).
+
+### Changed
+
+- Autosave API (`collab-api.php?action=autosave`): answers 200 saved / 200 stale / 409 conflict / 429 throttled /
+  413 too large / 403 / 419 with `article_id`, `draft_key`, `rev`, `revision_id`, `saved_at` and `message` (a
+  throttled save was `ok: true` before). Autosave needs the right to change the story (opening it was enough before).
+- Discarding a working copy keeps its last state as a checkpoint.
+
+### Database migrations
+
+- `collab_autosave_v1` (additive): `article_drafts` gets `draft_key`, `rev`, `client_id`, `client_seq`, `client_hash`
+  and `checkpoint_at`, and a unique key on (`user_id`, `draft_key`); new table `article_draft_checkpoints`. New-story
+  working copies made before get a draft key, so they stay recoverable. Nothing is dropped or rewritten; older code
+  ignores the new columns.
+
+### Fixed
+
+- Article editor: after Preview (which opens in a new tab), Update, Save and every other button stayed disabled until
+  the page was reloaded. The double-submit guard now ignores submissions into another window.
+- Autosave stopped in a tab after Preview (the preview submission was taken for the real one).
+- All new-story tabs of one person shared one working copy, and saving any new story deleted all of them.
+- Restoring a working copy put the first value into every repeated field (all takeaways became the first one), lost
+  added correction rows, and did not redraw categories, team and multi-select choices.
+
 ### Fixed
 
 - Article editor (also Pages and live updates): with the cursor in the text, scrolling down pinned the CKEditor toolbar
