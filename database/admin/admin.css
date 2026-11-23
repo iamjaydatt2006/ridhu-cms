@@ -2562,3 +2562,12 @@ select.ms-native{width:100%;max-width:560px}
 /* a cell with two lines (value and a note under it) stays one block in card rows */
 .cell-stack{display:block;min-width:0}
 @media (max-width:768px){table.tbl-cards .cell-stack{text-align:right}}
+
+/* ---- public author profile fields (includes/author-public-fields.php) ---- */
+.ap-public{display:flex;flex-direction:column;gap:var(--sp-3);margin:0;padding:var(--sp-4);border:1px solid var(--line)}
+.ap-public legend{padding:0 var(--sp-1)}
+.ap-slug{display:flex;align-items:center;min-width:0;border:1px solid var(--control-border);background:var(--white)}
+.ap-slug input{flex:1 1 140px;min-width:0;border:0 !important;padding-left:2px}
+.ap-slug-pre{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 var(--sp-2);color:var(--muted);font-size:var(--fs-sm)}
+.ap-slug-pre:last-child{padding-left:0}
+@media (max-width:480px){.ap-slug .ap-slug-pre:first-child{max-width:40%}}

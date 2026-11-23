@@ -93,10 +93,10 @@ require __DIR__ . '/includes/head.php';
       </dl>
       <?php if (trim((string) ($person['bio'] ?? '')) !== ''): ?><p class="av-bio"><?= e($person['bio']) ?></p><?php endif; ?>
       <?php if (trim((string) ($person['expertise'] ?? '')) !== ''): ?><p class="av-bio"><b>Covers:</b> <?= e($person['expertise']) ?></p><?php endif; ?>
-      <?php if ($isActive): ?>
-      <a class="btn ghost av-public" href="<?= e(author_url((string) $person['username'])) ?>" target="_blank" rel="noopener">View public profile <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+      <?php if (($avPub = author_url((string) $person['username'])) !== ''): ?>
+      <a class="btn ghost av-public" href="<?= e($avPub) ?>" target="_blank" rel="noopener">View public profile <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
       <?php else: ?>
-      <p class="hint">Suspended accounts have no public profile.</p>
+      <p class="hint"><?= $isActive ? 'No public profile (switch it on in Edit → Public author profile).' : 'Suspended accounts have no public profile.' ?></p>
       <?php endif; ?>
     </div>
   </div>

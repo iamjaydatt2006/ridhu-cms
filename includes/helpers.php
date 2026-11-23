@@ -360,9 +360,15 @@ function tag_url(string $name): string
     return base_url('tag/' . rawurlencode(slugify($name)));
 }
 
+/**
+ * Public address of an author from the account's login name (the key byline queries carry): /author/{slug}/.
+ * '' when the account has no public profile (private, inactive, removed): show the name without a link.
+ * One query per request for all accounts (App\Authors::info), so bylines cost nothing.
+ */
 function author_url(string $username): string
 {
-    return base_url('author/' . rawurlencode($username));
+    $i = $username !== '' ? App\Authors::info($username) : null;
+    return $i !== null && $i['public'] && $i['slug'] !== '' ? App\Authors::url($i['slug']) : '';
 }
 
 /**

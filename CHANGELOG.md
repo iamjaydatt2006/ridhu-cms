@@ -4,6 +4,46 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Homepage "Visual Stories" showed the latest news articles whenever no web story was published (a fallback in
+  `includes/partials/home/visual_stories.php`). It now shows published Web Stories only, from `web_stories` (drafts,
+  pending, scheduled and archived stories are excluded by the query, and so are published stories with no page a
+  reader can open yet), with each story's own cover and address; with none the section is not shown. Cards are 9:16,
+  six to a row on desktop, four on tablets and a sideways-scrolling row on phones; titles get up to four lines.
+
+### Added
+
+- Author directory `/author/` (`authors.php`): every public author with photo, name, designation, short bio, topics
+  and published article count; search by name or designation; 24 per page; CollectionPage + ItemList structured
+  data; searched views are noindex.
+- Author profiles at `/author/{slug}/` with their own address, separate from the login name. A profile lists every
+  published story credited to the person (primary author or a public byline role, so co-authors are included and
+  internal roles such as photographer are not), newest first with `?page=N`, plus their web stories and the authors
+  they write with. ProfilePage + Person (name, url, image, jobTitle, description, sameAs, knowsAbout), Open Graph
+  `profile` with the photo, and breadcrumbs Home › Authors › name.
+- Users → edit: profile address (made from the name, editable, unique, validated), "Public profile" and "Describe
+  this person in structured data" switches. My Profile: the address. An old address answers a 301 to the new one.
+- `tools/authors-test.php` (63 checks; in CI).
+
+### Changed
+
+- Bylines, feeds, live blogs, the author box, structured data and sitemaps link to `/author/{slug}/` through
+  `author_url()`; an account without a public profile is named without a link and gets no Person URL. Author feeds use
+  the address (`/feed/author/{slug}.xml`; the login-name feed URLs still answer).
+- Author sitemap: public authors with published stories only; the page sitemap lists `/author/`.
+- Accounts created without an address (install data, scripts) get one on the next request, as the migration does.
+
+### Database migrations
+
+- `authors_v1` (additive): `users.author_slug` (unique), `users.author_public`, `users.author_schema` and the table
+  `author_slug_redirects`. Every account gets an address from its name. Reporters, authors and anyone with a public
+  byline on a published story are public; other staff (for example administrators who never wrote) stay private
+  until switched on. Login names that were public addresses before are kept as redirects to the new address.
+  Rollback: older code ignores the new columns and table (they can be dropped by hand:
+  `ALTER TABLE users DROP COLUMN author_slug, DROP COLUMN author_public, DROP COLUMN author_schema; DROP TABLE author_slug_redirects;`
+  and `DELETE FROM settings WHERE setting_key = 'authors_v1';`).
+
 ### Added
 
 - Article editor autosave and draft recovery. Every field is autosaved, not only the text: headline, summary, text

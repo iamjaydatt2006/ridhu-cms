@@ -392,6 +392,24 @@ final class WebStories
         );
     }
 
+    /**
+     * Published stories a reader can open now (at least one page already visible), newest first: the same query as
+     * published(), minus stories whose story page would answer 404 (no page yet, or every page scheduled for later).
+     */
+    public static function viewable(int $limit = 12): array
+    {
+        $out = [];
+        foreach (self::published(min(60, $limit * 3)) as $s) {
+            if (self::visiblePages($s) !== []) {
+                $out[] = $s;
+                if (count($out) >= $limit) {
+                    break;
+                }
+            }
+        }
+        return $out;
+    }
+
     public static function countPublished(int $categoryId = 0): int
     {
         return (int) Database::scalar('SELECT COUNT(*) FROM web_stories s WHERE ' . self::PUB . ($categoryId > 0 ? ' AND s.category_id = ' . $categoryId : ''));

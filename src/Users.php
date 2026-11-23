@@ -147,7 +147,17 @@ final class Users
                 ':status'   => $d['status'] ?? 'active',
             ]
         );
-        return (int) Database::pdo()->lastInsertId();
+        $id = (int) Database::pdo()->lastInsertId();
+        // a public address made from the name; reporters and authors are public authors from the start, other staff
+        // only when switched on (Users → edit → Public author profile)
+        try {
+            Database::execute('UPDATE users SET author_slug = :s, author_public = :p WHERE id = :id',
+                [':s' => Authors::uniqueSlug((string) $d['name'], $id), ':p' => in_array($d['role'], ['reporter', 'author'], true) ? 1 : 0, ':id' => $id]);
+            Authors::flush();
+        } catch (\Throwable $e) {
+            error_log('[authors] slug for new account: ' . $e->getMessage());   // before the migration: set by it later
+        }
+        return $id;
     }
 
     /** Store a new password (bcrypt). The caller checks it against App\PasswordPolicy first. */

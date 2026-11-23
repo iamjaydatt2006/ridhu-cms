@@ -378,13 +378,19 @@ final class Seo
      */
     public static function person(array $u): array
     {
-        $url  = !empty($u['username']) ? self::abs(author_url((string) $u['username'])) : '';
+        $au   = author_url((string) ($u['username'] ?? ''));   // '' = no public profile
+        $url  = $au !== '' ? self::abs($au) : '';
         $desk = self::isDeskAccount($u);
         $p = [
             '@type' => $desk ? 'Organization' : 'Person',
             '@id'   => ($url !== '' ? $url : self::origin() . '/#author-' . md5((string) ($u['name'] ?? ''))) . '#' . ($desk ? 'organization' : 'person'),
             'name'  => self::plain((string) ($u['name'] ?? '')),
         ];
+        // "Author schema" switched off for this person (Users → edit): the name only (a byline still needs it)
+        $info = !empty($u['username']) ? Authors::info((string) $u['username']) : null;
+        if ($info !== null && !$info['schema']) {
+            return $p;
+        }
         if ($url !== '') {
             $p['url'] = $url;
         }
@@ -700,7 +706,7 @@ final class Seo
     /** Author profile. $u = users row. */
     public static function forAuthor(array $u, array $urls, int $page, int $pages, int $total): array
     {
-        $base   = author_url((string) $u['username']);
+        $base   = Authors::url((string) $u['author_slug']);
         $url    = self::canonical($base . ($page > 1 ? '?page=' . $page : ''));
         $person = self::person($u);
         $desig  = self::plain((string) ($u['designation'] ?? ''));
@@ -714,8 +720,23 @@ final class Seo
             'canonical' => $url, 'robots' => $total > 0 && SeoConfig::indexAuthors() ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'og_type' => 'profile',
             'image' => ($av = avatar_url((string) ($u['avatar'] ?? ''))) !== '' ? self::image((string) strtok($av, '?'), (string) $u['name']) : null,
             'webpage_type' => 'ProfilePage', 'webpage_extra' => ['mainEntity' => ['@id' => $person['@id']]],
-            'breadcrumbs' => [['Home', self::origin() . '/'], [self::plain((string) $u['name']), $base]], 'graph' => $graph,
+            'breadcrumbs' => [['Home', self::origin() . '/'], ['Authors', self::canonical(Authors::directoryUrl())], [self::plain((string) $u['name']), $base]], 'graph' => $graph,
         ]), $base, $page, $pages);
+    }
+
+    /**
+     * Author directory /author/: CollectionPage with an ItemList of the profiles on the page (ProfilePage URLs).
+     * Searched views are noindex (they would duplicate the directory).
+     */
+    public static function forAuthorDirectory(array $profileUrls, int $page, int $pages, int $total, string $q): array
+    {
+        $ctx = self::forArchive([
+            'path' => Authors::directoryUrl(), 'title' => 'Authors — ' . self::siteName(),
+            'desc' => 'The reporters, editors and contributors of ' . self::siteName() . ': their profiles and the stories they wrote.',
+            'crumb' => 'Authors', 'urls' => $profileUrls, 'page' => $page, 'pages' => $pages, 'total' => $total,
+            'filtered' => $q !== '', 'query' => ['q' => $q],
+        ]);
+        return $ctx;
     }
 
     /**
@@ -857,7 +878,7 @@ final class Seo
         return self::base([
             'type' => 'story', 'title' => (string) (($s['meta_title'] ?? '') ?: $s['title']), 'description' => $desc, 'canonical' => $canon, 'self' => $own,
             'robots' => $robots, 'image' => $img, 'og_type' => 'article',
-            'article' => ['published' => $pub, 'modified' => $mod, 'section' => (string) ($s['category_name'] ?? '') ?: 'Web Stories', 'tags' => [], 'author' => !empty($s['author_username']) ? self::canonical(author_url((string) $s['author_username'])) : ''],
+            'article' => ['published' => $pub, 'modified' => $mod, 'section' => (string) ($s['category_name'] ?? '') ?: 'Web Stories', 'tags' => [], 'author' => ($au = author_url((string) ($s['author_username'] ?? ''))) !== '' ? self::canonical($au) : ''],
             'author' => (string) ($s['author_name'] ?? '') ?: null,
             'graph' => $graph, 'webpage_extra' => array_filter(['datePublished' => $pub, 'dateModified' => $mod]), 'active' => 'web-stories',
             // no BreadcrumbList: a full-screen story shows no visible breadcrumb, and markup must match what is visible

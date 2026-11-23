@@ -119,7 +119,8 @@ final class Analyzer
         if ($toc['toc'] !== []) {
             $tocHtml = '<nav class="dyn-toc" aria-label="In this article"><ol>' . implode('', array_map(static fn ($t) => '<li><a href="#' . e($t['id']) . '">' . e($t['text']) . '</a></li>', $toc['toc'])) . '</ol></nav>';
         }
-        $author = !empty($rec['author_username']) ? '<a href="' . e(author_url((string) $rec['author_username'])) . '" rel="author">' . e((string) $rec['author_name']) . '</a>' : e((string) ($rec['author_name'] ?? ''));
+        $au = author_url((string) ($rec['author_username'] ?? ''));
+        $author = $au !== '' ? '<a href="' . e($au) . '" rel="author">' . e((string) $rec['author_name']) . '</a>' : e((string) ($rec['author_name'] ?? ''));
         $html = '<!DOCTYPE html><html lang="' . e(Seo::inLanguage()) . '"><head>' . Seo::head($meta) . '</head><body><a class="skip-link" href="#content">Skip to content</a><main id="content">'
             . breadcrumb_html($meta['breadcrumbs']) . '<article><header><h1>' . e((string) $rec['title']) . '</h1>'
             . ($rec['subtitle'] ? '<p class="dek">' . e((string) $rec['subtitle']) . '</p>' : '')

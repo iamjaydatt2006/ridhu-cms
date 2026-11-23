@@ -26,6 +26,10 @@ $form = [
     'social_linkedin'  => (string) ($me['social_linkedin'] ?? ''),
     'social_instagram' => (string) ($me['social_instagram'] ?? ''),
     'social_youtube'   => (string) ($me['social_youtube'] ?? ''),
+    'author_slug'      => (string) ($me['author_slug'] ?? ''),
+    'author_public'    => (int) ($me['author_public'] ?? 0),
+    'author_schema'    => (int) ($me['author_schema'] ?? 1),
+    'author_slug_saved' => true,
 ];
 
 /*
@@ -80,9 +84,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'passw
         'social_linkedin'  => safe_http_url((string) ($_POST['social_linkedin'] ?? '')),
         'social_instagram' => safe_http_url((string) ($_POST['social_instagram'] ?? '')),
         'social_youtube'   => safe_http_url((string) ($_POST['social_youtube'] ?? '')),
+        'author_slug'      => strtolower(trim((string) ($_POST['author_slug'] ?? ''))),
+        'author_public'    => (int) ($me['author_public'] ?? 0),   // switched by administrators (Users → edit)
+        'author_schema'    => (int) ($me['author_schema'] ?? 1),
+        'author_slug_saved' => true,
     ];
 
     if ($form['name'] === '')                 { $errors[] = 'Name is required.'; }
+    $hasAuthorFields = !empty($_POST['author_fields']);
+    if (!$hasAuthorFields) {
+        // not sent: the address stays as it is
+    } elseif ($form['author_slug'] === '') {
+        $form['author_slug'] = App\Authors::uniqueSlug($form['name'], (int) $me['id']);
+    } else {
+        [$form['author_slug'], $slugErr] = App\Authors::validateSlug($form['author_slug'], (int) $me['id']);
+        if ($slugErr !== '') { $errors[] = 'Profile address: ' . $slugErr; }
+    }
     $av = App\Users::normaliseAvatar($form['avatar']);
     if ($av === null) { $errors[] = 'The profile photo must be a JPG, PNG or WebP picture from the media library (or an https address of a picture). Leave it empty to show your initial.'; }
     else { $form['avatar'] = $av; }
@@ -104,6 +121,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'passw
             'social_instagram' => $form['social_instagram'], 'social_youtube' => $form['social_youtube'],
         ];
         Users::update((int) $me['id'], $upd);
+        if ($hasAuthorFields) {
+            App\Authors::setSlug((int) $me['id'], $form['author_slug']);   // the old address keeps working (301)
+        }
         $_SESSION['_admin_flash'] = 'Profile updated.';
         redirect(base_url('admin/profile.php'));
     }
@@ -120,7 +140,7 @@ require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
   <div><h1>My Profile</h1><p>Update your name, photo and public author details</p></div>
-  <?php if (!empty($me['username'])): ?><a class="btn ghost" href="<?= e(author_url((string) $me['username'])) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>View public profile</a><?php endif; ?>
+  <?php if (($myUrl = author_url((string) ($me['username'] ?? ''))) !== ''): ?><a class="btn ghost" href="<?= e($myUrl) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>View public profile</a><?php endif; ?>
 </div>
 
 <?php if ($flash !== null): ?><div class="alert alert-success"><?= e((string) $flash) ?></div><?php endif; ?>
@@ -163,6 +183,7 @@ require __DIR__ . '/includes/head.php';
         <label class="f-label">YouTube URL<input name="social_youtube" type="url" value="<?= e($form['social_youtube']) ?>" placeholder="https://youtube.com/@…"></label>
       </div>
 
+      <?php $apCanSwitch = false; $apNameSel = 'input[name="name"]'; require __DIR__ . '/includes/author-public-fields.php'; ?>
       <div><button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save Profile</button></div>
     </form>
   </div>

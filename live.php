@@ -47,7 +47,7 @@ $card = static function (array $r, bool $eager = false) use ($badge, $time): voi
         <h3 class="lv-title"><a href="<?= e($url) ?>"><?= e((string) $r['title']) ?></a></h3>
         <?php if ($desc !== ''): ?><p class="lv-desc"><?= e(excerpt($desc, 26)) ?></p><?php endif; ?>
         <dl class="lv-facts">
-          <?php if (!empty($r['author_name'])): ?><div><dt>By</dt><dd><?= !empty($r['author_username']) ? '<a href="' . e(author_url((string) $r['author_username'])) . '">' . e((string) $r['author_name']) . '</a>' : e((string) $r['author_name']) ?></dd></div><?php endif; ?>
+          <?php if (!empty($r['author_name'])): ?><div><dt>By</dt><dd><?php $au = author_url((string) ($r['author_username'] ?? '')); ?><?= $au !== '' ? '<a href="' . e($au) . '">' . e((string) $r['author_name']) . '</a>' : e((string) $r['author_name']) ?></dd></div><?php endif; ?>
           <?php if (!empty($r['teams'])): ?><div><dt>Team</dt><dd><?= e(implode(', ', $r['teams'])) ?></dd></div><?php endif; ?>
           <div><dt><?= $state === 'upcoming' ? 'Starts' : 'Started' ?></dt><dd><?= $time((string) $r['start_at']) ?></dd></div>
           <?php if ($state === 'ended' && !empty($r['coverage_end'])): ?><div><dt>Ended</dt><dd><?= $time((string) $r['coverage_end']) ?></dd></div>

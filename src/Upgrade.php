@@ -435,6 +435,14 @@ final class Upgrade
             self::failed('Collab\Schema::VERSION', $e);
         }
         try {
+            if (Settings::get('authors_v1') === null && Settings::get(Collab\Schema::VERSION) !== null) {
+                Authors::migrate();                     // public author profiles: address, visibility, redirects (columns added only)
+                Settings::set('authors_v1', date('c'));
+            }
+        } catch (\Throwable $e) {
+            self::failed('authors_v1', $e);
+        }
+        try {
             if (Settings::get(Collab\Schema::AUTOSAVE_VERSION) === null && Settings::get(Collab\Schema::VERSION) !== null) {
                 Collab\Schema::ensureAutosave();        // autosave v2: draft keys, request order, checkpoints (columns added only)
                 Settings::set(Collab\Schema::AUTOSAVE_VERSION, date('c'));

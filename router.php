@@ -134,6 +134,11 @@ if ($uri === '/live/') {
 } elseif (preg_match('#^/category/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
     $_GET['slug'] = $_REQUEST['slug'] = $m[1];
     require __DIR__ . '/category.php';
+} elseif ($uri === '/author') {
+    header('Location: /author/' . (($_SERVER['QUERY_STRING'] ?? '') !== '' ? '?' . $_SERVER['QUERY_STRING'] : ''), true, 301);
+    exit;
+} elseif ($uri === '/author/') {
+    require __DIR__ . '/authors.php';
 } elseif (preg_match('#^/author/([A-Za-z0-9][A-Za-z0-9_.-]*)/?$#', $uri, $m)) {
     $_GET['author'] = $_REQUEST['author'] = $m[1];
     require __DIR__ . '/author.php';

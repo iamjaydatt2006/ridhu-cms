@@ -47,6 +47,8 @@ $http = static function (string $method, string $path, $body = null, array $head
     curl_close($c);
     return $r;
 };
+/** public profile address of an account (App\Authors: /author/{slug}/; the map is reloaded because accounts are created here) */
+$pubUrl = static function (string $username): string { App\Authors::flush(); return author_url($username); };
 $tmp = sys_get_temp_dir() . '/sitetest-' . bin2hex(random_bytes(4));
 mkdir($tmp, 0700);
 $login = static function (string $user, string $pw, string $jar) use ($http): string {
@@ -127,8 +129,8 @@ $list = $http('GET', '/admin/reporters.php?q=' . $suffix, null, [], $adminJar)['
 $rowOf = static function (string $html, array $p): string { return preg_match('#<tr>(?:(?!</tr>).)*?author-view\.php\?id=' . $p['id'] . '"(?:(?!</tr>).)*</tr>#s', $html, $m) ? $m[0] : ''; };
 $check(str_contains($rowOf($list, $A), basename($avA)) && !str_contains($rowOf($list, $A), basename($avB)) && str_contains($rowOf($list, $B), basename($avB)) && str_contains($rowOf($list, $C), 'u-av') && !str_contains($rowOf($list, $C), '<img'),
     'People & Reporters: each row has its own picture; no picture → the initial (never someone else\'s)');
-$pub = $http('GET', '/author/' . $A['username']);
-$pubC = $http('GET', '/author/' . $C['username']);
+$pub = $http('GET', $pubUrl($A['username']));
+$pubC = $http('GET', $pubUrl($C['username']));
 $check($pub['code'] === 200 && str_contains($pub['body'], basename($avA)) && str_contains($pub['body'], 'Asha Reporter') && !str_contains($pub['body'], basename($avB)), 'public author page: name and own picture');
 $check($pubC['code'] === 200 && !preg_match('#<div class="author-av">\s*<img#', $pubC['body']), 'public author page without a picture: the initial');
 
@@ -144,7 +146,7 @@ $edit = static function (array $p, array $changes) use ($http, $adminJar): array
 $r = $edit($A, ['bio' => 'Updated biography.', 'avatar' => $avA2]);
 $u = Users::find((int) $A['id']);
 $check($r['code'] === 302 && $u['bio'] === 'Updated biography.' && $u['avatar'] === $avA2, 'edit author: biography and profile picture saved');
-$check(str_contains($http('GET', '/author/' . $A['username'])['body'], basename($avA2)), 'the new picture shows on the public page');
+$check(str_contains($http('GET', $pubUrl($A['username']))['body'], basename($avA2)), 'the new picture shows on the public page');
 foreach (['/assets/uploads/../../config/config.php' => 'a path outside the uploads', '/assets/uploads/st-nope-' . $suffix . '.png' => 'a missing file', '/assets/uploads/shell.php' => 'a PHP file', 'javascript:alert(1)' => 'a script address'] as $bad => $what) {
     $r = $edit($A, ['avatar' => $bad]);
     $check($r['code'] === 200 && str_contains($r['body'], 'The profile photo must be') && Users::find((int) $A['id'])['avatar'] === $avA2, "an invalid profile picture is refused ($what)");
@@ -169,7 +171,7 @@ $byline = static function (int $id, array $authors, int $primary) use ($me): arr
 };
 $byline($a3, [$B['id'] . ':lead', $A['id'] . ':co_author', $C['id'] . ':photographer'], (int) $B['id']);
 $countOn = static function (string $html): int { return preg_match('#<strong>(\d+)</strong> Articles#', $html, $m) ? (int) $m[1] : -1; };
-$check(Articles::countByAuthor((int) $A['id']) === 3 && $countOn($http('GET', '/author/' . $A['username'])['body']) === 3, 'A: 2 stories as primary author + 1 as co-author = 3 published (the draft is not counted)');
+$check(Articles::countByAuthor((int) $A['id']) === 3 && $countOn($http('GET', $pubUrl($A['username']))['body']) === 3, 'A: 2 stories as primary author + 1 as co-author = 3 published (the draft is not counted)');
 $av = $http('GET', '/admin/author-view.php?id=' . $A['id'], null, [], $adminJar)['body'];
 $check(str_contains($av, 'Published articles (3)') && str_contains($av, '2 as primary author, 1 credited') && str_contains($av, 'Co-author'), 'author details: the same count, split into primary and credited, with the credit role');
 $rows = $http('GET', '/admin/reporters.php?q=' . $suffix, null, [], $adminJar)['body'];
@@ -199,7 +201,7 @@ $check(str_contains($art['body'], basename($avB)) && str_contains($art['body'], 
 // change the primary author (the star in the byline picker)
 $byline($a3, [$A['id'] . ':lead', $B['id'] . ':co_author'], (int) $A['id']);
 $check((int) Database::scalar('SELECT author_id FROM articles WHERE id = :a', [':a' => $a3]) === (int) $A['id'] && (int) Credits::forArticle($a3)[0]['user_id'] === (int) $A['id'], 'the primary author is the story\'s author and is listed first');
-$check(Articles::countByAuthor((int) $B['id']) === 1 && str_contains($http('GET', '/author/' . $B['username'])['body'], "Site test shared $suffix"), 'the former lead keeps the story as co-author on their profile');
+$check(Articles::countByAuthor((int) $B['id']) === 1 && str_contains($http('GET', $pubUrl($B['username']))['body'], "Site test shared $suffix"), 'the former lead keeps the story as co-author on their profile');
 [$l, , ] = $byline($a3, [$A['id'] . ':lead', $A['id'] . ':co_author', '999999999:co_author', $B['id'] . ':reporter'], (int) $A['id']);
 $check(count(Credits::forArticle($a3)) === 2 && count(array_unique(array_column(Credits::forArticle($a3), 'user_id'))) === 2 && Credits::forArticle($a3)[1]['role'] === 'reporter', 'a person listed twice or an account that does not exist is not credited; roles change');
 [, , $err] = $byline($a3, [$C['id'] . ':photographer'], (int) $C['id']);
@@ -227,7 +229,7 @@ $check(count($locs) === count(array_unique($locs)), 'no duplicate URLs');
 $slug = static fn (int $id): string => (string) Database::scalar('SELECT slug FROM articles WHERE id = :a', [':a' => $id]);
 $check(in_array(article_url($slug($a1)), $locs, true) && in_array(article_url($slug($a3)), $locs, true), 'published test stories are listed');
 $check(!in_array(article_url($slug($draft)), $locs, true), 'the draft is not listed');
-$check(in_array(author_url((string) $A['username']), $locs, true) && in_array(category_url("site-test-$suffix"), $locs, true), 'the author profile and the category are listed');
+$check(in_array($pubUrl((string) $A['username']), $locs, true) && in_array(category_url("site-test-$suffix"), $locs, true), 'the author profile and the category are listed');
 $check(!array_filter($locs, static fn ($l) => (bool) preg_match('#^https?://[^/]+/(admin/|login|install\.php)#', $l)), 'no admin, sign-in or installer pages');
 $host = site_domain() ?: 'example.com';
 $rendered = App\RobotsTxt::render();
@@ -254,7 +256,7 @@ SitemapStore::dirtyAll();
 // ================================================================ routing and status codes
 $section('Routing and status codes');
 foreach ([
-    ['/article/' . $slug($a1), 200], ['/article/no-such-story-' . $suffix, 404], ['/author/' . $A['username'], 200], ['/author/no-such-person-' . $suffix, 404],
+    ['/article/' . $slug($a1), 200], ['/article/no-such-story-' . $suffix, 404], [(string) parse_url($pubUrl($A['username']), PHP_URL_PATH), 200], ['/author/' . $A['username'], 404], ['/author/no-such-person-' . $suffix, 404],
     ['/category/site-test-' . $suffix, 200], ['/category/no-such-category-' . $suffix, 404], ['/tag/sitetest' . $suffix, 200], ['/tag/no-such-tag-' . $suffix, 404],
     ['/assets/css/no-such-file.css', 404], ['/no/such/page/' . $suffix, 404], ['/admin/', 302], ['/admin/no-such-page.php', 404], ['/api/v1/articles', 200], ['/api/v1/no-such-route', 404],
     ['/config/config.php', 404], ['/storage/backups/', 404], ['/.git/HEAD', 404],

@@ -114,7 +114,7 @@ require __DIR__ . '/includes/partials/header.php';
 <!-- WEB STORIES -->
 <?php if (App\Appearance::on('ap_home_stories')): ?>
 <div class="wrap">
-  <?php home_part('visual_stories', ['items' => array_slice($latestAll, 0, 10)]); ?>
+  <?php home_part('visual_stories'); /* published Web Stories only (never articles) */ ?>
 </div>
 <?php endif; ?>
 <?php require __DIR__ . '/includes/partials/footer.php';

@@ -86,11 +86,13 @@ final class Feed
                     'where' => ' AND (a.category_id = :cid OR a.id IN (SELECT article_id FROM article_category WHERE category_id = :cid2))',
                     'params' => [':cid' => (int) $c['id'], ':cid2' => (int) $c['id']]];
             case 'author':
-                $u = Database::selectOne("SELECT id, name, username FROM users WHERE username = :u AND status = 'active'", [':u' => $key]);
+                // the public address (/feed/author/{slug}.xml); older feed links used the login name: still answered
+                $u = Database::selectOne('SELECT u.id, u.name, u.username, u.author_slug FROM users u WHERE (u.author_slug = :s OR u.username = :u) AND ' . Authors::eligibleSql()
+                    . ' ORDER BY u.author_slug = :s2 DESC LIMIT 1', [':s' => strtolower($key), ':u' => $key, ':s2' => strtolower($key)]);
                 if ($u === null) {
                     return null;
                 }
-                return ['type' => 'author', 'key' => (string) $u['username'], 'title' => $site . ' — ' . $u['name'],
+                return ['type' => 'author', 'key' => (string) $u['author_slug'], 'title' => $site . ' — ' . $u['name'],
                     'description' => 'Stories by ' . $u['name'] . ' on ' . $site, 'home' => Seo::canonical(author_url((string) $u['username'])),
                     'where' => ' AND ' . Collab\Credits::creditsSql((int) $u['id']), 'params' => []];
             case 'tag':
@@ -373,8 +375,8 @@ final class Feed
             $w->writeElement('updated', (string) Seo::iso((string) ($a['modified_at'] ?: $a['published_at'])));
             $w->startElement('author');
             $w->writeElement('name', (string) ($a['author_name'] ?: Seo::siteName()));
-            if (!empty($a['author_username'])) {
-                $w->writeElement('uri', Seo::canonical(author_url((string) $a['author_username'])));
+            if (($au = author_url((string) ($a['author_username'] ?? ''))) !== '') {
+                $w->writeElement('uri', Seo::canonical($au));
             }
             $w->endElement();
             foreach (self::categories($a) as $c) {
@@ -421,7 +423,7 @@ final class Feed
                 'date_published' => Seo::iso((string) $a['published_at']),
                 'date_modified'  => Seo::iso((string) ($a['modified_at'] ?: $a['published_at'])),
                 'authors'        => [array_filter(['name' => (string) ($a['author_name'] ?: Seo::siteName()),
-                    'url' => !empty($a['author_username']) ? Seo::canonical(author_url((string) $a['author_username'])) : null])],
+                    'url' => ($au = author_url((string) ($a['author_username'] ?? ''))) !== '' ? Seo::canonical($au) : null])],
                 'tags'           => self::categories($a),
             ];
             if ($full) {

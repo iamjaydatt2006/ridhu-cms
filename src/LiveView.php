@@ -87,7 +87,8 @@ final class LiveView
         $src = safe_http_url((string) ($u['source_url'] ?? ''));
         $foot = [];
         if (!empty($u['author_name']) && LiveBlogs::settings()['show_author']) {
-            $foot[] = '<span class="lb-by">By ' . (!empty($u['author_username']) ? '<a href="' . e(author_url((string) $u['author_username'])) . '">' . e((string) $u['author_name']) . '</a>' : e((string) $u['author_name'])) . '</span>';
+            $au = author_url((string) ($u['author_username'] ?? ''));   // '' = no public profile: the name only
+            $foot[] = '<span class="lb-by">By ' . ($au !== '' ? '<a href="' . e($au) . '">' . e((string) $u['author_name']) . '</a>' : e((string) $u['author_name'])) . '</span>';
         }
         if ($src !== '') {
             $foot[] = '<a class="lb-src" href="' . e($src) . '" rel="noopener nofollow" target="_blank">' . icon('arrow-up-right-from-square') . 'Source: ' . e(trim((string) ($u['source_label'] ?? '')) ?: (string) parse_url($src, PHP_URL_HOST)) . '<span class="visually-hidden"> (opens in a new tab)</span></a>';
@@ -198,7 +199,8 @@ final class LiveView
             $o['articleBody'] = $plain;
         }
         if (!empty($u['author_name'])) {
-            $o['author'] = ['@type' => 'Person', 'name' => (string) $u['author_name']] + (!empty($u['author_username']) ? ['url' => Seo::canonical(author_url((string) $u['author_username']))] : []);
+            $au = author_url((string) ($u['author_username'] ?? ''));
+            $o['author'] = ['@type' => 'Person', 'name' => (string) $u['author_name']] + ($au !== '' ? ['url' => Seo::canonical($au)] : []);
         }
         $img = trim((string) ($u['image'] ?? ''));
         if ($img !== '') {

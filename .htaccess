@@ -140,7 +140,9 @@ ErrorDocument 504 /errors/504.html
   # /category/{slug}
   RewriteRule ^category/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ category.php?slug=$1 [L,QSA]
 
-  # /author/{username}
+  # /author/ (directory; /author answers a 301) and /author/{slug}/ (profile; an old address answers a 301)
+  RewriteRule ^author$ /author/ [R=301,L]
+  RewriteRule ^author/$ authors.php [L,QSA]
   RewriteRule ^author/([A-Za-z0-9][A-Za-z0-9_.-]*)/?$ author.php?author=$1 [L,QSA]
 
   # /search

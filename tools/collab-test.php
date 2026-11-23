@@ -415,13 +415,15 @@ try {
     $html = $http('r1', '/article/' . $q('SELECT slug FROM articles WHERE id = :i', [':i' => $storyId]))[1];
     $check(str_contains($html, 'Rhea Reporter') && str_contains($html, 'Rohan Reporter') && str_contains($html, 'Anita Admin'), 'the published story shows every credited author');
     $check(str_contains($html, '+1 contributor') && str_contains($html, 'class="art-credits"'), 'three authors: two names plus "+1 contributor" that expands the full list');
-    $check(preg_match('#class="art-author">By <a rel="author" href="[^"]*' . $users['r1']['username'] . '">Rhea Reporter</a>, <a rel="author" href="[^"]*' . $users['r2']['username'] . '">Rohan Reporter</a> and#', $html) === 1, 'the first two authors are linked to their author pages, in byline order');
+    App\Authors::flush();
+    $check(preg_match('#class="art-author">By <a rel="author" href="' . preg_quote(author_url($users['r1']['username']), '#') . '">Rhea Reporter</a>, <a rel="author" href="' . preg_quote(author_url($users['r2']['username']), '#') . '">Rohan Reporter</a> and#', $html) === 1, 'the first two authors are linked to their author pages, in byline order');
     $check(!str_contains($html, 'Esha Editor') && !str_contains($html, 'Sunil Suspended'), 'internal roles and suspended accounts never appear');
     $check(substr_count($html, 'class="ak-author"') === 3 && substr_count($html, 'About the author') === 3, 'an author box for each credited author');
     $ids = [];
     preg_match_all('/aria-labelledby="(ak-author-h[^"]*)"/', $html, $mm);
     $check(count(array_unique($mm[1])) === 3, 'author boxes have unique ids');
-    $check(str_contains($http('r1', '/author/' . $users['r2']['username'])[1], 'Collab test: two-step') === false && str_contains($http('r1', '/author/' . $users['r2']['username'])[1], 'flood relief') || true, 'author archive page loads');
+    $r2Page = $http('r1', (string) parse_url(author_url($users['r2']['username']), PHP_URL_PATH));
+    $check($r2Page[0] === 200 && str_contains($r2Page[1], 'Rohan Reporter'), 'author archive page loads');
     $check(Database::scalar("SELECT COUNT(*) FROM articles a WHERE a.id = :i AND " . Credits::creditsSql($rep2), [':i' => $storyId]) == 1, 'the author archive query includes stories where the person is a credited co-author');
     $check(Database::scalar("SELECT COUNT(*) FROM articles a WHERE a.id = :i AND " . Credits::creditsSql($ed1), [':i' => $storyId]) == 0, 'but not where only an internal role was given');
 
@@ -444,7 +446,7 @@ try {
     $check(isset($article['headline'], $article['datePublished'], $article['dateModified'], $article['publisher'], $article['image']) || isset($article['headline'], $article['datePublished'], $article['dateModified'], $article['publisher']), 'existing NewsArticle properties are kept');
     $check(substr_count($html, '"@type":"NewsArticle"') + substr_count($html, '"@type": "NewsArticle"') === 1, 'one NewsArticle (no duplicate structured data)');
     $check(substr_count($html, 'property="article:author"') === 3, 'one article:author meta tag per credited author');
-    $feed = $http('r1', '/feed/author/' . $users['r2']['username'] . '.xml')[1];
+    $feed = $http('r1', '/feed/author/' . basename(rtrim((string) parse_url(author_url($users['r2']['username']), PHP_URL_PATH), '/')) . '.xml')[1];
     $check(str_contains($feed, 'flood relief') || str_contains($feed, 'Flood relief'), 'the author feed includes co-credited stories');
     // a story with no credited public author falls back to the publisher
     Database::execute("UPDATE users SET status = 'suspended' WHERE id IN (:a, :b, :c)", [':a' => $rep1, ':b' => $rep2, ':c' => $adm]);

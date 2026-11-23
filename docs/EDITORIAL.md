@@ -71,3 +71,30 @@ messages. Message text is always escaped.
 Reply-To is the site's contact address. Every attempt is stored in `contact_message_replies` with its result and is
 shown under the message. "Sent" is shown only when the SMTP server accepted the message; with PHP mail() the page says
 that delivery cannot be confirmed; a refusal shows the server's reason. Without JavaScript every action is a form.
+
+## Author profiles
+
+Authors are the staff accounts (no second author list). Public part of an account (**Users → edit → Public author
+profile**; the address also on **My Profile**):
+
+* **Address** `/author/{slug}/`, made from the name (Devanagari names are transliterated), editable: lowercase letters,
+  numbers and single hyphens, unique. An old address keeps working (301 to the new one, `author_slug_redirects`). The
+  login name is never used as an address for new accounts.
+* **Public profile**: the profile page exists, the person is listed under `/author/`, and bylines link to the page.
+  Off: bylines show the name without a link and the address answers 404. Suspended accounts are never public.
+* **Structured data**: on, the Person entity has the page address, photo, job title, bio, topics and profiles; off,
+  only the name (a byline still needs it).
+* Shown publicly: name, photo, designation, bio, topics (expertise), website and social profiles. Never: email, login
+  name, role, ids.
+
+`/author/` lists public authors (most published stories first; search with `?q=`; 24 a page). `/author/{slug}/` lists
+the published stories credited to the person (the primary author or a public byline role from Settings → Newsroom
+Collaboration; internal roles such as photographer do not count), newest first with `?page=N`, their published web
+stories, and the authors they share bylines with. Unknown or private addresses answer 404, `?page=1` 301, a page past
+the end 404. Code: `src/Authors.php`, `authors.php`, `author.php`.
+
+## Visual Stories (homepage)
+
+The homepage row shows published Web Stories only (`App\WebStories::viewable`: status published, publish time
+reached, at least one page visible), newest first, with the story's own cover and address. News articles never appear
+there; with no published story the row is not shown. Appearance → Homepage → "Web stories strip" switches it off.

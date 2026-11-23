@@ -29,7 +29,7 @@ $dek      = story_dek($a, $variant === 'lead' ? 36 : 22);
     <h<?= $variant === 'lead' ? '2' : '3' ?> class="ac-title"><a href="<?= e($aUrl) ?>"><?= e((string) $a['title']) ?></a></h<?= $variant === 'lead' ? '2' : '3' ?>>
     <?php if ($dek !== ''): ?><p class="ac-dek"><?= e($dek) ?></p><?php endif; ?>
     <p class="ac-meta">
-      <?php if (!empty($a['author_username'])): ?><a href="<?= e(author_url((string) $a['author_username'])) ?>"><?= e((string) $a['author_name']) ?></a><?php else: ?><span><?= e((string) $a['author_name']) ?></span><?php endif; ?>
+      <?php $acAu = author_url((string) ($a['author_username'] ?? '')); if ($acAu !== ''): ?><a href="<?= e($acAu) ?>"><?= e((string) $a['author_name']) ?></a><?php else: ?><span><?= e((string) $a['author_name']) ?></span><?php endif; ?>
       <span aria-hidden="true">&middot;</span>
       <time datetime="<?= e(date('c', $pubTs)) ?>"><?= e(date('j M Y', $pubTs)) ?></time>
       <?php if ($updated): ?><span aria-hidden="true">&middot;</span><span>Updated <time datetime="<?= e(date('c', $modTs)) ?>"><?= e(date('j M Y', $modTs)) ?></time></span><?php endif; ?>

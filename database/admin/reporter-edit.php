@@ -16,6 +16,7 @@ $form = [
     'designation' => '', 'status' => 'active', 'password' => '',
     'bio' => '', 'avatar' => '', 'social_twitter' => '', 'social_fb' => '',
     'expertise' => '', 'website' => '', 'social_linkedin' => '', 'social_instagram' => '', 'social_youtube' => '',
+    'author_slug' => '', 'author_public' => 1, 'author_schema' => 1, 'author_slug_saved' => false,
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -38,6 +39,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'social_linkedin'  => safe_http_url((string) ($_POST['social_linkedin'] ?? '')),
         'social_instagram' => safe_http_url((string) ($_POST['social_instagram'] ?? '')),
         'social_youtube'   => safe_http_url((string) ($_POST['social_youtube'] ?? '')),
+        'author_slug'      => strtolower(trim((string) ($_POST['author_slug'] ?? ''))),
+        'author_public'    => !empty($_POST['author_public']) ? 1 : 0,
+        'author_schema'    => !empty($_POST['author_schema']) ? 1 : 0,
+        'author_slug_saved' => false,
     ];
     if ($form['username'] === '' && $form['email'] !== '') {
         $form['username'] = strtolower((string) preg_replace('/[^a-z0-9]+/i', '', (string) (explode('@', $form['email'])[0] ?? 'user')));
@@ -60,10 +65,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         array_push($errors, ...App\PasswordPolicy::problems($form['password'], ['username' => $form['username'], 'email' => $form['email']]));
     }
     if ($errors === [] && Users::loginTaken($form['email'], $form['username'], $form['id'])) { $errors[] = 'That email or username is already in use.'; }
+    // public profile address: typed (checked) or made from the name; only when the form has these fields
+    $hasAuthorFields = !empty($_POST['author_fields']);
+    if (!$hasAuthorFields) {
+        // not sent (an older form or a script): the address and visibility stay as they are
+    } elseif ($form['author_slug'] === '') {
+        $form['author_slug'] = App\Authors::uniqueSlug($form['name'], $form['id']);
+    } else {
+        [$form['author_slug'], $slugErr] = App\Authors::validateSlug($form['author_slug'], $form['id']);
+        if ($slugErr !== '') { $errors[] = 'Profile address: ' . $slugErr; }
+    }
 
     if ($errors === []) {
-        if ($form['id'] > 0) { Users::update($form['id'], $form); $_SESSION['_admin_flash'] = 'User updated.'; }
-        else                 { $nid = Users::create($form); Users::update($nid, ['password' => ''] + $form); $_SESSION['_admin_flash'] = 'User created.'; }   // update() stores the profile fields create() does not know
+        if ($form['id'] > 0) { Users::update($form['id'], $form); $_SESSION['_admin_flash'] = 'User updated.'; $uid = $form['id']; }
+        else                 { $uid = Users::create($form); Users::update($uid, ['password' => ''] + $form); $_SESSION['_admin_flash'] = 'User created.'; }   // update() stores the profile fields create() does not know
+        if ($hasAuthorFields) {
+            App\Authors::setSlug($uid, $form['author_slug']);    // the old address keeps working (301)
+            App\Authors::setVisibility($uid, (bool) $form['author_public'], (bool) $form['author_schema']);
+        }
         redirect(base_url('admin/reporters.php'));
     }
     $id = $form['id'];
@@ -75,6 +94,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'social_twitter' => (string) ($u['social_twitter'] ?? ''), 'social_fb' => (string) ($u['social_fb'] ?? ''),
         'expertise' => (string) ($u['expertise'] ?? ''), 'website' => (string) ($u['website'] ?? ''), 'social_linkedin' => (string) ($u['social_linkedin'] ?? ''),
         'social_instagram' => (string) ($u['social_instagram'] ?? ''), 'social_youtube' => (string) ($u['social_youtube'] ?? ''),
+        'author_slug' => (string) ($u['author_slug'] ?? ''), 'author_public' => (int) ($u['author_public'] ?? 0), 'author_schema' => (int) ($u['author_schema'] ?? 1),
+        'author_slug_saved' => ($u['status'] ?? '') === 'active',
     ];
 }
 
@@ -143,6 +164,8 @@ require __DIR__ . '/includes/head.php';
         <label class="f-label">Instagram URL<input name="social_instagram" type="url" value="<?= e($form['social_instagram']) ?>" placeholder="https://instagram.com/…"></label>
         <label class="f-label">YouTube URL<input name="social_youtube" type="url" value="<?= e($form['social_youtube']) ?>" placeholder="https://youtube.com/@…"></label>
       </div>
+
+      <?php $apCanSwitch = true; $apNameSel = 'input[name="name"]'; require __DIR__ . '/includes/author-public-fields.php'; ?>
 
       <div style="display:flex;gap:12px;align-items:center;margin-top:4px">
         <button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $form['id'] ? 'Update User' : 'Create User' ?></button>
