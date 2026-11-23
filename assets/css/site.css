@@ -270,54 +270,11 @@ output { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); }
 .skip-link:focus { top: var(--sp-2); color: #fff; }
 
 /* ==========================================================================
-   §4  PROSE — editor content (article body, About/Policy/Contact pages)
-   Vertical rhythm lives here, so CMS HTML of any shape stays consistent.
+   §4  PROSE — editor content (article body, static pages, live updates)
+   The typography system for rich content is assets/css/typography.css (loaded after this file, and by the admin
+   editor so the text looks there as it will here). Nothing for .prose / .dyn-article-body / .page-body content
+   belongs in this file.
    ========================================================================== */
-.prose, .dyn-article-body, .page-body { font-size: var(--fs-prose); line-height: var(--lh-relaxed); color: var(--ink-2); overflow-wrap: break-word; }
-:is(.prose, .dyn-article-body, .page-body) > * + * { margin-top: 1.1em; }
-:is(.prose, .dyn-article-body, .page-body) :is(h2, h3, h4, h5, h6) { margin-top: 1.8em; margin-bottom: 0; color: var(--heading); }
-:is(.prose, .dyn-article-body, .page-body) :is(h2, h3, h4, h5, h6) + * { margin-top: 0.5em; }
-:is(.prose, .dyn-article-body, .page-body) > :first-child { margin-top: 0; }
-:is(.prose, .dyn-article-body, .page-body) h2 { font-size: var(--fs-h2); }
-:is(.prose, .dyn-article-body, .page-body) h3 { font-size: var(--fs-h3); }
-:is(.prose, .dyn-article-body, .page-body) h4 { font-size: var(--fs-h4); }
-:is(.prose, .dyn-article-body, .page-body) h5 { font-size: var(--fs-h5); }
-:is(.prose, .dyn-article-body, .page-body) h6 { font-size: var(--fs-h6); }
-:is(.prose, .dyn-article-body, .page-body) a { color: var(--brand); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
-:is(.prose, .dyn-article-body, .page-body) a:visited { color: var(--link-visited); }
-:is(.prose, .dyn-article-body, .page-body) a:hover { text-decoration-thickness: 2px; }
-:is(.prose, .dyn-article-body, .page-body) :is(ul, ol):not([class]) { padding-left: 1.4em; }
-:is(.prose, .dyn-article-body, .page-body) li + li { margin-top: 0.4em; }
-:is(.prose, .dyn-article-body, .page-body) li > :is(ul, ol) { margin-top: 0.4em; }
-:is(.prose, .dyn-article-body, .page-body) ul ul { list-style-type: circle; }
-:is(.prose, .dyn-article-body, .page-body) ol ol { list-style-type: lower-alpha; }
-:is(.prose, .dyn-article-body, .page-body) dl { display: grid; grid-template-columns: minmax(0, max-content) 1fr; gap: var(--sp-2) var(--sp-6); }
-:is(.prose, .dyn-article-body, .page-body) dd { margin: 0; }
-:is(.prose, .dyn-article-body, .page-body) dd + dt { margin-top: 0; }
-:is(.prose, .dyn-article-body, .page-body) blockquote { padding-left: var(--sp-5); border-left: var(--bw-3) solid var(--ink); font-size: var(--fs-xl); line-height: var(--lh-normal); color: var(--ink); }
-:is(.prose, .dyn-article-body, .page-body) blockquote p + p { margin-top: 0.6em; }
-:is(.prose, .dyn-article-body, .page-body) blockquote cite { display: block; margin-top: var(--sp-2); font-size: var(--fs-md); font-style: normal; color: var(--faint); }
-:is(.prose, .dyn-article-body, .page-body) blockquote cite::before { content: "\2014\00a0"; }
-:is(.prose, .dyn-article-body, .page-body) table { font-size: var(--fs-md); line-height: var(--lh-normal); display: block; overflow-x: auto; }
-/* the table scrolls inside itself, so cells keep a readable width instead of every column squeezing to fit a phone */
-:is(.prose, .dyn-article-body, .page-body) :is(th, td) { min-width: 7em; }
-:is(.prose, .dyn-article-body, .page-body) hr { margin: 2em 0; }
-:is(.prose, .dyn-article-body, .page-body) img { height: auto; }
-:is(.prose, .dyn-article-body, .page-body) :is(figure, .raw-html-embed) { margin-top: 1.6em; margin-bottom: 1.6em; }
-:is(.prose, .dyn-article-body, .page-body)::after { content: ""; display: block; clear: both; }
-
-/* CKEditor image / embed output */
-.dyn-article-body figure.image { display: table; margin-inline: auto; }
-.dyn-article-body figure.image img { display: block; }
-.dyn-article-body figure.image-style-side, .dyn-article-body figure.image-style-align-right { float: right; max-width: 46%; margin: var(--sp-1) 0 var(--sp-4) var(--sp-6); }
-.dyn-article-body figure.image-style-align-left { float: left; max-width: 46%; margin: var(--sp-1) var(--sp-6) var(--sp-4) 0; }
-.dyn-article-body figure.image-style-block, .dyn-article-body figure.image-style-align-center { margin-inline: auto; }
-.dyn-article-body .image_resized { max-width: 100%; }
-.dyn-article-body .image_resized img { width: 100%; }
-.dyn-article-body .raw-html-embed, .dyn-article-body figure.media { margin-inline: auto; text-align: center; font-size: var(--fs-base); }
-.dyn-article-body iframe:is([src*="youtube.com"], [src*="youtube-nocookie.com"], [src*="youtu.be"], [src*="player.vimeo.com"], [src*="dailymotion.com"]) { width: 100%; height: auto; aspect-ratio: 16 / 9; }
-.dyn-article-body iframe[src*="instagram.com"] { width: 100%; max-width: 400px; }
-.dyn-article-body :is(.twitter-tweet, .instagram-media, .tiktok-embed) { margin-inline: auto !important; }   /* embeds set inline margins */
 
 /* ==========================================================================
    §5  FORMS & BUTTONS
@@ -815,7 +772,6 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 .dyn-share + .ak-author { margin-top: 0; border-top: 0; }   /* the share block's bottom line already separates them */
 
 /* ---------- Article experience kit (src/ArticleKit) ---------- */
-.dyn-article-body { font-size: calc(var(--fs-prose) * var(--ak-fs, 1)); }
 .ak-tools { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding-block: var(--sp-2); border-bottom: var(--bw) solid var(--line); }   /* sits on the byline's bottom border */
 .ak-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); min-width: 40px; min-height: 40px; padding: 0 var(--sp-3); border: var(--bw) solid var(--line-2); background: var(--bg); font: inherit; font-family: var(--font-ui); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink-2); cursor: pointer; }
 .ak-btn:hover { border-color: var(--ink); color: var(--ink); }
@@ -1467,9 +1423,6 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
   .grid3--text li { padding-block: var(--sp-3); border-bottom: var(--bw) solid var(--line); }
   .vs-rail { grid-auto-columns: 132px; }
 
-  .dyn-article-body figure:is(.image-style-side, .image-style-align-right, .image-style-align-left) { float: none; max-width: 100%; margin: 0; }
-  :is(.prose, .dyn-article-body, .page-body) dl { grid-template-columns: 1fr; gap: var(--sp-1); }
-  :is(.prose, .dyn-article-body, .page-body) dd { margin-bottom: var(--sp-3); }
   .cf-row { grid-template-columns: 1fr; }
   .search-form { flex-direction: column; }
   .author-card-top { gap: var(--sp-4); }
@@ -1872,12 +1825,6 @@ h4, .title-sm, .brief-title, .adj-title, .ss-title, .vs-title, .wsx-title, .lb-u
   font-weight: var(--fw-regular);
 }
 .dek { font-size: var(--fs-base); }
-:is(.prose, .dyn-article-body, .page-body) { line-height: 1.68; }
-:is(.prose, .dyn-article-body, .page-body) :is(strong, b) { font-weight: var(--fw-bold); }
-:is(.prose, .dyn-article-body, .page-body) :is(h2, h3, h4) { font-family: var(--font-editorial); font-weight: var(--fw-headline); line-height: var(--lh-snug); }
-:is(.prose, .dyn-article-body, .page-body) :is(h5, h6),
-:is(.prose, .dyn-article-body, .page-body) :is(figcaption, table, caption, .raw-html-embed, cite, code, pre, kbd, button, input, select, textarea, .btn) { font-family: var(--font-ui); }
-:is(.prose, .dyn-article-body, .page-body) blockquote { font-family: var(--font-editorial); font-style: italic; }
 
 /* ---- interface: headings that label the site, not stories ---- */
 h5, h6,

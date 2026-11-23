@@ -134,8 +134,12 @@ foreach ($nav as $k => [, $items]) {
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/fontawesome.min.css')) ?>?v=<?= $faV ?>">
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/solid.min.css')) ?>?v=<?= $faV ?>">
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/regular.min.css')) ?>?v=<?= $faV ?>">
-<?php if (!empty($adminRichText)): /* rich-text editor (editor.js): Jodit's stylesheet; CodeMirror 6 brings its own styles */ ?>
+<?php if (!empty($adminRichText)): /* rich-text editor (editor.js): Jodit's stylesheet (CodeMirror 6 brings its own), the site's
+   fonts and the typography system the published text uses, so the text looks as it will on the site */ ?>
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/jodit/jodit.min.css')) ?>?v=<?= (int) filemtime(APP_ROOT . '/assets/vendor/jodit/jodit.min.css') ?>">
+<?= App\Appearance::fontLink() ?>
+<link rel="stylesheet" href="<?= e(base_url('assets/css/typography.css')) ?>?v=<?= (int) filemtime(APP_ROOT . '/assets/css/typography.css') ?>">
+<?= App\Appearance::contentCss() ?>
 <?php endif; ?>
 <script src="a11y.js?v=<?= filemtime(dirname(__DIR__) . '/a11y.js') ?>"></script>
 <link rel="stylesheet" href="admin.css?v=<?= filemtime(dirname(__DIR__) . '/admin.css') ?>">

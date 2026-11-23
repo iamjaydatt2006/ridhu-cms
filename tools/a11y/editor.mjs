@@ -163,7 +163,7 @@ const load = await p.evaluate(() => ({
 }));
 ok(load.containers === 1 && load.fields === 1, 'one visual editor for the text field', JSON.stringify(load));
 ok(!load.ck, 'no CKEditor or CodeMirror 5 on the page');
-const want = ['undo', 'redo', 'paragraph', 'font', 'fontsize', 'bold', 'italic', 'underline', 'strikethrough', 'subscript', 'superscript', 'ridhuCode', 'ridhuMark', 'brush', 'eraser', 'ul', 'ol', 'outdent', 'indent', 'left', 'lineHeight', 'ridhuQuote', 'hr', 'link', 'ridhuImage', 'ridhuMedia', 'table', 'symbols', 'find'];
+const want = ['undo', 'redo', 'paragraph', 'font', 'fontsize', 'bold', 'italic', 'underline', 'strikethrough', 'subscript', 'superscript', 'ridhuCode', 'ridhuMark', 'brush', 'eraser', 'ul', 'ol', 'outdent', 'indent', 'left', 'lineHeight', 'ridhuQuote', 'hr', 'link', 'ridhuImage', 'ridhuGallery', 'ridhuMedia', 'table', 'symbols', 'find'];
 ok(want.every(r => load.refs.includes(r)), 'every toolbar button is present on a wide screen', want.filter(r => !load.refs.includes(r)).join(' '));
 ok(load.icons >= 20, 'toolbar icons are drawn', String(load.icons));
 ok(await mode() === 'visual' && load.modeInput === 'visual' && load.srcHidden, 'opens in visual mode; the source tools are hidden');
@@ -506,6 +506,61 @@ ok((await H()).includes('<img src="' + picked + '" alt=""'), 'a decorative image
 // Escape closes the dialog without inserting
 await imgDialog(); const before5 = await H(); await p.keyboard.press('Escape'); await wait(300);
 ok(!(await dlgOpen()) && (await H()) === before5, 'Escape closes the image dialog without changes');
+
+// ============================================================ 5b. galleries
+await p.evaluate(() => document.querySelector('#f-content').ridhuSetHtml('<p>Gallery story</p>'));
+await caretEnd(); await tb('ridhuGallery'); await p.waitForSelector('.ed-dialog .ed-gal-empty', { visible: true });
+ok(await p.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-lib')), 'gallery dialog opens (focus on Media Library)');
+await dlgOk();
+ok(await dlgOpen() && /at least one photo/.test(await dlgErr()), 'gallery dialog: a photo is required', await dlgErr());
+// two photos from the Media Library, one upload
+for (let k = 0; k < 2; k++) {
+  await p.evaluate(() => document.querySelector('.ed-dialog [data-lib]').click());
+  await p.waitForSelector('.media-modal .media-pick-item', { visible: true, timeout: 10000 });
+  await p.evaluate(k => document.querySelectorAll('.media-modal .media-pick-item')[k].click(), k); await wait(300);
+}
+await (await p.$('.ed-dialog input[type=file][multiple]')).uploadFile(join(dir, `edtest-small-${STAMP}.jpg`));
+await p.waitForFunction(() => document.querySelectorAll('.ed-dialog .ed-gal-item').length === 3, { timeout: 20000 }).catch(() => {});
+ok(await p.evaluate(() => document.querySelectorAll('.ed-dialog .ed-gal-item').length) === 3, 'gallery dialog: photos from the Media Library and an upload are listed');
+await p.evaluate(() => { const items = document.querySelectorAll('.ed-dialog .ed-gal-item'); items.forEach((li, i) => { const set = (k, v) => { const e = li.querySelector('[data-k=' + k + ']'); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }; set('alt', 'Gallery alt ' + (i + 1)); set('caption', 'Gallery cap ' + (i + 1)); }); const c = items[0].querySelector('[data-k=credit]'); c.value = 'Photo: G'; c.dispatchEvent(new Event('input', { bubbles: true })); const a = items[2].querySelector('[data-k=alt]'); a.value = ''; a.dispatchEvent(new Event('input', { bubbles: true })); });
+await dlgOk();
+ok(await dlgOpen() && /photo 3/.test(await dlgErr()), 'gallery dialog: every photo needs alternative text (or "decorative")', await dlgErr());
+await p.evaluate(() => { const a = document.querySelectorAll('.ed-dialog .ed-gal-item')[2].querySelector('[data-k=decorative]'); a.checked = true; a.dispatchEvent(new Event('change', { bubbles: true })); });
+// move the third photo up, choose 2 columns, masonry, a caption
+await p.evaluate(() => document.querySelectorAll('.ed-dialog .ed-gal-item')[2].querySelector('[data-move="-1"]').click()); await wait(150);
+await dlgSet('cols', '2'); await dlgSet('layout', 'masonry'); await dlgSet('gcaption', 'The whole gallery');
+await dlgOk();
+let gh = await H();
+ok(!(await dlgOpen()) && /<figure class="gallery gallery-cols-2 gallery-masonry"><figure><img src="[^"]+" alt="Gallery alt 1"[^>]*><figcaption>Gallery cap 1 <span class="credit">Photo: G<\/span><\/figcaption><\/figure><figure><img src="\/assets\/uploads\/[^"]+" alt=""[^>]*><figcaption>Gallery cap 3<\/figcaption><\/figure><figure><img [^>]*alt="Gallery alt 2"[^>]*>.*<figcaption>The whole gallery<\/figcaption><\/figure>/.test(gh), 'gallery: stored as figure.gallery with photos in order, alt, captions, credit and the gallery caption', gh);
+ok(await p.evaluate(() => document.querySelector('.jodit-wysiwyg figure.gallery').getAttribute('contenteditable') === 'false'), 'gallery: one block in the visual editor');
+// edit (double-click): the dialog shows it; change to 3 columns grid, remove a photo
+await p.evaluate(() => document.querySelector('.jodit-wysiwyg figure.gallery').scrollIntoView({ block: 'center' }));
+{ const r = await p.evaluate(() => { const i = document.querySelector('.jodit-wysiwyg figure.gallery img').getBoundingClientRect(); return { x: i.left + 20, y: i.top + 20 }; });
+  await p.mouse.click(r.x, r.y, { count: 2 }); await wait(500); }
+ok(await dlgOpen() && await p.evaluate(() => document.querySelectorAll('.ed-dialog .ed-gal-item').length) === 3 && await dlg('[name=cols]') === '2' && await dlg('[name=layout]') === 'masonry' && await dlg('[name=gcaption]') === 'The whole gallery', 'double-click: the gallery dialog shows the gallery');
+await p.evaluate(() => document.querySelectorAll('.ed-dialog .ed-gal-item')[1].querySelector('[data-del]').click()); await wait(150);
+await dlgSet('cols', '3'); await dlgSet('layout', 'grid'); await dlgOk();
+gh = await H();
+ok((gh.match(/<figure class="gallery/g) || []).length === 1 && /<figure class="gallery gallery-cols-3"><figure>/.test(gh) && (gh.match(/<img/g) || []).length === 2, 'gallery: editing replaces it (3 columns, one photo removed)', gh);
+// through a save, it renders on the site with the lightbox
+await waitSaved();
+await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle2' }), p.evaluate(() => document.querySelector('button[data-wf=save]').click())]);
+const gStored = sql(`SELECT content FROM articles WHERE id = ${storyId}`);
+ok(/<figure class="gallery gallery-cols-3"><figure><img/.test(gStored) && /<figcaption>The whole gallery<\/figcaption><\/figure>/.test(gStored), 'gallery: saved as written', gStored.slice(0, 300));
+{
+  const pg = await b.newPage(); await pg.setViewport({ width: 1280, height: 900 });
+  await pg.goto(BASE + '/article/' + storySlug + '?t=' + Date.now(), { waitUntil: 'networkidle2' });
+  await pg.waitForSelector('figure.gallery .lbx-open', { timeout: 10000 }).catch(() => {});
+  const cols = await pg.evaluate(() => { const g = document.querySelector('.dyn-article-body figure.gallery'); return g ? getComputedStyle(g).gridTemplateColumns.split(' ').length + '|' + g.querySelectorAll('.lbx-open').length : 'none'; });
+  ok(cols === '3|2', 'gallery: the site shows 3 columns and the photos open in the lightbox', cols);
+  await pg.close();
+}
+await ready();
+// back to the story as it was (the next sections start from it)
+await waitSaved();
+sql(`UPDATE articles SET content = '<p>Editor test story.</p>' WHERE id = ${storyId}`);
+sql(`DELETE FROM article_drafts WHERE article_id = ${storyId}`);
+await open('/admin/article-edit.php?id=' + storyId);
 
 // ============================================================ 6. video and embeds
 const mediaInsert = async (fields) => {

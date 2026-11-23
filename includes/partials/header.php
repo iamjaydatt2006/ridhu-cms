@@ -61,6 +61,8 @@ $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 
 <!-- Styles -->
 <link rel="stylesheet" href="<?= asset('css/site.css') ?>?v=<?= $ver ?>">
+<!-- Rich content (story text, pages, live updates): the typography system, shared with the admin editor -->
+<link rel="stylesheet" href="<?= asset('css/typography.css') ?>?v=<?= (int) @filemtime(APP_ROOT . '/assets/css/typography.css') ?>">
 <!-- Admin Branding colour theme (Settings → Branding) — shared by site + admin -->
 <?= brand_theme_css() ?>
 <?= App\Appearance::css() ?>

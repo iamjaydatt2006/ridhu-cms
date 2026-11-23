@@ -129,7 +129,7 @@
 
   /* Markup only the visual editor uses (media placeholders are not editable text) is added on the way in and removed
      on the way out, so the stored HTML never carries it. */
-  var MEDIA_SEL = 'figure.media, figure.raw-html-embed';
+  var MEDIA_SEL = 'figure.media, figure.raw-html-embed, figure.gallery';
   function toVisualHtml(html) {
     if (!/<(figure|iframe|video|audio)\b/i.test(html)) return html;
     var doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html');
@@ -340,6 +340,105 @@
     d.open('[name=code]');
   }
 
+  /* Gallery: photos from the Media Library or uploads, each with alternative text, caption and credit; 1–4 columns
+     (cropped to one shape) or masonry (each photo in its own shape); a caption for the whole gallery. Stored as
+     <figure class="gallery gallery-cols-N [gallery-masonry]"><figure><img …><figcaption>…</figcaption></figure>…
+     <figcaption>…</figcaption></figure>; the site shows it with the lightbox (assets/js/lightbox.js). */
+  function readGallery(fig) {
+    if (!fig) return null;
+    var m = (fig.className.match(/gallery-cols-(\d)/) || [])[1];
+    var items = Array.prototype.filter.call(fig.children, function (c) { return c.tagName === 'FIGURE'; }).map(function (f) {
+      var img = f.querySelector('img'); if (!img) return null;
+      var cap = f.querySelector('figcaption'), cr = cap && cap.querySelector('.credit'), text = '';
+      if (cap) { var c = cap.cloneNode(true); var x = c.querySelector('.credit'); if (x) x.remove(); text = c.textContent.trim(); }
+      return { src: img.getAttribute('src') || '', alt: img.getAttribute('alt') || '', w: img.getAttribute('width') || '', h: img.getAttribute('height') || '',
+        caption: text, credit: cr ? cr.textContent.trim() : '', decorative: img.getAttribute('alt') === '' };
+    }).filter(Boolean);
+    var gc = Array.prototype.filter.call(fig.children, function (c) { return c.tagName === 'FIGCAPTION'; })[0];
+    return { node: fig, cols: m ? +m : 3, masonry: /gallery-masonry/.test(fig.className), caption: gc ? gc.textContent.trim() : '', items: items };
+  }
+  function galleryHtml(g) {
+    var cls = 'gallery gallery-cols-' + g.cols + (g.masonry ? ' gallery-masonry' : '');
+    return '<figure class="' + cls + '">' + g.items.map(function (it) {
+      var cap = (it.caption || it.credit) ? '<figcaption>' + esc(it.caption) + (it.credit ? (it.caption ? ' ' : '') + '<span class="credit">' + esc(it.credit) + '</span>' : '') + '</figcaption>' : '';
+      return '<figure><img src="' + esc(it.src) + '" alt="' + esc(it.decorative ? '' : it.alt) + '"' + (it.w ? ' width="' + esc(it.w) + '" height="' + esc(it.h) + '"' : '') + '>' + cap + '</figure>';
+    }).join('') + (g.caption ? '<figcaption>' + esc(g.caption) + '</figcaption>' : '') + '</figure>';
+  }
+  function galleryDialog(start, onDone) {
+    var g = start ? { cols: start.cols, masonry: start.masonry, caption: start.caption, items: start.items.slice() } : { cols: 3, masonry: false, caption: '', items: [] };
+    var editing = !!start;
+    var d = dialog(editing ? 'Edit gallery' : 'Insert gallery',
+      '<div class="ed-img-pick"><button type="button" class="btn ghost sm" data-lib><i class="fa-solid fa-photo-film" aria-hidden="true"></i>Add from Media Library</button>'
+      + '<label class="btn ghost sm ed-upload-btn"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload photos<input type="file" class="sr-only" multiple accept="' + esc(ACCEPT.filter(function (t) { return t.indexOf('image/') === 0; }).join(',')) + '"></label>'
+      + '<progress class="ed-up-bar" max="1" value="0" hidden></progress><button type="button" class="btn text sm" data-cancel-up hidden>Cancel upload</button></div>'
+      + '<ol class="ed-gal-list" aria-label="Photos in the gallery"></ol><p class="ed-gal-empty hint">No photos yet. Add at least one.</p>'
+      + '<div class="row"><label class="f-label">Layout<select name="layout"><option value="grid">Grid (photos cropped to one shape)</option><option value="masonry">Masonry (each photo in its own shape)</option></select></label>'
+      + '<label class="f-label">Columns<select name="cols"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label></div>'
+      + '<label class="f-label">Gallery caption (optional)<input type="text" name="gcaption" maxlength="500"></label>'
+      + '<p class="hint">Readers open each photo large (with previous / next). On phones the gallery uses fewer columns. A gallery saved in <i>Media → Galleries</i> can be placed as <code>[gallery id=N]</code> on its own line.</p>',
+      editing ? 'Update' : 'Insert');
+    var list = d.q('.ed-gal-list'), empty = d.q('.ed-gal-empty'), bar = d.q('.ed-up-bar'), cancel = d.q('[data-cancel-up]'), ok = d.q('[data-ok]'), job = null, stop = false;
+    d.q('[name=layout]').value = g.masonry ? 'masonry' : 'grid'; d.q('[name=cols]').value = String(g.cols); d.q('[name=gcaption]').value = g.caption;
+    function draw() {
+      list.innerHTML = '';
+      empty.hidden = g.items.length > 0;
+      g.items.forEach(function (it, i) {
+        var li = el('li', { 'class': 'ed-gal-item' });
+        li.innerHTML = '<img src="' + esc(it.src) + '" alt="" class="ed-gal-thumb">'
+          + '<div class="ed-gal-fields"><label class="f-label">Alternative text<input type="text" data-k="alt" maxlength="300" value="' + esc(it.alt) + '"' + (it.decorative ? ' disabled' : '') + '></label>'
+          + '<label class="check"><input type="checkbox" data-k="decorative"' + (it.decorative ? ' checked' : '') + '> Decorative</label>'
+          + '<div class="row"><label class="f-label">Caption<input type="text" data-k="caption" maxlength="500" value="' + esc(it.caption) + '"></label>'
+          + '<label class="f-label">Credit<input type="text" data-k="credit" maxlength="160" value="' + esc(it.credit) + '" placeholder="Photo: …"></label></div></div>'
+          + '<div class="ed-gal-act"><button type="button" class="btn ghost sm" data-move="-1"' + (i === 0 ? ' disabled' : '') + ' aria-label="Move photo ' + (i + 1) + ' up" title="Move up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>'
+          + '<button type="button" class="btn ghost sm" data-move="1"' + (i === g.items.length - 1 ? ' disabled' : '') + ' aria-label="Move photo ' + (i + 1) + ' down" title="Move down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>'
+          + '<button type="button" class="btn ghost sm" data-del aria-label="Remove photo ' + (i + 1) + '" title="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button></div>';
+        li.addEventListener('input', function (e) { var k = e.target.getAttribute('data-k'); if (k && k !== 'decorative') it[k] = e.target.value; });
+        li.addEventListener('change', function (e) { if (e.target.getAttribute('data-k') === 'decorative') { it.decorative = e.target.checked; li.querySelector('[data-k=alt]').disabled = it.decorative; } });
+        li.addEventListener('click', function (e) {
+          var b = e.target.closest('button'); if (!b) return;
+          if (b.hasAttribute('data-del')) { g.items.splice(i, 1); draw(); (list.querySelector('[data-del]') || d.q('[data-lib]')).focus(); return; }
+          var to = i + (+b.getAttribute('data-move')); if (to < 0 || to >= g.items.length) return;
+          g.items.splice(to, 0, g.items.splice(i, 1)[0]); draw();
+          var nb = list.children[to] && list.children[to].querySelector('[data-move="' + b.getAttribute('data-move') + '"]:not([disabled])'); if (nb) nb.focus();
+        });
+        list.appendChild(li);
+      });
+    }
+    function add(url, meta) { g.items.push({ src: url, alt: (meta && meta.alt) || '', w: meta && meta.width ? String(meta.width) : '', h: meta && meta.height ? String(meta.height) : '', caption: '', credit: '', decorative: false }); draw(); }
+    d.q('[data-lib]').addEventListener('click', function () {
+      if (!window.RidhuMediaPicker) { d.err.textContent = 'The Media Library is not available on this page.'; return; }
+      window.RidhuMediaPicker(function (url, alt, item) { add(url, { alt: alt, width: item && item.width, height: item && item.height }); var last = list.lastElementChild; if (last) last.querySelector('[data-k=alt]').focus(); });
+    });
+    d.q('input[type=file]').addEventListener('change', function (e) {
+      var files = Array.prototype.slice.call(e.target.files || []); e.target.value = '';
+      if (job || !files.length) return;
+      var bad = files.map(function (f) { var p = checkFile(f, ['image']); return p ? f.name + ': ' + p : ''; }).filter(Boolean);
+      files = files.filter(function (f) { return !checkFile(f, ['image']); });
+      d.err.textContent = bad.join(' ');
+      if (!files.length) return;
+      stop = false; bar.hidden = false; cancel.hidden = false; ok.disabled = true;
+      var n = 0;
+      (function next() {
+        if (stop || n >= files.length) { job = null; bar.hidden = true; cancel.hidden = true; ok.disabled = false; return; }
+        var file = files[n++];
+        job = upload(file, function (r) { bar.value = (n - 1 + r) / files.length; });
+        job.then(function (r) { add(r.url, r); }).catch(function (er) { d.err.textContent = (d.err.textContent ? d.err.textContent + ' ' : '') + file.name + ': ' + er.message; }).then(next);
+      })();
+    });
+    cancel.addEventListener('click', function () { stop = true; if (job) job.abort(); });
+    d.onClose = function () { stop = true; if (job) job.abort(); };
+    ok.addEventListener('click', function () {
+      if (!g.items.length) { d.err.textContent = 'Add at least one photo.'; d.q('[data-lib]').focus(); return; }
+      var miss = g.items.findIndex(function (it) { return !it.decorative && !String(it.alt).trim(); });
+      if (miss !== -1) { d.err.textContent = 'Describe photo ' + (miss + 1) + ' (alternative text), or tick “Decorative”.'; list.children[miss].querySelector('[data-k=alt]').focus(); return; }
+      g.items.forEach(function (it) { it.alt = String(it.alt).trim(); it.caption = String(it.caption).trim(); it.credit = String(it.credit).trim(); });
+      g.masonry = d.q('[name=layout]').value === 'masonry'; g.cols = +d.q('[name=cols]').value || 3; g.caption = d.q('[name=gcaption]').value.trim();
+      d.close(); onDone(galleryHtml(g));
+    });
+    draw();
+    d.open('[data-lib]');
+  }
+
   /* ------------------------------------------------------------------ the component */
   var FONTS = { '': 'Default (site font)', 'Faustina,Georgia,serif': 'Faustina (serif)', 'Montserrat,Arial,sans-serif': 'Montserrat (sans-serif)',
     'Georgia,serif': 'Georgia', 'Arial,Helvetica,sans-serif': 'Arial', "'Times New Roman',Times,serif": 'Times New Roman', 'ui-monospace,Consolas,monospace': 'Monospace' };
@@ -348,28 +447,30 @@
   function joditOptions(ctx) {
     var B = ['undo', 'redo', '|', 'paragraph', 'font', 'fontsize', '|', 'bold', 'italic', 'underline', 'strikethrough', 'subscript', 'superscript',
       'ridhuCode', 'ridhuMark', 'brush', 'eraser', '|', 'ul', 'ol', 'outdent', 'indent', 'align', 'lineHeight', '|',
-      'ridhuQuote', 'hr', 'link', 'ridhuImage', 'ridhuMedia', 'table', 'symbols', '|', 'find'];
+      'ridhuQuote', 'hr', 'link', 'ridhuImage', 'ridhuGallery', 'ridhuMedia', 'table', 'symbols', '|', 'find'];
     return {
       language: 'en', theme: 'default', iframe: false, spellcheck: true,
       toolbarAdaptive: NARROW.matches,                              // wide screens: every button, wrapped; phones: the rest in the … menu
       toolbarSticky: true, toolbarDisableStickyForMobile: false, toolbarStickyOffset: headerOffset(ctx.wrap),
       minHeight: 480, height: 'auto', maxHeight: 'none', direction: '', tabIndex: 0,
       buttons: B,
-      buttonsMD: ['undo', 'redo', '|', 'paragraph', 'bold', 'italic', 'underline', '|', 'ul', 'ol', 'align', '|', 'link', 'ridhuImage', 'ridhuMedia', 'table', '|', 'dots'],
+      buttonsMD: ['undo', 'redo', '|', 'paragraph', 'bold', 'italic', 'underline', '|', 'ul', 'ol', 'align', '|', 'link', 'ridhuImage', 'ridhuGallery', 'ridhuMedia', 'table', '|', 'dots'],
       buttonsSM: ['undo', 'redo', '|', 'paragraph', 'bold', 'italic', '|', 'ul', 'ol', '|', 'link', 'ridhuImage', '|', 'dots'],
       buttonsXS: ['paragraph', 'bold', 'italic', '|', 'link', 'ridhuImage', '|', 'dots'],
       showCharsCounter: false, showWordsCounter: false, showXPathInStatusbar: false, statusbar: false,
       disablePlugins: ['source', 'ai-assistant', 'speech-recognize', 'powered-by-jodit', 'about', 'print', 'preview', 'file', 'image-processor', 'image-properties', 'video', 'iframe', 'drag-and-drop-element'],
       askBeforePasteHTML: false, askBeforePasteFromWord: false, defaultActionOnPaste: 'insert_clear_html', defaultActionOnPasteFromWord: 'insert_clear_html',
       enter: 'p', beautifyHTML: false, useSearch: true,
-      cleanHTML: { denyTags: 'script,style,object,embed,applet,form,frame,frameset,base,meta,link', fillEmptyParagraph: false, removeEmptyElements: false, replaceNBSP: false },
+      cleanHTML: { denyTags: 'script,style,object,embed,applet,form,frame,frameset,base,meta,link', fillEmptyParagraph: false, removeEmptyElements: false, replaceNBSP: false, replaceOldTags: false },   // b and i stay as written
       controls: {
-        paragraph: { list: { p: 'Paragraph', h1: 'Heading 1', h2: 'Heading 2', h3: 'Heading 3', h4: 'Heading 4', h5: 'Heading 5', h6: 'Heading 6', blockquote: 'Quote', pre: 'Code block' } },
+        // no Heading 1: the headline is the page's only h1 (a level-one heading in stored text is shown as level two)
+        paragraph: { list: { p: 'Paragraph', h2: 'Heading 2', h3: 'Heading 3', h4: 'Heading 4', h5: 'Heading 5', h6: 'Heading 6', blockquote: 'Quote', pre: 'Code block' } },
         // J.atom: replace Jodit's own lists instead of merging into them (only fonts the site allows)
         font: { list: J.atom(FONTS) },
         fontsize: { list: J.atom(['12', '14', '16', '18', '20', '24', '28', '32']) },
         lineHeight: { list: J.atom({ '': 'Default', '1.2': '1.2', '1.5': '1.5', '1.7': '1.7', '2.0': '2' }) },
         ridhuImage: { icon: 'image', tooltip: 'Image (Media Library, upload, address)', exec: function () { ctx.image(); } },
+        ridhuGallery: { iconURL: '', text: '▦ Gallery', tooltip: 'Gallery (photos in columns; readers open them large)', exec: function () { ctx.gallery(); } },
         ridhuMedia: { icon: 'video', tooltip: 'Video or embed (YouTube, X, Instagram, video file …)', exec: function () { ctx.media(); } },
         ridhuQuote: { iconURL: '', text: '❝ Quote', tooltip: 'Quotation (blockquote)', exec: function (ed) { ed.execCommand('formatBlock', false, 'blockquote'); } },
         ridhuCode: { iconURL: '', text: '</>', tooltip: 'Inline code', exec: function (ed) { ed.s.commitStyle({ element: 'code' }); } },
@@ -377,7 +478,7 @@
       },
       popup: {
         img: J.atom([
-          { name: 'ridhuImgEdit', icon: 'pencil', tooltip: 'Image details: description, caption, credit, position, width', exec: function () { ctx.image(ctx.currentImage()); } },
+          { name: 'ridhuImgEdit', icon: 'pencil', tooltip: 'Image details: description, caption, credit, position, width', exec: function () { var im = ctx.currentImage(), gal = im && im.closest('figure.gallery'); if (gal) ctx.gallery(gal); else ctx.image(im); } },
           { name: 'ridhuImgDelete', icon: 'bin', tooltip: 'Remove image', exec: function () { ctx.removeImage(); } }
         ])
       },
@@ -636,10 +737,20 @@
         });
       },
       removeImage: function () {
-        var n = imgTarget && (imgTarget.closest('figure.image') || imgTarget);
+        var n = imgTarget && (imgTarget.closest('figure.gallery > figure') || imgTarget.closest('figure.image') || imgTarget);
         if (n && S.jodit.editor.contains(n)) { n.remove(); S.jodit.synchronizeValues(); changed(); }
       },
-      media: function () { remember(); mediaDialog(insertVisual); }
+      media: function () { remember(); mediaDialog(insertVisual); },
+      gallery: function (fig) {
+        var cur = fig ? readGallery(fig) : null;
+        remember();
+        galleryDialog(cur, function (html) {
+          if (cur && S.jodit.editor.contains(cur.node)) {
+            var t = document.createElement('template'); t.innerHTML = toVisualHtml(inert(html));
+            cur.node.replaceWith(t.content); S.jodit.synchronizeValues(); changed();
+          } else { insertVisual(html); }
+        });
+      }
     };
 
     var original = ta.value;
@@ -653,8 +764,11 @@
       S.jodit.events.on('click', function (e) { var t = e && e.target; imgTarget = t && t.tagName === 'IMG' ? t : (t && t.closest && t.closest('figure.image') ? t.closest('figure.image').querySelector('img') : imgTarget); });
       S.jodit.events.on('dblclick', function (e) {
         var t = e && e.target;
+        var gal = t && t.closest && t.closest('figure.gallery');
+        if (gal && S.jodit.editor.contains(gal)) { ctx.gallery(gal); return false; }
         if (t && (t.tagName === 'IMG' || (t.closest && t.closest('figure.image')))) { imgTarget = t.tagName === 'IMG' ? t : t.closest('figure.image').querySelector('img'); ctx.image(imgTarget); return false; }
       });
+      S.jodit.editor.classList.add('rt-content');                      // the site's typography (assets/css/typography.css)
       S.jodit.editor.setAttribute('aria-label', ta.labels && ta.labels[0] ? ta.labels[0].textContent.trim() : 'Story text');
       // stored HTML the visual editor would rewrite (legacy markup, custom blocks): open in source mode instead
       var miss = original.trim() ? lost(original, visualHtml()).filter(function (k) { return !/^(script|object|embed|form|style)$/.test(k.split('[')[0]) && !/\[on/.test(k); }) : [];

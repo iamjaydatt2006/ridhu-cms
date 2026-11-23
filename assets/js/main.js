@@ -392,6 +392,21 @@
     apply();
   })();
 
+  /* Rich content (story text, pages, live updates): an image that cannot load keeps its box and shows its
+     description (typography.css img.is-broken); galleries get the lightbox (assets/js/lightbox.js, loaded only
+     when the page has one) */
+  (function (me) {
+    const broken = (img) => { if (img.getAttribute('src')) img.classList.add('is-broken'); };
+    $$(':is(.dyn-article-body, .page-body, .prose) img').forEach((img) => {
+      if (img.complete && img.naturalWidth === 0 && img.currentSrc) broken(img);
+      else img.addEventListener('error', () => broken(img), { once: true });
+    });
+    const src = me && me.getAttribute('data-lightbox');
+    if (src && $('figure.gallery img, figure.mg img')) {
+      const s = document.createElement('script'); s.src = src; s.defer = true; document.head.appendChild(s);
+    }
+  })(document.currentScript);
+
   /* Breaking ticker: close for this visit (comes back when the headlines change) */
   (function () {
     const wrap = document.getElementById('bv-ticker'), x = wrap && wrap.querySelector('.bv-br-close');

@@ -381,6 +381,23 @@ final class Appearance
             . '<link rel="stylesheet" href="' . htmlspecialchars($url, ENT_QUOTES) . '">' . "\n";
     }
 
+    /**
+     * The typography settings for the admin editor's text area (.rt-content): the site's fonts, headline weight, text
+     * size and text colour, scoped to the editor so the admin's own interface is unchanged ('' when all are default).
+     */
+    public static function contentCss(): string
+    {
+        $d = [];
+        $body = self::get('ap_font_body');
+        $head = self::get('ap_font_heading');
+        if ($body !== 'montserrat' && isset(self::FONTS[$body])) { $d[] = '--font-ui:' . self::FONTS[$body][1]; }
+        if ($head !== 'faustina' && isset(self::FONTS[$head])) { $d[] = '--font-editorial:' . self::FONTS[$head][1]; }
+        if (in_array(self::get('ap_heading_weight'), ['600', '800'], true)) { $d[] = '--fw-headline:' . (int) self::get('ap_heading_weight'); }
+        if (self::get('ap_prose_size') === 'large') { $d[] = '--fs-prose:clamp(1.1875rem, 1.1rem + 0.3vw, 1.25rem)'; }
+        if (preg_match('/^#[0-9a-f]{6}$/i', self::get('ap_text_color'))) { $d[] = '--ink-2:' . strtolower(self::get('ap_text_color')); }
+        return $d === [] ? '' : '<style id="ap-content-css">.rt-content{' . implode(';', $d) . '}</style>';
+    }
+
     /** CSS custom properties for typography, layout, header and theme options ('' when all are default). */
     public static function css(): string
     {

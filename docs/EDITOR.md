@@ -14,7 +14,7 @@ It replaced CKEditor 5 and CodeMirror 5 after release 1.3.0. Stored HTML and the
 |---|---|
 | `database/admin/editor.js` | The component. It turns every `<textarea data-richtext>` into an editor. |
 | `database/admin/includes/foot.php` | Loads the vendor files and `editor.js`, and passes `RIDHU_EDITOR`: the server's allowed elements, attributes and iframe hosts, the upload address, the accepted file types and the size limit. |
-| `database/admin/admin.css` | The editor's look (search for "rich-text editor"). |
+| `database/admin/admin.css` | The editor's frame, dialogs and media blocks (search for "rich-text editor"). The text itself uses the site's typography: `assets/css/typography.css` ([TYPOGRAPHY.md](TYPOGRAPHY.md)), loaded by `includes/head.php` with the site's fonts; the editing area has the class `rt-content`. |
 | `assets/vendor/jodit/` | Jodit's own English build, unchanged, with its licence. |
 | `assets/vendor/codemirror6/ridhu-codemirror.min.js` | CodeMirror 6 with HTML and robots.txt support. It exposes `window.RidhuCodeMirror`. `LICENSE` holds the licences of every package inside. |
 | `assets/vendor/js-beautify/` | Used by "Format" in HTML source. |
@@ -40,7 +40,7 @@ Contract used by `collab.js` (autosave), `article-kit.js` and `article-edit.php`
 
 ## Visual toolbar
 
-Undo and redo; paragraph, Heading 1 to 6, quote and code block; font (only the fonts the site allows); size; bold, italic, underline, strikethrough, subscript, superscript, inline code and highlight (`<mark>`); text and background colour; remove formatting; bulleted and numbered lists (with marker styles); outdent and indent; alignment; line spacing; quotation; horizontal line; link (with new tab and nofollow); image; video or embed; table; special characters; find and replace (Ctrl+H). The mode tabs and Full screen sit above the toolbar.
+Undo and redo; paragraph, Heading 2 to 6, quote and code block (no Heading 1: the headline is the page's only level-one heading; a level-one heading in stored text is shown as level two); font (only the fonts the site allows); size; bold, italic, underline, strikethrough, subscript, superscript, inline code and highlight (`<mark>`); text and background colour; remove formatting; bulleted and numbered lists (with marker styles); outdent and indent; alignment; line spacing; quotation; horizontal line; link (with new tab and nofollow); image; gallery; video or embed; table; special characters; find and replace (Ctrl+H). The mode tabs and Full screen sit above the toolbar.
 
 On screens under 768 px the toolbar is one compact row and the other buttons are in the "…" menu. Jodit's menus open inside the screen. On touch screens the buttons are at least 44 × 44 px.
 
@@ -60,6 +60,8 @@ The **Image** dialog takes an image from the Media Library, an upload or an addr
 - **Fields**: alternative text (required unless "Decorative"), caption, credit, title, position and width.
 - **Editing**: double-click an image, or click it and use the pencil in its toolbar.
 
+The **Gallery** dialog collects photos from the Media Library or uploads (several at once, with progress and Cancel). Each photo has alternative text (required unless "Decorative"), a caption and a credit; photos can be moved up, down or removed. The layout is a grid of 1–4 columns (photos cropped to one shape) or masonry (each photo in its own shape), with an optional caption for the whole gallery. Double-click a gallery to edit it. A gallery saved in *Media → Galleries* is placed with `[gallery id=N]` on its own line.
+
 The **Video or embed** dialog takes a link or embed code (YouTube, Vimeo, Dailymotion, X, Instagram, TikTok, Facebook, Spotify, Google Maps), or a video file address with an optional poster.
 
 Stored markup (the same classes CKEditor wrote, so existing stories and the public CSS keep working):
@@ -74,6 +76,7 @@ Stored markup (the same classes CKEditor wrote, so existing stories and the publ
 | In the line of text | a bare `<img>` |
 | Link or embed code | `<figure class="media"><oembed url="…"></oembed></figure>` (the site renders the player) |
 | Video file | `<figure class="media"><video controls preload="metadata"><source src="…" type="video/mp4"></video><figcaption>…</figcaption></figure>` |
+| Gallery | `<figure class="gallery gallery-cols-3 [gallery-masonry]"><figure><img …><figcaption>Caption <span class="credit">Credit</span></figcaption></figure>… <figcaption>Gallery caption</figcaption></figure>` |
 
 ## What is stored: the server decides
 
@@ -82,6 +85,8 @@ Stored markup (the same classes CKEditor wrote, so existing stories and the publ
 ## Security
 
 - Before HTML enters the visual editor, which is a live DOM inside the admin, `inert()` removes script, object, embed, form, base, meta and link elements, every `on…` attribute, `srcdoc`, `javascript:`, `vbscript:` and `data:` addresses (apart from `data:` images), and iframes from hosts outside the allow-list. Nothing in a story can run in the admin. The server sanitiser remains the authority on what is stored and shown.
+- `b` and `i` are kept as written (Jodit's replacement by `strong` and `em` is turned off), so opening and saving a story changes no tag. The only normalisation a save makes is the `<tbody>` every browser adds to a table written without one.
+- The admin's own table enhancements (sort buttons, screen-reader captions, card labels in `admin.js`) skip tables inside the editor, which are story content.
 - Pasted HTML is cleaned by Jodit (`insert_clear_html`). Uploads use the existing permission check (`media`) and CSRF header. Neither library needs `'unsafe-eval'` in the Content Security Policy.
 - The site's CSP (`App\Integrations\Csp`, public and admin) now also allows map embeds in `frame-src` (`https://www.google.com/maps/`, `https://maps.google.com`, `https://www.bing.com/maps/`), which the sanitiser already accepted.
 

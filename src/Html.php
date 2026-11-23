@@ -100,7 +100,7 @@ final class Html
         'ui-monospace', 'serif', 'sans-serif', 'monospace'];
 
     /** Bump when the allow-list or the render preparation changes, so cached definitions and output are rebuilt. */
-    private const DEFINITION_REV = 5;
+    private const DEFINITION_REV = 6;
 
     private static ?\HTMLPurifier $purifier = null;
 
@@ -189,9 +189,6 @@ final class Html
         }
         $html = self::purifier()->purify($html);
         $html = self::cleanSrcset($html);
-        if ($render) {
-            $html = self::prepare($html);
-        }
 
         // 3. Restore embeds; drop duplicate platform scripts.
         if ($kept !== []) {
@@ -209,7 +206,9 @@ final class Html
                 $html
             ) ?? $html;
         }
-        return $html;
+        // 4. Render only: table regions, focusable code, image loading and sizes (after the restore, so the images of
+        //    <picture> and native media get them too).
+        return $render ? self::prepare($html) : $html;
     }
 
     private static function purifier(): \HTMLPurifier
@@ -345,7 +344,10 @@ final class Html
         // ---- Video / audio: iframes ----
 
         // YouTube (watch / share / shorts / embed)
-        if (preg_match('#(?:youtube(?:-nocookie)?\.com/(?:watch\?[^"]*?v=|embed/|shorts/|live/)|youtu\.be/)([A-Za-z0-9_-]{6,20})#i', $url, $m)) {
+        if (preg_match('#youtube\.com/shorts/([A-Za-z0-9_-]{6,20})#i', $url, $m)) {   // Shorts are vertical (9:16)
+            return '<figure class="media media-vertical"><iframe width="405" height="720" src="https://www.youtube.com/embed/' . $m[1] . '" title="YouTube Short" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></figure>';
+        }
+        if (preg_match('#(?:youtube(?:-nocookie)?\.com/(?:watch\?[^"]*?v=|embed/|live/)|youtu\.be/)([A-Za-z0-9_-]{6,20})#i', $url, $m)) {
             return $wrap('<iframe width="720" height="405" src="https://www.youtube.com/embed/' . $m[1] . '" title="YouTube video" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>');
         }
         // Vimeo
@@ -738,10 +740,54 @@ final class Html
             }, $html);
         }
         $html = (string) preg_replace('#<pre(?=[\s>])#i', '<pre tabindex="0"', $html);
-        return (string) preg_replace_callback('#<img\b[^>]*>#i', static function (array $m): string {
-            $tag = $m[0];
-            $add = '';
-            if (!preg_match('#\sloading=#i', $tag)) { $add .= ' loading="lazy"'; }
+        // <source srcset="… 300w"> without sizes would be shown as wide as the window: give it the slot, at most
+        // the width of its largest copy
+        $html = (string) preg_replace_callback('#<source\b(?![^>]*\ssizes=)[^>]*\ssrcset="([^"]*\d+w[^"]*)"[^>]*>#i', static function (array $m): string {
+            preg_match_all('#\s(\d+)w\b#', ' ' . str_replace(',', ' ,', $m[1]), $ws);
+            $max = $ws[1] !== [] ? max(array_map('intval', $ws[1])) : 0;
+            $slot = $max > 0 && $max < 720 ? $max : 720;
+            return (string) preg_replace('#\s*/?>$#', ' sizes="(max-width: ' . ($slot === 720 ? 760 : $slot) . 'px) 100vw, ' . $slot . 'px">', $m[0], 1);
+        }, $html);
+        // paragraphs an editor left empty take no space
+        $html = (string) preg_replace('#<p>(?:\s|&nbsp;|\x{00A0}|<br\s*/?>)*</p>\s*#iu', '', $html);
+        // photos in a gallery are shown at a column's width, not the text's
+        if (stripos($html, 'class="gallery') !== false) {
+            $out = '';
+            $pos = 0;
+            while (preg_match('#<figure class="gallery[ "]#i', $html, $gm, PREG_OFFSET_CAPTURE, $pos)) {
+                $start = (int) $gm[0][1];
+                $depth = 0;
+                $end = null;
+                if (preg_match_all('#<(/?)figure\b#i', $html, $fm, PREG_OFFSET_CAPTURE, $start)) {
+                    foreach ($fm[1] as $k => $slash) {
+                        $depth += $slash[0] === '' ? 1 : -1;
+                        if ($depth === 0) { $end = (int) $fm[0][$k][1] + 9; break; }
+                    }
+                }
+                if ($end === null) { break; }
+                $out .= substr($html, $pos, $start - $pos) . self::prepareImages(substr($html, $start, $end - $start), '(max-width: 359px) 100vw, (max-width: 599px) 50vw, 260px', false);
+                $pos = $end;
+            }
+            $html = $out . substr($html, $pos);
+        }
+        return str_replace(' data-rp', '', self::prepareImages($html, '(max-width: 760px) 100vw, 720px', true));
+    }
+
+    /**
+     * Images: lazy loading (not for the first image near the top of the text, which may be in view at once),
+     * asynchronous decoding, the file's size (no layout shift) and the responsive copies (srcset). A tag is prepared
+     * once (data-rp marks it until prepare() ends).
+     */
+    private static function prepareImages(string $html, string $sizes, bool $eagerFirst): string
+    {
+        $first = $eagerFirst;
+        return (string) preg_replace_callback('#<img\b[^>]*>#i', static function (array $m) use ($sizes, &$first): string {
+            $tag = $m[0][0];
+            $near = $first && $m[0][1] < 1200;
+            $first = false;
+            if (str_contains($tag, ' data-rp')) { return $tag; }
+            $add = ' data-rp';
+            if (!preg_match('#\sloading=#i', $tag)) { $add .= $near ? ' loading="eager"' : ' loading="lazy"'; }
             if (!preg_match('#\sdecoding=#i', $tag)) { $add .= ' decoding="async"'; }
             if (preg_match('~\ssrc="(/assets/uploads/[^"?#]+)"~i', $tag, $s)) {
                 $path = html_entity_decode($s[1], ENT_QUOTES);
@@ -751,10 +797,14 @@ final class Html
                     if (is_array($dim) && $dim[0] > 0 && $dim[1] > 0) { $add .= ' width="' . (int) $dim[0] . '" height="' . (int) $dim[1] . '"'; }
                 }
                 if (!preg_match('#\ssrcset=#i', $tag) && function_exists('img_srcset')) {
-                    $add .= img_srcset($path, '(max-width: 760px) 100vw, 720px');
+                    // an image narrower than the slot is shown at its own width: say so, or the browser would treat
+                    // the copy as that wide and enlarge it
+                    $w = preg_match('#\swidth="(\d+)"#i', $tag . $add, $wm) ? (int) $wm[1] : 0;
+                    $slot = preg_match('#(\d+)px$#', $sizes, $sm) ? (int) $sm[1] : 0;
+                    $add .= img_srcset($path, $w > 0 && $slot > 0 && $w < $slot ? '(max-width: ' . $w . 'px) 100vw, ' . $w . 'px' : $sizes);
                 }
             }
-            return $add === '' ? $tag : (string) preg_replace('#\s*/?>$#', $add . '>', $tag, 1);
-        }, $html);
+            return (string) preg_replace('#\s*/?>$#', $add . '>', $tag, 1);
+        }, $html, -1, $count, PREG_OFFSET_CAPTURE);
     }
 }

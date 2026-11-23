@@ -175,7 +175,7 @@ $ftCols    = App\Appearance::on('ap_ft_show');
 
 <button type="button" class="to-top" id="toTop" aria-label="Back to top" title="Back to top"><?= icon('arrow-up') ?></button>
 
-<script src="<?= asset('js/main.js') ?>?v=<?= $ver ?>" defer></script>
+<script src="<?= asset('js/main.js') ?>?v=<?= $ver ?>" data-lightbox="<?= e(asset('js/lightbox.js') . '?v=' . (int) @filemtime(APP_ROOT . '/assets/js/lightbox.js')) ?>" defer></script>
 <?php if (App\Push\Config::enabled()): ?>
 <script type="application/json" id="push-config"><?= json_encode($pushCfg ?? App\Push\Config::publicPrompt(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="<?= asset('js/push.js') ?>?v=<?= $ver ?>" defer></script>

@@ -394,6 +394,10 @@ jobs:
         run: cd tools/a11y && node autosave.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
       - name: Rich-text editor (Jodit + CodeMirror 6; every tool, source mode, sync, images, embeds, autosave, saving, 6 widths, full screen, live updates, pages)
         run: cd tools/a11y && SITE_ROOT="$GITHUB_WORKSPACE" node editor.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
+      - name: Typography of rich content (the HTML5 fixture as a real story at 13 widths, images, galleries and lightbox, video, embeds, tables, code, preview = published, editor = site, every existing story)
+        run: |
+          (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null) || echo "ffmpeg not installed: video playback is not tested (layout is)"
+          cd tools/a11y && SITE_ROOT="$GITHUB_WORKSPACE" node typography.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
       - name: Responsive layout (admin and public pages, 10 widths)
         run: |
           cd tools/a11y

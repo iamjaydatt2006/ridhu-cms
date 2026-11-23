@@ -37,10 +37,26 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Rendering: tables are wrapped in a labelled, keyboard-scrollable region; code blocks can be scrolled with the
   keyboard; images get lazy loading, asynchronous decoding and their size; embedded frames get a title, a sandbox
   and their aspect ratio.
+- Typography of rich content ([docs/TYPOGRAPHY.md](docs/TYPOGRAPHY.md)): one stylesheet, `assets/css/typography.css`,
+  for story text, live updates and static pages, also used by the editor's text area, so the editor, the preview and
+  the published story look the same. Its tokens (fonts, sizes, weights, line heights, spacing) follow Appearance.
+  Every HTML5 text element, lists (nested markers, letters, roman numerals, long numbers), description lists,
+  quotations with attribution, code, rules, `details`, sections and notes are styled. Images never overflow and are
+  never enlarged, side images stack on phones, and blocks clear floated images. Tables fill the width and scroll
+  inside their box. Frames keep their ratio, maps have a usable height, YouTube Shorts are vertical.
+- Galleries: a Gallery button in the editor (Media Library or uploads, alternative text, caption and credit per
+  photo, 1–4 columns or masonry, gallery caption, edit by double-clicking). Columns adapt to the screen. A lightbox
+  for editor and Media Library galleries: previous / next with buttons, arrow keys, Home / End and swipes, Escape,
+  captions and credits, focus returned.
+- Images: the first image near the top is not lazy-loaded; `sizes` never makes a small image look larger than its
+  file; a broken image keeps its box and shows its description.
+- The editor no longer offers Heading 1 (the headline is the page's only h1), and keeps `b` and `i` as written.
 
 ### Fixed
 
 - Map embeds (Google Maps, Bing Maps), which the sanitiser accepted, were blocked by the Content Security Policy.
+- The admin's table enhancements (sort buttons, screen-reader captions) also changed tables inside the editor, and
+  those changes would have been saved into the story.
 
 ### Removed
 
