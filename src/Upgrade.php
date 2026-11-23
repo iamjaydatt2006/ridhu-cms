@@ -32,6 +32,18 @@ final class Upgrade
     /** Steps that failed during this run (logged; retried on the next request). */
     private static int $failures = 0;
 
+    /** @var array{ok:bool,applied:list<string>,failed:?string,error:string}|null result of the migrations in the last run() */
+    private static ?array $migrations = null;
+
+    /**
+     * What the last run() in this process did (the updater reads it after running the new version's upgrade).
+     * @return array{ran:bool,failures:int,migrations:?array}
+     */
+    public static function lastRun(): array
+    {
+        return ['ran' => self::$migrations !== null, 'failures' => self::$failures, 'migrations' => self::$migrations];
+    }
+
     /**
      * Bring the database up to this version. Called on every request (includes/bootstrap.php) and after a restore.
      *
@@ -64,6 +76,15 @@ final class Upgrade
             }
             self::$failures = 0;
             self::steps();
+            try {
+                self::$migrations = Migrations::run();            // database/migrations/*.php, after the flag-guarded baseline
+                if (!self::$migrations['ok']) {
+                    self::$failures++;
+                }
+            } catch (\Throwable $e) {
+                self::$migrations = ['ok' => false, 'applied' => [], 'failed' => '(runner)', 'error' => $e->getMessage()];
+                self::failed('migrations', $e);
+            }
             if (self::$failures === 0 && Settings::get('integrity_keys_2026_11') !== null) {
                 Settings::set('upgrade_signature', $sig);
             }

@@ -81,6 +81,17 @@ try {
 $bk = App\Backup\Scheduler::tick();
 if (($bk['backup'] ?? null) !== null) { $log('backup #' . $bk['backup']['id'] . ': ' . ($bk['backup']['ok'] ? 'created' : 'failed: ' . $bk['backup']['error'])); }
 if ($bk['pruned'] > 0) { $log('backups removed by retention: ' . $bk['pruned']); }
+// CMS updates (Admin → Updates): roll back an interrupted update, check GitHub when due, install automatically when
+// the administrator allowed this kind of release (never a major version)
+try {
+    App\Update\Updater::recoverStale();
+    $up = App\Update\Checker::tick();
+    if ($up['checked']) { $log('update check: ' . ($up['error'] !== '' ? 'failed: ' . $up['error'] : 'ok')); }
+    if ($up['installed'] !== null) { $log('automatic update installed: ' . $up['installed']); }
+    elseif (!$up['checked'] && $up['error'] !== '') { $log('automatic update failed: ' . $up['error']); }
+} catch (Throwable $e) {
+    $log('updates FAILED: ' . $e->getMessage());
+}
 // Bulk actions: finished job reports older than 30 days are removed
 if (($bj = App\Bulk\Jobs::prune(30)) > 0) { $log('bulk job reports removed: ' . $bj); }
 

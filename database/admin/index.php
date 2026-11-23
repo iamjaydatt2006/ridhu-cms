@@ -76,6 +76,9 @@ require __DIR__ . '/includes/head.php';
   </div>
 </div>
 
+<?php $cmsUpdate = Auth::isAdmin() && App\Update\Config::notify() ? App\Update\Checker::available() : null; if ($cmsUpdate !== null): ?>
+<div class="alert alert-info" role="status"><span><strong>An updated version of Ridhu CMS is available.</strong> Version <?= e((string) $cmsUpdate['version']) ?> is ready to install (you have <?= e(App\Cms::VERSION) ?>). <a href="updates.php">Review the release and update now</a>.</span></div>
+<?php endif; ?>
 <?php if ($usingDefaultPw): ?>
 <div class="alert alert-warning" role="alert"><span><strong>Security:</strong> you are still using the default admin password. <a href="reporter-edit.php?id=<?= (int) Auth::id() ?>">Change it now</a>.</span></div>
 <?php endif; ?>

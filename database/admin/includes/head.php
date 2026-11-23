@@ -25,6 +25,10 @@ $isAdmin     = $role === 'admin';
 $can         = static fn (string $perm): bool => App\Permissions::allows($role, $perm);
 $canApprove  = $can('verify');
 $pendingN    = $canApprove ? App\Articles::adminCount('pending') : 0;
+$updatesN    = 0;                             // a newer Ridhu CMS release is known (Admin → Updates)
+if ($isAdmin) {
+    try { $updatesN = App\Update\Config::notify() && App\Update\Checker::available() !== null ? 1 : 0; } catch (Throwable) { $updatesN = 0; }
+}
 $unreadMsgN  = $can('messages') ? App\ContactMessages::unreadCount() : 0;
 $siteName    = site_name();
 $userName    = (string) ($adminMe['name'] ?? 'Admin');
@@ -94,6 +98,7 @@ $nav = [
         ['system.php?tab=cache',    'system-cache',   'Cache Management', 'fa-database',             $isAdmin, 0],
         ['system.php',              'system-health',  'System Health',    'fa-heart-pulse',          $isAdmin, 0],
         ['backups.php',             'backups',        'Backup & Restore', 'fa-box-archive',          $isAdmin, 0],
+        ['updates.php',             'updates',        'Updates',          'fa-arrows-rotate',        $isAdmin, $updatesN],
         ['system.php?tab=logs',     'system-logs',    'Activity Logs',    'fa-clock-rotate-left',    $isAdmin, 0],
     ]],
 ];
@@ -158,7 +163,7 @@ foreach ($nav as $k => [, $items]) {
       <nav class="sb-nav" id="sb-<?= e($gk) ?>" aria-label="<?= e($gLabel) ?>">
         <?php foreach ($items as $item): [$href, $key, $label, $ic, , $badge] = $item; $on = $isOn($item); ?>
         <a href="<?= e($href) ?>"<?= $on ? ' class="active" aria-current="page"' : '' ?> title="<?= e($label) ?>">
-          <i class="fa-solid <?= e($ic) ?> sb-ic" aria-hidden="true"></i><span class="sb-label"><?= e($label) ?></span><?php if ($badge > 0): ?><span class="sb-badge"><span class="sr-only">, </span><?= (int) $badge ?><span class="sr-only"> waiting</span></span><?php endif; ?>
+          <i class="fa-solid <?= e($ic) ?> sb-ic" aria-hidden="true"></i><span class="sb-label"><?= e($label) ?></span><?php if ($badge > 0): ?><span class="sb-badge"><span class="sr-only">, </span><?= (int) $badge ?><span class="sr-only"><?= $key === 'updates' ? ' update available' : ' waiting' ?></span></span><?php endif; ?>
         </a>
         <?php endforeach; ?>
       </nav>

@@ -89,7 +89,7 @@ if (is_file(APP_ROOT . '/storage/backups/lock.json') && App\Backup\Lock::mainten
     $bkPath = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
     $bkToken = (string) ($_SERVER['HTTP_X_RIDHU_RESTORE_CHECK'] ?? '');
     if (PHP_SAPI !== 'cli' && App\Backup\Lock::maintenance()
-        && !preg_match('#/admin/(backups|backups-api|login)\.php$#', $bkPath)
+        && !preg_match('#/admin/(backups|backups-api|updates|updates-api|login)\.php$#', $bkPath)
         && !($bkToken !== '' && hash_equals(App\Backup\Lock::token(), $bkToken))) {
         http_response_code(503);
         header('Retry-After: 120');

@@ -705,6 +705,9 @@ final class Restore
             return ['ok' => true, 'message' => 'A backup or restore is running; nothing to recover.'];
         }
         $s = Lock::state();
+        if ($s !== null && ($s['kind'] ?? '') === 'update') {
+            return \App\Update\Updater::recover();           // an interrupted CMS update has its own journal
+        }
         if ($s !== null && ($s['kind'] ?? '') === 'restore') {
             $rid = (int) ($s['id'] ?? 0);
         } else {
@@ -1097,7 +1100,7 @@ final class Restore
     }
 
     /** The same check for any page of this site; a 2xx page must contain $needle (e.g. the sign-in form). */
-    private static function pageCheck(string $url, string $needle = ''): array
+    public static function pageCheck(string $url, string $needle = ''): array
     {
         $transport = \App\Http::transport($url);
         if ($transport === '') {

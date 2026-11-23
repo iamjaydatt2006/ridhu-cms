@@ -17,6 +17,9 @@ final class Lock
     /** @var resource|null */
     private static $handle = null;
 
+    /** Jobs that change the live site: their state outlives a crashed process, so the change is rolled back. */
+    public const RECOVERABLE = ['restore', 'update'];
+
     private static function file(): string
     {
         return Paths::root() . '/.lock';
@@ -41,18 +44,21 @@ final class Lock
         }
         self::$handle = $h;
         $prev = self::state();
-        if ($prev !== null && ($prev['kind'] ?? '') === 'restore' && $kind !== 'restore-recover') {
-            // a crashed restore left its state: it must be rolled back first (Restore::recover), never overwritten
+        $recover = in_array($kind, ['restore-recover', 'update-recover'], true);
+        if ($prev !== null && in_array($prev['kind'] ?? '', self::RECOVERABLE, true) && !($recover && $kind === $prev['kind'] . '-recover')) {
+            // a crashed restore or update left its state: it must be rolled back first (Restore::recover,
+            // Update\Updater::recover), never overwritten
             flock($h, LOCK_UN); fclose($h); self::$handle = null;
-            throw new BackupException('An interrupted restore must be recovered first (Backup & Restore → Recover).');
+            throw new BackupException(($prev['kind'] === 'update' ? 'An interrupted update' : 'An interrupted restore') . ' must be recovered first (Backup & Restore → Recover).');
         }
-        $keep = $prev !== null && $kind === 'restore-recover' ? $prev : [];
-        self::write(['kind' => $kind === 'restore-recover' ? 'restore' : $kind, 'id' => $id, 'maintenance' => $maintenance, 'started' => time(), 'pid' => getmypid(),
-                     'token' => bin2hex(random_bytes(16)), 'attempts' => (int) ($keep['attempts'] ?? 0) + ($kind === 'restore-recover' ? 1 : 0)]);
+        $keep = $prev !== null && $recover ? $prev : [];
+        self::write(['kind' => $recover ? substr($kind, 0, -8) : $kind, 'id' => $id, 'maintenance' => $maintenance, 'started' => time(), 'pid' => getmypid(),
+                     'token' => bin2hex(random_bytes(16)), 'attempts' => (int) ($keep['attempts'] ?? 0) + ($recover ? 1 : 0)]);
         register_shutdown_function(static function (): void {
-            // the process is ending: a backup's state is no longer meaningful; a restore's state is kept for recovery
+            // the process is ending: a backup's state is no longer meaningful; a restore's or update's state is kept
+            // for recovery (they release the lock themselves when they finish)
             $s = self::state();
-            if (self::$handle !== null && $s !== null && !in_array($s['kind'] ?? '', ['restore'], true)) {
+            if (self::$handle !== null && $s !== null && !in_array($s['kind'] ?? '', self::RECOVERABLE, true)) {
                 self::release();
             }
         });
@@ -123,7 +129,7 @@ final class Lock
     public static function maintenance(): bool
     {
         $s = self::state();
-        return $s !== null && ((bool) ($s['maintenance'] ?? false) || ($s['kind'] ?? '') === 'restore' && !self::active());
+        return $s !== null && ((bool) ($s['maintenance'] ?? false) || in_array($s['kind'] ?? '', self::RECOVERABLE, true) && !self::active());
     }
 
     private static function write(array $s): void

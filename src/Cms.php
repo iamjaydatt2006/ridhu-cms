@@ -12,4 +12,17 @@ final class Cms
 
     /** Product id written into backups (independent of the white-label name, config cms.name). */
     public const PRODUCT = 'ridhu-cms';
+
+    /**
+     * Where official releases come from (Admin → Updates). Only GitHub Releases of this repository are ever downloaded;
+     * the address is fixed in the code, never taken from settings or requests.
+     */
+    public const REPOSITORY = 'iamjaydatt2006/ridhu-cms';
+
+    /**
+     * Ed25519 public key (64 hex characters) that release packages are signed with (the .sig asset, made by the release
+     * workflow from the RELEASE_SIGNING_KEY secret). '' = releases are not signed yet: the SHA-256 checksum from the
+     * release is still required. Once a key is set here, every update package must carry a valid signature.
+     */
+    public const RELEASE_PUBLIC_KEY = '';
 }

@@ -510,6 +510,9 @@ jobs:
           [ "${GITHUB_REF_NAME}" = "v$v" ] || { echo "::error::tag ${GITHUB_REF_NAME} but App\\Cms::VERSION is $v"; exit 1; }
           grep -q "^## \[$v\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no [$v] section"; exit 1; }
       - name: Build the package
+        env:
+          # optional: Ed25519 secret key (hex) that signs the package (.sig); App\Cms::RELEASE_PUBLIC_KEY holds the public half
+          RELEASE_SIGNING_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.RELEASE_SIGNING_KEY || '' }}
         run: bash tools/package.sh
       - name: Contents (everything needed to run, nothing private)
         run: |
@@ -520,13 +523,35 @@ jobs:
           echo "$(wc -l < /tmp/files.txt) files"
           for f in index.php install.php .htaccess admin/login.php admin/includes/.htaccess database/install.sql src/Cms.php src/Upgrade.php \
                    includes/bootstrap.php lib/vendor/autoload.php assets/vendor/ckeditor5/LICENSE.md tools/cron.php tools/backup.php config/config.sample.php \
-                   storage/.htaccess assets/uploads/.htaccess sw.js README.md CHANGELOG.md INSTALL.md; do
+                   storage/.htaccess assets/uploads/.htaccess sw.js README.md CHANGELOG.md INSTALL.md release.json src/Update/Updater.php admin/updates.php \
+                   database/migrations/202611250001_baseline.php; do
             grep -qx "$f" /tmp/files.txt || { echo "::error::missing from the package: $f"; exit 1; }
           done
           bad=$(grep -E '^(config/config(\.local)?\.php|config/install\.lock|\.git/|\.github/|\.env|docs/|reference/|tools/a11y/|tools/amp/|router\.php|dist/)|\.(sql\.gz|bak|pem|key|log)$|node_modules/' /tmp/files.txt | grep -vE '^database/(install|demo/demo)\.sql$' || true)
           [ -z "$bad" ] || { echo "::error::must not be in the package: $bad"; exit 1; }
           dumps=$(grep -E '\.sql$' /tmp/files.txt | grep -vE '^database/(install\.sql|demo/demo\.sql)$' || true)
           [ -z "$dumps" ] || { echo "::error::database dumps in the package: $dumps"; exit 1; }
+      - name: Release manifest (release.json) lists exactly the package's files with their SHA-256
+        run: |
+          set -e
+          zip=$(ls dist/ridhu-cms-*.zip)
+          php -r '
+            $z = new ZipArchive(); if ($z->open($argv[1]) !== true) { fwrite(STDERR, "cannot open\n"); exit(1); }
+            $m = json_decode((string) $z->getFromName("release.json"), true);
+            if (!is_array($m) || ($m["name"] ?? "") !== "ridhu-cms" || empty($m["files"])) { fwrite(STDERR, "release.json missing or incomplete\n"); exit(1); }
+            if ((string) file_get_contents("dist/release.json") !== (string) $z->getFromName("release.json")) { fwrite(STDERR, "dist/release.json differs from the one in the package\n"); exit(1); }
+            preg_match("/const VERSION = .([^\x27]+)./", (string) $z->getFromName("src/Cms.php"), $v);
+            if (($v[1] ?? "") !== $m["version"] || $m["tag"] !== "v" . $m["version"]) { fwrite(STDERR, "version mismatch\n"); exit(1); }
+            $seen = 0;
+            for ($i = 0; $i < $z->numFiles; $i++) {
+              $n = $z->getNameIndex($i);
+              if (str_ends_with($n, "/") || $n === "release.json") { continue; }
+              $seen++;
+              if (($m["files"][$n] ?? "") !== hash("sha256", (string) $z->getFromIndex($i))) { fwrite(STDERR, "hash mismatch or unlisted: $n\n"); exit(1); }
+            }
+            if ($seen !== count($m["files"])) { fwrite(STDERR, "the manifest lists files that are not in the package\n"); exit(1); }
+            echo "release.json: ", $m["version"], ", ", $seen, " files verified\n";
+          ' "$zip"
       - name: Install from the package (web installer on a clean database, oldest PHP)
         run: |
           set -e
@@ -549,5 +574,53 @@ jobs:
           path: |
             dist/ridhu-cms-*.zip
             dist/ridhu-cms-*.zip.sha256
+            dist/ridhu-cms-*.zip.sig
+            dist/release.json
           if-no-files-found: error
           retention-days: 30
+
+  release:
+    # A version tag publishes the GitHub Release that Admin → Updates installs from: the package, its SHA-256 and
+    # release.json (and the .sig when the signing key is set). An existing release is never replaced: assets it
+    # already has are kept, missing ones are added.
+    name: GitHub Release (package, checksum, manifest)
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    needs: [package]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-package
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -e
+          v="${TAG#v}"
+          zip="dist/ridhu-cms-${TAG}.zip"
+          [ -f "$zip" ] && [ -f "$zip.sha256" ] && [ -f dist/release.json ] || { echo "::error::package assets missing"; ls -la dist; exit 1; }
+          (cd dist && sha256sum -c "ridhu-cms-${TAG}.zip.sha256")
+          assets=("$zip" "$zip.sha256" dist/release.json)
+          [ -f "$zip.sig" ] && assets+=("$zip.sig")
+          # the release notes: this version's CHANGELOG.md section
+          awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on {print}' CHANGELOG.md > /tmp/notes.md
+          [ -s /tmp/notes.md ] || echo "Ridhu CMS $v" > /tmp/notes.md
+          pre=""
+          case "$v" in *-*) pre="--prerelease" ;; esac
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            have=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            for a in "${assets[@]}"; do
+              if printf '%s\n' "$have" | grep -qxF "$(basename "$a")"; then
+                echo "kept existing asset $(basename "$a")"
+              else
+                gh release upload "$TAG" "$a"
+              fi
+            done
+          else
+            gh release create "$TAG" "${assets[@]}" --verify-tag --title "Ridhu CMS $v" --notes-file /tmp/notes.md $pre
+          fi

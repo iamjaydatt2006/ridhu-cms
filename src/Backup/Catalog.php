@@ -21,7 +21,7 @@ use App\Database;
  */
 final class Catalog
 {
-    public const OWN_TABLES = ['backups', 'backup_restores'];
+    public const OWN_TABLES = ['backups', 'backup_restores', 'cms_updates'];
 
     /** archive prefix => [absolute path, description]. config/brand.php is stored as data (configuration/brand.json), never as PHP. */
     public static function components(): array
@@ -287,7 +287,7 @@ final class Catalog
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(APP_ROOT . '/src', \FilesystemIterator::SKIP_DOTS)) as $f) {
             if ($f->isFile() && str_ends_with($f->getFilename(), '.php')) { $files[] = $f->getPathname(); }   // every module, at any depth
         }
-        foreach (glob(APP_ROOT . '/database/migrations/*.sql') ?: [] as $f) { $files[] = $f; }
+        foreach (array_merge(glob(APP_ROOT . '/database/migrations/*.sql') ?: [], glob(APP_ROOT . '/database/migrations/*.php') ?: []) as $f) { $files[] = $f; }
         foreach ($files as $f) {
             if (preg_match_all('/CREATE TABLE (?:IF NOT EXISTS )?`?([a-z][a-z0-9_]*_?[a-z0-9]+)`?\s*\(/i', (string) @file_get_contents($f), $m)) {
                 foreach ($m[1] as $t) { $known[strtolower($t)] = true; }

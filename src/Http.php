@@ -175,6 +175,128 @@ final class Http
         return ['code' => $code, 'headers' => $h, 'body' => is_string($body) ? $body : '', 'transport' => 'stream'];
     }
 
+    /**
+     * Stream a URL into a file (release packages: larger than get()'s 4 MB cap). Redirects are followed by hand, at
+     * most 5, and only to addresses $trusted accepts (every hop). The file is written to $dest only when the whole body
+     * arrived (expected Content-Length, size cap, 2xx); a broken or cut download leaves no file.
+     *
+     * @param callable(string):bool $trusted
+     * @param list<string> $headers
+     * @return array{ok:bool,code:int,bytes:int,error:string,url:string}
+     */
+    public static function download(string $url, string $dest, int $maxBytes, callable $trusted, array $headers = [], int $timeout = 300): array
+    {
+        $headers = array_values(array_filter($headers, static fn ($h) => is_string($h) && !preg_match('/[\r\n]/', $h)));
+        $tmp = $dest . '.part-' . bin2hex(random_bytes(4));
+        for ($hop = 0; $hop < 6; $hop++) {
+            if (!$trusted($url)) {
+                return ['ok' => false, 'code' => 0, 'bytes' => 0, 'error' => 'refused an address outside the trusted release hosts', 'url' => $url];
+            }
+            $r = self::transport($url) === 'curl' ? self::curlToFile($url, $tmp, $maxBytes, $headers, $timeout) : self::streamToFile($url, $tmp, $maxBytes, $headers, $timeout);
+            if ($r['code'] >= 300 && $r['code'] < 400 && $r['location'] !== '') {
+                @unlink($tmp);
+                $url = self::resolve($url, $r['location']);
+                continue;
+            }
+            if ($r['error'] === '' && ($r['code'] < 200 || $r['code'] > 299)) {
+                $r['error'] = 'the server answered ' . $r['code'];
+            }
+            if ($r['error'] === '' && $r['length'] !== null && $r['length'] !== $r['bytes']) {
+                $r['error'] = 'the download was cut off (' . $r['bytes'] . ' of ' . $r['length'] . ' bytes)';
+            }
+            if ($r['error'] !== '') {
+                @unlink($tmp);
+                return ['ok' => false, 'code' => $r['code'], 'bytes' => $r['bytes'], 'error' => $r['error'], 'url' => $url];
+            }
+            if (!@rename($tmp, $dest)) {
+                @unlink($tmp);
+                return ['ok' => false, 'code' => $r['code'], 'bytes' => $r['bytes'], 'error' => 'could not store the download', 'url' => $url];
+            }
+            return ['ok' => true, 'code' => $r['code'], 'bytes' => $r['bytes'], 'error' => '', 'url' => $url];
+        }
+        @unlink($tmp);
+        return ['ok' => false, 'code' => 0, 'bytes' => 0, 'error' => 'too many redirects', 'url' => $url];
+    }
+
+    /** @return array{code:int,bytes:int,length:?int,location:string,error:string} */
+    private static function curlToFile(string $url, string $file, int $max, array $headers, int $timeout): array
+    {
+        $fh = @fopen($file, 'wb');
+        if ($fh === false) {
+            return ['code' => 0, 'bytes' => 0, 'length' => null, 'location' => '', 'error' => 'cannot write the temporary file'];
+        }
+        $h = [];
+        $c = \curl_init($url);
+        $over = false;
+        \curl_setopt_array($c, [
+            CURLOPT_FILE => $fh, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_USERAGENT => 'RidhuCMS-Updater/' . Cms::VERSION, CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4, CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS, CURLOPT_HTTPHEADER => $headers, CURLOPT_NOPROGRESS => false,
+            CURLOPT_PROGRESSFUNCTION => static function ($ch, $dlTotal, $dlNow) use ($max, &$over): int { if ($dlNow > $max) { $over = true; return 1; } return 0; },
+            CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use (&$h): int {
+                if (preg_match('#^HTTP/\S+\s+\d{3}#', $line)) { $h = []; }
+                elseif (str_contains($line, ':')) { [$k, $v] = explode(':', $line, 2); $h[strtolower(trim($k))] = trim($v); }
+                return strlen($line);
+            },
+        ]);
+        \curl_exec($c);
+        $code = (int) \curl_getinfo($c, CURLINFO_HTTP_CODE);
+        $errno = \curl_errno($c);
+        \curl_close($c);
+        fclose($fh);
+        $bytes = (int) @filesize($file);
+        $err = $over ? 'the file is larger than allowed (' . $max . ' bytes)' : ($errno !== 0 ? ($errno === 28 ? 'timed out' : 'download interrupted (cURL error ' . $errno . ')') : '');
+        return ['code' => $code, 'bytes' => $bytes, 'length' => isset($h['content-length']) && $code >= 200 && $code < 300 ? (int) $h['content-length'] : null,
+            'location' => (string) ($h['location'] ?? ''), 'error' => $code === 0 && $err === '' ? 'no answer' : $err];
+    }
+
+    /** @return array{code:int,bytes:int,length:?int,location:string,error:string} */
+    private static function streamToFile(string $url, string $file, int $max, array $headers, int $timeout): array
+    {
+        if (!self::streamsUsable((string) parse_url($url, PHP_URL_SCHEME))) {
+            return ['code' => 0, 'bytes' => 0, 'length' => null, 'location' => '', 'error' => 'no HTTP client is available (cURL and allow_url_fopen are both off)'];
+        }
+        $ctx = \stream_context_create([
+            'http' => ['method' => 'GET', 'ignore_errors' => true, 'follow_location' => 0, 'max_redirects' => 1, 'timeout' => 30.0, 'protocol_version' => 1.1,
+                'header' => implode("\r\n", array_merge(['User-Agent: RidhuCMS-Updater/' . Cms::VERSION, 'Connection: close'], $headers)) . "\r\n"],
+            'ssl'  => ['verify_peer' => true, 'verify_peer_name' => true],
+        ]);
+        $in = @fopen($url, 'rb', false, $ctx);
+        if ($in === false) {
+            return ['code' => 0, 'bytes' => 0, 'length' => null, 'location' => '', 'error' => 'no answer'];
+        }
+        $meta = stream_get_meta_data($in);
+        $code = 0;
+        $h = [];
+        foreach ((array) ($meta['wrapper_data'] ?? []) as $l) {
+            if (preg_match('#^HTTP/\S+\s+(\d{3})#', (string) $l, $m)) { $code = (int) $m[1]; $h = []; }
+            elseif (str_contains((string) $l, ':')) { [$k, $v] = explode(':', (string) $l, 2); $h[strtolower(trim($k))] = trim($v); }
+        }
+        $err = '';
+        $bytes = 0;
+        $start = time();
+        if ($code >= 200 && $code < 300) {
+            $out = @fopen($file, 'wb');
+            if ($out === false) {
+                fclose($in);
+                return ['code' => $code, 'bytes' => 0, 'length' => null, 'location' => '', 'error' => 'cannot write the temporary file'];
+            }
+            while (!feof($in)) {
+                $chunk = fread($in, 262144);
+                if ($chunk === false) { $err = 'download interrupted'; break; }
+                $bytes += strlen($chunk);
+                if ($bytes > $max) { $err = 'the file is larger than allowed (' . $max . ' bytes)'; break; }
+                fwrite($out, $chunk);
+                if (time() - $start > $timeout) { $err = 'timed out'; break; }
+                if (stream_get_meta_data($in)['timed_out'] ?? false) { $err = 'download interrupted (timed out)'; break; }
+            }
+            fclose($out);
+        }
+        fclose($in);
+        return ['code' => $code, 'bytes' => $bytes, 'length' => isset($h['content-length']) && $code >= 200 && $code < 300 ? (int) $h['content-length'] : null,
+            'location' => (string) ($h['location'] ?? ''), 'error' => $err];
+    }
+
     /** Final status of a URL after at most 3 redirects, 0 when unreachable. HEAD first, GET when HEAD is refused. */
     public static function status(string $url): int
     {

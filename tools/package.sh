@@ -55,10 +55,28 @@ else
   NAME="ridhu-cms-v$VERSION-$COMMIT"
 fi
 
+# release.json: version, requirements, upgrade path and the SHA-256 of every file (the updater checks all of it)
+#   RELEASE_SECURITY=1          mark the release as a security release (sites may install it automatically)
+#   RELEASE_UPGRADE_FROM='>=1.0.0'   versions that may update to this one directly
+command -v php >/dev/null || { echo "php is required (release.json)" >&2; exit 1; }
+php "$WORK/src/tools/release-manifest.php" "$WORK/site" --commit="$COMMIT" ${RELEASE_SECURITY:+--security} \
+  --upgrade-from="${RELEASE_UPGRADE_FROM:->=1.0.0}" >&2 || { echo "release.json could not be written" >&2; exit 1; }
+
 OUT="$ROOT/dist/$NAME.zip"
-rm -f "$OUT" "$OUT.sha256"
+rm -f "$OUT" "$OUT.sha256" "$OUT.sig" "$ROOT/dist/release.json"
 (cd "$WORK/site" && find . -exec touch -h -d "@$(git -C "$ROOT" log -1 --format=%ct HEAD)" {} + && zip -qr -X "$OUT" .)
 (cd "$ROOT/dist" && sha256sum "$NAME.zip" > "$NAME.zip.sha256")
+cp "$WORK/site/release.json" "$ROOT/dist/release.json"
+# optional Ed25519 signature (RELEASE_SIGNING_KEY = the 64-byte secret key, hex; App\Cms::RELEASE_PUBLIC_KEY holds
+# the public half). Message: ridhu-cms-release:<sha256>:<zip name>
+if [ -n "${RELEASE_SIGNING_KEY:-}" ]; then
+  RIDHU_SHA="$(cut -d' ' -f1 "$OUT.sha256")" RIDHU_ZIP="$NAME.zip" php -r '
+    $k = hex2bin(trim((string) getenv("RELEASE_SIGNING_KEY")));
+    if ($k === false || strlen($k) !== SODIUM_CRYPTO_SIGN_SECRETKEYBYTES) { fwrite(STDERR, "RELEASE_SIGNING_KEY is not a hex Ed25519 secret key\n"); exit(1); }
+    echo base64_encode(sodium_crypto_sign_detached("ridhu-cms-release:" . getenv("RIDHU_SHA") . ":" . getenv("RIDHU_ZIP"), $k)), "\n";
+  ' > "$OUT.sig" || { rm -f "$OUT.sig"; echo "signing failed" >&2; exit 1; }
+  echo "Signature: $OUT.sig"
+fi
 echo "Package: $OUT ($(du -h "$OUT" | cut -f1), $(cd "$WORK/site" && find . -type f | wc -l) files, commit $COMMIT)"
 echo "SHA-256: $(cut -d' ' -f1 "$OUT.sha256")"
 echo "Upload it to public_html, extract it there, then open https://your-domain/install.php"

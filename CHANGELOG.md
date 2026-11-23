@@ -14,6 +14,37 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- One-click CMS updates (*Admin → System → Updates*, administrators; [docs/UPDATES.md](docs/UPDATES.md)):
+  - Checks: official GitHub Releases of `iamjaydatt2006/ridhu-cms`, stable or beta channel, drafts and non-version
+    tags ignored, semantic version comparison, ETag caching, rate-limit and downtime handling. Every 6 hours from
+    `tools/cron.php` (configurable) and with "Check again" (at most every 30 s).
+  - Notices: dashboard notice and menu badge. The Updates page shows the current and latest version, status, last
+    and next check, and the release notes as safe Markdown.
+  - Update now: requirements (PHP, extensions, database, upgrade path, disk space, file permissions), a verified full
+    backup, download from GitHub hosts only, SHA-256 and optional Ed25519 signature, a package that must match its
+    `release.json` exactly, safe extraction (no traversal, links, secrets or dumps), maintenance mode, atomic file
+    replacement of changed files only, and the new version's migrations. Then a verification of the installed site
+    (version, tables, configuration, files, home, article, web stories, live updates, sitemap, robots.txt, admin
+    sign-in), the version recorded, and maintenance off.
+  - Progress: real stages polled from the server. The job continues when the browser goes away and is shown again
+    after a reload.
+  - Rollback: any failure after the files changed puts every file back and, after migrations started, restores the
+    database from the pre-update backup. An interrupted update is rolled back on the next request or by cron.
+  - History (versions, who, when, duration, backup, migration and rollback status, errors, log) and settings
+    (automatic checks, interval, channel, automatic installs of security / patch / minor releases, never major;
+    notices).
+  - Configuration, uploads, storage, credentials and site files are never written.
+- Versioned database migrations: `database/migrations/YYYYMMDDNNNN_name.php`, applied in order once each and recorded
+  in `schema_migrations`; they run after the flag-guarded `App\Upgrade` steps (the baseline) on every installation.
+- Release packages carry `release.json` (version, channel, requirements, upgrade path, newest migration, the
+  SHA-256 of every file; `tools/release-manifest.php`) and optionally a `.sig` (secret `RELEASE_SIGNING_KEY`). A
+  version tag now publishes the GitHub Release with the package, checksum and manifest (CI job `release`; an
+  existing release is never replaced).
+- `tools/update-test.php`: the update system end to end on a disposable copy with a fake GitHub (checks, patch /
+  minor / major, GitHub down, rate limit, invalid and corrupt packages, low disk, missing extension, permissions,
+  failures in every stage with rollback, browser disconnect, concurrent starts, a killed process, the pages), and
+  `tools/a11y/updates-ui.mjs` (the page in Chrome).
+
 - Author directory `/author/` (`authors.php`): every public author with photo, name, designation, short bio, topics
   and published article count; search by name or designation; 24 per page; CollectionPage + ItemList structured
   data; searched views are noindex.
@@ -43,6 +74,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Rollback: older code ignores the new columns and table (they can be dropped by hand:
   `ALTER TABLE users DROP COLUMN author_slug, DROP COLUMN author_public, DROP COLUMN author_schema; DROP TABLE author_slug_redirects;`
   and `DELETE FROM settings WHERE setting_key = 'authors_v1';`).
+- New tables (additive), created on the first request: `schema_migrations` (the record of versioned migrations) and,
+  by the first migration files `202611250001_baseline` and `202611250002_cms_updates`, the update history
+  `cms_updates` (not part of database backups, so a restore never erases the record of an update). The table list
+  in Backup & Restore now also reads `database/migrations/*.php`. Rollback: older code ignores both tables.
 
 ### Added
 
