@@ -67,7 +67,8 @@ $state = static function () use ($pdo, $root): array {
     $uploads = [];
     if (is_dir($root . '/assets/uploads')) {
         foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/assets/uploads', FilesystemIterator::SKIP_DOTS)) as $f) {
-            if ($f->isFile()) { $uploads[substr($f->getPathname(), strlen($root) + 1)] = hash_file('sha256', $f->getPathname()); }
+            // the folder's protection file (.htaccess) is the package's to update; every other file is the site's media
+            if ($f->isFile() && $f->getFilename() !== '.htaccess') { $uploads[substr($f->getPathname(), strlen($root) + 1)] = hash_file('sha256', $f->getPathname()); }
         }
     }
     $config = [];
@@ -114,7 +115,9 @@ foreach ($it as $f) {
     }
     $written++;
 }
-if (function_exists('opcache_reset')) { @opcache_reset(); }
+// the web server's OPcache re-reads changed files after opcache.revalidate_freq (2 s by default): an upload by FTP or
+// Git behaves the same, so the first request comes after that
+sleep(max(3, (int) ini_get('opcache.revalidate_freq') + 1));
 $check($written > 0, 'package files copied', $written . ' written, ' . $kept . ' site files kept');
 
 // ---------------------------------------------------------------- first request: upgrade steps and migrations
@@ -144,6 +147,7 @@ foreach ($before['settings'] as $k => $v) {
 }
 $check($changed === [], 'site identity, contact details, credentials and API keys unchanged', $changed === [] ? '' : implode(', ', $changed));
 $check($after['uploads'] === $before['uploads'], 'uploaded media byte-identical', count($after['uploads']) . ' files');
+$check(is_file($new . '/assets/uploads/.htaccess') && hash_file('sha256', $root . '/assets/uploads/.htaccess') === hash_file('sha256', $new . '/assets/uploads/.htaccess'), 'the uploads protection file is the new version\'s');
 $check($after['config'] === $before['config'], 'config/ byte-identical (database credentials, install lock, brand defaults)', implode(', ', array_keys($after['config'])));
 $check(!is_file($root . '/install.php') || is_file($root . '/config/install.lock'), 'the installer stays locked');
 foreach ($before['stories'] as $slug) {
