@@ -465,6 +465,15 @@ jobs:
         run: cd tools/a11y && node responsive-behaviour.mjs http://127.0.0.1:8099 --user=ci-layout --pass='CI-Layout-Pass-1!'
       - name: Organization address settings end to end (Site Settings form, database, Organization JSON-LD on every page)
         run: cd tools/a11y && node org-settings.mjs http://127.0.0.1:8099 --user=ci-layout --pass='CI-Layout-Pass-1!'
+      - name: Mobile bottom navigation (anchored, no gap above it, footer clear of it, safe-area inset, items work)
+        run: cd tools/a11y && node bottom-nav.mjs http://127.0.0.1:8099
+      - name: Story page layout at 14 widths (Source and Tags bands, separators, columns, related stories, previous / next, comments)
+        run: cd tools/a11y && node article-layout.mjs http://127.0.0.1:8099
+      - name: CMS updates end to end (fake GitHub; patch, minor, major, every failure with rollback, crash recovery, concurrency, the page in Chrome)
+        timeout-minutes: 25
+        run: |
+          php tools/update-test.php --yes --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci --source-db=ridhu_layout_test \
+            --user=ci-layout --pass='CI-Layout-Pass-1!'
       - name: PHP log (fails on fatal errors, warnings and parse errors)
         if: always()
         run: |
@@ -535,6 +544,7 @@ jobs:
         run: |
           set -e
           zip=$(ls dist/ridhu-cms-*.zip)
+          # shellcheck disable=SC2016  # the PHP code is single-quoted on purpose (its $ variables are PHP's)
           php -r '
             $z = new ZipArchive(); if ($z->open($argv[1]) !== true) { fwrite(STDERR, "cannot open\n"); exit(1); }
             $m = json_decode((string) $z->getFromName("release.json"), true);
@@ -579,6 +589,168 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  apache:
+    # The package on real Apache with its own .htaccess files, once with mod_php and once with PHP-FPM (most shared
+    # hosts): install through install.php, pretty URLs, uploads served, scripts in uploads and private files refused.
+    name: Apache with mod_php and PHP-FPM (.htaccess rules, install from the ZIP)
+    runs-on: ubuntu-24.04
+    needs: [package]
+    timeout-minutes: 30
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -pci" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-package
+          path: dist
+      - name: Apache 2.4, PHP 8.3 (Ubuntu packages), the site from the ZIP
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq apache2 libapache2-mod-php8.3 php8.3-fpm php8.3-mysql php8.3-mbstring php8.3-xml php8.3-gd \
+            php8.3-curl php8.3-zip php8.3-intl > /dev/null
+          sudo a2enmod -q rewrite headers expires > /dev/null
+          sudo mkdir -p /var/www/ridhu
+          sudo unzip -q "$(ls dist/ridhu-cms-*.zip)" -d /var/www/ridhu
+          sudo chown -R www-data:www-data /var/www/ridhu
+          sudo tee /etc/apache2/sites-available/ridhu.conf > /dev/null <<'VHOST'
+          Listen 8080
+          <VirtualHost 127.0.0.1:8080>
+            DocumentRoot /var/www/ridhu
+            <Directory /var/www/ridhu>
+              AllowOverride All
+              Require all granted
+            </Directory>
+            ErrorLog /var/log/apache2/ridhu-error.log
+          </VirtualHost>
+          VHOST
+          sudo a2dissite -q 000-default > /dev/null
+          sudo a2ensite -q ridhu > /dev/null
+          sudo a2dismod -q mpm_event > /dev/null 2>&1 || true
+          sudo a2enmod -q mpm_prefork php8.3 > /dev/null
+          sudo systemctl restart apache2
+          curl -s -o /dev/null -w 'install.php: %{http_code}\n' http://127.0.0.1:8080/install.php
+      - name: Install through install.php (mod_php)
+        run: |
+          php tools/install-test.php http://127.0.0.1:8080 --root=/var/www/ridhu --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci \
+            --db-name=ridhu_apache --site-name='Apache Test' --admin=owner --admin-pass='Apache-Install-1!'
+      - name: .htaccess rules (mod_php, then PHP-FPM)
+        run: |
+          set -e
+          probe() {   # probe NAME: every rule the package's .htaccess files promise
+            fail=0
+            expect() { got=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8080$1"); if [[ "$got" =~ ^($2)$ ]]; then echo "ok   $got $1"; else echo "FAIL $got $1 (expected $2)"; fail=1; fi; }
+            expect / 200
+            expect /admin/login.php 200
+            expect /sitemap.xml 200
+            expect /robots.txt 200
+            expect /feed.xml 200
+            expect /web-stories/ 200
+            expect /about-us.php 200
+            expect /page-that-does-not-exist 404
+            expect /assets/uploads/ads/ad-footer-v1.jpg 200
+            expect /assets/css/site.css 200
+            expect /config/config.php '403|404'
+            expect /config/install.lock '403|404'
+            expect /database/install.sql '403|404'
+            expect /src/Cms.php '403|404'
+            expect /includes/bootstrap.php '403|404'
+            expect /storage/.htaccess '403|404'
+            expect /admin/includes/head.php '403|404'
+            expect /release.json '403|404'
+            expect /README.md '403|404'
+            # a script that ends up in the uploads folder is never run (the file is planted on the server side)
+            echo '<?php echo "EXECUTED";' | sudo tee /var/www/ridhu/assets/uploads/ci-probe.php > /dev/null
+            body=$(curl -s http://127.0.0.1:8080/assets/uploads/ci-probe.php)
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/assets/uploads/ci-probe.php)
+            if [[ "$body" == *EXECUTED* ]] || [[ ! "$code" =~ ^(403|404)$ ]]; then echo "FAIL $code a PHP file in uploads ran or was served"; fail=1; else echo "ok   $code a PHP file in uploads is refused"; fi
+            sudo rm -f /var/www/ridhu/assets/uploads/ci-probe.php
+            # the administrator signs in
+            jar=$(mktemp)
+            tok=$(curl -s -c "$jar" http://127.0.0.1:8080/admin/login.php | sed -n 's/.*name="_csrf" value="\([^"]*\)".*/\1/p' | head -1)
+            curl -s -b "$jar" -c "$jar" -o /dev/null --data-urlencode "_csrf=$tok" --data-urlencode identifier=owner --data-urlencode 'password=Apache-Install-1!' http://127.0.0.1:8080/admin/login.php
+            dash=$(curl -s -b "$jar" -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/admin/index.php)
+            if [ "$dash" = 200 ]; then echo "ok   admin sign-in"; else echo "FAIL admin sign-in ($dash)"; fail=1; fi
+            rm -f "$jar"
+            if sudo grep -E 'Invalid command|PHP (Fatal|Parse|Warning)' /var/log/apache2/ridhu-error.log; then echo "FAIL errors in the Apache log ($1)"; fail=1; fi
+            [ "$fail" = 0 ] || { echo "::error::Apache $1: some rules failed (above)"; sudo tail -30 /var/log/apache2/ridhu-error.log; exit 1; }
+            echo "Apache $1: every rule holds"
+          }
+          probe mod_php
+          # PHP-FPM, as most shared hosts run PHP: php_flag and php_value are unknown there
+          sudo a2dismod -q php8.3 mpm_prefork > /dev/null
+          sudo a2enmod -q mpm_event proxy_fcgi setenvif > /dev/null
+          sudo a2enconf -q php8.3-fpm > /dev/null
+          sudo systemctl restart php8.3-fpm apache2
+          sudo truncate -s 0 /var/log/apache2/ridhu-error.log
+          php -r 'exit(0);'
+          curl -s -I http://127.0.0.1:8080/ | grep -i '^server\|^x-powered' || true
+          probe php-fpm
+
+  upgrade:
+    # An existing site of the previous published release (installed from its own ZIP, with the demo content) is
+    # upgraded by replacing its files with this package; its data, settings, uploads and accounts must survive.
+    name: Upgrade from the previous release (data, settings, media and accounts preserved)
+    runs-on: ubuntu-latest
+    needs: [package]
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -pci" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.1'      # the oldest supported version runs both releases
+          extensions: pdo_mysql, mbstring, openssl, dom, libxml, gd, fileinfo, exif, curl, zip
+          coverage: none
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-package
+          path: dist
+      - name: Install the previous release from its published ZIP (checksum verified), with the demo content
+        id: prev
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          new=$(php -r 'echo json_decode(file_get_contents("dist/release.json"), true)["version"];')
+          prev=""
+          for t in $(gh release list --exclude-drafts --exclude-pre-releases --limit 50 --json tagName --jq '.[].tagName' | sort -rV); do
+            if [ "$(printf '%s\n%s\n' "${t#v}" "$new" | sort -V | head -1)" = "${t#v}" ] && [ "${t#v}" != "$new" ]; then prev="$t"; break; fi
+          done
+          if [ -z "$prev" ]; then echo "no earlier release than $new"; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "upgrade: $prev → $new"
+          mkdir -p /tmp/prev /tmp/old /tmp/new
+          gh release download "$prev" --dir /tmp/prev --pattern "ridhu-cms-$prev.zip" --pattern "ridhu-cms-$prev.zip.sha256"
+          (cd /tmp/prev && sha256sum -c "ridhu-cms-$prev.zip.sha256")
+          unzip -q "/tmp/prev/ridhu-cms-$prev.zip" -d /tmp/old
+          unzip -q "$(ls dist/ridhu-cms-*.zip)" -d /tmp/new
+          cp router.php /tmp/old/router.php                   # PHP's built-in server stands in for Apache
+          cd /tmp/old
+          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8097 router.php > /tmp/upgrade-php.log 2>&1 &
+          for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8097/install.php && break; sleep 1; done
+          php "$GITHUB_WORKSPACE/tools/install-test.php" http://127.0.0.1:8097 --root=/tmp/old --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci \
+            --db-name=ridhu_upgrade --site-name='Upgrade Test' --admin=owner --admin-pass='Upgrade-Install-1!' --demo
+      - name: Replace the files with this package and check everything survived
+        if: steps.prev.outputs.skip != '1'
+        run: |
+          php tools/upgrade-test.php http://127.0.0.1:8097 --root=/tmp/old --new=/tmp/new --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci \
+            --db-name=ridhu_upgrade --user=owner --pass='Upgrade-Install-1!' --log=/tmp/upgrade-php.log --yes
+          if grep -E 'PHP (Fatal|Warning|Parse)' /tmp/upgrade-php.log; then echo "::error::PHP errors during the upgrade"; exit 1; fi
+
   release:
     # A version tag publishes the GitHub Release that Admin → Updates installs from: the package, its SHA-256 and
     # release.json (and the .sig when the signing key is set). An existing release is never replaced: assets it
@@ -586,7 +758,7 @@ jobs:
     name: GitHub Release (package, checksum, manifest)
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    needs: [package]
+    needs: [php-lint, js-check, sanitizer, hygiene, workflow-lint, secrets, dependencies, clean-install, seo, browser-flows, layout, package, apache, upgrade]
     permissions:
       contents: write
     steps:
@@ -603,7 +775,7 @@ jobs:
           set -e
           v="${TAG#v}"
           zip="dist/ridhu-cms-${TAG}.zip"
-          [ -f "$zip" ] && [ -f "$zip.sha256" ] && [ -f dist/release.json ] || { echo "::error::package assets missing"; ls -la dist; exit 1; }
+          if [ ! -f "$zip" ] || [ ! -f "$zip.sha256" ] || [ ! -f dist/release.json ]; then echo "::error::package assets missing"; ls -la dist; exit 1; fi
           (cd dist && sha256sum -c "ridhu-cms-${TAG}.zip.sha256")
           assets=("$zip" "$zip.sha256" dist/release.json)
           [ -f "$zip.sig" ] && assets+=("$zip.sig")
