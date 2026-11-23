@@ -6,11 +6,11 @@
 
 - [ ] Ran it locally (`php -S 127.0.0.1:8099 router.php`) and checked the affected pages
 - [ ] Checked phone (≈390px) and desktop widths for layout changes
-- [ ] CI passes (PHP lint, JS syntax, hygiene)
+- [ ] CI passes (every job: syntax, security scans, the end-to-end suites, layout, package, Apache, upgrade)
 
 ## Checklist
 
 - [ ] No credentials, `config/config.php`, database dumps or personal data are included
-- [ ] Database changes go through `src/Upgrade.php` (no manual SQL needed on existing sites)
+- [ ] Database changes are a migration in `database/migrations/` (additive, safe to run twice; no manual SQL needed on existing sites)
 - [ ] User input is escaped with `e()` on output and passed to SQL as bound parameters
 - [ ] `CHANGELOG.md` updated if the change is user-visible

@@ -16,7 +16,7 @@ Thanks for helping. This project is plain PHP 8.1+, MySQL and vanilla JavaScript
 - **Output:** escape every value with `e()`.
 - **Database:** use `App\Database` with bound parameters; never concatenate input into SQL.
 - **Forms:** every state-changing form or request needs `csrf_field()` / `csrf_check()`.
-- **Schema changes:** put them in `src/Upgrade.php` as an idempotent step, not as SQL you run by hand.
+- **Schema changes:** add a migration `database/migrations/YYYYMMDDNNNN_short_name.php` (additive and safe to run twice; see [docs/UPDATES.md](docs/UPDATES.md#database-migrations)), not SQL you run by hand. The flag-guarded steps in `src/Upgrade.php` are the baseline up to 1.2.
 - **Styles:**
   - Public site: `assets/css/site.css`, using the tokens in §1 of that file.
   - Admin panel: `database/admin/admin.css`.

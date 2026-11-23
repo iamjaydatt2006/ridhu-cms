@@ -3,3 +3,6 @@ contact_links:
   - name: Report a security vulnerability
     url: https://github.com/iamjaydatt2006/ridhu-cms/security/advisories/new
     about: Please report security issues privately, not as a public issue.
+  - name: Questions and ideas
+    url: https://github.com/iamjaydatt2006/ridhu-cms/discussions
+    about: Ask how to install, configure or use Ridhu CMS, or discuss an idea before opening a feature request.
