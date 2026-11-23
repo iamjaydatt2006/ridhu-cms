@@ -8,12 +8,20 @@ import puppeteer from 'puppeteer-core';
 import { existsSync } from 'fs';
 const args = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith('--')).map(a => { const s = a.slice(2); const i = s.indexOf('='); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; }));
 const BASE = (process.argv.slice(2).find(a => !a.startsWith('--')) || 'http://127.0.0.1:8188').replace(/\/$/, '');
-const PATHS = (args.path || '/article/opinion-hockey-neglect-despite-success').split(',');
+let PATHS = args.path ? args.path.split(',') : null;
 const WIDTHS = [320, 360, 375, 390, 414, 430, 480, 600, 768, 992, 1024, 1280, 1440, 1920];
 const chrome = ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find(existsSync);
 let pass = 0, fail = 0;
 const ok = (c, m, d = '') => { if (c) { pass++; } else { fail++; console.log('FAIL ' + m + (d !== '' ? ' — ' + String(d).slice(0, 300) : '')); } };
 const b = await puppeteer.launch({ executablePath: chrome, headless: 'new', args: ['--no-sandbox'] });
+if (!PATHS) {
+  // no --path: the first three stories linked from the home page
+  const p0 = await b.newPage();
+  await p0.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
+  PATHS = await p0.evaluate(() => [...new Set([...document.querySelectorAll('main a[href*="/article/"]')].map(a => new URL(a.href).pathname).filter(x => /^\/article\/[^/]+$/.test(x)))].slice(0, 3));
+  await p0.close();
+  if (PATHS.length === 0) { console.log('FAIL no story linked from the home page'); process.exit(1); }
+}
 for (const PATH of PATHS) for (const w of WIDTHS) {
   const p = await b.newPage();
   const errs = [];

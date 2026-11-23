@@ -6,6 +6,7 @@ declare(strict_types=1);
  * End-to-end test of the CMS update system (Admin → Updates) on a disposable copy of this site.
  *
  *   php tools/update-test.php --yes [--only=patch,rollback,…] [--keep] [--user=designqa --pass=…]
+ *        [--db-host=127.0.0.1 --db-port=3307 --db-user=root --db-pass= --source-db=btn]
  *
  * Builds a copy of the working tree in /tmp/ridhu-update-test/site with its own database (bt_update_test, cloned from
  * the dev database on 127.0.0.1:3307), a fake GitHub API on 127.0.0.1:8199 (releases, ETag, rate limit, downtime,
@@ -17,7 +18,7 @@ declare(strict_types=1);
  * which only exist when the copy's config sets update.test_mode.
  */
 if (PHP_SAPI !== 'cli') { exit(2); }
-$o = getopt('', ['yes', 'only:', 'keep', 'user:', 'pass:']);
+$o = getopt('', ['yes', 'only:', 'keep', 'user:', 'pass:', 'db-host:', 'db-port:', 'db-user:', 'db-pass:', 'source-db:']);
 if (!isset($o['yes'])) {
     fwrite(STDERR, "Builds a disposable copy in /tmp and runs every update scenario: php tools/update-test.php --yes [--only=a,b] [--keep]\n");
     exit(2);
@@ -33,7 +34,14 @@ $DB = 'bt_update_test';
 $USER = (string) ($o['user'] ?? 'designqa');
 $PASS = (string) ($o['pass'] ?? 'DesignQA-2026!');
 $only = isset($o['only']) ? array_filter(explode(',', (string) $o['only'])) : [];
-$mysql = 'mysql -h127.0.0.1 -P3307 -uroot';
+$DBH = (string) ($o['db-host'] ?? '127.0.0.1');
+$DBP = (int) ($o['db-port'] ?? 3307);
+$DBU = (string) ($o['db-user'] ?? 'root');
+$DBW = (string) ($o['db-pass'] ?? '');
+$SRC = (string) ($o['source-db'] ?? 'btn');             // the database the copy is cloned from (never written)
+if (!preg_match('/^[A-Za-z0-9_]+$/', $SRC)) { fwrite(STDERR, "invalid --source-db\n"); exit(2); }
+$conn = '-h' . escapeshellarg($DBH) . ' -P' . $DBP . ' -u' . escapeshellarg($DBU) . ($DBW !== '' ? ' -p' . escapeshellarg($DBW) : '');
+$mysql = 'mysql ' . $conn;
 
 $pass = 0;
 $fail = 0;
@@ -77,17 +85,18 @@ mkdir($F . '/pkgs', 0755, true);
 $sh('cd ' . escapeshellarg($REPO) . " && git ls-files -co --exclude-standard -z | grep -zv '^reference/\\|^\\.localdb/\\|^dist/' | tar --null -T - -cf - | tar -xf - -C " . escapeshellarg($D));
 $sh('rsync -a ' . escapeshellarg($REPO . '/database/admin/') . ' ' . escapeshellarg($D . '/admin/'));
 $sh('rsync -a ' . escapeshellarg($REPO . '/assets/uploads/') . ' ' . escapeshellarg($D . '/assets/uploads/'));
-copy($REPO . '/config/config.php', $D . '/config/config.php');
-copy($REPO . '/config/install.lock', $D . '/config/install.lock');
+// an installed site has config/config.php and the install lock (CI runs from config.local.php + the sample instead)
+copy(is_file($REPO . '/config/config.php') ? $REPO . '/config/config.php' : $REPO . '/config/config.sample.php', $D . '/config/config.php');
+is_file($REPO . '/config/install.lock') ? copy($REPO . '/config/install.lock', $D . '/config/install.lock') : file_put_contents($D . '/config/install.lock', date('c') . "\n");
 file_put_contents($D . '/config/config.local.php', "<?php\n// update test copy (tools/update-test.php)\n\$c = require __DIR__ . '/config.php';\n"
-    . "\$c['db']['host'] = '127.0.0.1';\n\$c['db']['port'] = 3307;\n\$c['db']['name'] = '$DB';\n\$c['db']['user'] = 'root';\n\$c['db']['pass'] = '';\n"
+    . '$c[\'db\'] = ' . var_export(['host' => $DBH, 'port' => $DBP, 'name' => $DB, 'user' => $DBU, 'pass' => $DBW, 'charset' => 'utf8mb4'], true) . ";\n"
     . "\$c['app']['debug'] = false;\n\$c['app']['base_url'] = '$SITE';\n"
     . "\$c['update'] = ['test_mode' => true, 'api_base' => '$API'];\nreturn \$c;\n");
 foreach (['storage/cache', 'storage/logs', 'storage/sessions', 'storage/backups', 'errors'] as $d) { @mkdir($D . '/' . $d, 0755, true); }
 // database: a clone of the dev database
 $sh($mysql . ' -e ' . escapeshellarg("DROP DATABASE IF EXISTS `$DB`; CREATE DATABASE `$DB` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"));
-$sh('mysqldump -h127.0.0.1 -P3307 -uroot --single-transaction --routines --no-tablespaces btn | ' . $mysql . ' ' . $DB);
-$pdo = new PDO("mysql:host=127.0.0.1;port=3307;dbname=$DB;charset=utf8mb4", 'root', '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+$sh('mysqldump ' . $conn . ' --single-transaction --routines --no-tablespaces ' . $SRC . ' | ' . $mysql . ' ' . $DB);
+$pdo = new PDO("mysql:host=$DBH;port=$DBP;dbname=$DB;charset=utf8mb4", $DBU, $DBW, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
 $setting = static function (string $k, ?string $v) use ($pdo): void {
     if ($v === null) { $pdo->prepare('DELETE FROM settings WHERE setting_key = ?')->execute([$k]); return; }
     $pdo->prepare('INSERT INTO settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)')->execute([$k, $v]);
@@ -249,7 +258,7 @@ usleep(800000);
 // the pristine state every scenario starts from (files: rsync; database: dump)
 $sh('cd ' . escapeshellarg($D) . ' && php -r ' . escapeshellarg('require "includes/bootstrap.php"; App\Upgrade::run(true); echo App\Migrations::current();'));
 $sh('rsync -a --delete ' . escapeshellarg($D . '/') . ' ' . escapeshellarg($P . '/'));
-$sh('mysqldump -h127.0.0.1 -P3307 -uroot --single-transaction --no-tablespaces ' . $DB . ' > ' . escapeshellarg($T . '/pristine.sql'));
+$sh('mysqldump ' . $conn . ' --single-transaction --no-tablespaces ' . $DB . ' > ' . escapeshellarg($T . '/pristine.sql'));
 $reset = static function () use ($sh, $D, $P, $T, $mysql, $DB): void {
     @chmod($D . '/src/Update', 0755);
     $sh('rsync -a --delete ' . escapeshellarg($P . '/') . ' ' . escapeshellarg($D . '/'));

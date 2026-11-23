@@ -44,7 +44,7 @@ for (const inset of [0, 34]) for (const w of widths) for (const path of pages) {
   ok(m.over <= 0, 'no horizontal scroll', tag);
   ok(m.links.length === 5 && m.links.every(l => Math.abs(l.h - 56) < 0.01 && l.cx < 1 && l.sx < 1 && Math.abs(l.top - m.links[0].top) < 0.5), 'items 56 px, centred, aligned', tag + ' ' + JSON.stringify(m.links[0]));
   if (inset) ok(Math.abs(m.navBottom - m.navTop - (57 + inset)) < 0.01, 'bar grows by the inset, links stay above it', tag);
-  const want = { '/about-us.php': 'about-us.php', '/web-stories/': 'web-stories/', '/web-story/kriti-sanon-photo-diary': 'web-stories/', '/contact-us.php': 'contact-us.php', '/': '' }[path];
+  const want = { '/about-us.php': 'about-us.php', '/web-stories/': 'web-stories/', '/contact-us.php': 'contact-us.php', '/': '' }[path];
   if (want !== undefined) ok(m.links.filter(l => l.active).length === 1 && m.links.find(l => l.active).href.endsWith(want), 'active item', tag);
   await p.close();
 }
