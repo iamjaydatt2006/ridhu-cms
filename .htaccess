@@ -18,7 +18,7 @@ Options -Indexes
 </IfModule>
 
 # ---- Block source, data and dotfiles from the web ----
-<FilesMatch "(^\.|\.(sql|md|lock|dist|log|ini|sample|sh|bak|env)$|composer\.json)">
+<FilesMatch "(^\.|\.(sql|md|lock|dist|log|ini|sample|sh|bak|env)$|composer\.json|^release\.json$)">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>

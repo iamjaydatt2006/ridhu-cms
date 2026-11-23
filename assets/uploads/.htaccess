@@ -2,7 +2,14 @@
 <FilesMatch "\.(php|phtml|php[0-9]|pht|phar|cgi|pl)$">
   Require all denied
 </FilesMatch>
-php_flag engine off
+# php_flag exists only where PHP runs as an Apache module; on PHP-FPM / CGI hosts the directive is unknown and Apache
+# would answer 500 for every uploaded file, so it is guarded (the FilesMatch rule above blocks scripts everywhere)
+<IfModule mod_php.c>
+  php_flag engine off
+</IfModule>
+<IfModule mod_php7.c>
+  php_flag engine off
+</IfModule>
 
 # Any SVG that ends up here is shown as an inert image only (no script, no same-origin access).
 <IfModule mod_headers.c>
