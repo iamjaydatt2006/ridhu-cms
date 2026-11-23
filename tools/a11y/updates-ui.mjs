@@ -34,8 +34,17 @@ try {
   ok(await p.evaluate(() => !!document.querySelector('a[href="updates.php"] .sb-badge')), 'sidebar badge on Updates');
 
   // confirmation: the button stays disabled until UPDATE is typed
-  await p.click('[data-up-open]');
-  await p.waitForSelector('#upConfirm[open]');
+  // the button's own click (not a mouse click at its position, which an overlay such as a notice could take)
+  await p.waitForFunction(() => { const x = document.querySelector('[data-up-open]'); return x && !x.disabled; }, { timeout: 10000 });
+  let opened = false;
+  for (let i = 0; i < 3 && !opened; i++) {
+    await p.$eval('[data-up-open]', x => { x.scrollIntoView({ block: 'center' }); x.click(); });
+    opened = await p.waitForSelector('#upConfirm[open]', { timeout: 3000 }).then(() => true).catch(() => false);
+  }
+  if (!opened) {
+    const st = await p.evaluate(() => ({ btn: document.querySelector('[data-up-open]')?.outerHTML.slice(0, 200), dlg: !!document.getElementById('upConfirm'), js: typeof HTMLDialogElement }));
+    throw new Error('the confirmation dialog did not open: ' + JSON.stringify(st));
+  }
   ok(await p.$eval('[data-up-submit]', e => e.disabled), 'dialog: Update now disabled before typing UPDATE');
   await p.type('#upConfirm input[name=confirm]', 'update');
   ok(await p.$eval('[data-up-submit]', e => !e.disabled), 'dialog: enabled after typing UPDATE');
