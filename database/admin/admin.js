@@ -71,9 +71,14 @@
   });
   document.addEventListener('keydown',function(e){ if(e.key==='Escape') closeDrawer(); });
 
+  /* tables written in the rich-text editor are story content, not admin lists: none of the admin's table
+     enhancements (sorting buttons, captions, card labels) may touch them, or they would be saved into the story */
+  function isContent(el){ return !!(el.closest && el.closest('.ed, .jodit-container, .rt-content, [contenteditable="true"]')); }
+  window.RidhuIsContent = isContent;   /* the other blocks of this file use it too */
   /* sortable table columns — every column except "Action" */
   function cellText(td){ return td ? td.textContent.trim() : ''; }
   $$('.panel table').forEach(function(table){
+    if(isContent(table)) return;
     if(table.hasAttribute('data-nosort')){ $$('thead th', table).forEach(function(th){ if(th.querySelector('a[href]')) th.classList.add('th-link'); }); return; } /* e.g. the permissions grid: rows must stay in order */
     $$('thead th', table).forEach(function(th){ if(th.querySelector('a[href]')) th.classList.add('th-link'); });   /* server-sorted headers (the phone sort strip) */
     if(document.querySelector('.dyn-pager')) return; /* paginated list: sorting one page in the browser would mislead */
@@ -366,7 +371,7 @@
   (function(){
     var h1 = document.querySelector('main h1, .page-head h1');
     $$('main table').forEach(function(t){
-      if (t.querySelector('caption') || t.closest('[hidden]')) return;
+      if (t.querySelector('caption') || t.closest('[hidden]') || window.RidhuIsContent(t)) return;
       var panel = t.closest('.panel, section'), h = panel && panel.querySelector('.panel-title, h2, h3');
       var text = (h && !h.contains(t) ? h.textContent : (h1 ? h1.textContent : '')).replace(/\s+/g, ' ').trim();
       if (!text) return;
@@ -404,6 +409,7 @@
 
   /* Card rows: copy each column header onto its cells so CSS can label them on phones */
   $$('table.tbl-cards').forEach(function(t){
+    if(window.RidhuIsContent(t)) return;
     var heads = $$('thead th', t).map(function(th){   // visible header text only (not "(sorted descending)" for screen readers)
       var c = th.cloneNode(true); $$('.sr-only,.visually-hidden', c).forEach(function(x){ x.remove(); });
       return c.textContent.replace(/\s+/g, ' ').trim();
