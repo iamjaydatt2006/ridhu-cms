@@ -313,7 +313,7 @@ require __DIR__ . '/includes/partials/header.php';
       <?php if ($tags !== []): ?>
       <div class="dyn-article-tags">
         <h2 class="dyn-tags-lbl">Tags</h2>
-        <?php foreach ($tags as $t): ?><a class="art-tag" href="<?= e(tag_url($t)) ?>">#<?= e($t) ?></a><?php endforeach; ?>
+        <div class="dyn-tags-list"><?php foreach ($tags as $t): ?><a class="art-tag" href="<?= e(tag_url($t)) ?>">#<?= e($t) ?></a><?php endforeach; ?></div>
       </div>
       <?php endif; ?>
 

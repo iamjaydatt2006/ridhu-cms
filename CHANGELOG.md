@@ -6,6 +6,17 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Story page, end of the story:
+  - Source and Tags are now two separate bands. Each has a line above and below, and a band that follows another
+    shares its line, so no line is doubled. The labels (SOURCE, TAGS) sit in one fixed column so the source name and
+    the tags start at the same place. Tags wrap inside their band, and the Source label uses the same style as the
+    Tags and Share labels. Before, only Source had a line above it, Tags had none, and the Share block's top line
+    stood in as the line under Tags.
+  - Phones and tablets (≤ 768 px): two lines 32 px apart between Related stories and Previous / Next. The last
+    related story's separator and the Previous / Next block's own top line were both drawn; the block now uses the
+    list's line.
+  - `tools/a11y/article-layout.mjs` checks the story page at 14 widths (320 to 1920 px): the bands and lines, column
+    widths, sidebar position, related images, Previous / Next cards, the comment form and overflow.
 - Phones and tablets (≤ 768 px): a 3 px strip of white page background showed between the footer and the fixed
   bottom navigation bar. The page reserved 60 px for a 57 px bar (56 px links + 1 px border) and ignored the iPhone
   home-indicator area, so on notched phones the footer's last line could sit under the bar. The space is now the

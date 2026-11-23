@@ -800,8 +800,14 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 .sec-more:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 .dyn-article-body { margin-top: var(--sp-6); }
 
-.dyn-article-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-7); }
-.dyn-tags-lbl, .dyn-share-lbl { margin-right: var(--sp-2); font-size: var(--fs-h6); font-weight: var(--fw-bold); letter-spacing: var(--ls-caps); text-transform: uppercase; color: var(--ink); }
+/* End-of-story rows (Source, Tags): each its own band between two hairlines, the label in a fixed column so both
+   rows' content starts at the same place; a row directly after another shares its line (no doubled border) */
+.art-source, .dyn-article-tags { display: grid; grid-template-columns: var(--meta-lbl-w, 6.5rem) minmax(0, 1fr); align-items: baseline; column-gap: var(--sp-3);
+  margin: var(--sp-6) 0 0; padding-block: var(--sp-3); border-block: var(--bw) solid var(--line); font-size: var(--fs-sm); line-height: var(--lh-normal); color: var(--muted); }
+.art-source + .dyn-article-tags, :is(.art-source, .dyn-article-tags) + .dyn-share { margin-top: 0; border-top: 0; }
+.dyn-tags-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.art-source-l, .dyn-tags-lbl, .dyn-share-lbl { margin-right: var(--sp-2); font-size: var(--fs-h6); font-weight: var(--fw-bold); letter-spacing: var(--ls-caps); text-transform: uppercase; color: var(--ink); }
+.art-source-l, .dyn-article-tags .dyn-tags-lbl { margin: 0; }   /* in the label column */
 .art-tag { display: inline-flex; align-items: center; height: var(--ctl-h-sm); padding: 0 var(--sp-3); border: var(--bw) solid var(--line-2); font-size: var(--fs-sm); color: var(--ink-2); }
 .art-tag:hover { border-color: var(--ink); color: var(--ink); }
 .dyn-share { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-4); margin-top: var(--sp-6); padding-block: var(--sp-4); border-block: var(--bw) solid var(--line); }
@@ -1450,6 +1456,8 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
   .sec-lead { grid-template-columns: 1fr; gap: var(--sp-4); }
   .grid3 { grid-template-columns: 1fr; gap: 0; }
   .grid3 .tile { padding-block: var(--sp-4); border-bottom: var(--bw) solid var(--line); }
+  /* the related list's last line already closes it: the previous / next links do not draw a second one */
+  .bv-related + .art-adjacent { padding-top: 0; border-top: 0; }
   .grid3 .tile:first-child { padding-top: 0; }
   .grid3 .tile + .tile { display: grid; grid-template-columns: minmax(0, 1fr) var(--thumb-sm); grid-template-areas: "t img" "m img"; column-gap: var(--sp-3); align-items: start; }
   .grid3 .tile + .tile .media-frame { grid-area: img; }
@@ -1781,11 +1789,9 @@ html.sp-lock { overflow: hidden; }
 }
 @media (max-width: 400px) { .arc-selects { grid-template-columns: minmax(0, 1fr); } .arc-actions .btn { flex: 1 1 auto; } }
 .dyn-toc ol ol { margin-top: var(--sp-1); padding-left: 1.25em; list-style: lower-alpha; font-size: var(--fs-sm); }
-.art-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); margin-top: var(--sp-6); padding-top: var(--sp-3); border-top: var(--bw) solid var(--line); font-size: var(--fs-sm); line-height: var(--lh-normal); color: var(--muted); }
-.art-source-v { min-width: 0; flex: 1 1 12rem; overflow-wrap: anywhere; color: var(--ink-2); }
+.art-source-v { min-width: 0; overflow-wrap: anywhere; color: var(--ink-2); }
 a.art-source-i { color: var(--brand); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
 a.art-source-i:hover { text-decoration-thickness: 2px; }
-.art-source-l { flex: 0 0 auto; font-size: var(--fs-2xs); font-weight: var(--fw-bold); text-transform: uppercase; letter-spacing: var(--ls-caps); color: var(--faint); }
 
 /* ---- Touch screens: 44 px targets and no input zoom ------------------------------------------------
    Mouse layouts are unchanged. Controls grow through the size tokens; one-line text links keep their
@@ -1875,7 +1881,7 @@ h4, .title-sm, .brief-title, .adj-title, .ss-title, .vs-title, .wsx-title, .lb-u
 
 /* ---- interface: headings that label the site, not stories ---- */
 h5, h6,
-.sec-title, .widget-title, .arc-sec-title, .arc-related-h, .comments-title, .cm-dlg-title, .cm-empty-t, .dyn-toc-title, .dyn-tags-lbl, .dyn-share-lbl,
+.sec-title, .widget-title, .arc-sec-title, .arc-related-h, .comments-title, .cm-dlg-title, .cm-empty-t, .dyn-toc-title, .art-source-l, .dyn-tags-lbl, .dyn-share-lbl,
 .team-head, .team-name, .author-articles-head, .mg-head, .err-h2, .lb-h, .cc-title, .tc-name, .ft-h, .ft-sub {
   font-family: var(--font-ui);
   letter-spacing: var(--ls-normal);
