@@ -239,7 +239,14 @@ $rejects = static function (string $file, string $expect, string $what, ?string 
     $check(!$r['ok'] && $hit, "$what → rejected" . ($r['ok'] ? ' (WAS ACCEPTED)' : ': ' . mb_substr($msg, 0, 140)));
 };
 /** Mutator for $craft: a copy with its own checksum list (the same archive cannot be imported twice). */
-$distinct = static function (array &$e): void { $e['configuration/settings.json'] = rtrim($e['configuration/settings.json']) . "\n" . str_repeat(' ', random_int(1, 64)) . "\n"; };
+// a copy of an archive that is a different backup (its own checksums): 64 random bits as JSON whitespace (spaces and
+// tabs) after the settings. 1–64 spaces collided 1 time in 64 with an earlier copy, and the second import was then
+// refused as a duplicate (CI run 45391061192).
+$distinct = static function (array &$e): void {
+    $bits = '';
+    foreach (str_split(random_bytes(8)) as $byte) { for ($i = 0; $i < 8; $i++) { $bits .= (ord($byte) >> $i) & 1 ? "\t" : ' '; } }
+    $e['configuration/settings.json'] = rtrim($e['configuration/settings.json']) . "\n" . $bits . "\n";
+};
 $importFile = static function (string $file, ?string $pw = null) use ($tmp): int {
     $copy = Paths::dir('incoming') . '/' . bin2hex(random_bytes(16)) . '.part';
     copy($file, $copy);
