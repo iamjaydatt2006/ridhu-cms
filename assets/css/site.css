@@ -647,7 +647,7 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
    ========================================================================== */
 .dyn-article { min-width: 0; }   /* width = the grid track (layout minus sidebar and gap); every part of the story follows it */
 .dyn-tags { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
-.dyn-article h1 { font-size: var(--fs-h1); text-wrap: pretty; }   /* lines filled across the column (balanced lines left a gap beside short two-line headlines); pretty still avoids a one-word last line */
+.dyn-article h1 { font-size: var(--fs-h1); text-wrap: wrap; }   /* every line filled across the column: balance left a gap beside two-line headlines, and pretty may shorten the first line too (browsers rebalance up to the last 4 lines, each version differently); plain wrapping is the same everywhere */
 .dyn-article .lede { margin-top: var(--sp-3); font-size: var(--fs-xl); line-height: var(--lh-normal); color: var(--muted); }
 .dyn-byline { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-6); margin-top: var(--sp-4); padding-block: var(--sp-3); border-block: var(--bw) solid var(--line); font-size: var(--fs-sm); color: var(--muted); }
 .dyn-byline .lbl { color: var(--faint); }
