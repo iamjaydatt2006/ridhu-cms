@@ -32,7 +32,13 @@ Thanks for helping. This project is plain PHP 8.1+, MySQL and vanilla JavaScript
 ```bash
 git ls-files -z '*.php' | xargs -0 -n1 php -l > /dev/null && echo "PHP OK"
 git ls-files '*.js' ':!assets/vendor/**' | xargs -n1 node --check && echo "JS OK"
+# static analysis, as CI runs it (PHPStan 2.3.7, a single PHAR: https://github.com/phpstan/phpstan/releases/tag/2.3.7)
+php -d memory_limit=2G phpstan.phar analyse -c phpstan.neon.dist
 ```
+
+CI also runs the end-to-end suites in `tools/` and `tools/a11y/` (each file says how to run it, always against a
+disposable copy of the site and database), a secret scan, `composer audit`, and a fresh install and an upgrade from the
+release package.
 
 - Never commit `config/config.php`, `config/config.local.php`, database dumps, `.env` files, keys or personal data. CI fails if any of these are tracked.
 - Add a line to `CHANGELOG.md` under **Unreleased** for user-visible changes.

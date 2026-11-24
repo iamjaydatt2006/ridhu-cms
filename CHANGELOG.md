@@ -38,6 +38,12 @@ scrolls inside its box. The AMP Web Story player (Google's runtime) has controls
   inspector's documented result missing keys it returns, and unused closure captures.
 - CI: the CMS update browser test reloads the Updates page until *Update now* is enabled (the previous scenario's
   update could still be releasing its lock), and says why when it never is, instead of timing out after 10 s.
+- CI, fixed on the way to this release: the branding check follows admin forwards (`pages.php?edit=about-us` now
+  forwards to the page's id); the editor test's gallery step works with a single library image; the backup test's
+  copies of an archive are always distinct (they collided 1 time in 64 and the second import was refused as a
+  duplicate). The media, source-editor and Pages suites now run in CI, the first two in Chrome and Firefox.
+- Story headlines: every line fills the column in every browser (`text-wrap: wrap`). With `pretty`, some Chrome
+  versions ended the first line early at 414–480 px, leaving a gap beside the headline.
 
 ### Added
 
