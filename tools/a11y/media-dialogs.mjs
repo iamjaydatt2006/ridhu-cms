@@ -252,10 +252,14 @@ await set('src', ''); await set('alt', '');
 
 // ============================================================ 9–11. upload with progress, then preview
 const nUp = () => +sql(`SELECT COUNT(*) FROM media WHERE id > ${mediaBefore} AND original_name LIKE '${T}-upload%'`);
+// a slow upload, so its "uploading" state can be seen: Chrome throttles the network; Firefox (no network emulation)
+// holds the request for 2 s (on a fast machine the upload otherwise ends before the check, CI run 45393903803)
 if (cdp) {
   await cdp.send('Network.enable');
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 4e6, uploadThroughput: 300 * 1024 });
-}
+} else if (intercept) {
+  rule = { test: u => u.includes('media-upload.php'), once: true, act: r => setTimeout(() => r.continue().catch(() => {}), 2000) };
+} else skip('slow upload (this browser offers neither network emulation nor request interception)');
 await upload(T + '-upload.jpg');
 await wait(150);
 const during = await p.evaluate(() => ({ up: !document.querySelector('.ed-dialog .ed-up').hidden, okDis: document.querySelector('.ed-dialog [data-ok]').disabled, label: document.querySelector('.ed-dialog [data-ok]').textContent.trim(), lib: document.querySelector('.ed-dialog [data-lib]').disabled, pct: document.querySelector('.ed-dialog .ed-up-pct').textContent }));
