@@ -127,43 +127,177 @@
     sel.addEventListener('change', apply); apply();
   })();
 
-  /* media picker (reusable) */
+  /* Media Library picker (reusable): RidhuMediaPicker(onPick, {multiple, current, title})
+     onPick(url, alt, item) is called once per chosen image, after the user confirms ("Use this image" or a double click),
+     never on the first click. item = {id, url, thumb, alt, title, name, format, width, height, caption, credit}.
+     The picker is one RidhuDialog: it opens above whatever dialog opened it (the stack decides the layer), the dialog
+     below is inert and keeps its state, Escape and Cancel close only the picker, focus returns to the opener.
+     Search, format filter and "Load more" use media-list.php (one page at a time; older answers are ignored). */
   (function(){
-    var modal = null, onPick = null;
+    var PER = 40;
+    var modal = null, st = null, seq = 0, ctl = null, qT = 0;
+    var FORMATS = [['', 'All formats'], ['jpg', 'JPEG'], ['png', 'PNG'], ['webp', 'WebP'], ['gif', 'GIF'], ['avif', 'AVIF'], ['svg', 'SVG']];
+    function q(s){ return modal.querySelector(s); }
+    function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
     function build(){
       modal = document.createElement('div');
       modal.className = 'media-modal';
-      modal.innerHTML = '<div class="media-modal-box"><div class="media-modal-head"><h2 class="media-modal-h" id="mediaPickTitle">Media Library</h2><button type="button" class="media-modal-x" aria-label="Close the media library" title="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><div class="media-modal-grid" role="list" aria-busy="true"></div></div>';
+      modal.hidden = true;
+      modal.innerHTML = '<div class="media-modal-box">'
+        + '<div class="media-modal-head"><h2 class="media-modal-h" id="mediaPickTitle">Media Library</h2><button type="button" class="media-modal-x" data-mp-x aria-label="Close the Media Library" title="Close (Esc)"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>'
+        + '<div class="mp-tools" role="search"><label class="mp-search"><span class="sr-only">Search images</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" data-mp-q placeholder="Search by name, description or caption" autocomplete="off" maxlength="100"></label>'
+        + '<label class="mp-format"><span class="sr-only">Format</span><select data-mp-format>' + FORMATS.map(function(f){ return '<option value="' + f[0] + '">' + f[1] + '</option>'; }).join('') + '</select></label></div>'
+        + '<p class="mp-count" data-mp-count role="status" aria-live="polite"></p>'
+        + '<div class="mp-body"><div class="media-modal-grid" role="list" aria-label="Images" aria-describedby="mpHelp"></div>'
+        + '<div class="mp-state" data-mp-state hidden></div>'
+        + '<p class="mp-more" hidden><button type="button" class="btn ghost" data-mp-more>Load more</button></p></div>'
+        + '<p class="sr-only" id="mpHelp">Select an image, then press Use this image. Arrow keys move between images.</p>'
+        + '<div class="media-modal-foot"><p class="mp-sel" data-mp-sel aria-live="polite">No image selected</p>'
+        + '<div class="mp-act"><button type="button" class="btn ghost" data-mp-cancel>Cancel</button><button type="button" class="btn" data-mp-ok disabled><i class="fa-solid fa-check" aria-hidden="true"></i><span data-mp-ok-l>Use this image</span></button></div></div>'
+        + '</div>';
       document.body.appendChild(modal);
-      modal.addEventListener('click', function(e){ if(e.target===modal || (e.target.closest && e.target.closest('.media-modal-x'))) shut(); });
+      // a click on the backdrop (outside the box) or the close / cancel buttons: close without choosing
+      modal.addEventListener('mousedown', function(e){ if(e.target === modal) shut(); });
+      modal.addEventListener('click', function(e){ if(e.target.closest && e.target.closest('[data-mp-x],[data-mp-cancel]')) shut(); });
+      q('[data-mp-ok]').addEventListener('click', confirm);
+      q('[data-mp-more]').addEventListener('click', function(){ load(st.page + 1); });
+      q('[data-mp-q]').addEventListener('input', function(){ clearTimeout(qT); qT = setTimeout(function(){ load(1); }, 300); });
+      q('[data-mp-q]').addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); clearTimeout(qT); load(1); } });
+      q('[data-mp-format]').addEventListener('change', function(){ load(1); });
+      var grid = q('.media-modal-grid');
+      grid.addEventListener('click', function(e){ var b = e.target.closest('.media-pick-item'); if(b) toggle(b); });
+      grid.addEventListener('dblclick', function(e){ var b = e.target.closest('.media-pick-item'); if(b){ toggle(b, true); confirm(); } });
+      grid.addEventListener('keydown', function(e){
+        var items = Array.prototype.slice.call(grid.querySelectorAll('.media-pick-item')), i = items.indexOf(document.activeElement);
+        if(i < 0) return;
+        var cols = items.filter(function(b){ return b.offsetTop === items[0].offsetTop; }).length || 1;
+        var to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + cols, ArrowUp: i - cols, Home: 0, End: items.length - 1 }[e.key];
+        if(to === undefined) return;
+        e.preventDefault();
+        if(items[Math.max(0, Math.min(items.length - 1, to))]) items[Math.max(0, Math.min(items.length - 1, to))].focus();
+      });
       return modal;
     }
-    function shut(){ if(modal) RidhuDialog.close(modal); onPick=null; }
-    function openPicker(cb){
-      onPick = cb;
-      var m = modal || build();
-      RidhuDialog.open(m, { labelledby: 'mediaPickTitle' });
-      var grid = m.querySelector('.media-modal-grid');
-      grid.setAttribute('aria-busy', 'true');
-      grid.innerHTML = '<p class="media-modal-msg" role="status">Loading images…</p>';
-      fetch('media-list.php', { credentials:'same-origin' }).then(function(r){ return r.json(); }).then(function(d){
-        grid.removeAttribute('aria-busy');
-        if(!d.items || !d.items.length){ grid.innerHTML = '<p class="media-modal-msg" role="status">No images yet — upload some in <a href="media.php">Media</a>.</p>'; return; }
-        grid.innerHTML = '';
-        RidhuA11y.announce(d.items.length + ' images. Choose one.');
-        d.items.forEach(function(it){
-          var b = document.createElement('button');
-          b.type='button'; b.className='media-pick-item media-thumb' + (it.has_alpha ? ' is-alpha' : ''); b.title = it.alt || it.url;
-          b.setAttribute('role', 'listitem');
-          b.setAttribute('aria-label', 'Choose ' + (it.alt || (it.url.split('/').pop() || 'image')));
-          var img = document.createElement('img'); img.src = it.thumb || it.url; img.alt = ''; img.loading='lazy';
-          b.appendChild(img);
-          b.addEventListener('click', function(){ var cb=onPick; shut(); if(cb) cb(it.url, it.alt, it); });
-          grid.appendChild(b);
-        });
-      }).catch(function(){ grid.removeAttribute('aria-busy'); grid.innerHTML = '<p class="media-modal-msg" role="alert">Could not load the media library. Close this window and try again.</p>'; });
+    function shut(){
+      if(!modal || !st) return;
+      seq++; if(ctl){ try{ ctl.abort(); }catch(e){} ctl = null; }
+      clearTimeout(qT);
+      st = null;
+      RidhuDialog.close(modal);
+      modal.hidden = true;
     }
-    window.RidhuMediaPicker = openPicker;   // used by the web story editor and galleries: openPicker(function(url, alt, item){ … }); item = {id, url, thumb, alt, title, width, height}
+    function confirm(){
+      if(!st || !st.sel.length) return;
+      var picked = st.sel.slice(), cb = st.cb;
+      shut();                                                       // first back to the dialog that asked …
+      picked.forEach(function(it){ try{ cb(it.url, it.alt, it); }catch(e){ if(window.console) console.error(e); } });   // … then it gets the images
+    }
+    function label(){
+      var n = st.sel.length, ok = q('[data-mp-ok]');
+      ok.disabled = n === 0;
+      q('[data-mp-ok-l]').textContent = st.multiple ? (n > 1 ? 'Add ' + n + ' images' : 'Add image') : 'Use this image';
+      q('[data-mp-sel]').textContent = n === 0 ? (st.multiple ? 'No images selected' : 'No image selected')
+        : n === 1 ? 'Selected: ' + st.sel[0].name + (st.sel[0].width ? ' (' + st.sel[0].width + ' × ' + st.sel[0].height + ')' : '') : n + ' images selected';
+    }
+    function toggle(b, only){
+      var it = b._item; if(!it || !st) return;
+      var at = st.sel.findIndex(function(s){ return s.id === it.id; });
+      if(st.multiple){
+        if(at >= 0 && !only) st.sel.splice(at, 1); else if(at < 0) st.sel.push(it);
+      } else {
+        st.sel = [it];
+      }
+      Array.prototype.forEach.call(q('.media-modal-grid').querySelectorAll('.media-pick-item'), function(x){
+        var on = st.sel.some(function(s){ return s.id === x._item.id; });
+        x.setAttribute('aria-pressed', on ? 'true' : 'false'); x.classList.toggle('is-selected', on);
+      });
+      label();
+    }
+    function stateMsg(html, kind){
+      var s = q('[data-mp-state]');
+      s.hidden = !html; s.className = 'mp-state' + (kind ? ' is-' + kind : '');
+      s.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+      s.innerHTML = html || '';
+    }
+    function card(it){
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'media-pick-item'; b._item = it;
+      var on = st.sel.some(function(s){ return s.id === it.id; });
+      b.setAttribute('aria-pressed', on ? 'true' : 'false'); if(on) b.classList.add('is-selected');
+      b.setAttribute('aria-label', (it.alt || it.name) + (it.width ? ', ' + it.width + ' by ' + it.height + ' pixels' : '') + (st.current && it.url.replace(/^https?:\/\/[^/]+/, '') === st.current ? ', in use' : ''));
+      b.title = it.name;
+      b.innerHTML = '<span class="media-thumb' + (it.has_alpha ? ' is-alpha' : '') + '"><img alt="" loading="lazy" decoding="async"></span>'
+        + '<span class="mp-name">' + esc(it.name) + '</span><span class="mp-meta">' + (it.width ? it.width + ' × ' + it.height : '') + (it.format ? (it.width ? ' · ' : '') + esc(it.format) : '') + '</span>'
+        + '<span class="mp-check" aria-hidden="true"><i class="fa-solid fa-check"></i></span>';
+      var img = b.querySelector('img'), tried = false;
+      // a missing thumbnail falls back to the file itself; a missing file says so (the item stays listed)
+      img.onerror = function(){
+        if(!tried && it.thumb && img.getAttribute('src') !== it.url){ tried = true; img.src = it.url; return; }
+        img.remove(); b.querySelector('.media-thumb').classList.add('is-broken');
+        b.querySelector('.media-thumb').innerHTML = '<span><i class="fa-regular fa-image" aria-hidden="true"></i> Preview unavailable</span>';
+      };
+      img.src = it.thumb || it.url;
+      return b;
+    }
+    function load(page){
+      if(!st) return;
+      var my = ++seq, grid = q('.media-modal-grid'), more = q('[data-mp-more]');
+      if(ctl){ try{ ctl.abort(); }catch(e){} }
+      ctl = window.AbortController ? new AbortController() : null;
+      var term = q('[data-mp-q]').value.trim(), fmt = q('[data-mp-format]').value;
+      if(page === 1){ grid.innerHTML = ''; q('[data-mp-count]').textContent = ''; }
+      grid.setAttribute('aria-busy', 'true');
+      more.disabled = true; more.parentNode.hidden = page === 1;
+      stateMsg('<span class="spinner" aria-hidden="true"></span> Loading images…', 'loading');
+      var url = 'media-list.php?per=' + PER + '&page=' + page + (term ? '&q=' + encodeURIComponent(term) : '') + (fmt ? '&format=' + fmt : '');
+      fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' }, signal: ctl ? ctl.signal : undefined })
+        .then(function(r){
+          return r.json().catch(function(){ return null; }).then(function(d){
+            if(r.status === 401 || r.status === 403) throw new Error('You do not have access to the Media Library (sign in again, or ask an administrator).');
+            if(!r.ok || !d || !d.ok) throw new Error((d && d.error && d.error.message) || 'The Media Library could not be loaded (HTTP ' + r.status + ').');
+            return d;
+          });
+        })
+        .then(function(d){
+          if(my !== seq || !st) return;                              // an older answer (the search changed meanwhile)
+          grid.removeAttribute('aria-busy'); more.disabled = false;
+          st.page = d.page;
+          d.items.forEach(function(it){ grid.appendChild(card(it)); });
+          var shown = grid.children.length;
+          more.parentNode.hidden = !d.more;
+          if(!d.total){
+            stateMsg(term || fmt
+              ? 'No image matches ' + (term ? '“' + esc(term) + '”' : 'this format') + '. <button type="button" class="btn text sm" data-mp-clear>Show all images</button>'
+              : 'The Media Library has no images yet. Close this window and use <b>Upload</b>, or add images in <a href="media.php" target="_blank" rel="noopener">Media<span class="sr-only"> (opens in a new tab)</span></a>.', 'empty');
+            var c = q('[data-mp-clear]'); if(c) c.addEventListener('click', function(){ q('[data-mp-q]').value = ''; q('[data-mp-format]').value = ''; load(1); q('[data-mp-q]').focus(); });
+            q('[data-mp-count]').textContent = term || fmt ? 'No matching images.' : 'No images.';
+            return;
+          }
+          stateMsg('');
+          q('[data-mp-count]').textContent = (shown < d.total ? 'Showing ' + shown + ' of ' + d.total : d.total) + ' image' + (d.total === 1 ? '' : 's') + (term ? ' matching “' + term + '”' : '') + '.';
+          if(page > 1 && grid.children[(page - 1) * PER]) grid.children[(page - 1) * PER].focus();   // "Load more": on to the first new image
+        })
+        .catch(function(er){
+          if(my !== seq || !st || (er && er.name === 'AbortError')) return;
+          grid.removeAttribute('aria-busy'); more.disabled = false;
+          stateMsg(esc(er && er.message && !/Failed to fetch|NetworkError|Load failed/i.test(er.message) ? er.message : 'The Media Library could not be loaded: the connection failed.') + ' <button type="button" class="btn ghost sm" data-mp-retry><i class="fa-solid fa-rotate-right" aria-hidden="true"></i>Try again</button>', 'error');
+          q('[data-mp-retry]').addEventListener('click', function(){ load(page); });
+        });
+    }
+    function openPicker(cb, opts){
+      opts = opts || {};
+      var m = modal || build();
+      if(st && RidhuDialog.isOpen(m)){ st.cb = cb; return; }          // already open (a double click): the same picker
+      st = { cb: cb, multiple: !!opts.multiple, sel: [], page: 1, current: opts.current ? String(opts.current).replace(/^https?:\/\/[^/]+/, '') : '' };
+      q('.media-modal-h').textContent = opts.title || (st.multiple ? 'Media Library: choose images' : 'Media Library: choose an image');
+      q('.media-modal-grid').setAttribute('aria-label', st.multiple ? 'Images (select one or more)' : 'Images (select one)');
+      q('[data-mp-q]').value = ''; q('[data-mp-format]').value = '';
+      label();
+      m.hidden = false;
+      RidhuDialog.open(m, { labelledby: 'mediaPickTitle', focus: '[data-mp-q]' });
+      load(1);
+    }
+    window.RidhuMediaPicker = openPicker;
     /* fill the target input — append (one URL per line) when the button has data-append */
     function fillTarget(inp, url, btn){
       if (btn && btn.hasAttribute('data-append')){ var cur = inp.value.trim(); inp.value = (cur ? cur + '\n' : '') + url; }
@@ -175,7 +309,7 @@
       btn.addEventListener('click', function(){
         var sel = btn.getAttribute('data-target');
         var inp = sel ? document.querySelector(sel) : null;
-        if(inp) openPicker(function(url){ fillTarget(inp, url, btn); });
+        if(inp) openPicker(function(url){ fillTarget(inp, url, btn); }, { current: btn.hasAttribute('data-append') ? '' : inp.value.trim() });
       });
     });
     /* image fields: a .media-upload-btn (data-target) uploads a local file → media library → fills input */
@@ -200,7 +334,6 @@
           .then(function(){ btn.textContent = lbl; btn.disabled = false; fi.value = ''; });
       });
     });
-    document.addEventListener('keydown', function(e){ if(e.key==='Escape') shut(); });
     /* live thumbnail preview for inputs with data-preview="#box" */
     $$('input[data-preview]').forEach(function(inp){
       var box = document.querySelector(inp.getAttribute('data-preview'));

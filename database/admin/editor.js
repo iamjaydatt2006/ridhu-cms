@@ -159,11 +159,12 @@
     return '';
   }
   /* one upload with real progress; resolves {url, width, height, duplicate}; abort() cancels */
-  function upload(file, onProgress) {
+  function upload(file, onProgress, hint) {
     var xhr = new XMLHttpRequest();
     var p = new Promise(function (resolve, reject) {
       var data = new FormData(); data.append('file', file);
-      var ht = document.getElementById('f-title'); if (ht && ht.value.trim()) data.append('hint', ht.value.trim());   // descriptive file name
+      hint = hint === undefined ? uploadHint() : hint;
+      if (hint) data.append('hint', hint);                            // a descriptive file name (the story's or page's title)
       xhr.open('POST', UP, true);
       xhr.setRequestHeader('X-CSRF', CSRF);
       xhr.responseType = 'json';
@@ -171,7 +172,8 @@
       xhr.onload = function () {
         var r = xhr.response || {};
         if (xhr.status >= 200 && xhr.status < 300 && r.url) resolve(r);
-        else reject(new Error((r.error && r.error.message) || (xhr.status === 419 ? 'Your session expired. Reload the page and try again.' : 'The upload failed (HTTP ' + xhr.status + ').')));
+        else reject(new Error((r.error && r.error.message) || ({ 401: 'You are signed out. Sign in again in another tab, then retry.', 403: 'You do not have permission to upload to the Media Library.',
+          413: 'The file is larger than the server accepts.', 419: 'Your session expired. Reload the page and try again.' }[xhr.status]) || 'The upload failed (HTTP ' + xhr.status + '). Nothing was stored.'));
       };
       xhr.onerror = function () { reject(new Error('The connection was lost during the upload. Check the connection and try again.')); };
       xhr.onabort = function () { reject(new Error('Upload cancelled.')); };
@@ -182,27 +184,61 @@
   }
 
   /* ------------------------------------------------------------------ dialogs */
-  function dialog(title, bodyHtml, okLabel) {
-    var id = 'edd' + Date.now().toString(36);
+  /* The editor's dialog shell (image, video, gallery): a header with the title and a close button, a body that scrolls
+     on small screens, the error line and the buttons, which stay in view. It is a RidhuDialog (a11y.js): the page
+     behind is inert, focus stays inside, Escape closes the top dialog only, focus returns to the opener, and the
+     dialog stack decides the layer, so the Media Library opened from here is always in front.
+     opts.size: '' (640 px) or 'lg' (880 px, two columns from 768 px). */
+  var openDialogs = 0;
+  function dialog(title, bodyHtml, okLabel, opts) {
+    opts = opts || {};
+    var id = 'edd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     var ov = el('div', { 'class': 'ed-dialog' });
-    ov.innerHTML = '<div class="ed-dialog-box ed-dialog-wide"><h2 class="ed-dialog-h" id="' + id + '">' + esc(title) + '</h2>' + bodyHtml
-      + '<p class="ed-dialog-err" role="alert"></p><div class="ed-dialog-act"><button type="button" class="btn ghost" data-x><i class="fa-solid fa-xmark" aria-hidden="true"></i>Cancel</button>'
-      + '<button type="button" class="btn" data-ok><i class="fa-solid fa-check" aria-hidden="true"></i>' + esc(okLabel || 'Insert') + '</button></div></div>';
+    ov.innerHTML = '<div class="ed-dialog-box ed-dialog-wide' + (opts.size === 'lg' ? ' ed-dialog-lg' : '') + '">'
+      + '<div class="ed-dialog-head"><h2 class="ed-dialog-h" id="' + id + '">' + esc(title) + '</h2>'
+      + '<button type="button" class="ed-dialog-x" data-x aria-label="Close" title="Close (Esc)"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>'
+      + '<div class="ed-dialog-body">' + bodyHtml + '</div>'
+      + '<div class="ed-dialog-foot"><p class="ed-dialog-err" id="' + id + 'e" role="alert"></p><p class="ed-dialog-ok" role="status" aria-live="polite"></p>'
+      + '<div class="ed-dialog-act"><button type="button" class="btn ghost" data-x>Cancel</button>'
+      + '<button type="button" class="btn" data-ok><i class="fa-solid fa-check" aria-hidden="true"></i><span data-ok-l>' + esc(okLabel || 'Insert') + '</span></button></div></div></div>';
+    var okBtn = ov.querySelector('[data-ok]'), okL = ov.querySelector('[data-ok-l]'), busyN = 0;
     var api = {
-      el: ov, err: ov.querySelector('.ed-dialog-err'), onClose: null,
+      el: ov, id: id, err: ov.querySelector('.ed-dialog-err'), info: ov.querySelector('.ed-dialog-ok'), onClose: null,
       open: function (focusSel) {
-        window.RidhuDialog.open(ov, { labelledby: id, focus: focusSel, onClose: function () { if (api.onClose) api.onClose(); setTimeout(function () { ov.remove(); }, 0); } });
+        openDialogs++;
+        window.RidhuDialog.open(ov, { labelledby: id, focus: focusSel, onClose: function () { openDialogs--; if (api.onClose) api.onClose(); setTimeout(function () { ov.remove(); }, 0); } });
       },
       close: function () { window.RidhuDialog.close(ov); },
-      q: function (s) { return ov.querySelector(s); }
+      q: function (s) { return ov.querySelector(s); },
+      /* the main button while something runs (an upload): disabled, says what it waits for */
+      busy: function (on, text) {
+        busyN = Math.max(0, busyN + (on ? 1 : -1));
+        okBtn.disabled = busyN > 0; okBtn.setAttribute('aria-busy', busyN > 0 ? 'true' : 'false');
+        okL.textContent = busyN > 0 ? (text || 'Please wait…') : (okLabel || 'Insert');
+      },
+      /* a field-specific error: said aloud, the field marked and focused */
+      fail: function (msg, field) {
+        api.err.textContent = msg; api.info.textContent = '';
+        Array.prototype.forEach.call(ov.querySelectorAll('[aria-invalid="true"]'), function (x) { x.removeAttribute('aria-invalid'); });
+        if (field) { field.setAttribute('aria-invalid', 'true'); var db = (field.getAttribute('aria-describedby') || '').split(' ').filter(function (x) { return x && x !== id + 'e'; }); db.push(id + 'e'); field.setAttribute('aria-describedby', db.join(' ')); field.focus(); }
+      },
+      ok: function (msg) { api.err.textContent = ''; api.info.textContent = msg || ''; }
     };
     ov.addEventListener('mousedown', function (e) { if (e.target === ov) api.close(); });
-    ov.querySelector('[data-x]').addEventListener('click', api.close);
+    Array.prototype.forEach.call(ov.querySelectorAll('[data-x]'), function (b) { b.addEventListener('click', api.close); });
+    ov.addEventListener('input', function (e) { if (e.target.getAttribute('aria-invalid') === 'true') e.target.removeAttribute('aria-invalid'); });
+    // Enter in a one-line field is the main button (never a form submission: the dialog is outside every form)
+    ov.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' || e.isComposing || !e.target.matches || !e.target.matches('input:not([type=checkbox]):not([type=radio]):not([type=file])')) return;
+      e.preventDefault();
+      if (!okBtn.disabled) okBtn.click();
+    });
     return api;
   }
 
-  /* Image: Media Library, upload (with progress) or address; alt text, title, caption, credit, alignment, width. */
-  var ALIGN = [['center', 'Centred'], ['left', 'Left, text wraps'], ['right', 'Right, text wraps'], ['full', 'Full width'], ['inline', 'In the line of text']];
+  /* Image: Media Library, upload (with progress) or address; alt text, title, caption, credit, position, width. */
+  var ALIGN = [['center', 'Centre'], ['left', 'Left (text wraps)'], ['right', 'Right (text wraps)'], ['full', 'Full width'], ['inline', 'In the line of text']];
+  var WIDTHS = [['', 'Original size'], ['33%', 'Small (33 %)'], ['50%', 'Medium (50 %)'], ['75%', 'Large (75 %)'], ['100%', 'Full width (100 %)'], ['custom', 'Custom…']];
   function readImage(node) {
     var fig = node && node.closest ? node.closest('figure.image') : null;
     var img = fig ? fig.querySelector('img') : (node && node.tagName === 'IMG' ? node : null);
@@ -227,62 +263,168 @@
     var cap = (v.caption || v.credit) ? '<figcaption>' + esc(v.caption) + (v.credit ? (v.caption ? ' ' : '') + '<span class="credit">' + esc(v.credit) + '</span>' : '') + '</figcaption>' : '';
     return '<figure class="' + cls + '"' + (width ? ' style="width:' + esc(width) + '"' : '') + '>' + img + '>' + cap + '</figure>';
   }
+  var okImgUrl = function (u) { return /^(https?:\/\/|\/(?!\/))/i.test(u) && !unsafeUrl(u); };
+  /* a width as the dialog shows it: a preset, or "custom" with a number and a unit */
+  function widthParts(w) {
+    w = String(w || '').trim();
+    if (WIDTHS.some(function (o) { return o[0] === w && o[0] !== 'custom'; })) return { sel: w, n: '', u: '%' };
+    var m = w.match(/^(\d+(?:\.\d+)?)(%|px)$/);
+    return m ? { sel: 'custom', n: m[1], u: m[2] } : { sel: '', n: '', u: '%' };
+  }
+  function uploadHint() { var t = document.getElementById('f-title') || document.getElementById('pg-title'); return t && t.value.trim() ? t.value.trim() : ''; }
+
   function imageDialog(start, onDone) {
     var v = Object.assign({ src: '', alt: '', title: '', caption: '', credit: '', align: 'center', width: '', w: '', h: '', decorative: false }, start || {});
     var editing = !!(start && start.src);
-    var d = dialog(editing ? 'Image details' : 'Insert image',
-      '<div class="ed-img-src"><div class="ed-img-prev" aria-live="polite">' + (v.src ? '<img src="' + esc(v.src) + '" alt="">' : '<span>No image chosen</span>') + '</div>'
-      + '<div class="ed-img-pick"><button type="button" class="btn ghost sm" data-lib><i class="fa-solid fa-photo-film" aria-hidden="true"></i>Media Library</button>'
-      + '<label class="btn ghost sm ed-upload-btn"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload<input type="file" class="sr-only" accept="' + esc(ACCEPT.filter(function (t) { return t.indexOf('image/') === 0; }).join(',')) + '"></label>'
-      + '<progress class="ed-up-bar" max="1" value="0" hidden></progress><button type="button" class="btn text sm" data-cancel-up hidden>Cancel upload</button></div>'
-      + '<label class="f-label">Image address<input type="url" name="src" value="' + esc(v.src) + '" placeholder="https://… or /assets/uploads/…" inputmode="url"></label></div>'
-      + '<label class="f-label">Alternative text (what the image shows)<input type="text" name="alt" maxlength="300" value="' + esc(v.alt) + '" aria-describedby="edAltHelp"></label>'
-      + '<p class="hint" id="edAltHelp">Read aloud to people who cannot see the image and shown if it cannot load.</p>'
-      + '<label class="check"><input type="checkbox" name="decorative"' + (v.decorative ? ' checked' : '') + '> Decorative image (no description needed)</label>'
+    var wp = widthParts(v.align === 'full' ? '' : v.width);
+    var imgAccept = ACCEPT.filter(function (t) { return t.indexOf('image/') === 0; });
+    var fmtList = imgAccept.map(function (t) { return t.split('/')[1].replace('svg+xml', 'svg').toUpperCase(); }).join(', ');
+    var okLabel = editing ? 'Update image' : 'Insert image';
+    var d = dialog(editing ? 'Edit image' : 'Insert image',
+      '<div class="ed-img">'
+      + '<section class="ed-img-media" aria-label="Image">'
+      + '<div class="ed-img-prev" data-state="empty"><div class="ed-img-prev-in" aria-live="polite"></div></div>'
+      + '<p class="ed-img-meta" aria-live="polite"></p>'
+      + '<div class="ed-img-pick" role="group" aria-label="Choose the image">'
+      + '<button type="button" class="btn ghost sm" data-lib><i class="fa-solid fa-photo-film" aria-hidden="true"></i>Media Library</button>'
+      + '<label class="btn ghost sm ed-upload-btn"><i class="fa-solid fa-upload" aria-hidden="true"></i><span>Upload image</span><input type="file" class="sr-only" accept="' + esc(imgAccept.join(',')) + '" aria-describedby="' + 'edUpHelp' + '"></label>'
+      + '<button type="button" class="btn text sm" data-clear hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i>Clear</button></div>'
+      + '<p class="hint" id="edUpHelp">' + esc(fmtList) + (MAX ? ', up to ' + human(MAX) : '') + '.</p>'
+      + '<div class="ed-up" hidden><progress class="ed-up-bar" max="1" value="0" aria-label="Upload progress"></progress><span class="ed-up-pct" aria-live="polite"></span><button type="button" class="btn text sm" data-cancel-up>Cancel upload</button></div>'
+      + '<label class="f-label">Image address<input type="url" name="src" value="' + esc(v.src) + '" placeholder="https://… or /assets/uploads/…" inputmode="url" spellcheck="false" autocomplete="off"></label>'
+      + '</section>'
+      + '<div class="ed-img-fields">'
+      + '<fieldset class="ed-fs"><legend>Accessibility</legend>'
+      + '<label class="f-label">Alternative text<input type="text" name="alt" maxlength="300" value="' + esc(v.alt) + '" aria-describedby="edAltHelp"' + (v.decorative ? ' disabled' : '') + '></label>'
+      + '<p class="hint" id="edAltHelp">What the image shows, for people who cannot see it. Also shown if it cannot load.</p>'
+      + '<label class="check"><input type="checkbox" name="decorative"' + (v.decorative ? ' checked' : '') + '> Decorative image (adds nothing to the text; no description)</label></fieldset>'
+      + '<fieldset class="ed-fs"><legend>Details</legend>'
       + '<label class="f-label">Caption<input type="text" name="caption" maxlength="500" value="' + esc(v.caption) + '"></label>'
-      + '<div class="row"><label class="f-label">Credit<input type="text" name="credit" maxlength="160" value="' + esc(v.credit) + '" placeholder="Photo: …"></label>'
-      + '<label class="f-label">Title (tooltip)<input type="text" name="title" maxlength="200" value="' + esc(v.title) + '"></label></div>'
-      + '<div class="row"><label class="f-label">Position<select name="align">' + ALIGN.map(function (a) { return '<option value="' + a[0] + '"' + (v.align === a[0] ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select></label>'
-      + '<label class="f-label">Width<select name="width">' + [['', 'Original size'], ['25%', '25%'], ['33%', '33%'], ['50%', '50%'], ['66%', '66%'], ['75%', '75%']].map(function (o) { return '<option value="' + o[0] + '"' + (v.width === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('')
-      + (v.width && !/^(25|33|50|66|75)%$/.test(v.width) ? '<option value="' + esc(v.width) + '" selected>' + esc(v.width) + '</option>' : '') + '</select></label></div>',
-      editing ? 'Update' : 'Insert');
+      + '<div class="row"><label class="f-label">Credit / photographer<input type="text" name="credit" maxlength="160" value="' + esc(v.credit) + '" placeholder="Photo: …"></label>'
+      + '<label class="f-label">Title (tooltip)<input type="text" name="title" maxlength="200" value="' + esc(v.title) + '"></label></div></fieldset>'
+      + '<fieldset class="ed-fs"><legend>Layout</legend><div class="row">'
+      + '<label class="f-label">Position<select name="align">' + ALIGN.map(function (a) { return '<option value="' + a[0] + '"' + (v.align === a[0] ? ' selected' : '') + '>' + a[1] + '</option>'; }).join('') + '</select></label>'
+      + '<label class="f-label">Width<select name="width">' + WIDTHS.map(function (o) { return '<option value="' + o[0] + '"' + (wp.sel === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></div>'
+      + '<div class="ed-img-custom" hidden><label class="f-label">Custom width<input type="number" name="wnum" min="1" max="2000" step="1" inputmode="numeric" value="' + esc(wp.n) + '" aria-describedby="edWHelp"></label>'
+      + '<label class="f-label">Unit<select name="wunit"><option value="%"' + (wp.u === '%' ? ' selected' : '') + '>% of the text width</option><option value="px"' + (wp.u === 'px' ? ' selected' : '') + '>pixels</option></select></label>'
+      + '<p class="hint" id="edWHelp">5–100 %, or 16–2000 pixels. Never wider than the text on small screens.</p></div>'
+      + '</fieldset></div></div>',
+      okLabel, { size: 'lg' });
     var f = function (n) { return d.q('[name="' + n + '"]'); };
-    var prev = d.q('.ed-img-prev'), bar = d.q('.ed-up-bar'), cancel = d.q('[data-cancel-up]'), ok = d.q('[data-ok]'), job = null;
-    function setSrc(url, meta) {
-      v.src = url; f('src').value = url;
-      if (meta) { v.w = meta.width ? String(meta.width) : ''; v.h = meta.height ? String(meta.height) : ''; if (meta.alt && !f('alt').value) f('alt').value = meta.alt; }
-      prev.innerHTML = url && /^(https?:\/\/|\/)/i.test(url) && !unsafeUrl(url) ? '<img src="' + esc(url) + '" alt="">' : '<span>' + (url ? 'The address must start with https:// or /' : 'No image chosen') + '</span>';
+    var box = d.q('.ed-img-prev'), prev = d.q('.ed-img-prev-in'), meta = d.q('.ed-img-meta'), up = d.q('.ed-up'), bar = d.q('.ed-up-bar'), pct = d.q('.ed-up-pct');
+    var clearB = d.q('[data-clear]'), libB = d.q('[data-lib]'), fileIn = d.q('input[type=file]'), upLabel = d.q('.ed-upload-btn');
+    var job = null, loadTok = 0, state = 'empty', urlT = 0, name = '';
+    /* the preview follows the address: empty, loading, shown (with its size) or broken; an older image that finishes
+       loading after the address changed is ignored */
+    function preview(url) {
+      var tok = ++loadTok;
+      clearB.hidden = !url;
+      if (!url) { state = 'empty'; box.setAttribute('data-state', state); prev.innerHTML = '<span class="ed-img-empty"><i class="fa-regular fa-image" aria-hidden="true"></i>No image selected<small>Choose one from the Media Library, upload one, or enter its address.</small></span>'; meta.textContent = ''; return; }
+      if (!okImgUrl(url)) { state = 'bad'; box.setAttribute('data-state', state); prev.innerHTML = '<span class="ed-img-empty is-bad"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>The address must start with https:// or / (an image on this site).</span>'; meta.textContent = ''; return; }
+      state = 'loading'; box.setAttribute('data-state', state);
+      prev.innerHTML = '<span class="ed-img-empty"><span class="spinner" aria-hidden="true"></span>Loading the image…</span>';
+      var im = new Image();
+      im.decoding = 'async';
+      im.onload = function () {
+        if (tok !== loadTok) return;
+        state = 'ok'; box.setAttribute('data-state', state);
+        if (!v.w && im.naturalWidth) { v.w = String(im.naturalWidth); v.h = String(im.naturalHeight); }   // its size: no layout shift on the site
+        im.alt = ''; prev.innerHTML = ''; prev.appendChild(im);
+        meta.textContent = (name ? name + ' · ' : '') + (v.w && v.h ? v.w + ' × ' + v.h + ' px' : im.naturalWidth + ' × ' + im.naturalHeight + ' px');
+      };
+      im.onerror = function () {
+        if (tok !== loadTok) return;
+        state = 'broken'; box.setAttribute('data-state', state);
+        prev.innerHTML = '<span class="ed-img-empty is-bad"><i class="fa-solid fa-image" aria-hidden="true"></i>This image could not be loaded.<small>Check the address, or choose another image.</small></span>';
+        meta.textContent = '';
+      };
+      im.src = url;
     }
-    f('src').addEventListener('change', function () { if (f('src').value.trim() !== v.src) { v.w = v.h = ''; setSrc(f('src').value.trim()); } });
-    d.q('[data-lib]').addEventListener('click', function () {
-      if (!window.RidhuMediaPicker) { d.err.textContent = 'The Media Library is not available on this page.'; return; }
-      window.RidhuMediaPicker(function (url, alt, item) { setSrc(siteRel(url), { width: item && item.width, height: item && item.height, alt: alt }); f('alt').focus(); });
+    function setSrc(url, m) {
+      url = String(url || '').trim();
+      if (url !== v.src) { v.w = v.h = ''; name = ''; }
+      v.src = url; f('src').value = url; f('src').removeAttribute('aria-invalid');
+      if (m) {
+        if (m.width) { v.w = String(m.width); v.h = String(m.height || ''); }
+        if (m.name) name = m.name;
+        if (m.alt && !f('alt').value.trim() && !f('decorative').checked) f('alt').value = m.alt;   // never replaces what was written
+      }
+      preview(url);
+    }
+    function syncLayout() {
+      var full = f('align').value === 'full';
+      f('width').disabled = full;
+      d.q('.ed-img-custom').hidden = full || f('width').value !== 'custom';
+    }
+    f('src').addEventListener('input', function () { clearTimeout(urlT); urlT = setTimeout(function () { if (f('src').value.trim() !== v.src) setSrc(f('src').value); }, 500); });
+    f('src').addEventListener('change', function () { clearTimeout(urlT); if (f('src').value.trim() !== v.src) setSrc(f('src').value); });
+    f('decorative').addEventListener('change', function () { f('alt').disabled = f('decorative').checked; f('alt').removeAttribute('aria-invalid'); if (!f('decorative').checked) f('alt').focus(); });
+    f('align').addEventListener('change', syncLayout);
+    f('width').addEventListener('change', function () { syncLayout(); if (f('width').value === 'custom') f('wnum').focus(); });
+    clearB.addEventListener('click', function () { setSrc(''); d.ok(''); libB.focus(); });
+    libB.addEventListener('click', function () {
+      if (job) return;
+      if (!window.RidhuMediaPicker) { d.fail('The Media Library is not available on this page.'); return; }
+      // the library opens above this dialog; this dialog keeps everything typed. Nothing is inserted until "Insert image".
+      window.RidhuMediaPicker(function (url, alt, item) {
+        if (!document.body.contains(d.el)) return;                    // this dialog was closed meanwhile
+        setSrc(siteRel(url), { width: item && item.width, height: item && item.height, alt: alt, name: item && item.name });
+        d.ok('Selected from the Media Library' + (item && item.name ? ': ' + item.name : '') + '.');
+        (!f('alt').value.trim() && !f('decorative').checked ? f('alt') : d.q('[data-ok]')).focus();
+      }, { current: v.src, title: 'Media Library: choose an image' });
     });
-    d.q('input[type=file]').addEventListener('change', function (e) {
+    function uploading(on) {
+      up.hidden = !on; bar.value = 0; pct.textContent = '';
+      fileIn.disabled = on; libB.disabled = on; upLabel.classList.toggle('is-disabled', on);
+      d.busy(on, 'Uploading…');
+    }
+    fileIn.addEventListener('change', function (e) {
       var file = e.target.files && e.target.files[0]; e.target.value = '';
-      if (job) return;                                               // one upload at a time (no double submission)
+      if (!file || job) return;                                      // one upload at a time (no double submission)
       var problem = checkFile(file, ['image']);
-      if (problem) { d.err.textContent = problem; return; }
-      d.err.textContent = ''; bar.hidden = false; bar.value = 0; cancel.hidden = false; ok.disabled = true;
-      prev.innerHTML = '<span>Uploading ' + esc(file.name) + '…</span>';
-      job = upload(file, function (r) { bar.value = r; });
-      job.then(function (r) { setSrc(r.url, r); if (r.duplicate) d.err.textContent = 'This image is already in the Media Library; that copy is used.'; f('alt').focus(); })
-        .catch(function (er) { d.err.textContent = er.message; setSrc(v.src); })
-        .then(function () { job = null; bar.hidden = true; cancel.hidden = true; ok.disabled = false; });
+      if (problem) { d.fail(problem); return; }
+      d.ok(''); d.err.textContent = '';
+      uploading(true);
+      pct.textContent = 'Uploading ' + file.name + '…';
+      var before = { src: v.src, w: v.w, h: v.h, name: name };
+      prev.innerHTML = '<span class="ed-img-empty"><span class="spinner" aria-hidden="true"></span>Uploading ' + esc(file.name) + '…</span>'; box.setAttribute('data-state', 'loading');
+      job = upload(file, function (r) { bar.value = r; pct.textContent = Math.round(r * 100) + ' %' + (r >= 1 ? ' · processing…' : ''); }, uploadHint());
+      job.then(function (r) {
+        // only what the server confirmed: its address, size and whether it was already in the library
+        setSrc(r.url, { width: r.width, height: r.height, name: file.name });
+        d.ok(r.duplicate ? 'This image is already in the Media Library: that copy is used.' : 'Uploaded to the Media Library' + (r.width ? ' (' + r.width + ' × ' + r.height + ' px)' : '') + '.');
+        (!f('alt').value.trim() && !f('decorative').checked ? f('alt') : d.q('[data-ok]')).focus();
+      }).catch(function (er) {
+        v.src = before.src; v.w = before.w; v.h = before.h; name = before.name;
+        preview(v.src);                                             // the image chosen before stays
+        d.fail(er.message);
+      }).then(function () { job = null; uploading(false); });
     });
-    cancel.addEventListener('click', function () { if (job) job.abort(); });
-    d.onClose = function () { if (job) job.abort(); };
-    ok.addEventListener('click', function () {
+    d.q('[data-cancel-up]').addEventListener('click', function () { if (job) job.abort(); });
+    d.onClose = function () { clearTimeout(urlT); loadTok++; if (job) job.abort(); };
+    d.q('[data-ok]').addEventListener('click', function () {
+      if (job) return;
+      clearTimeout(urlT);
       var src = f('src').value.trim();
-      if (!src) { d.err.textContent = 'Choose an image from the Media Library, upload one or enter its address.'; return; }
-      if (!/^(https?:\/\/|\/)/i.test(src) || unsafeUrl(src)) { d.err.textContent = 'The image address must start with https:// or / (an image on this site).'; f('src').focus(); return; }
+      if (src !== v.src) setSrc(src);
+      if (!src) { d.fail('Choose an image from the Media Library, upload one or enter its address.', f('src')); return; }
+      if (!okImgUrl(src)) { d.fail('The image address must start with https:// or / (an image on this site).', f('src')); return; }
+      if (state === 'broken') { d.fail('This image could not be loaded. Check the address, or choose another image.', f('src')); return; }
       var dec = f('decorative').checked;
-      if (!dec && !f('alt').value.trim()) { d.err.textContent = 'Describe the image (alternative text), or tick “Decorative image”.'; f('alt').focus(); return; }
-      if (src !== v.src) { v.w = v.h = ''; }
+      if (!dec && !f('alt').value.trim()) { d.fail('Describe the image (alternative text), or tick “Decorative image”.', f('alt')); return; }
+      var align = f('align').value, width = align === 'full' ? '' : f('width').value;
+      if (width === 'custom') {
+        var n = parseFloat(f('wnum').value), u = f('wunit').value;
+        if (!(n > 0) || (u === '%' && (n < 5 || n > 100)) || (u === 'px' && (n < 16 || n > 2000))) { d.fail('Enter a custom width of 5–100 %, or 16–2000 pixels.', f('wnum')); return; }
+        width = (Math.round(n * 10) / 10) + u;
+      }
       var out = { src: src, alt: f('alt').value.trim(), title: f('title').value.trim(), caption: f('caption').value.trim(), credit: f('credit').value.trim(),
-        align: f('align').value, width: f('width').value, w: v.w, h: v.h, decorative: dec };
+        align: align, width: width, w: v.w, h: v.h, decorative: dec };
       d.close(); onDone(imageHtml(out));
     });
+    syncLayout();
+    name = '';
+    preview(v.src);
     d.open(editing ? '[name=alt]' : '[data-lib]');
   }
 
@@ -494,7 +636,11 @@
     function add(url, meta) { g.items.push({ src: url, alt: (meta && meta.alt) || '', w: meta && meta.width ? String(meta.width) : '', h: meta && meta.height ? String(meta.height) : '', caption: '', credit: '', decorative: false }); draw(); }
     d.q('[data-lib]').addEventListener('click', function () {
       if (!window.RidhuMediaPicker) { d.err.textContent = 'The Media Library is not available on this page.'; return; }
-      window.RidhuMediaPicker(function (url, alt, item) { add(siteRel(url), { alt: alt, width: item && item.width, height: item && item.height }); var last = list.lastElementChild; if (last) last.querySelector('[data-k=alt]').focus(); });
+      window.RidhuMediaPicker(function (url, alt, item) {
+        if (!document.body.contains(d.el)) return;
+        add(siteRel(url), { alt: alt, width: item && item.width, height: item && item.height });
+        var last = list.lastElementChild; if (last) last.querySelector('[data-k=alt]').focus();
+      }, { multiple: true, title: 'Media Library: choose photos for the gallery' });
     });
     d.q('input[type=file]').addEventListener('change', function (e) {
       var files = Array.prototype.slice.call(e.target.files || []); e.target.value = '';
@@ -617,6 +763,7 @@
       repl: tool('fa-right-left', 'Replace', 'Find and replace (Ctrl+F, then the replace field)'), undo: tool('fa-rotate-left', 'Undo', 'Undo (Ctrl+Z)'),
       redo: tool('fa-rotate-right', 'Redo', 'Redo (Ctrl+Y)'), copy: tool('fa-copy', 'Copy all', 'Copy the whole HTML'), all: tool('fa-i-cursor', 'Select all', 'Select all (Ctrl+A)'),
       wrapT: tool('fa-text-width', 'Wrap', 'Wrap long lines', true), nums: tool('fa-list-ol', 'Line numbers', 'Show line numbers', true),
+      img: tool('fa-image', 'Image', 'Insert an image at the cursor (Media Library, upload or address)'), vid: tool('fa-film', 'Video', 'Insert a video or embed at the cursor'),
       back: tool('fa-eye', 'Visual editor', 'Return to the visual editor')
     };
     Object.keys(srcTools).forEach(function (k) { srcTools[k].hidden = true; tools.appendChild(srcTools[k]); });
@@ -635,7 +782,7 @@
     wrap.appendChild(modeInput);
     visHost.appendChild(ta);
 
-    var S = { mode: 'visual', jodit: null, cm: null, srcLeft: null, visAtSwitch: null, srcAtSwitch: null, quiet: 0, countT: 0, lintT: 0, touched: false };
+    var S = { mode: 'visual', jodit: null, cm: null, srcLeft: null, visAtSwitch: null, srcAtSwitch: null, quiet: 0, countT: 0, lintT: 0, touched: false, base: null };
 
     function show(msg, kind, actions) {
       notice.hidden = !msg; notice.className = 'ed-notice' + (kind ? ' is-' + kind : '');
@@ -651,6 +798,12 @@
     function visualHtml() { return S.jodit ? fromVisualHtml(S.jodit.value) : ta.value; }
     /** the canonical HTML: from the editor of the active mode */
     function getHtml() { return S.mode === 'source' && S.cm ? S.cm.getValue() : visualHtml(); }
+    /* an edit in the visual editor its change events have not reported yet (Jodit's are debounced): its text differs from
+       how it was shown at load. (CodeMirror reports every change at once; switching modes alone is not an edit.) */
+    function sinceLoad() {
+      if (S.touched || S.base === null || S.mode !== 'visual' || !S.jodit) return;
+      if (visualHtml() !== S.base) { S.touched = true; ta.value = getHtml(); }
+    }
     function count() {
       clearTimeout(S.countT);
       S.countT = setTimeout(function () {
@@ -789,6 +942,8 @@
     });
     srcTools.wrapT.addEventListener('click', function () { var on = srcTools.wrapT.getAttribute('aria-pressed') !== 'true'; S.cm.setWrap(on); srcTools.wrapT.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     srcTools.nums.addEventListener('click', function () { var on = srcTools.nums.getAttribute('aria-pressed') !== 'true'; S.cm.setLineNumbers(on); srcTools.nums.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    srcTools.img.addEventListener('click', function () { ctx.image(); });
+    srcTools.vid.addEventListener('click', function () { ctx.media(); });
     bFull.addEventListener('click', function () { toggleFull(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && wrap.classList.contains('is-full') && S.mode === 'visual' && !document.querySelector('.ed-dialog, .media-modal.open, .jodit-popup, .jodit-dialog')) toggleFull(false); });
     var resizeT = 0;
@@ -805,12 +960,10 @@
       ta.value = html; S.touched = true; count();
       fire(ta, 'richtext-change');                                   // the text changed: autosave and the analysis follow
     };
-    ta.ridhuInsertHtml = function (html) {
-      if (S.mode === 'source' && S.cm) { S.cm.insert(html); return; }
-      insertVisual(html);
-    };
-    // before every other submit handler; a field nobody edited is sent exactly as it was loaded
-    if (ta.form) ta.form.addEventListener('submit', function () { ta.value = S.touched ? getHtml() : original; }, true);
+    ta.ridhuInsertHtml = function (html) { insertHere(html); };
+    // before every other submit handler; a field nobody edited is sent exactly as it was loaded. "Edited" is also checked
+    // against the text itself: Jodit reports typing only after a pause, so Save pressed right after typing would lose it
+    if (ta.form) ta.form.addEventListener('submit', function () { sinceLoad(); ta.value = S.touched ? getHtml() : original; }, true);
 
     /* ---- visual editor helpers */
     var saved = null;
@@ -848,6 +1001,11 @@
       S.jodit.synchronizeValues();
       changed();
     }
+    /* new content goes where the cursor was in the active mode: CodeMirror keeps its selection while a dialog is open */
+    function insertHere(html) {
+      if (S.mode === 'source' && S.cm) { S.cm.insert(html); return; }
+      insertVisual(html);
+    }
     var imgTarget = null;
     var ctx = {
       wrap: wrap,
@@ -855,14 +1013,15 @@
       insert: insertVisual,
       currentImage: function () { return imgTarget; },
       image: function (node) {
-        var cur = node ? readImage(node) : null;
+        if (openDialogs) return;                                     // one dialog at a time (a double click opens one)
+        var cur = node && S.mode === 'visual' ? readImage(node) : null;
         remember();
         imageDialog(cur, function (html) {
           if (cur && cur.node && S.jodit.editor.contains(cur.node)) {
             var t = document.createElement('template'); t.innerHTML = toVisualHtml(inert(html));
             cur.node.replaceWith(t.content);
             S.jodit.synchronizeValues(); changed();
-          } else { insertVisual(html); }
+          } else { insertHere(html); }
         });
       },
       removeImage: function () {
@@ -870,16 +1029,18 @@
         if (n && S.jodit.editor.contains(n)) { n.remove(); S.jodit.synchronizeValues(); changed(); }
       },
       media: function (fig) {
-        var cur = fig && S.jodit.editor.contains(fig) ? readMedia(fig) : null;
+        if (openDialogs) return;
+        var cur = fig && S.jodit && S.mode === 'visual' && S.jodit.editor.contains(fig) ? readMedia(fig) : null;
         remember();
         mediaDialog(cur, function (html) {
           if (cur && S.jodit.editor.contains(cur.node)) {
             var t = document.createElement('template'); t.innerHTML = toVisualHtml(inert(html));
             cur.node.replaceWith(t.content); S.jodit.synchronizeValues(); changed();
-          } else { insertVisual(html); }
+          } else { insertHere(html); }
         }, cur ? function () { if (S.jodit.editor.contains(cur.node)) { cur.node.remove(); S.jodit.synchronizeValues(); changed(); } } : null);
       },
       gallery: function (fig) {
+        if (openDialogs) return;
         var cur = fig ? readGallery(fig) : null;
         remember();
         galleryDialog(cur, function (html) {
@@ -928,6 +1089,7 @@
       else { ta.hidden = false; visHost.hidden = false; show('The editor could not start. You can keep writing in the plain text box.', 'error'); }
     }
     ta.value = original;                                               // starting the editor never rewrites the field
+    S.base = S.jodit ? visualHtml() : null;                            // the visual text as shown at load: what "unedited" means
     count();
     ta.ridhuReady = true;
     fire(ta, 'richtext-ready');

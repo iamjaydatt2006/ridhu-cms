@@ -266,7 +266,7 @@
     var file = el('input', { type: 'file', accept: kind === 'video' ? 'video/mp4,video/webm' : kind === 'captions' ? '.vtt,text/vtt' : 'image/jpeg,image/png,image/gif,image/webp', hidden: true, 'aria-label': 'Upload ' + label });
     var row = el('div', { class: 'se-media' }, [input]);
     if (kind === 'image') {
-      row.appendChild(el('button', { type: 'button', class: 'btn sm', onclick: function () { if (window.RidhuMediaPicker) { window.RidhuMediaPicker(function (url, alt) { input.value = url; set(url, { alt: alt || '' }); commit(); all(); }); } } }, [el('i', { class: 'fa-solid fa-images', 'aria-hidden': 'true' }), 'Media']));
+      row.appendChild(el('button', { type: 'button', class: 'btn sm', onclick: function () { if (window.RidhuMediaPicker) { window.RidhuMediaPicker(function (url, alt) { input.value = url; set(url, { alt: alt || '' }); commit(); all(); }, { current: input.value }); } } }, [el('i', { class: 'fa-solid fa-images', 'aria-hidden': 'true' }), 'Media']));
     }
     row.appendChild(el('button', { type: 'button', class: 'btn sm ghost', onclick: function () { file.click(); } }, [el('i', { class: 'fa-solid fa-upload', 'aria-hidden': 'true' }), 'Upload']));
     file.addEventListener('change', function () {

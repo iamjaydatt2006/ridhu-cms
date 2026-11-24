@@ -25,6 +25,15 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Repeat, Muted, width (full, 75 %, 50 %) and a caption, which the server keeps for embeds too. Double-click a
   video or embed to edit it, or remove it. Ogg video (`.ogv`) can be uploaded.
 - `tools/a11y/pages.mjs`, an end-to-end test of Pages in Chrome (94 checks), added to CI.
+- Media insertion: a redesigned Insert Image dialog and Media Library picker ([docs/EDITOR.md](docs/EDITOR.md)).
+  - The image dialog has a header with a close button, a large preview (empty, loading, broken), Media Library,
+    Upload image, the address and Clear, then Accessibility, Details and Layout groups. Two columns from 768 px.
+  - Width presets (small, medium, large, full) and a custom width in percent or pixels; existing widths are kept.
+  - The Media Library picker has search, a format filter, "Load more", names and sizes, a marked selection that is
+    confirmed with "Use this image", several images for galleries, arrow keys, and loading, empty and error states
+    with Try again. `media-list.php` takes `q`, `format`, `page` and `per`.
+  - HTML source mode has Image and Video tools that insert at the cursor.
+  - `tools/a11y/media-dialogs.mjs` (108 checks in Chrome, 107 in Firefox), added to CI.
 
 ### Changed
 
@@ -76,6 +85,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The Media Library opened behind the Insert Image dialog. Its layer was lower (1100 against 1101), and after the
+  first use it was also `inert`: the picker stays in the page, the image dialog made it inert while it was hidden, and
+  opening it never undid that. Dialogs now stack in the order they are opened, the top one is never inert, Tab and
+  Shift+Tab stay inside it, and Escape closes only the top one.
+- Fields in the editor's dialogs and the Media Library had the browser's default look: the admin's field styles
+  applied only inside the page content, and these dialogs are outside it.
+- Typing in the visual editor and pressing Save straight away could save the text without the last words: the
+  editor reported typing after a pause, and the form sent the unedited text. The form now compares the text itself.
 - Admin → Pages: in HTML source, every click switched back to the visual editor. The editor sat inside a `<label>`,
   and a click in a label activates its first button, which was the "Visual" tab. The editor is now outside the
   label, and the editor component moves a textarea out of any label. A page edited in HTML source reopens in HTML

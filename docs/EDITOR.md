@@ -57,13 +57,30 @@ Tools: Format, Find, Replace, Undo, Redo, Copy all, Select all, Wrap (on or off)
 
 ## Images and media
 
-The **Image** dialog takes an image from the Media Library, an upload or an address:
+Every editor dialog has the same shell: a header with the title and a close button, a body that scrolls on small screens, and a footer with the error or status line and the buttons, which stay in view. Only one editor dialog opens at a time. The dialogs are `RidhuDialog` layers (see [ADMIN-UI.md](ADMIN-UI.md)), so the Media Library opened from one is always in front of it. Enter in a one-line field presses the main button.
 
-- **Uploads** go to `media-upload.php` with the session's CSRF token. The dialog shows the progress and offers Cancel. The type, extension and size are checked before sending, and again on the server. Only one upload runs at a time, and Insert waits for it. An image that is already in the library is reused.
-- **Fields**: alternative text (required unless "Decorative"), caption, credit, title, position and width.
+The **Image** dialog (*Insert image*, or *Edit image* for an existing one) has the picture on one side and its fields on the other from 768 px, one column below:
+
+- **Preview**: empty, loading, the image (with its name and size) or "could not be loaded". A broken or invalid address is explained and not inserted.
+- **Choose**: *Media Library*, *Upload image*, the image address, and *Clear* (removes the image, keeps the details).
+- **Media Library**: opens above the dialog, which keeps everything typed. Choosing an image fills the address and preview and returns to the dialog. Nothing is inserted until *Insert image*. Its alternative text is used only when the field is empty.
+- **Uploads** go to `media-upload.php` with the session's CSRF token. The dialog shows the progress in percent and offers Cancel. The type, extension and size are checked before sending, and again on the server (the file's bytes are decoded). Only one upload runs at a time; the library and *Insert image* wait for it. Success is reported only after the server confirms, with the stored size; an image that is already in the library is reused and said so. After a failure the image chosen before stays.
+- **Fields**: *Accessibility* (alternative text, required unless "Decorative"), *Details* (caption, credit / photographer, title), *Layout* (position: centre, left, right, full width, in the line of text; width: original, small 33 %, medium 50 %, large 75 %, full 100 %, or custom 5–100 % / 16–2000 px). Existing widths outside the presets (25 %, 66 %) open as custom widths and are kept.
 - **Editing**: double-click an image, or click it and use the pencil in its toolbar.
+- **Size**: the image's width and height are stored (from the library, the upload or the loaded preview), so the page does not shift.
 
-The **Gallery** dialog collects photos from the Media Library or uploads (several at once, with progress and Cancel). Each photo has alternative text (required unless "Decorative"), a caption and a credit; photos can be moved up, down or removed. The layout is a grid of 1–4 columns (photos cropped to one shape) or masonry (each photo in its own shape), with an optional caption for the whole gallery. Double-click a gallery to edit it. A gallery saved in *Media → Galleries* is placed with `[gallery id=N]` on its own line.
+In **HTML source**, the *Image* and *Video* tools open the same dialogs and insert the markup at the cursor.
+
+The **Media Library picker** (`RidhuMediaPicker(onPick, {multiple, current, title})` in `admin.js`, data from `media-list.php`) is used by the editor's image and gallery dialogs, image fields (`.media-pick-btn`), *Media → Galleries* and the web story editor:
+
+- search (name, description, caption) and a format filter; 40 images at a time with *Load more* and the number shown;
+- each image with its name, size and format; a missing thumbnail falls back to the file, a missing file says "Preview unavailable";
+- click selects (marked, `aria-pressed`), *Use this image* or a double click confirms; galleries select several (*Add N images*);
+- arrow keys, Home and End move between images;
+- loading, empty library, no match (with *Show all images*), and errors with *Try again*; answers to an older search are ignored;
+- `media-list.php` needs the Media permission, reads only active public images with prepared statements, and accepts `q`, `format`, `page` and `per` (1–100). Without parameters it answers as before (200 images).
+
+The **Gallery** dialog collects photos from the Media Library (several at once) or uploads (several at once, with progress and Cancel). Each photo has alternative text (required unless "Decorative"), a caption and a credit; photos can be moved up, down or removed. The layout is a grid of 1–4 columns (photos cropped to one shape) or masonry (each photo in its own shape), with an optional caption for the whole gallery. Double-click a gallery to edit it. A gallery saved in *Media → Galleries* is placed with `[gallery id=N]` on its own line.
 
 The **Video or embed** dialog takes a link or embed code, or a video file:
 
@@ -129,6 +146,8 @@ The build is deterministic. CI audits the packages (`npm audit`), rebuilds, and 
 ```
 SITE_ROOT=/path/to/site node tools/a11y/editor.mjs http://127.0.0.1:8099 --user=… --pass=… --db=TEST_DB --mysql="mysql -h127.0.0.1 -uroot" --yes
 ```
+
+`tools/a11y/media-dialogs.mjs` covers the media insertion system in Chrome and Firefox (`--browser=firefox`; a snap Firefox needs `TMPDIR` inside the home folder): the Media Library above the image dialog (layer, inert, clicks, scroll lock), search, format filter, selection and confirmation, the dialog's state kept, preview, Clear, Cancel and a fresh reopen, invalid and broken addresses, upload progress, duplicate prevention and the server's confirmation, insertion at the cursor in both modes, editing and custom widths, several insertions, Escape and the close button, keyboard only (Tab trapped both ways, arrows, Space, Enter), quick repeated clicks, an empty library, failed and interrupted requests, a text file named `.jpg`, oversized files (in the browser and on the server), uploads without the CSRF token, an author without the Media permission, markup in library titles and descriptions, the video and gallery dialogs, Jodit's link, table and special-character popups, and 12 widths from 320 to 1920 px.
 
 `tools/a11y/autosave.mjs` (autosave and recovery), `tools/a11y/pages.mjs` (Pages, including source mode and video editing; see [PAGES.md](PAGES.md)) and `tools/sanitizer-test.php` (allow-list, attacks, idempotent storage) cover the rest. `tools/render-snapshot.php` compares how every stored story, page and live update renders before and after a change.
 

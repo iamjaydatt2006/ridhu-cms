@@ -155,7 +155,7 @@ require __DIR__ . '/includes/head.php';
       if (!it || !it.id) return;
       if (list.querySelector('[data-id="' + it.id + '"]')) { RidhuA11y.announce('That image is already in the gallery.'); return; }
       list.appendChild(item(it)); refresh(); RidhuA11y.announce('Image added. Save the gallery to keep it.');
-    });
+    }, { multiple: true, title: 'Media Library: choose images for the gallery' });
   });
   list.addEventListener('click', function(e){
     var b = e.target.closest('button'); if (!b) return; var li = b.closest('li');

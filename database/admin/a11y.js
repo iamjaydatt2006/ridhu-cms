@@ -13,43 +13,76 @@
 
   function setInert(except, on) {
     Array.prototype.forEach.call(d.body.children, function (c) {
-      if (c === except || c.tagName === 'SCRIPT' || c.id === 'ridhuLive') return;
+      if (c === except) {                                            // the dialog on top is never inert, even if a dialog
+        if (c.inert) { c.inert = false; delete c.dataset.dlgInert; } // opened earlier made it so while it was hidden
+        return;
+      }
+      if (c.tagName === 'SCRIPT' || c.id === 'ridhuLive') return;
       if (on) { if (!c.inert) { c.inert = true; c.dataset.dlgInert = '1'; } }
       else if (c.dataset.dlgInert) { c.inert = false; delete c.dataset.dlgInert; }
     });
   }
   function onKey(e) {
     var top = stack[stack.length - 1];
-    if (top && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); Dialog.close(top.el); }
+    if (!top) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); Dialog.close(top.el); return; }
+    // Tab and Shift+Tab wrap inside the top dialog (the page is inert; without this, focus would leave for the browser)
+    if (e.key === 'Tab' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      var f = Array.prototype.filter.call(top.el.querySelectorAll(FOCUSABLE), function (x) { return x.getClientRects().length > 0 && !x.closest('[hidden], [inert]') && x.tabIndex >= 0; });
+      if (!f.length) { e.preventDefault(); return; }
+      var a = d.activeElement, first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && (a === first || !top.el.contains(a))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (a === last || !top.el.contains(a))) { e.preventDefault(); first.focus(); }
+    }
+  }
+  /* The stacking order of the open dialogs is the order they were opened in: each one's layer is its place in the stack
+     (CSS: z-index: calc(var(--z-overlay) + var(--dlg-layer))). No dialog type has a fixed rank above another, so a dialog
+     opened from any other (the Media Library from the image dialog, a confirmation from the library …) is in front. */
+  function layer() { stack.forEach(function (s, i) { s.el.style.setProperty('--dlg-layer', String(i * 2)); }); }
+  /* focus that escapes the top dialog (browser UI, a script, a click on the page's edge) is brought back into it */
+  function onFocus(e) {
+    var top = stack[stack.length - 1];
+    if (!top || top.el.contains(e.target) || (e.target.closest && e.target.closest('dialog[open], .jodit-popup, .jodit-dialog'))) return;
+    var f = top.el.querySelector(FOCUSABLE);
+    (f || top.el).focus();
   }
   var Dialog = {
     open: function (el, o) {
       o = o || {};
-      if (el.parentNode !== d.body) d.body.appendChild(el);          // so the rest of the page can be made inert
+      if (Dialog.isOpen(el)) {                                       // asked again (a double click): one instance, on top
+        if (stack[stack.length - 1].el !== el) { var i0 = stack.map(function (s) { return s.el; }).indexOf(el); stack.push(stack.splice(i0, 1)[0]); layer(); setInert(null, false); setInert(el, true); }
+        return;
+      }
+      if (el.parentNode !== d.body || el !== d.body.lastElementChild) d.body.appendChild(el);   // the rest of the page can be made inert; the newest is last
       el.setAttribute('role', 'dialog');
       el.setAttribute('aria-modal', 'true');
       if (o.labelledby) el.setAttribute('aria-labelledby', o.labelledby);
       else if (o.label) el.setAttribute('aria-label', o.label);
+      if (o.describedby) el.setAttribute('aria-describedby', o.describedby);
       stack.push({ el: el, back: d.activeElement, onClose: o.onClose });
+      layer();
       el.hidden = false; el.classList.add('open');
       setInert(el, true);
-      if (stack.length === 1) d.addEventListener('keydown', onKey, true);
+      if (stack.length === 1) { d.addEventListener('keydown', onKey, true); d.addEventListener('focusin', onFocus, true); }
       var first = o.focus ? el.querySelector(o.focus) : null;
       first = first || el.querySelector('[autofocus]') || el.querySelector(FOCUSABLE);
-      (first || el).focus();
       if (!first) el.setAttribute('tabindex', '-1');
+      (first || el).focus();
     },
     close: function (el) {
       var i = stack.map(function (s) { return s.el; }).indexOf(el);
       if (i < 0) return;
       var s = stack.splice(i, 1)[0];
       el.classList.remove('open');
-      if (stack.length === 0) { setInert(null, false); d.removeEventListener('keydown', onKey, true); }
-      else { setInert(null, false); setInert(stack[stack.length - 1].el, true); }   // a dialog opened from another: the first one works again
+      el.style.removeProperty('--dlg-layer');
+      if (stack.length === 0) { setInert(null, false); d.removeEventListener('keydown', onKey, true); d.removeEventListener('focusin', onFocus, true); }
+      else { setInert(null, false); setInert(stack[stack.length - 1].el, true); layer(); }   // a dialog opened from another: the first one works again
       if (s.onClose) s.onClose();
-      if (s.back && d.contains(s.back) && s.back.focus) s.back.focus();
+      // focus returns to the control that opened it, when that control can take it (the dialog below is active again)
+      if (s.back && d.contains(s.back) && s.back.focus && !s.back.closest('[inert]')) s.back.focus();
     },
     isOpen: function (el) { return stack.some(function (s) { return s.el === el; }); },
+    top: function () { return stack.length ? stack[stack.length - 1].el : null; },
 
     /* Native <dialog> (the .dlg component): showModal() makes the page behind it inert, traps Tab and closes on
        Escape; this adds the return of focus to the control that opened it (not every browser does it). */

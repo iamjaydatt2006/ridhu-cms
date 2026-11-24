@@ -417,7 +417,7 @@ sql(`DELETE FROM article_drafts WHERE article_id = ${storyId}`);
 // ============================================================ 5. images
 await open('/admin/article-edit.php?id=' + storyId);
 const cdp = await p.target().createCDPSession();
-const imgDialog = async () => { await caretEnd(); await tb('ridhuImage'); await p.waitForSelector('.ed-dialog .ed-img-src', { visible: true }); };
+const imgDialog = async () => { await caretEnd(); await tb('ridhuImage'); await p.waitForSelector('.ed-dialog .ed-img-media', { visible: true }); };
 const dlg = (sel) => p.evaluate(sel => { const e = document.querySelector('.ed-dialog ' + sel); return e ? (e.type === 'checkbox' ? e.checked : e.value) : null; }, sel);
 const dlgSet = (name, v) => p.evaluate((n, v) => { const e = document.querySelector('.ed-dialog [name="' + n + '"]'); if (e.type === 'checkbox') e.checked = v; else e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }, name, v);
 const dlgErr = () => p.evaluate(() => (document.querySelector('.ed-dialog .ed-dialog-err') || {}).textContent || '');
@@ -452,6 +452,7 @@ await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0,
 await fileIn.uploadFile(join(dir, `edtest-small-${STAMP}.jpg`));
 await p.waitForFunction(() => { const s = document.querySelector('.ed-dialog [name=src]'); return s && s.value; }, { timeout: 20000 }).catch(() => {});
 const upUrl = await dlg('[name=src]');
+await p.waitForSelector('.ed-dialog .ed-img-prev img', { timeout: 10000 }).catch(() => {});   // shown once it has loaded
 ok(/^\/assets\/uploads\/.+\.(jpe?g|webp)$/.test(upUrl || '') && await p.evaluate(() => !!document.querySelector('.ed-dialog .ed-img-prev img')), 'image dialog: the upload goes to the Media Library and is previewed', upUrl);
 ok(+sql(`SELECT COUNT(*) FROM media WHERE id > ${mediaBefore} AND original_name = 'edtest-small-${STAMP}.jpg'`) === 1, 'the upload is one Media Library item');
 await dlgOk();
@@ -491,14 +492,17 @@ for (const [al, re] of [['center', /<figure class="image"><img/], ['full', /<fig
 await imgDialog();
 await (await p.$('.ed-dialog input[type=file]')).uploadFile(join(dir, `edtest-small-${STAMP}.jpg`));
 await p.waitForFunction(() => { const s = document.querySelector('.ed-dialog [name=src]'); return s && s.value; }, { timeout: 20000 }).catch(() => {});
-ok(/already in the Media Library/.test(await dlgErr()) && await dlg('[name=src]') === upUrl && +sql(`SELECT COUNT(*) FROM media WHERE id > ${mediaBefore} AND original_name LIKE 'edtest-small-%'`) === 1, 'the same image again is recognised (no second copy)', await dlgErr());
+const dlgInfo = () => p.evaluate(() => (document.querySelector('.ed-dialog .ed-dialog-ok') || {}).textContent || '');   // not an error: the status line
+ok(/already in the Media Library/.test(await dlgInfo()) && await dlg('[name=src]') === upUrl && +sql(`SELECT COUNT(*) FROM media WHERE id > ${mediaBefore} AND original_name LIKE 'edtest-small-%'`) === 1, 'the same image again is recognised (no second copy)', await dlgInfo() + ' | ' + await dlgErr());
 // Media Library
 await dlgSet('src', '');
 await p.evaluate(() => document.querySelector('.ed-dialog [data-lib]').click());
 await p.waitForSelector('.media-modal .media-pick-item', { visible: true, timeout: 10000 }).catch(() => {});
-const lib = await p.evaluate(() => { const m = document.querySelector('.media-modal'), d = document.querySelector('.ed-dialog'); const it = m && m.querySelector('.media-pick-item'); if (!it) return null; const r = it.getBoundingClientRect(); return { onTop: m.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)), dialogInert: d.inert || d.hasAttribute('inert'), count: m.querySelectorAll('.media-pick-item').length }; });
-ok(lib && lib.onTop && lib.count > 0, 'Media Library opens above the image dialog', JSON.stringify(lib));
-await p.evaluate(() => document.querySelector('.media-modal .media-pick-item').click()); await wait(400);
+// painted above (z-index: the dialog stack), not only hit-tested: an inert dialog drawn on top is skipped by elementFromPoint
+const lib = await p.evaluate(() => { const m = document.querySelector('.media-modal'), d = document.querySelector('.ed-dialog'); const it = m && m.querySelector('.media-pick-item'); if (!it) return null; return { zLib: +getComputedStyle(m).zIndex, zDlg: +getComputedStyle(d).zIndex, dialogInert: d.inert || d.hasAttribute('inert'), count: m.querySelectorAll('.media-pick-item').length }; });
+ok(lib && lib.zLib > lib.zDlg && lib.dialogInert && lib.count > 0, 'Media Library opens above the image dialog', JSON.stringify(lib));
+await p.evaluate(() => document.querySelector('.media-modal .media-pick-item').click()); await wait(200);
+await p.evaluate(() => document.querySelector('.media-modal [data-mp-ok]').click()); await wait(600);
 const picked = await dlg('[name=src]');
 ok(!!picked && (await p.evaluate(() => !!document.querySelector('.ed-dialog') && !document.querySelector('.ed-dialog').inert && document.querySelector('.ed-dialog').contains(document.activeElement))), 'choosing from the Media Library fills the image and returns to the dialog', picked);
 await dlgSet('decorative', true); await dlgOk();
@@ -514,11 +518,10 @@ ok(await p.evaluate(() => document.activeElement && document.activeElement.hasAt
 await dlgOk();
 ok(await dlgOpen() && /at least one photo/.test(await dlgErr()), 'gallery dialog: a photo is required', await dlgErr());
 // two photos from the Media Library, one upload
-for (let k = 0; k < 2; k++) {
-  await p.evaluate(() => document.querySelector('.ed-dialog [data-lib]').click());
-  await p.waitForSelector('.media-modal .media-pick-item', { visible: true, timeout: 10000 });
-  await p.evaluate(k => document.querySelectorAll('.media-modal .media-pick-item')[k].click(), k); await wait(300);
-}
+await p.evaluate(() => document.querySelector('.ed-dialog [data-lib]').click());
+await p.waitForSelector('.media-modal .media-pick-item', { visible: true, timeout: 10000 });
+await p.evaluate(() => { const it = document.querySelectorAll('.media-modal .media-pick-item'); it[0].click(); it[1].click(); }); await wait(200);
+await p.evaluate(() => document.querySelector('.media-modal [data-mp-ok]').click()); await wait(400);
 await (await p.$('.ed-dialog input[type=file][multiple]')).uploadFile(join(dir, `edtest-small-${STAMP}.jpg`));
 await p.waitForFunction(() => document.querySelectorAll('.ed-dialog .ed-gal-item').length === 3, { timeout: 20000 }).catch(() => {});
 ok(await p.evaluate(() => document.querySelectorAll('.ed-dialog .ed-gal-item').length) === 3, 'gallery dialog: photos from the Media Library and an upload are listed');

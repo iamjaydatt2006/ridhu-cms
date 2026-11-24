@@ -144,7 +144,8 @@ await p.evaluate(() => document.querySelector('.jodit-toolbar__box [data-ref="ri
 await p.waitForSelector('.ed-dialog [data-lib]', { visible: true });
 await p.evaluate(() => document.querySelector('.ed-dialog [data-lib]').click());
 await p.waitForSelector('.media-modal .media-pick-item', { visible: true, timeout: 10000 });
-await p.evaluate(() => document.querySelector('.media-modal .media-pick-item').click()); await wait(300);
+await p.evaluate(() => document.querySelector('.media-modal .media-pick-item').click()); await wait(200);
+await p.evaluate(() => document.querySelector('.media-modal [data-mp-ok]').click()); await wait(400);
 await dlgSet('alt', 'A picture ' + T); await dlgOk();
 const imgHtml = ((await H()).match(new RegExp('<figure class="image"><img src="[^"]+" alt="A picture ' + T + '"[^>]*>(?:<figcaption>.*?</figcaption>)?</figure>')) || [''])[0];
 ok(imgHtml !== '', 'image from the Media Library inserted');

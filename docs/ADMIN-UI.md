@@ -39,8 +39,24 @@ margin: auto`), cap it at the viewport size and lock the page scroll while one i
 * `data-confirm="…"` on a form, submit button or link uses `RidhuDialog.confirm` (falls back to `confirm()` without
   the script); add `data-danger` (form) or the `danger` class (button) for destructive actions and `data-confirm-ok`
   for the button label.
-* Overlays that are not dialogs (media picker `.media-modal`, image viewer `.wp-modal`, web story modal `.wsm`,
-  editor embed `.ed-dialog`) are fixed, centred flex containers on `--z-overlay` and also lock the page scroll.
+* Body-level modals that are not native `<dialog>`s (the Media Library picker `.media-modal`, the editor's image, video
+  and gallery dialogs `.ed-dialog`) are opened with `RidhuDialog.open(el, {labelledby, focus, onClose})` and closed
+  with `RidhuDialog.close(el)` (`database/admin/a11y.js`). It keeps one stack of open dialogs:
+  * **Layer**: the order of opening. Each open dialog gets `--dlg-layer` (its place in the stack × 2), and the CSS is
+    `z-index: calc(var(--z-overlay) + var(--dlg-layer))`. A dialog opened from another is always in front, whatever
+    the types. No dialog type has a fixed rank. The element is moved to the end of `<body>`, outside every stacking
+    context of the page and the editor (Jodit's toolbar, full screen, transforms).
+  * **Inert**: every other child of `<body>` is `inert`, the top dialog never is (a dialog kept in the page, like the
+    picker, could be made inert while hidden by a dialog opened earlier: that made the Media Library unusable).
+    Closing the top dialog makes the one below active again.
+  * **Focus**: moves to `focus` (a selector), `[autofocus]` or the first control; Tab and Shift+Tab wrap inside the
+    top dialog; focus that escapes is brought back; on close it returns to the control that opened the dialog.
+  * **Keys**: Escape closes the top dialog only.
+  * **Scroll**: `html:has(.media-modal.open, .ed-dialog)` hides the page's overflow.
+  * Opening an open dialog again does not add a second entry (a double click).
+  Native `<dialog>`s (`RidhuDialog.confirm`, `.dlg`) use the browser's top layer, which is above these.
+* Their form fields share the admin's field styles: the `.content` rules also apply to `.ed-dialog`, `.media-modal`
+  and `.dlg`, which are outside `.content`.
 
 Root cause fixed here: the reset `* { margin: 0 }` removed the browser's `margin: auto` from `<dialog>`, so dialogs
 without their own `margin: auto` (the push summary) opened in the top-left corner.

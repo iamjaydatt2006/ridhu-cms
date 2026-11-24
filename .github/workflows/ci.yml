@@ -398,6 +398,12 @@ jobs:
         run: cd tools/a11y && SITE_ROOT="$GITHUB_WORKSPACE" node editor.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
       - name: Pages end to end (HTML source mode stays, video insert / edit / remove, draft, publish, schedule, preview, duplicate, delete, slugs and redirects, autosave and failures, list tools, built-in pages, permissions, security, phone to desktop)
         run: cd tools/a11y && SITE_ROOT="$GITHUB_WORKSPACE" node pages.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
+      - name: Media insertion in Chrome (Media Library above the image dialog, selection and confirmation, preview, uploads, insertion at the cursor in both modes, editing, keyboard, failures, permissions, 12 widths)
+        run: cd tools/a11y && SITE_ROOT="$GITHUB_WORKSPACE" node media-dialogs.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
+      - name: Media insertion in Firefox (the same flows)
+        run: |
+          FIREFOX=$(command -v firefox)
+          cd tools/a11y && SITE_ROOT="$GITHUB_WORKSPACE" node media-dialogs.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes --browser=firefox --firefox="$FIREFOX"
       - name: Typography of rich content (the HTML5 fixture as a real story at 13 widths, images, galleries and lightbox, video, embeds, tables, code, preview = published, editor = site, every existing story)
         run: |
           (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null) || echo "ffmpeg not installed: video playback is not tested (layout is)"
@@ -407,7 +413,7 @@ jobs:
           cd tools/a11y
           node responsive.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' \
             --public=/,/category/india,/search?q=news,/live/,/contact-us.php,/page-does-not-exist \
-            --admin=index.php,articles.php,article-edit.php,article-edit.php?type=live_blog,assignments.php,assignments.php?new=1,messages.php,push-compose.php,push-history.php,media.php,live-blogs.php,editorial-teams.php,reporters.php,settings.php,backups.php,pages.php,pages.php?new=1
+            --admin=index.php,articles.php,article-edit.php,article-edit.php?type=live_blog,assignments.php,assignments.php?new=1,messages.php,push-compose.php,push-history.php,media.php,live-blogs.php,editorial-teams.php,reporters.php,settings.php,backups.php,pages.php,pages.php?new=1,media-galleries.php?new=1
       - name: PHP log (fails on fatal errors, warnings and parse errors)
         if: always()
         run: |
