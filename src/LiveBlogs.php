@@ -121,7 +121,7 @@ final class LiveBlogs
     public static function saveMeta(int $articleId, array $in): array
     {
         $errors = [];
-        $dt = static function (string $v) use (&$errors, $in): ?string {
+        $dt = static function (string $v): ?string {
             $v = trim($v);
             if ($v === '') {
                 return null;

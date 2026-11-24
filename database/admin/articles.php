@@ -63,7 +63,7 @@ foreach (App\Database::select('SELECT a.status, COUNT(*) n FROM articles a' . ($
 $qs = static fn (array $extra): string => '?' . http_build_query(array_merge(['status' => $status, 'q' => $q, 'sort' => $sort, 'dir' => $dir], $extra));
 /* a sortable column header; $icon: a narrow count column shows an icon (its name stays for screen readers, as the
    tooltip, and as text in the phone "Sort by" strip) */
-$sortTh = static function (string $col, string $label, string $icon = '') use ($status, $q, $sort, $dir): string {
+$sortTh = static function (string $col, string $label, string $icon = '') use ($sort, $dir): string {
     $nextDir = ($sort === $col && $dir === 'asc') ? 'desc' : 'asc';
     $arrow   = $sort === $col ? ' <i class="fa-solid ' . ($dir === 'asc' ? 'fa-sort-up' : 'fa-sort-down') . '" aria-hidden="true"></i><span class="sr-only">' . ($dir === 'asc' ? '(ascending)' : '(descending)') . '</span>' : ' <i class="fa-solid fa-sort" aria-hidden="true" style="opacity:.35"></i>';
     $url     = query_url('articles.php', ['sort' => $col, 'dir' => $nextDir, 'page' => null]);

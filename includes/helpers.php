@@ -732,7 +732,6 @@ function csrf_check(): void
     }
 }
 
-#[\JetBrains\PhpStorm\NoReturn]
 function redirect(string $url, int $status = 302): never
 {
     header('Location: ' . $url, true, $status);

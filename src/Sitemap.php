@@ -385,7 +385,7 @@ final class Sitemap
 
             case 'image':
                 // Read a batch, look its images up in the media library once, then write it.
-                $flushBatch = static function (array $batch) use ($w, $url, &$count, $tmp): void {
+                $flushBatch = static function (array $batch) use ($w, $url, $tmp): void {
                     $all = [];
                     foreach ($batch as $b) { foreach ($b[1] as $img) { $all[] = $img['loc']; } }
                     $meta = self::mediaMeta(array_values(array_unique($all)));

@@ -138,6 +138,7 @@ if (PHP_SAPI !== 'cli') {
 
 /* ---- 7. Baseline security headers --------------------------------------- */
 if (!headers_sent()) {
+    header_remove('X-Powered-By');                    // the exact PHP version is nobody's business (expose_php)
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: SAMEORIGIN');
     header('Referrer-Policy: strict-origin-when-cross-origin');

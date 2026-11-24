@@ -35,7 +35,15 @@ try {
 
   // confirmation: the button stays disabled until UPDATE is typed
   // the button's own click (not a mouse click at its position, which an overlay such as a notice could take)
-  await p.waitForFunction(() => { const x = document.querySelector('[data-up-open]'); return x && !x.disabled; }, { timeout: 10000 });
+  // the button is enabled by the server when the page is built (no update running, none interrupted, the release is
+  // compatible): the previous scenario's update may still be releasing its lock, so reload until it is (at most 30 s)
+  for (let i = 0; i < 15; i++) {
+    if (await p.evaluate(() => { const x = document.querySelector('[data-up-open]'); return !!x && !x.disabled; })) break;
+    await new Promise(r => setTimeout(r, 2000));
+    await p.reload({ waitUntil: 'networkidle2' });
+  }
+  const why = await p.evaluate(() => { const x = document.querySelector('[data-up-open]'); return x && !x.disabled ? '' : 'Update now is ' + (x ? 'disabled' : 'missing') + '; page says: ' + (document.querySelector('main, .content') || document.body).innerText.replace(/\s+/g, ' ').slice(0, 400); });
+  if (why) throw new Error(why);
   let opened = false;
   for (let i = 0; i < 3 && !opened; i++) {
     await p.$eval('[data-up-open]', x => { x.scrollIntoView({ block: 'center' }); x.click(); });

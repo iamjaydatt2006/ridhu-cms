@@ -24,7 +24,8 @@ final class Validator
     /**
      * @param bool $deep also verify every checksum (reads the whole archive)
      * @return array{ok:bool,errors:list<string>,warnings:list<string>,manifest:?array,encrypted:bool,password_ok:?bool,
-     *               entries:int,bytes:int,uncompressed:int,checksums:array<string,string>,compat:array,space:array}
+     *               entries:int,bytes:int,uncompressed:int,checksums:array<string,string>,compat:array,space:array,
+     *               parts:array,migration:mixed,limits:array,stage:string,signed_here:bool,inventory:array<string,array{size:int,mode:int|float,mtime:int}>}
      */
     public static function inspect(string $file, ?string $password = null, bool $deep = true, ?callable $tick = null, bool $environment = true): array
     {

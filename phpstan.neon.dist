@@ -1,0 +1,56 @@
+# Static analysis (PHPStan). CI: the "Static analysis" job; locally:
+#   php phpstan.phar analyse -c phpstan.neon.dist
+parameters:
+  level: 0
+  bootstrapFiles:
+    - tools/phpstan-bootstrap.php
+  scanDirectories:
+    - lib/vendor
+  paths:
+    - src
+    - includes
+    - database/admin
+    - api
+    - router.php
+    - 404.php
+    - 500.php
+    - about-us.php
+    - ads-txt.php
+    - advertise.php
+    - article-archive.php
+    - article.php
+    - author.php
+    - authors.php
+    - category-archive.php
+    - category.php
+    - comment-action.php
+    - contact-us.php
+    - cookie-policy.php
+    - disclaimer.php
+    - error.php
+    - favicon.php
+    - feed.php
+    - gallery.php
+    - index.php
+    - indexnow-key.php
+    - install.php
+    - like.php
+    - live-feed.php
+    - live.php
+    - manifest.php
+    - news-sitemap.php
+    - newsletter.php
+    - page.php
+    - privacy-policy.php
+    - robots.php
+    - search.php
+    - share.php
+    - sitemap-view.php
+    - sitemap-xsl.php
+    - sitemap.php
+    - tag-archive.php
+    - tag.php
+    - terms-of-use.php
+    - verify-file.php
+    - web-stories.php
+    - web-story.php

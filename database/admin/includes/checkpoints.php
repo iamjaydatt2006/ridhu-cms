@@ -7,7 +7,12 @@ defined('APP_ROOT') || exit;   // a page fragment: only included by admin pages 
  * Autosave checkpoints of the signed-in person (revisions.php): the list, or one checkpoint compared with the one
  * before it, with "Load into the editor" (collab.js offers it, and the current working copy is kept as a checkpoint).
  *
- * @var array $cpRows @var ?array $cpView @var array $cpSources @var callable $cpLabel @var int $id @var ?string $draftKey
+ * @var array $cpRows
+ * @var ?array $cpView
+ * @var array $cpSources
+ * @var callable $cpLabel
+ * @var int $id
+ * @var ?string $draftKey
  */
 
 use App\Collab\Merge;
