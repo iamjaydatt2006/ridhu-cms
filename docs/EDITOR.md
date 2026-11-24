@@ -6,7 +6,7 @@ Every rich-text field in the admin (story text, live-blog updates, static pages)
 - **Visual**: [Jodit](https://github.com/xdan/jodit) 4.21.0 (MIT).
 - **HTML source**: [CodeMirror 6](https://codemirror.net/) (MIT), bundled with Ridhu's own setup.
 
-It replaced CKEditor 5 and CodeMirror 5 after release 1.3.0. Stored HTML and the database structure are unchanged.
+It replaced CKEditor 5 and CodeMirror 5 in release 1.4.0. Stored HTML and the database structure are unchanged.
 
 ## Files
 

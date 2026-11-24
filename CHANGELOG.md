@@ -4,6 +4,41 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-24
+
+A new content editor (Jodit for visual editing, CodeMirror 6 for HTML source), a full Pages module, a redesigned media
+insertion system, one typography system for the site and the editor, and a site-wide design, accessibility and
+performance audit. Backward-compatible: one additive migration (`202611260001_pages_cms`); no table, column or setting
+is removed, and existing stories and pages keep their HTML exactly.
+
+**Compatibility** (as verified, see [README → Requirements](README.md#requirements)): PHP 8.1 minimum; all tests run
+on PHP 8.3 and every file is checked on 8.1, 8.2 and 8.3. Required extensions `pdo_mysql`, `mbstring`, `fileinfo`,
+`gd` or `imagick`; `zip` for Backup & Restore and for one-click updates. MySQL 8.0 is tested (MariaDB 10.4+ and MySQL
+5.7 are expected to work but are not tested). Apache or LiteSpeed with `mod_rewrite` and `.htaccess`, with mod_php or
+PHP-FPM (both tested in CI).
+
+**Upgrading.** From 1.3.x: *Admin → System → Updates → Update now* (a verified backup is made first, the package is
+checked against its SHA-256 and `release.json`, and a failed update is rolled back). From 1.2.x or by hand: back up,
+replace the files with this package (keep `config/`, `assets/uploads/` and `storage/`), then open the site once: the
+migration runs on the first request. **Fresh install:** upload the ZIP's contents and open `/install.php`
+([INSTALL.md](INSTALL.md)).
+
+**Known limitations.** Between 1025 and about 1270 px wide, with the admin sidebar open, the 12-column *All News* list
+scrolls inside its box. The AMP Web Story player (Google's runtime) has controls without accessible names.
+
+### Security
+
+- Responses no longer carry `X-Powered-By` (the exact PHP version), from PHP and from `.htaccess`.
+
+### Release engineering
+
+- Static analysis in CI: PHPStan 2.3.7 (checksum verified) at level 0 over `src/`, `includes/`, the admin, the API and
+  the public pages (`phpstan.neon.dist`); the release waits for it. Fixed what it found: an IDE attribute naming a class
+  that does not exist, template variables declared on one docblock line (only the first was read), the backup
+  inspector's documented result missing keys it returns, and unused closure captures.
+- CI: the CMS update browser test reloads the Updates page until *Update now* is enabled (the previous scenario's
+  update could still be releasing its lock), and says why when it never is, instead of timing out after 10 s.
+
 ### Added
 
 - Pages as a full content type ([docs/PAGES.md](docs/PAGES.md)). Any number of your own pages at `/page/{slug}`,

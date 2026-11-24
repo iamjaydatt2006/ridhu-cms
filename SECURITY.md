@@ -4,8 +4,9 @@
 
 | Version | Security fixes |
 | --- | --- |
-| 1.3.x (latest release) | yes |
-| 1.2.x and older | no — update to the latest release (1.2.x: replace the files once; from 1.3.0 on: *Admin → System → Updates*) |
+| 1.4.x (latest release) | yes |
+| 1.3.x | no — update from *Admin → System → Updates* |
+| 1.2.x and older | no — replace the files with the latest release once; then *Admin → System → Updates* |
 
 Fixes are made on `main` and published as a new release.
 
