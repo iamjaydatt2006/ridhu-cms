@@ -518,10 +518,14 @@ ok(await p.evaluate(() => document.activeElement && document.activeElement.hasAt
 await dlgOk();
 ok(await dlgOpen() && /at least one photo/.test(await dlgErr()), 'gallery dialog: a photo is required', await dlgErr());
 // two photos from the Media Library, one upload
-await p.evaluate(() => document.querySelector('.ed-dialog [data-lib]').click());
-await p.waitForSelector('.media-modal .media-pick-item', { visible: true, timeout: 10000 });
-await p.evaluate(() => { const it = document.querySelectorAll('.media-modal .media-pick-item'); it[0].click(); it[1].click(); }); await wait(200);
-await p.evaluate(() => document.querySelector('.media-modal [data-mp-ok]').click()); await wait(400);
+// (two library images selected at once when the library has two; with one — the other suites remove their uploads —
+// it is picked in two library sessions: a gallery may show the same photo twice)
+for (let round = 0, got = 0; got < 2 && round < 2; round++) {
+  await p.evaluate(() => document.querySelector('.ed-dialog [data-lib]').click());
+  await p.waitForSelector('.media-modal .media-pick-item', { visible: true, timeout: 10000 });
+  got += await p.evaluate(n => { const it = [...document.querySelectorAll('.media-modal .media-pick-item')].slice(0, n); it.forEach(x => x.click()); return it.length; }, 2 - got); await wait(200);
+  await p.evaluate(() => document.querySelector('.media-modal [data-mp-ok]').click()); await wait(400);
+}
 await (await p.$('.ed-dialog input[type=file][multiple]')).uploadFile(join(dir, `edtest-small-${STAMP}.jpg`));
 await p.waitForFunction(() => document.querySelectorAll('.ed-dialog .ed-gal-item').length === 3, { timeout: 20000 }).catch(() => {});
 ok(await p.evaluate(() => document.querySelectorAll('.ed-dialog .ed-gal-item').length) === 3, 'gallery dialog: photos from the Media Library and an upload are listed');

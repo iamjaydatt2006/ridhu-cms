@@ -28,7 +28,7 @@ $get = static function (string $url, ?array $post = null) use ($jar): array {
     curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true, CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar, CURLOPT_TIMEOUT => 30, CURLOPT_FOLLOWLOCATION => false, CURLOPT_HEADER => false]);
     if ($post !== null) { curl_setopt($c, CURLOPT_POSTFIELDS, http_build_query($post)); }
     $b = (string) curl_exec($c); $code = curl_getinfo($c, CURLINFO_RESPONSE_CODE); $ct = (string) curl_getinfo($c, CURLINFO_CONTENT_TYPE);
-    return [$code, $b, $ct];
+    return [$code, $b, $ct, (string) curl_getinfo($c, CURLINFO_REDIRECT_URL)];
 };
 $host = parse_url($base, PHP_URL_HOST) . ':' . parse_url($base, PHP_URL_PORT);
 $seen = []; $queue = ['/', '/robots.txt', '/sitemap.xml', '/feed.xml', '/feed.json', '/atom.xml', '/manifest.php', '/api/v1/site', '/api/v1/home', '/sitemap/', '/search?q=a', '/page-does-not-exist', '/sw.js',
@@ -76,7 +76,13 @@ $adm = ['index.php', 'articles.php', 'article-edit.php', 'verify-news.php', 'cat
     'admin.css', 'admin.js', 'editor.js', 'seo-analyzer.js', 'media.js', 'story-editor.js', 'appearance.js', 'seo.js'];
 $na = 0;
 foreach ($adm as $p) {
-    [$code, $body] = $get($base . '/admin/' . $p);
+    [$code, $body, , $to] = $get($base . '/admin/' . $p);
+    // an old address that the admin forwards to its current one (pages.php?edit=about-us → ?edit=1): the page it
+    // leads to is checked; a forward to the sign-in page is still an error
+    $toPath = (string) parse_url($to, PHP_URL_PATH);
+    if (in_array($code, [301, 302, 303], true) && str_starts_with($toPath, '/admin/') && !str_ends_with($toPath, '/login.php')) {
+        [$code, $body] = $get($to);
+    }
     $na++;
     if ($code !== 200) { $bad[] = "/admin/$p → HTTP $code"; }
     $scan('/admin/' . $p, $body);
