@@ -546,6 +546,11 @@ final class Sitemap
                 $rows[] = [$o . '/' . $slug . '.php', Seo::iso($pages[$slug] ?? null)];
             }
         }
+        // pages made in Admin → Pages: published, due, indexable, at their own address (no other canonical)
+        foreach (Database::select("SELECT slug, updated_at FROM pages WHERE is_system = 0 AND status = 'published' AND (published_at IS NULL OR published_at <= NOW())
+                                     AND (robots IS NULL OR robots <> 'noindex') AND (canonical_url IS NULL OR canonical_url = '') ORDER BY slug") as $p) {
+            $rows[] = [$o . '/page/' . rawurlencode((string) $p['slug']), Seo::iso((string) $p['updated_at'])];
+        }
         // archive directories (only their first page: numbered pages are reached through their links)
         $lastPub = Seo::iso((string) Database::scalar("SELECT MAX(COALESCE(modified_at, published_at)) FROM articles WHERE status = 'published' AND published_at <= NOW()") ?: null);
         if ($lastPub !== null) {

@@ -277,6 +277,10 @@ dialog.lbx::backdrop { background: rgb(0 0 0 / 0.6); }
 /* ---------- video, audio, embeds ---------- */
 :is(.prose, .dyn-article-body, .page-body, .rt-content) figure.media { margin-inline: auto; text-align: center; font-size: var(--fs-base, 1rem); }
 :is(.prose, .dyn-article-body, .page-body, .rt-content) figure.media > figcaption { text-align: center; }
+/* the width chosen in the editor's video dialog (full width otherwise); phones always use the full width */
+:is(.prose, .dyn-article-body, .page-body, .rt-content) figure.media.media-w75 { max-width: 75%; }
+:is(.prose, .dyn-article-body, .page-body, .rt-content) figure.media.media-w50 { max-width: 50%; }
+@media (max-width: 575px) { :is(.prose, .dyn-article-body, .page-body, .rt-content) figure.media:is(.media-w75, .media-w50) { max-width: 100%; } }
 /* vertical video (YouTube Shorts): phone-sized, centred */
 :is(.prose, .dyn-article-body, .page-body, .rt-content) figure.media-vertical { max-width: min(100%, 360px); }
 :is(.prose, .dyn-article-body, .page-body, .rt-content) video { display: block; width: 100%; height: auto; margin-inline: auto; background: #000; }

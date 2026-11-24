@@ -56,7 +56,10 @@ final class Upgrade
      */
     public static function run(bool $force = false): void
     {
-        $sig = Cms::VERSION . '|' . (int) @filesize(__FILE__) . '|' . (int) @filemtime(__FILE__);
+        // the signature also covers the migration files, so a new migration runs on the next request even without a
+        // new version number
+        $sig = Cms::VERSION . '|' . (int) @filesize(__FILE__) . '|' . (int) @filemtime(__FILE__)
+            . '|' . substr(sha1(implode(',', array_map('basename', glob(APP_ROOT . Migrations::DIR . '/*.php') ?: []))), 0, 12);
         if (!$force && Settings::raw('upgrade_signature') === $sig) {
             return;
         }

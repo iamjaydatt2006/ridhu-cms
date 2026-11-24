@@ -31,6 +31,9 @@ The editor of the active mode holds the latest text, and `ta.ridhuGetHtml()` rea
 - A story whose stored HTML the visual editor would change opens in HTML source, unchanged, with a notice.
 - Markup that exists only for the visual editor, such as `contenteditable="false"` on media blocks and Jodit's `data-jodit-*` attributes, is added on the way in and removed on the way out. It is never stored.
 - Switching modes fires `richtext-change`. The mode (`content_mode`) and the form of the text are part of the autosaved working copy.
+- Opening a field never rewrites its text. The textarea keeps the stored HTML until something is edited, so saving an untouched field stores exactly what was there.
+- A textarea with `data-mode="html"` opens in HTML source with its exact text, without firing `richtext-change`. Pages use this to reopen in the mode they were saved in (`pages.editor_mode`).
+- A textarea inside a `<label>` is moved after the label (which gets `for`). Otherwise a click anywhere in the editor activated the label's first button, the "Visual" tab, and HTML source switched back to the visual editor on every click. This was the cause of the Pages source-mode bug.
 
 Contract used by `collab.js` (autosave), `article-kit.js` and `article-edit.php`:
 
@@ -62,7 +65,13 @@ The **Image** dialog takes an image from the Media Library, an upload or an addr
 
 The **Gallery** dialog collects photos from the Media Library or uploads (several at once, with progress and Cancel). Each photo has alternative text (required unless "Decorative"), a caption and a credit; photos can be moved up, down or removed. The layout is a grid of 1–4 columns (photos cropped to one shape) or masonry (each photo in its own shape), with an optional caption for the whole gallery. Double-click a gallery to edit it. A gallery saved in *Media → Galleries* is placed with `[gallery id=N]` on its own line.
 
-The **Video or embed** dialog takes a link or embed code (YouTube, Vimeo, Dailymotion, X, Instagram, TikTok, Facebook, Spotify, Google Maps), or a video file address with an optional poster.
+The **Video or embed** dialog takes a link or embed code, or a video file:
+
+- **Links**: YouTube (including Shorts), Vimeo, Dailymotion, X, Instagram, TikTok, Facebook, Spotify and Google Maps are recognised as they are typed, with the provider's name and, where there is one, a preview picture. Another https address is accepted with a notice that it will be shown as a link.
+- **Files**: an MP4, WebM or Ogg file (an upload, with progress and Cancel, or an address), an optional second format for browsers that cannot play the first, a poster image, Repeat and Muted. The file plays in the dialog before it is inserted.
+- **Both**: width (full, 75 % or 50 %) and a caption.
+- **Editing**: double-click a video or embed to change it, or use **Remove** in the dialog.
+- After a video, image, table or other block at the end of the text, an empty paragraph is kept below it, so the cursor never gets stuck inside or after the block. Trailing empty paragraphs are not stored.
 
 Stored markup (the same classes CKEditor wrote, so existing stories and the public CSS keep working):
 
@@ -74,13 +83,14 @@ Stored markup (the same classes CKEditor wrote, so existing stories and the publ
 | Width 25–75 % | `figure.image.image_resized` with `style="width:50%"` |
 | Full width | `figure.image.image_resized` with `style="width:100%"` |
 | In the line of text | a bare `<img>` |
-| Link or embed code | `<figure class="media"><oembed url="…"></oembed></figure>` (the site renders the player) |
-| Video file | `<figure class="media"><video controls preload="metadata"><source src="…" type="video/mp4"></video><figcaption>…</figcaption></figure>` |
+| Link or embed code | `<figure class="media"><oembed url="…"></oembed></figure>` (the site renders the player), with an optional `<figcaption>` |
+| Video file | `<figure class="media"><video controls preload="metadata" poster="…"><source src="…" type="video/mp4"><source src="…" type="video/webm"></video><figcaption>…</figcaption></figure>` |
+| Video width 75 % or 50 % | `figure.media.media-w75` or `figure.media.media-w50` |
 | Gallery | `<figure class="gallery gallery-cols-3 [gallery-masonry]"><figure><img …><figcaption>Caption <span class="credit">Credit</span></figcaption></figure>… <figcaption>Gallery caption</figcaption></figure>` |
 
 ## What is stored: the server decides
 
-`App\Html::forStorage()` sanitises every save and `App\Html::clean()` every render, with HTML Purifier and the site's allow-list. Inline styles are reduced to `text-align`, `width`, `height`, `list-style-type`, `margin-left` (indent), `color`, `background-color`, `font-size`, `font-family` and `line-height`. Each value is validated: colours, lengths, and font names (only those in `Html::ALLOWED_FONTS`). Positioning, `url()`, `expression()` and every other property are removed.
+`App\Html::forStorage()` sanitises every save and `App\Html::clean()` every render, with HTML Purifier and the site's allow-list. Inline styles are reduced to `text-align`, `width`, `height`, `list-style-type`, `margin-left` (indent), `color`, `background-color`, `font-size`, `font-family` and `line-height`. Each value is validated: colours, lengths, and font names (only those in `Html::ALLOWED_FONTS`). Positioning, `url()`, `expression()` and every other property are removed. HTML comments are kept, except conditional comments (`<!--[if …]>`). An embed's width class and caption are kept when it is stored and rendered.
 
 ## Security
 
@@ -120,7 +130,7 @@ The build is deterministic. CI audits the packages (`npm audit`), rebuilds, and 
 SITE_ROOT=/path/to/site node tools/a11y/editor.mjs http://127.0.0.1:8099 --user=… --pass=… --db=TEST_DB --mysql="mysql -h127.0.0.1 -uroot" --yes
 ```
 
-`tools/a11y/autosave.mjs` (autosave and recovery) and `tools/sanitizer-test.php` (allow-list, attacks, idempotent storage) cover the rest. `tools/render-snapshot.php` compares how every stored story, page and live update renders before and after a change.
+`tools/a11y/autosave.mjs` (autosave and recovery), `tools/a11y/pages.mjs` (Pages, including source mode and video editing; see [PAGES.md](PAGES.md)) and `tools/sanitizer-test.php` (allow-list, attacks, idempotent storage) cover the rest. `tools/render-snapshot.php` compares how every stored story, page and live update renders before and after a change.
 
 ## Migration and rollback
 

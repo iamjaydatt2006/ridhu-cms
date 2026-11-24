@@ -52,7 +52,8 @@ Ridhu CMS carries no website brand of its own. A fresh install is a neutral, emp
 - Backup & Restore ([docs/BACKUPS.md](docs/BACKUPS.md)): verified full backups (database, media, configuration) with optional AES-256, import with full integrity and safety checks, staged restore with a recovery snapshot and automatic rollback, schedules and retention
 - Editorial workflow ([docs/EDITORIAL.md](docs/EDITORIAL.md)): draft, pending review, approved, scheduled, published, archived and rejected (with a reason); permission-checked actions, history, unsaved-change preview and scheduled publishing
 - Appearance ([docs/APPEARANCE.md](docs/APPEARANCE.md)): branding, header layout, menus (drop-downs, internal, external and category links), homepage sections (order, visibility, story count, automatic or hand-picked), footer columns and newsletter, typography, layout and theme colours, edited as a draft with a live preview, publish, reset and undo
-- Categories (nested), tags (rename and merge), web story editor, static pages
+- Categories (nested), tags (rename and merge), web story editor
+- Pages ([docs/PAGES.md](docs/PAGES.md)): any number of pages at `/page/{slug}` plus the built-in About, Contact, Advertise and legal pages; draft, publish, schedule, preview, duplicate and delete; search, status tabs and pagination; excerpt, featured image, author, SEO and social fields; slug changes with automatic redirects; autosave with recovery
 - Comments moderation, a contact-message inbox, and push notifications: composer with previews, templates, scheduling, audience targeting, subscriber management, history and click analytics, automatic article notifications with approval (see [docs/PUSH.md](docs/PUSH.md))
 - Media library with drag-and-drop upload; ad management
 - Users and reporters, plus a per-role permissions matrix (admin, editor, reporter, author)

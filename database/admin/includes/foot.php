@@ -13,7 +13,7 @@ window.RIDHU_EDITOR = <?= json_encode([
     'upload'     => 'media-upload.php',
     // what media-upload.php accepts (Media Settings), so the editor can refuse a wrong file before sending it
     'accept'     => 'image/jpeg,image/png,image/gif,image/webp' . (App\MediaSettings::on('media_allow_avif') ? ',image/avif' : '') . (App\MediaSettings::on('media_allow_svg') ? ',image/svg+xml' : '')
-        . (App\MediaSettings::on('media_allow_video') ? ',video/mp4,video/webm' : ''),
+        . (App\MediaSettings::on('media_allow_video') ? ',video/mp4,video/webm,video/ogg' : ''),
     'maxBytes'   => App\MediaSettings::maxBytes(),
     'elements'   => App\Html::ALLOWED_ELEMENTS,
     'media'      => App\Html::MEDIA_ELEMENTS,

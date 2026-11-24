@@ -31,7 +31,7 @@ final class MediaSettings
         'media_cleanup_minutes'  => ['int', '60', 5, 1440, 'Run the cleanup at most every (minutes)', 'Cron (tools/cron.php) runs it; page requests also run it when cron is missing.'],
         'media_allow_svg'        => ['bool', '0', null, null, 'Allow SVG uploads', 'SVG files are cleaned (scripts, event handlers, external references removed) before they are stored.'],
         'media_allow_avif'       => ['bool', '1', null, null, 'Allow AVIF uploads', ''],
-        'media_allow_video'      => ['bool', '0', null, null, 'Allow MP4 / WebM uploads', 'Web story videos have their own upload with stricter checks.'],
+        'media_allow_video'      => ['bool', '0', null, null, 'Allow MP4 / WebM / Ogg video uploads', 'Web story videos have their own upload with stricter checks.'],
         'media_allow_docs'       => ['bool', '0', null, null, 'Allow PDF uploads', ''],
         'media_wm_enabled'       => ['bool', '0', null, null, 'Watermark new images', 'Off by default. Applied to the optimised copy and the responsive sizes; the original upload is never changed. Turn it off and re-optimise to remove it.'],
         'media_wm_image'         => ['enum', 'site_logo', ['none', 'site_logo', 'light_logo'], null, 'Watermark image', 'Your own logo from Settings (the light version suits dark photos).'],

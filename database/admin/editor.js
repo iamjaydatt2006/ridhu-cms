@@ -137,19 +137,22 @@
     return doc.body.innerHTML;
   }
   function fromVisualHtml(html) {
-    return String(html || '').replace(/\s+contenteditable="false"/g, '').replace(/\s+data-jodit-[a-z-]+="[^"]*"/g, '').replace(/^<p><br><\/p>$/, '');
+    return String(html || '').replace(/\s+contenteditable="false"/g, '').replace(/\s+data-jodit-[a-z-]+="[^"]*"/g, '')
+      .replace(/(?:<p><br><\/p>)+$/, '');                              // the writing line after a last media block (below)
   }
 
   /* ------------------------------------------------------------------ uploads (Media Library: media-upload.php) */
   var UP = CFG.upload || 'media-upload.php';
   var MAX = +CFG.maxBytes || 0;
   var ACCEPT = String(CFG.accept || 'image/jpeg,image/png,image/gif,image/webp').split(',');
+  /* an address on this site is stored without the host (it keeps working when the site moves to another domain) */
+  function siteRel(u) { u = String(u || ''); var o = location.origin; return u.indexOf(o + '/') === 0 ? u.slice(o.length) : u; }
   function human(b) { return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB'; }
   function checkFile(file, kinds) {
     if (!file) return 'Choose a file.';
     var okType = ACCEPT.indexOf(file.type) !== -1 && (!kinds || kinds.some(function (k) { return file.type.indexOf(k + '/') === 0; }));
     var ext = (file.name.split('.').pop() || '').toLowerCase();
-    var okExt = /^(jpe?g|png|gif|webp|avif|svg|mp4|webm)$/.test(ext);
+    var okExt = /^(jpe?g|png|gif|webp|avif|svg|mp4|m4v|webm|ogv|ogg)$/.test(ext);
     if (!okType || !okExt) return 'This file type is not accepted here (' + (file.type || ext || 'unknown') + '). Allowed: ' + ACCEPT.filter(function (t) { return !kinds || kinds.some(function (k) { return t.indexOf(k + '/') === 0; }); }).map(function (t) { return t.split('/')[1].toUpperCase(); }).join(', ') + '.';
     if (MAX && file.size > MAX) return 'The file is ' + human(file.size) + '; the limit is ' + human(MAX) + '.';
     if (!file.size) return 'The file is empty.';
@@ -253,7 +256,7 @@
     f('src').addEventListener('change', function () { if (f('src').value.trim() !== v.src) { v.w = v.h = ''; setSrc(f('src').value.trim()); } });
     d.q('[data-lib]').addEventListener('click', function () {
       if (!window.RidhuMediaPicker) { d.err.textContent = 'The Media Library is not available on this page.'; return; }
-      window.RidhuMediaPicker(function (url, alt, item) { setSrc(url, { width: item && item.width, height: item && item.height, alt: alt }); f('alt').focus(); });
+      window.RidhuMediaPicker(function (url, alt, item) { setSrc(siteRel(url), { width: item && item.width, height: item && item.height, alt: alt }); f('alt').focus(); });
     });
     d.q('input[type=file]').addEventListener('change', function (e) {
       var file = e.target.files && e.target.files[0]; e.target.value = '';
@@ -295,49 +298,133 @@
     m = code.match(/href\s*=\s*["'](https?:\/\/(?:www\.)?(?:twitter\.com|x\.com)\/[^"']+\/status\/[^"']+)/i); if (m) return m[1];
     m = code.match(/https?:\/\/[^\s"'<>]+/i); return m ? m[0] : null;
   }
-  function mediaDialog(onDone) {
+  /* What the site makes of a link (the same providers as App\Html::buildEmbed): a name for the dialog, a picture. */
+  function provider(url) {
+    var m;
+    if ((m = url.match(/youtube\.com\/shorts\/([A-Za-z0-9_-]{6,20})/i))) return { name: 'YouTube Short', id: m[1], thumb: 'https://i.ytimg.com/vi/' + m[1] + '/hqdefault.jpg' };
+    if ((m = url.match(/(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:.*&)?v=|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/i))) return { name: 'YouTube video', id: m[1], thumb: 'https://i.ytimg.com/vi/' + m[1] + '/hqdefault.jpg' };
+    if ((m = url.match(/vimeo\.com\/(?:video\/)?(\d+)/i))) return { name: 'Vimeo video', id: m[1] };
+    if ((m = url.match(/dailymotion\.com\/(?:embed\/)?video\/([A-Za-z0-9]+)/i))) return { name: 'Dailymotion video', id: m[1] };
+    if (/^https?:\/\/open\.spotify\.com\/(track|album|playlist|episode|show|artist)\//i.test(url)) return { name: 'Spotify' };
+    if (/^https?:\/\/(?:www\.)?(?:twitter|x)\.com\/[^/]+\/status(?:es)?\/\d+/i.test(url)) return { name: 'Post on X' };
+    if (/^https?:\/\/(?:www\.)?instagram\.com\/(?:[^/]+\/)?(?:p|reel|tv)\//i.test(url)) return { name: 'Instagram post' };
+    if (/^https?:\/\/(?:www\.)?tiktok\.com\/@[^/]+\/video\/\d+/i.test(url)) return { name: 'TikTok video' };
+    if (/^https?:\/\/(?:www\.|m\.)?(?:facebook\.com|fb\.watch)\//i.test(url)) return { name: 'Facebook post or video' };
+    if (/^https?:\/\/(?:www\.)?google\.[a-z.]+\/maps\//i.test(url) || /^https?:\/\/maps\.google\./i.test(url)) return { name: 'Google Maps' };
+    return null;
+  }
+  var VIDEO_TYPES = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', ogg: 'video/ogg' };
+  function videoType(src) { var m = String(src).toLowerCase().split(/[?#]/)[0].match(/\.([a-z0-9]+)$/); return m && VIDEO_TYPES[m[1]] ? VIDEO_TYPES[m[1]] : ''; }
+  var MEDIA_W = [['', 'Full width'], ['media-w75', '75 %'], ['media-w50', '50 %']];
+  /* the dialog's view of a media block in the text */
+  function readMedia(fig) {
+    var cls = (fig.className.match(/media-w\d+/) || [''])[0];
+    var cap = fig.querySelector(':scope > figcaption');
+    var v = fig.querySelector('video');
+    if (v) {
+      var srcs = Array.prototype.map.call(v.querySelectorAll('source'), function (x) { return x.getAttribute('src') || ''; }).filter(Boolean);
+      if (!srcs.length && v.getAttribute('src')) srcs = [v.getAttribute('src')];
+      return { node: fig, kind: 'file', src: srcs[0] || '', src2: srcs[1] || '', poster: v.getAttribute('poster') || '', caption: cap ? cap.textContent.trim() : '', width: cls,
+        loop: v.hasAttribute('loop'), muted: v.hasAttribute('muted') };
+    }
+    var o = fig.querySelector('oembed'), f = fig.querySelector('iframe');
+    return { node: fig, kind: 'embed', url: o ? o.getAttribute('url') || '' : (f ? f.getAttribute('src') || '' : ''), caption: cap ? cap.textContent.trim() : '', width: cls };
+  }
+  /* Video and embeds. A link (YouTube, Shorts, Vimeo, Dailymotion, X, Instagram, TikTok, Facebook, Spotify, Google Maps)
+     or pasted embed code becomes <figure class="media"><oembed url> (the site makes the player from it); a video file
+     (MP4, WebM or Ogg, one or two formats of the same video) a native <video> with controls. start: an existing block
+     (double-click it) to change or remove. */
+  function mediaDialog(start, onDone, onRemove) {
+    var v = start || { kind: 'embed', url: '', src: '', src2: '', poster: '', caption: '', width: '' };
+    var editing = !!start;
     var videoOk = ACCEPT.some(function (t) { return t.indexOf('video/') === 0; });
-    var d = dialog('Insert video or embed',
-      '<label class="f-label">Link or embed code<textarea name="code" rows="4" aria-describedby="edMedHelp" placeholder="https://www.youtube.com/watch?v=… or <iframe …>"></textarea></label>'
+    var accept = ACCEPT.filter(function (t) { return t.indexOf('video/') === 0; }).join(',');
+    var d = dialog(editing ? 'Video or embed' : 'Insert video or embed',
+      '<fieldset class="ed-fs"><legend>A link or embed code</legend>'
+      + '<label class="f-label">Link or embed code<textarea name="code" rows="3" aria-describedby="edMedHelp edMedFound" placeholder="https://www.youtube.com/watch?v=… or <iframe …>">' + esc(v.kind === 'embed' ? v.url : '') + '</textarea></label>'
       + '<p class="hint" id="edMedHelp">YouTube (also Shorts), Vimeo, Dailymotion, X, Instagram, TikTok, Facebook, Spotify or Google Maps.</p>'
-      + '<p class="ed-or">or a video file</p>'
-      + (videoOk ? '<div class="ed-img-pick"><label class="btn ghost sm ed-upload-btn"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload MP4 / WebM<input type="file" class="sr-only" accept="video/mp4,video/webm"></label>'
+      + '<p class="ed-med-found" id="edMedFound" aria-live="polite"></p></fieldset>'
+      + '<fieldset class="ed-fs"><legend>or a video file (MP4, WebM or Ogg)</legend>'
+      + (videoOk ? '<div class="ed-img-pick"><label class="btn ghost sm ed-upload-btn"><i class="fa-solid fa-upload" aria-hidden="true"></i>Upload a video<input type="file" class="sr-only" accept="' + esc(accept) + '"></label>'
         + '<progress class="ed-up-bar" max="1" value="0" hidden></progress><button type="button" class="btn text sm" data-cancel-up hidden>Cancel upload</button></div>' : '')
-      + '<label class="f-label">Video file address (MP4 or WebM)<input type="url" name="video" placeholder="/assets/uploads/…mp4 or https://…mp4"></label>'
-      + '<label class="f-label">Poster image address (optional)<input type="url" name="poster" placeholder="/assets/uploads/…jpg"></label>'
-      + '<label class="f-label">Caption (optional)<input type="text" name="caption" maxlength="500"></label>', 'Insert');
+      + '<label class="f-label">Video file address<input type="url" name="video" value="' + esc(v.src || '') + '" placeholder="/assets/uploads/…mp4 or https://…/clip.webm" inputmode="url"></label>'
+      + '<label class="f-label">The same video in another format (optional)<input type="url" name="video2" value="' + esc(v.src2 || '') + '" placeholder="…webm or …ogv" inputmode="url"></label>'
+      + '<label class="f-label">Poster image address (optional)<input type="url" name="poster" value="' + esc(v.poster || '') + '" placeholder="/assets/uploads/…jpg" inputmode="url"></label>'
+      + '<div class="ed-checks"><label class="check"><input type="checkbox" name="loop"' + (v.loop ? ' checked' : '') + '> Repeat</label><label class="check"><input type="checkbox" name="muted"' + (v.muted ? ' checked' : '') + '> Without sound</label></div>'
+      + '</fieldset>'
+      + '<div class="ed-med-prev" aria-live="polite"></div>'
+      + '<div class="row"><label class="f-label">Width<select name="width">' + MEDIA_W.map(function (o) { return '<option value="' + o[0] + '"' + (v.width === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>'
+      + '<label class="f-label">Caption (optional)<input type="text" name="caption" maxlength="500" value="' + esc(v.caption || '') + '"></label></div>'
+      + (editing ? '<p><button type="button" class="btn ghost danger sm" data-remove><i class="fa-solid fa-trash" aria-hidden="true"></i>Remove this video or embed</button></p>' : ''),
+      editing ? 'Update' : 'Insert');
     var job = null, bar = d.q('.ed-up-bar'), cancel = d.q('[data-cancel-up]'), ok = d.q('[data-ok]');
+    var code = d.q('[name=code]'), vid = d.q('[name=video]'), vid2 = d.q('[name=video2]'), poster = d.q('[name=poster]'), found = d.q('.ed-med-found'), prev = d.q('.ed-med-prev');
+    var siteUrl = function (u) { return /^(https?:\/\/|\/(?!\/))/i.test(u) && !unsafeUrl(u); };
+    // what was entered, checked as it is typed, with a preview: the poster and a player for a file, the picture for a link
+    function check() {
+      var f = vid.value.trim(), c = code.value.trim();
+      if (f) {
+        var t = videoType(f);
+        found.textContent = !siteUrl(f) ? 'The video address must start with https:// or /.' : !t ? 'Use an MP4, WebM or Ogg file (.mp4, .webm, .ogv).' : 'Video file (' + t.split('/')[1].toUpperCase() + ').';
+        found.className = 'ed-med-found' + (siteUrl(f) && t ? ' is-ok' : ' is-bad');
+        if (siteUrl(f) && t) {
+          if (!prev.querySelector('video') || prev.querySelector('video').getAttribute('data-src') !== f) {
+            prev.innerHTML = '<video controls muted preload="metadata" data-src="' + esc(f) + '"' + (poster.value.trim() && siteUrl(poster.value.trim()) ? ' poster="' + esc(poster.value.trim()) + '"' : '') + '><source src="' + esc(f) + '" type="' + t + '"></video><p class="hint">Preview (without sound)</p>';
+          }
+        } else prev.innerHTML = '';
+        return;
+      }
+      if (!c) { found.textContent = ''; found.className = 'ed-med-found'; prev.innerHTML = ''; return; }
+      var url = urlFromEmbed(c);
+      var pv = url && /^https?:\/\//i.test(url) ? provider(url) : null;
+      found.textContent = !url || !/^https?:\/\//i.test(url) ? 'No link found: paste an address starting with https:// or the embed code.'
+        : pv ? 'Recognised: ' + pv.name + (pv.id ? ' (' + pv.id + ')' : '') + '.' : 'Not a known video provider: it will be shown as a link.';
+      found.className = 'ed-med-found' + (pv ? ' is-ok' : ' is-bad');
+      prev.innerHTML = pv && pv.thumb ? '<img src="' + esc(pv.thumb) + '" alt="" loading="lazy"><p class="hint">' + esc(pv.name) + '</p>' : '';
+    }
+    [code, vid, poster].forEach(function (x) { x.addEventListener('input', check); });
+    check();
     var fileIn = d.q('input[type=file]');
     if (fileIn) fileIn.addEventListener('change', function (e) {
       var file = e.target.files && e.target.files[0]; e.target.value = '';
-      if (job) return;
+      if (job) return;                                                 // one upload at a time
       var problem = checkFile(file, ['video']);
       if (problem) { d.err.textContent = problem; return; }
-      d.err.textContent = ''; bar.hidden = false; cancel.hidden = false; ok.disabled = true;
+      d.err.textContent = ''; bar.hidden = false; bar.value = 0; cancel.hidden = false; ok.disabled = true;
       job = upload(file, function (r) { bar.value = r; });
-      job.then(function (r) { d.q('[name=video]').value = r.url; }).catch(function (er) { d.err.textContent = er.message; })
+      job.then(function (r) { (vid.value.trim() && !vid2.value.trim() && videoType(vid.value) !== file.type ? vid2 : vid).value = r.url; check(); })
+        .catch(function (er) { d.err.textContent = er.message; })
         .then(function () { job = null; bar.hidden = true; cancel.hidden = true; ok.disabled = false; });
     });
     if (cancel) cancel.addEventListener('click', function () { if (job) job.abort(); });
-    d.onClose = function () { if (job) job.abort(); };
+    d.onClose = function () { if (job) job.abort(); var pvv = prev.querySelector('video'); if (pvv) { pvv.pause(); pvv.removeAttribute('src'); } };
+    var rm = d.q('[data-remove]');
+    if (rm) rm.addEventListener('click', function () { d.close(); if (onRemove) onRemove(); });
     ok.addEventListener('click', function () {
-      var cap = d.q('[name=caption]').value.trim(), capHtml = cap ? '<figcaption>' + esc(cap) + '</figcaption>' : '';
-      var vid = d.q('[name=video]') ? d.q('[name=video]').value.trim() : '';
-      if (vid) {
-        if (!/^(https?:\/\/|\/)/i.test(vid) || unsafeUrl(vid)) { d.err.textContent = 'The video address must start with https:// or /.'; return; }
-        var poster = d.q('[name=poster]').value.trim();
-        if (poster && (!/^(https?:\/\/|\/)/i.test(poster) || unsafeUrl(poster))) { d.err.textContent = 'The poster address must start with https:// or /.'; return; }
+      var cap = d.q('[name=caption]').value.trim(), w = d.q('[name=width]').value;
+      var cls = 'media' + (w ? ' ' + w : '');
+      var f = vid.value.trim(), f2 = vid2.value.trim(), ps = poster.value.trim();
+      if (f) {
+        if (!siteUrl(f)) { d.err.textContent = 'The video address must start with https:// or /.'; vid.focus(); return; }
+        if (!videoType(f)) { d.err.textContent = 'The video must be an MP4, WebM or Ogg file (.mp4, .m4v, .webm, .ogv).'; vid.focus(); return; }
+        if (f2 && (!siteUrl(f2) || !videoType(f2))) { d.err.textContent = 'The second format must be an MP4, WebM or Ogg file address starting with https:// or /.'; vid2.focus(); return; }
+        if (ps && !siteUrl(ps)) { d.err.textContent = 'The poster address must start with https:// or /.'; poster.focus(); return; }
+        // the smallest-to-support order: WebM / Ogg before MP4 lets browsers pick the open format first
+        var list = [f, f2].filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; });
         d.close();
-        onDone('<figure class="media"><video controls preload="metadata"' + (poster ? ' poster="' + esc(poster) + '"' : '') + '><source src="' + esc(vid) + '" type="video/' + (/\.webm(\?|$)/i.test(vid) ? 'webm' : 'mp4') + '">Your browser cannot play this video.</video>' + capHtml + '</figure>');
+        onDone('<figure class="' + cls + '"><video controls preload="metadata"' + (ps ? ' poster="' + esc(ps) + '"' : '')
+          + (d.q('[name=loop]').checked ? ' loop' : '') + (d.q('[name=muted]').checked ? ' muted' : '') + '>'
+          + list.map(function (x) { return '<source src="' + esc(x) + '" type="' + videoType(x) + '">'; }).join('')
+          + 'Your browser cannot play this video.</video>' + (cap ? '<figcaption>' + esc(cap) + '</figcaption>' : '') + '</figure>');
         return;
       }
-      var url = urlFromEmbed(d.q('[name=code]').value);
-      if (!url) { d.err.textContent = 'Paste a link or an embed code, or choose a video file.'; d.q('[name=code]').focus(); return; }
-      if (!/^https?:\/\//i.test(url)) { d.err.textContent = 'The link must start with https://.'; return; }
+      var url = urlFromEmbed(code.value);
+      if (!url) { d.err.textContent = 'Paste a link or an embed code, or choose a video file.'; code.focus(); return; }
+      if (!/^https?:\/\//i.test(url) || unsafeUrl(url)) { d.err.textContent = 'The link must start with https://.'; code.focus(); return; }
       d.close();
-      onDone('<figure class="media"><oembed url="' + esc(url) + '"></oembed>' + '</figure>' + (cap ? '<p>' + esc(cap) + '</p>' : ''));
+      onDone('<figure class="' + cls + '"><oembed url="' + esc(url) + '"></oembed>' + (cap ? '<figcaption>' + esc(cap) + '</figcaption>' : '') + '</figure>');
     });
-    d.open('[name=code]');
+    d.open(v.kind === 'file' ? '[name=video]' : '[name=code]');
   }
 
   /* Gallery: photos from the Media Library or uploads, each with alternative text, caption and credit; 1–4 columns
@@ -407,7 +494,7 @@
     function add(url, meta) { g.items.push({ src: url, alt: (meta && meta.alt) || '', w: meta && meta.width ? String(meta.width) : '', h: meta && meta.height ? String(meta.height) : '', caption: '', credit: '', decorative: false }); draw(); }
     d.q('[data-lib]').addEventListener('click', function () {
       if (!window.RidhuMediaPicker) { d.err.textContent = 'The Media Library is not available on this page.'; return; }
-      window.RidhuMediaPicker(function (url, alt, item) { add(url, { alt: alt, width: item && item.width, height: item && item.height }); var last = list.lastElementChild; if (last) last.querySelector('[data-k=alt]').focus(); });
+      window.RidhuMediaPicker(function (url, alt, item) { add(siteRel(url), { alt: alt, width: item && item.width, height: item && item.height }); var last = list.lastElementChild; if (last) last.querySelector('[data-k=alt]').focus(); });
     });
     d.q('input[type=file]').addEventListener('change', function (e) {
       var files = Array.prototype.slice.call(e.target.files || []); e.target.value = '';
@@ -471,7 +558,7 @@
         lineHeight: { list: J.atom({ '': 'Default', '1.2': '1.2', '1.5': '1.5', '1.7': '1.7', '2.0': '2' }) },
         ridhuImage: { icon: 'image', tooltip: 'Image (Media Library, upload, address)', exec: function () { ctx.image(); } },
         ridhuGallery: { iconURL: '', text: '▦ Gallery', tooltip: 'Gallery (photos in columns; readers open them large)', exec: function () { ctx.gallery(); } },
-        ridhuMedia: { icon: 'video', tooltip: 'Video or embed (YouTube, X, Instagram, video file …)', exec: function () { ctx.media(); } },
+        ridhuMedia: { icon: 'video', tooltip: 'Video or embed (YouTube, Vimeo, X, Instagram, an MP4 / WebM / Ogg file …). Double-click a video in the text to change or remove it.', exec: function () { ctx.media(); } },
         ridhuQuote: { iconURL: '', text: '❝ Quote', tooltip: 'Quotation (blockquote)', exec: function (ed) { ed.execCommand('formatBlock', false, 'blockquote'); } },
         ridhuCode: { iconURL: '', text: '</>', tooltip: 'Inline code', exec: function (ed) { ed.s.commitStyle({ element: 'code' }); } },
         ridhuMark: { iconURL: '', text: 'Mark', tooltip: 'Highlight (mark)', exec: function (ed) { ed.s.commitStyle({ element: 'mark' }); } }
@@ -503,6 +590,15 @@
   function init(ta) {
     if (ta.dataset.richtextReady) return;                           // never two editors on one field
     ta.dataset.richtextReady = '1';
+    /* A textarea inside its <label>: the editor must not end up inside the label too. A click anywhere in a label is
+       passed on to the label's first button, which would be the "Visual" tab: every click in the HTML source (or in
+       a dialog field) switched back to the visual editor. The label stays (it names the field), the editor goes after it. */
+    var lab = ta.closest('label');
+    if (lab) {
+      if (!ta.id) ta.id = 'rt-' + Math.random().toString(36).slice(2, 10);
+      lab.parentNode.insertBefore(ta, lab.nextSibling);
+      lab.setAttribute('for', ta.id);
+    }
     var wrap = el('div', { 'class': 'ed' });
     ta.parentNode.insertBefore(wrap, ta);
     var bar = el('div', { 'class': 'ed-bar' });
@@ -539,7 +635,7 @@
     wrap.appendChild(modeInput);
     visHost.appendChild(ta);
 
-    var S = { mode: 'visual', jodit: null, cm: null, srcLeft: null, visAtSwitch: null, srcAtSwitch: null, quiet: 0, countT: 0, lintT: 0 };
+    var S = { mode: 'visual', jodit: null, cm: null, srcLeft: null, visAtSwitch: null, srcAtSwitch: null, quiet: 0, countT: 0, lintT: 0, touched: false };
 
     function show(msg, kind, actions) {
       notice.hidden = !msg; notice.className = 'ed-notice' + (kind ? ' is-' + kind : '');
@@ -568,6 +664,7 @@
     /* every change: the textarea follows (what the form submits), autosave and the analysis hear about it */
     function changed() {
       if (S.quiet) return;
+      S.touched = true;
       ta.value = getHtml();
       fire(ta, 'richtext-change');
       count();
@@ -599,7 +696,7 @@
       tVis.tabIndex = mode === 'visual' ? 0 : -1; tSrc.tabIndex = mode === 'source' ? 0 : -1;
       status.querySelector('[data-s=mode]').textContent = mode === 'source' ? 'HTML source' : 'Visual';
     }
-    function toSource() {
+    function toSource(silent) {
       if (S.mode === 'source') return;
       if (!ensureCm()) { show('The HTML source editor could not be loaded.', 'error'); return; }
       var html = visualHtml();
@@ -609,12 +706,25 @@
       S.srcAtSwitch = text;
       setModeUi('source');
       ta.value = getHtml();
+      if (silent === true) return;                                     // opening a field in HTML source: not an edit
       fire(ta, 'richtext-change');                                     // the mode and the text's form are part of the draft
       setTimeout(function () { S.cm.focus(); }, 0);
+    }
+    /* a media block or gallery (not editable text) as the last element would leave no place to put the cursor after it:
+       an empty paragraph follows it (removed again from the HTML, see fromVisualHtml) */
+    function writingLine() {
+      var last = S.jodit.editor.lastElementChild;
+      if (last && (last.getAttribute('contenteditable') === 'false' || /^(FIGURE|TABLE|HR|PRE|DIV|SECTION|ASIDE|DETAILS)$/.test(last.tagName))) {
+        var p = document.createElement('p'); p.appendChild(document.createElement('br'));
+        S.jodit.editor.appendChild(p);
+        return p;
+      }
+      return null;
     }
     function loadVisual(html) {
       S.quiet++;
       S.jodit.value = toVisualHtml(inert(html));
+      writingLine();
       S.quiet--;
     }
     function toVisual(force) {
@@ -660,7 +770,7 @@
     }
 
     tVis.addEventListener('click', function () { toVisual(false); });
-    tSrc.addEventListener('click', toSource);
+    tSrc.addEventListener('click', function () { toSource(); });
     tabs.addEventListener('keydown', function (e) {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
       e.preventDefault();
@@ -692,14 +802,15 @@
       html = String(html == null ? '' : html);
       if (S.mode === 'source' && S.cm) { S.quiet++; S.cm.setValue(html); S.quiet--; S.srcAtSwitch = null; }
       else if (S.jodit) { loadVisual(html); S.srcLeft = null; }
-      ta.value = html; count();
+      ta.value = html; S.touched = true; count();
       fire(ta, 'richtext-change');                                   // the text changed: autosave and the analysis follow
     };
     ta.ridhuInsertHtml = function (html) {
       if (S.mode === 'source' && S.cm) { S.cm.insert(html); return; }
       insertVisual(html);
     };
-    if (ta.form) ta.form.addEventListener('submit', function () { ta.value = getHtml(); }, true);   // before every other submit handler
+    // before every other submit handler; a field nobody edited is sent exactly as it was loaded
+    if (ta.form) ta.form.addEventListener('submit', function () { ta.value = S.touched ? getHtml() : original; }, true);
 
     /* ---- visual editor helpers */
     var saved = null;
@@ -716,6 +827,24 @@
       if (saved && S.jodit.editor.contains(saved.commonAncestorContainer)) { try { S.jodit.s.selectRange(saved); } catch (e) {} }
       saved = null;
       S.jodit.s.insertHTML(toVisualHtml(inert(html)));
+      var line = writingLine();
+      // the cursor ends inside the inserted picture or block (after the image): it goes to the line below it, so what
+      // is typed next is a new paragraph and not part of the figure
+      var sel = window.getSelection(), at = sel && sel.rangeCount ? sel.getRangeAt(0).startContainer : null;
+      var el0 = at && (at.nodeType === 1 ? at : at.parentElement);
+      var locked = el0 && el0.closest && el0.closest('[contenteditable="false"]');   // inside a media block: never stay
+      var inside = !locked && el0 && el0.closest && el0.closest('figcaption, td, th');   // a caption or a new table's first cell: stay
+      var block = locked || (!inside && el0 && el0.closest && el0.closest('figure, hr'));
+      if (block && S.jodit.editor.contains(block)) {
+        while (block.parentElement && block.parentElement !== S.jodit.editor) block = block.parentElement;
+        var nx = block.nextElementSibling;
+        if (!nx || nx.getAttribute('contenteditable') === 'false' || /^(FIGURE|TABLE|HR)$/.test(nx.tagName)) {
+          nx = document.createElement('p'); nx.appendChild(document.createElement('br')); block.parentNode.insertBefore(nx, block.nextSibling);
+        }
+        try { var r = document.createRange(); r.setStart(nx, 0); r.collapse(true); S.jodit.s.selectRange(r); } catch (e) {}
+      } else if (line && !inside) {                                      // a media block at the end: write below it
+        try { var r2 = document.createRange(); r2.setStart(line, 0); r2.collapse(true); S.jodit.s.selectRange(r2); } catch (e) {}
+      }
       S.jodit.synchronizeValues();
       changed();
     }
@@ -740,7 +869,16 @@
         var n = imgTarget && (imgTarget.closest('figure.gallery > figure') || imgTarget.closest('figure.image') || imgTarget);
         if (n && S.jodit.editor.contains(n)) { n.remove(); S.jodit.synchronizeValues(); changed(); }
       },
-      media: function () { remember(); mediaDialog(insertVisual); },
+      media: function (fig) {
+        var cur = fig && S.jodit.editor.contains(fig) ? readMedia(fig) : null;
+        remember();
+        mediaDialog(cur, function (html) {
+          if (cur && S.jodit.editor.contains(cur.node)) {
+            var t = document.createElement('template'); t.innerHTML = toVisualHtml(inert(html));
+            cur.node.replaceWith(t.content); S.jodit.synchronizeValues(); changed();
+          } else { insertVisual(html); }
+        }, cur ? function () { if (S.jodit.editor.contains(cur.node)) { cur.node.remove(); S.jodit.synchronizeValues(); changed(); } } : null);
+      },
       gallery: function (fig) {
         var cur = fig ? readGallery(fig) : null;
         remember();
@@ -766,16 +904,21 @@
         var t = e && e.target;
         var gal = t && t.closest && t.closest('figure.gallery');
         if (gal && S.jodit.editor.contains(gal)) { ctx.gallery(gal); return false; }
+        var med = t && t.closest && t.closest('figure.media');
+        if (med && S.jodit.editor.contains(med)) { ctx.media(med); return false; }
         if (t && (t.tagName === 'IMG' || (t.closest && t.closest('figure.image')))) { imgTarget = t.tagName === 'IMG' ? t : t.closest('figure.image').querySelector('img'); ctx.image(imgTarget); return false; }
       });
       S.jodit.editor.classList.add('rt-content');                      // the site's typography (assets/css/typography.css)
       S.jodit.editor.setAttribute('aria-label', ta.labels && ta.labels[0] ? ta.labels[0].textContent.trim() : 'Story text');
       // stored HTML the visual editor would rewrite (legacy markup, custom blocks): open in source mode instead
       var miss = original.trim() ? lost(original, visualHtml()).filter(function (k) { return !/^(script|object|embed|form|style)$/.test(k.split('[')[0]) && !/\[on/.test(k); }) : [];
-      if (miss.length && CMX) {
-        S.srcLeft = null; toSource();
+      // the field asks to open in HTML source (data-mode="html": the mode it was last saved in), or stored HTML the
+      // visual editor would rewrite (legacy markup, custom blocks): open in source mode, with the text exactly as stored
+      var wantSource = ta.getAttribute('data-mode') === 'html';
+      if ((miss.length || wantSource) && CMX) {
+        S.srcLeft = null; toSource(true);
         S.quiet++; S.cm.setValue(original); S.quiet--; S.srcAtSwitch = null;   // returning to visual checks what it would change
-        show('<b>Opened in HTML source</b> because this story contains markup the visual editor would change: ' + miss.slice(0, 8).map(function (k) { return '<code>' + esc(k) + '</code>'; }).join(' ') + '. Nothing has been changed.', 'info');
+        if (miss.length && !wantSource) show('<b>Opened in HTML source</b> because this text contains markup the visual editor would change: ' + miss.slice(0, 8).map(function (k) { return '<code>' + esc(k) + '</code>'; }).join(' ') + '. Nothing has been changed.', 'info');
       }
     } catch (e) {
       if (window.console) console.error(e);
@@ -784,7 +927,7 @@
       if (ensureCm()) { S.quiet++; S.cm.setValue(original); S.quiet--; setModeUi('source'); show('The visual editor could not start. You can keep writing in HTML source.', 'error'); }
       else { ta.hidden = false; visHost.hidden = false; show('The editor could not start. You can keep writing in the plain text box.', 'error'); }
     }
-    ta.value = getHtml() || original;
+    ta.value = original;                                               // starting the editor never rewrites the field
     count();
     ta.ridhuReady = true;
     fire(ta, 'richtext-ready');

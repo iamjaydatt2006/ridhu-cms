@@ -125,6 +125,9 @@ if ($uri === '/live/') {
 } elseif (preg_match('#^/feed/web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)\.(xml|atom|json)$#', $uri, $m)) {
     $_GET += ['type' => 'web-stories', 'key' => $m[1], 'ext' => $m[2]];
     require __DIR__ . '/feed.php';
+} elseif (preg_match('#^/page/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {   // content pages (Admin → Pages)
+    $_GET['slug'] = $m[1];
+    require __DIR__ . '/page.php';
 } elseif (preg_match('#^/gallery/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
     $_GET['slug'] = $m[1];
     require __DIR__ . '/gallery.php';

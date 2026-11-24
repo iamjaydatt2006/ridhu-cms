@@ -1147,6 +1147,9 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
 .page-body { max-width: calc(var(--prose-w) + 2 * var(--pad)); margin-inline: auto; padding: var(--sp-7) var(--pad) var(--sp-9); }
 .page-h1, .page-body h1 { margin-bottom: var(--sp-6); padding-bottom: var(--sp-3); border-bottom: var(--bw-2) solid var(--ink); font-size: var(--fs-h1); color: var(--heading); }
 .page-body .form { margin-top: var(--sp-4); font-size: var(--fs-base); line-height: var(--lh-normal); }
+.page-figure { margin: 0 0 var(--sp-6); }
+.page-figure img { width: 100%; height: auto; }
+.page-preview-note { margin-bottom: var(--sp-4); padding: var(--sp-2) var(--sp-3); border-left: var(--bw-3) solid var(--brand); background: var(--fill); font-family: var(--font-ui); font-size: var(--fs-sm); color: var(--ink); }
 
 .author-page { max-width: 900px; padding-block: var(--sp-6) var(--sp-9); }
 .author-label { font-size: var(--fs-h6); font-weight: var(--fw-bold); letter-spacing: var(--ls-caps); text-transform: uppercase; color: var(--faint); }

@@ -4,6 +4,28 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Pages as a full content type ([docs/PAGES.md](docs/PAGES.md)). Any number of your own pages at `/page/{slug}`,
+  besides the seven built-in pages, which keep their addresses.
+  - Draft, published and scheduled (published with a future date), Publish / Unpublish, Preview of the unsaved
+    form, Duplicate, and Delete with a confirmation.
+  - The list has status tabs with counts, search and pagination.
+  - Fields: excerpt, featured image, author, publication time, SEO title, meta description, canonical address,
+    noindex, and social title, description and image. They feed the page's SEO tags, JSON-LD and the page sitemap.
+  - Addresses are made from the title, can be edited, and are unique. Renaming a public page adds a 301 redirect;
+    deleting one makes its address answer 410.
+  - Saves are validated on the server and run in a transaction with a version check, so a second editor's save is
+    never overwritten. After any error the form keeps the text.
+  - Autosave keeps a private working copy that does not change the page. It has a saving / saved / error state,
+    retries, a copy on the device when offline, a warning before leaving, and Restore or Discard on reopening.
+  - Migration `202611260001_pages_cms.php` adds the columns and the `page_autosaves` table. Existing pages stay
+    published with their text and modified times.
+- Video dialog: recognises the provider as you type and shows a preview. It also takes a second video format,
+  Repeat, Muted, width (full, 75 %, 50 %) and a caption, which the server keeps for embeds too. Double-click a
+  video or embed to edit it, or remove it. Ogg video (`.ogv`) can be uploaded.
+- `tools/a11y/pages.mjs`, an end-to-end test of Pages in Chrome (94 checks), added to CI.
+
 ### Changed
 
 - The rich-text editor (story text, live-blog updates, static pages) is now Jodit 4.21 for visual editing and
@@ -54,6 +76,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Admin → Pages: in HTML source, every click switched back to the visual editor. The editor sat inside a `<label>`,
+  and a click in a label activates its first button, which was the "Visual" tab. The editor is now outside the
+  label, and the editor component moves a textarea out of any label. A page edited in HTML source reopens in HTML
+  source with its exact text, and opening a field no longer rewrites its HTML.
+- Rich-text editor: after a video, image, table or similar block at the end of the text, the cursor could get stuck
+  and typing did nothing. An empty paragraph is now kept below such a block (and not stored). Pictures from the
+  Media Library are stored with a site address instead of the full host.
+- HTML comments in the text were removed on save. They are now kept, apart from conditional comments.
 - Story pages: a headline of two or more lines no longer leaves an empty area beside it. Headlines were set with
   balanced lines, which made both lines about half the column wide; the first line now fills the column (and the
   last line is still never a single word). Nothing else stood beside the headline: empty ad slots are not printed,

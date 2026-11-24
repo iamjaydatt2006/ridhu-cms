@@ -803,15 +803,40 @@ final class Seo
         ]);
     }
 
-    /** Static CMS page (about, contact, policies). */
+    /** Built-in CMS page (about, contact, policies): its own file; the SEO fields come from Admin → Pages. */
     public static function forStatic(string $slug, string $title, string $desc, string $path): array
     {
+        $p = Pages::bySlug($slug);
+        return $p !== null ? self::forPage($p, false, $path) : self::forPage(['slug' => $slug, 'title' => $title, 'meta_desc' => $desc, 'is_system' => 1], false, $path);
+    }
+
+    /**
+     * A content page (Admin → Pages): SEO title, description (meta description, else excerpt, else the text),
+     * canonical (its own address unless the editor set another), robots, featured or social image, Open Graph
+     * texts, author, published and modified times. $preview: not indexed.
+     */
+    public static function forPage(array $p, bool $preview = false, ?string $path = null): array
+    {
+        $slug = (string) ($p['slug'] ?? '');
         $type = ['about-us' => 'AboutPage', 'contact-us' => 'ContactPage'][$slug] ?? 'WebPage';
-        $url  = self::canonical($path);
+        $own  = self::canonical($path ?? ltrim(Pages::path($p), '/'));
+        $canon = ($c = safe_http_url((string) ($p['canonical_url'] ?? ''))) !== '' ? $c : $own;
+        $title = (string) ($p['title'] ?? '');
+        $desc = (string) (($p['meta_desc'] ?? '') ?: (($p['excerpt'] ?? '') ?: excerpt((string) ($p['body'] ?? ''), 30)));
+        $imgSrc = (string) (($p['og_image'] ?? '') ?: ($p['featured_image'] ?? ''));
+        $published = !empty($p['published_at']) ? self::iso((string) $p['published_at']) : null;
+        $modified = !empty($p['updated_at']) ? self::iso((string) $p['updated_at']) : null;
+        $author = !empty($p['author_id']) ? (string) Database::scalar('SELECT name FROM users WHERE id = :id', [':id' => (int) $p['author_id']]) : '';
         return self::base([
-            'type' => 'page', 'title' => $title, 'description' => self::description(page_text($desc)), 'canonical' => $url,
-            'webpage_type' => $type, 'breadcrumbs' => [['Home', self::origin() . '/'], [$title, $url]],
-            'webpage_extra' => $type !== 'WebPage' ? ['about' => ['@id' => self::orgId()]] : [],
+            'type' => 'page', 'title' => (string) (($p['seo_title'] ?? '') ?: $title), 'description' => self::description(page_text($desc)),
+            'canonical' => $canon, 'self' => $own,
+            'robots' => $preview ? self::ROBOTS_PRIVATE : (($p['robots'] ?? '') === 'noindex' ? self::ROBOTS_NOINDEX : self::ROBOTS_INDEX),
+            'image' => $imgSrc !== '' ? self::image($imgSrc, (string) ($p['image_alt'] ?? '')) : null,
+            'og' => ['title' => (string) ($p['og_title'] ?? ''), 'description' => (string) ($p['og_desc'] ?? '')],
+            'author' => $author !== '' ? $author : null,
+            'webpage_type' => $type, 'breadcrumbs' => [['Home', self::origin() . '/'], [$title, $own]],
+            'webpage_extra' => array_filter(['datePublished' => $published, 'dateModified' => $modified])
+                + ($type !== 'WebPage' ? ['about' => ['@id' => self::orgId()]] : []),
         ]);
     }
 

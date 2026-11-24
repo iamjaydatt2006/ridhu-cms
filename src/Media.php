@@ -30,6 +30,7 @@ final class Media
     public const FORMAT_KINDS = ['avif', 'fallback'];
 
     private const OTHER = ['video/mp4' => ['mp4', 'video', 'media_allow_video'], 'video/webm' => ['webm', 'video', 'media_allow_video'],
+                           'video/ogg' => ['ogv', 'video', 'media_allow_video'], 'application/ogg' => ['ogv', 'video', 'media_allow_video'],
                            'application/pdf' => ['pdf', 'doc', 'media_allow_docs']];
 
     // ================================================================== reading
@@ -290,7 +291,7 @@ final class Media
                       'has_alpha' => null, 'color_profile' => null, 'exif' => []];
         } else {
             $allowed = 'JPG, PNG, GIF, WebP' . (MediaSettings::on('media_allow_avif') ? ', AVIF' : '') . (MediaSettings::on('media_allow_svg') ? ', SVG' : '')
-                . (MediaSettings::on('media_allow_video') ? ', MP4, WebM' : '') . (MediaSettings::on('media_allow_docs') ? ', PDF' : '');
+                . (MediaSettings::on('media_allow_video') ? ', MP4, WebM, Ogg' : '') . (MediaSettings::on('media_allow_docs') ? ', PDF' : '');
             throw new \RuntimeException('This file type is not accepted (detected: ' . ($mime ?: 'unknown') . '). Allowed: ' . $allowed . '.');
         }
 

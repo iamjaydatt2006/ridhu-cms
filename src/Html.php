@@ -100,7 +100,7 @@ final class Html
         'ui-monospace', 'serif', 'sans-serif', 'monospace'];
 
     /** Bump when the allow-list or the render preparation changes, so cached definitions and output are rebuilt. */
-    private const DEFINITION_REV = 6;
+    private const DEFINITION_REV = 7;
 
     private static ?\HTMLPurifier $purifier = null;
 
@@ -226,6 +226,8 @@ final class Html
         $c->set('HTML.AllowedAttributes', self::ALLOWED_ATTRIBUTES);
         $c->set('CSS.AllowedProperties', self::ALLOWED_CSS);
         $c->set('CSS.AllowedFonts', self::ALLOWED_FONTS);
+        // editors' notes in HTML source (<!-- … -->) are kept; conditional comments (old Internet Explorer code) are not
+        $c->set('HTML.AllowedCommentsRegexp', '/^(?![\s\S]*\[(?:end)?if)[\s\S]{0,2000}$/i');
         $c->set('URI.AllowedSchemes', ['http' => true, 'https' => true, 'mailto' => true, 'tel' => true]);
         $c->set('Attr.AllowedFrameTargets', ['_blank']);
         $c->set('Attr.AllowedRel', ['noopener', 'noreferrer', 'nofollow', 'sponsored', 'ugc']);
@@ -308,12 +310,27 @@ final class Html
      * Convert the editor's MediaEmbed output — <figure class="media"><oembed url="…">
      * — into real, renderable provider markup.
      */
-    private const OEMBED_RE = '#(?:<figure[^>]*\bclass\s*=\s*"[^"]*\bmedia\b[^"]*"[^>]*>\s*)?<oembed[^>]*\burl\s*=\s*"([^"]+)"[^>]*>(?:\s*</oembed>)?(?:\s*</figure>)?#i';
+    // groups: 1 the figure's classes, 2 the url, 3 the caption's inner HTML
+    private const OEMBED_RE = '#(?:<figure[^>]*\bclass\s*=\s*"([^"]*\bmedia\b[^"]*)"[^>]*>\s*)?<oembed[^>]*\burl\s*=\s*"([^"]+)"[^>]*>(?:\s*</oembed>)?(?:\s*<figcaption[^>]*>(.*?)</figcaption>)?(?:\s*</figure>)?#is';
+
+    /** The figure's width choice (media-w50, media-w75) and its caption as plain text, from an OEMBED_RE match. */
+    private static function oembedParts(array $m): array
+    {
+        $w = preg_match('#\b(media-w(?:50|75))\b#', (string) ($m[1] ?? ''), $wm) ? ' ' . $wm[1] : '';
+        $cap = trim(html_entity_decode(strip_tags((string) ($m[3] ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        return [$w, $cap !== '' ? '<figcaption>' . htmlspecialchars(mb_substr($cap, 0, 500), ENT_QUOTES) . '</figcaption>' : ''];
+    }
 
     private static function convertOembeds(string $html, array &$kept, string $token): string
     {
         return preg_replace_callback(self::OEMBED_RE, static function (array $m) use (&$kept, $token): string {
-            $embed = self::buildEmbed(html_entity_decode($m[1], ENT_QUOTES));
+            [$w, $cap] = self::oembedParts($m);
+            $embed = self::buildEmbed(html_entity_decode($m[2], ENT_QUOTES));
+            // the reader's width choice and the caption go on the provider's figure
+            if (str_starts_with($embed, '<figure class="media')) {
+                $embed = (string) preg_replace('#^<figure class="(media[^"]*)"#', '<figure class="$1' . $w . '"', $embed, 1);
+                $embed = substr($embed, 0, -strlen('</figure>')) . $cap . '</figure>';
+            }
             // Provider markup is generated here, but its iframes still get the strict rebuild (lazy, referrer policy).
             $embed = (string) preg_replace_callback('#<iframe\b[^>]*>(?:\s*</iframe>)?#i', static fn (array $f): string => self::rebuildIframe($f[0]) ?? '', $embed);
             return $embed === '' ? '' : self::keep($kept, $embed, $token);
@@ -324,11 +341,12 @@ final class Html
     private static function keepOembeds(string $html, array &$kept, string $token): string
     {
         return preg_replace_callback(self::OEMBED_RE, static function (array $m) use (&$kept, $token): string {
-            $url = html_entity_decode($m[1], ENT_QUOTES);
+            $url = html_entity_decode($m[2], ENT_QUOTES);
             if (!preg_match('#^https?://[^\s<>"]+$#i', $url) || filter_var($url, FILTER_VALIDATE_URL) === false) {
                 return '';
             }
-            return self::keep($kept, '<figure class="media"><oembed url="' . htmlspecialchars($url, ENT_QUOTES) . '"></oembed></figure>', $token);
+            [$w, $cap] = self::oembedParts($m);
+            return self::keep($kept, '<figure class="media' . $w . '"><oembed url="' . htmlspecialchars($url, ENT_QUOTES) . '"></oembed>' . $cap . '</figure>', $token);
         }, $html) ?? $html;
     }
 
