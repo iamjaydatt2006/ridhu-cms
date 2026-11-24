@@ -302,16 +302,16 @@ ok(/closing tag|Removed when saved/.test(lintMsg), 'source: a diagnostic explain
 // find / replace panel
 await p.evaluate(() => document.querySelector('#f-content').ridhuSetHtml('<p>red one</p>\n<p>red two</p>\n<p>red three</p>'));
 await srcTool('^Replace');
-const panel = await p.evaluate(() => { const s = document.querySelector('.ed-source .cm-search'); return s ? { replaceFocused: document.activeElement && document.activeElement.name === 'replace', top: s.closest('.cm-panels-top') !== null } : null; });
+const panel = await p.evaluate(() => { const s = document.querySelector('.ed-source .cm-rsearch'); return s ? { replaceFocused: document.activeElement && document.activeElement.name === 'replace', top: s.closest('.cm-panels-top') !== null } : null; });
 ok(panel && panel.top && panel.replaceFocused, 'source: Replace opens the search panel at the top with the replace field', JSON.stringify(panel));
-await p.evaluate(() => { const s = document.querySelector('.ed-source .cm-search'); const set = (n, v) => { const i = s.querySelector('input[name=' + n + ']'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true })); }; set('search', 'red'); set('replace', 'blue'); });
+await p.evaluate(() => { const s = document.querySelector('.ed-source .cm-rsearch'); const set = (n, v) => { const i = s.querySelector('input[name=' + n + ']'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true })); }; set('search', 'red'); set('replace', 'blue'); });
 await wait(200);
-await p.evaluate(() => document.querySelector('.ed-source .cm-search button[name=replaceAll]').click()); await wait(200);
+await p.evaluate(() => [...document.querySelectorAll('.ed-source .cm-rsearch button')].find(b => /^Replace all/.test(b.getAttribute('aria-label'))).click()); await wait(200);
 ok(!/red/.test(await H()) && ((await H()).match(/blue/g) || []).length === 3, 'source: Replace all', await H());
 await p.keyboard.press('Escape'); await wait(150);
-ok(await p.evaluate(() => !document.querySelector('.ed-source .cm-search')), 'source: Escape closes the search panel');
+ok(await p.evaluate(() => !document.querySelector('.ed-source .cm-rsearch')), 'source: Escape closes the search panel');
 await srcTool('^Find');
-ok(await p.evaluate(() => !!document.querySelector('.ed-source .cm-search') && document.activeElement.name === 'search'), 'source: Find opens the search field');
+ok(await p.evaluate(() => !!document.querySelector('.ed-source .cm-rsearch') && document.activeElement.name === 'search'), 'source: Find opens the search field');
 await p.keyboard.press('Escape'); await wait(150);
 // multiple cursors (Ctrl+D selects the next occurrence)
 await cmFocus(); await ctrl('Home');

@@ -34,6 +34,17 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     with Try again. `media-list.php` takes `q`, `format`, `page` and `per`.
   - HTML source mode has Image and Video tools that insert at the cursor.
   - `tools/a11y/media-dialogs.mjs` (108 checks in Chrome, 107 in Firefox), added to CI.
+- HTML source editor ([docs/EDITOR.md](docs/EDITOR.md#html-source)):
+  - A new look: monospace text at 13.5 / 1.65, a separated gutter, indentation guides, active line, a clear cursor,
+    and highlighting for elements, attributes, values, comments, the DOCTYPE, entities, CSS and JavaScript (AA
+    contrast). Wrapped lines continue under their own indentation.
+  - Find & Replace panel with a match count, previous / next, match case, whole words, regular expressions, Replace,
+    Replace all and Clear.
+  - The tools in groups, icons only in a narrow editor; Undo and Redo disabled when there is nothing to undo or redo.
+  - Shortcuts: Ctrl+H (replace), Ctrl+Shift+F (format), Ctrl+S (the page's own save button, also in the visual editor).
+  - Format is one undoable change that keeps the cursor on the same character, and refuses (changing nothing) when
+    the result would change anything but invisible whitespace, or when the formatter fails.
+  - `tools/a11y/source-editor.mjs` (98 checks in Chrome, 97 in Firefox), added to CI.
 
 ### Changed
 
@@ -85,6 +96,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- HTML source: after a visit to the visual editor, Wrap and Line numbers came back on while their buttons still said
+  "off" (a new document was built with the first settings). The settings now stay, and the buttons show the editor's
+  state. Returning without visual edits also keeps the cursor, the undo history and the scroll position.
+- HTML source: Ctrl+H did nothing, and Format put the cursor back at its old character offset, which after
+  re-indenting is somewhere else in the text.
 - The Media Library opened behind the Insert Image dialog. Its layer was lower (1100 against 1101), and after the
   first use it was also `inert`: the picker stays in the page, the image dialog made it inert while it was hidden, and
   opening it never undid that. Dialogs now stack in the order they are opened, the top one is never inert, Tab and

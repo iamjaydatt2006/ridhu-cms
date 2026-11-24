@@ -37,7 +37,7 @@ The editor of the active mode holds the latest text, and `ta.ridhuGetHtml()` rea
 
 Contract used by `collab.js` (autosave), `article-kit.js` and `article-edit.php`:
 
-- On the textarea: `ridhuGetHtml()`, `ridhuSetHtml(html)`, `ridhuInsertHtml(html)`, `ridhuMode()` (`visual` or `source`), `ridhuEditable()` (the visual editing element, or `null` in source mode) and `ridhuReady`.
+- On the textarea: `ridhuGetHtml()`, `ridhuSetHtml(html)`, `ridhuInsertHtml(html)`, `ridhuMode()` (`visual` or `source`), `ridhuEditable()` (the visual editing element, or `null` in source mode), `ridhuCodeEditor()` (the HTML source editor, or `null` before it was opened) and `ridhuReady`.
 - Events: `richtext-ready`, `richtext-change`, `richtext-blur` and `richtext-count` (`{words, characters}`).
 - The hidden field `<name>_mode` is `visual` or `html`.
 
@@ -51,9 +51,26 @@ The toolbar sticks under the admin header while the page scrolls. In full screen
 
 ## HTML source
 
-Syntax highlighting, matching tags and brackets, automatic closing tags, autocompletion of elements and attributes, indentation, line numbers, active line, folding, search and replace (Ctrl+F; the panel sits at the top), multiple cursors (Ctrl+D selects the next occurrence; Ctrl+click adds a cursor; Alt+drag selects a rectangle), and diagnostics in the gutter. The diagnostics cover unclosed or mismatched tags, plus anything the server will remove when the story is saved: script, event handlers, `javascript:` links, untrusted iframes, and elements or attributes outside the allow-list.
+CodeMirror 6, set up in `tools/editor-build/src/codemirror.js` (`window.RidhuCodeMirror`). Every tool uses CodeMirror's own state, transaction, command, history, search and language APIs.
 
-Tools: Format, Find, Replace, Undo, Redo, Copy all, Select all, Wrap (on or off), Line numbers (on or off), Full screen, and Visual editor (return).
+**Look.** A monospace font at 13.5 px with a line height of 1.65; a separated gutter with line numbers in tabular figures and fold markers; indentation guides; the active line; a 2 px cursor; selection and search-match colours. Highlighting (every colour at least 4.5:1 on white): elements, angle brackets, attributes, values and strings, comments, the DOCTYPE, entities, CSS in `<style>` and `style=""`, JavaScript in `<script>`, numbers, keywords and URLs. Also matching tags and brackets, automatic closing tags, autocompletion of elements and attributes, folding, multiple cursors (Ctrl+D, Ctrl+click, Alt+drag), and diagnostics in the gutter: unclosed or mismatched tags, plus anything the server will remove when the story is saved (script, event handlers, `javascript:` links, untrusted iframes, elements or attributes outside the allow-list).
+
+**Line numbers** are CodeMirror's: one per line of the document, so a wrapped line keeps one number, which spans its wrapped rows. They follow every change (typing, deleting, Format, undo, redo, Replace all, a paste). Only the visible lines are drawn, so a document of thousands of lines stays fast. With Wrap on, an indented line continues under its own text (a hanging indent).
+
+**Tools** (grouped; icons only when the editor is narrower than 900 px, with the names kept for screen readers and as tooltips):
+
+| Tool | What it does |
+|---|---|
+| Format (Ctrl+Shift+F) | Indents nested elements (js-beautify, 2 spaces; inline elements stay on their line; `pre`, `textarea`, `script` and `style` are kept exactly). One undoable change; the cursor stays on the same character. Formatting may change only whitespace that does not show: the result is compared with the original (elements, attributes, text, comments and the spaces between words and inline elements), and if anything else would change, or the formatter fails, nothing is changed and the reason is shown. |
+| Find (Ctrl+F) / Replace (Ctrl+H) | The search panel: find and replace fields, "3 of 12" match count, previous / next (Shift+Enter / Enter), match case, whole words, regular expressions (with `$1` groups), Replace, Replace all (Ctrl+Alt+Enter in the replace field), Clear, Escape to close. Matches are highlighted in the text. |
+| Undo (Ctrl+Z) / Redo (Ctrl+Y, Ctrl+Shift+Z) | CodeMirror's history; the buttons are disabled when there is nothing to undo or redo. |
+| Copy all / Select all (Ctrl+A) | The whole HTML to the clipboard (with a fallback where the Clipboard API is not allowed) / selected. |
+| Wrap / Line numbers | On or off; the buttons always show the editor's real setting, which is kept when the document is reloaded (after the visual editor). |
+| Image / Video | The Insert image and video dialogs ([below](#images-and-media)); the markup goes in at the cursor, and focus and cursor return to the code. |
+| Visual editor | Back to the visual editor (see "One canonical HTML"). Coming back without visual edits restores the same text, cursor, undo history and scroll position. |
+| Full screen (Esc) | The whole window; the toolbar stays on top and the code fills the rest. Escape or the button restore the page. |
+
+**Keys.** Tab and Shift+Tab indent and outdent; Ctrl+S saves with the page's own save button (the button marked `data-save-shortcut`: *Save* / *Update* of a story, *Save draft* of a new one; *Save draft*, *Update* or *Save* of a page), never the browser's "Save page". Ctrl+S works in the visual editor too. Ctrl+Shift+K deletes a line, Alt+Up / Down moves it, Ctrl+/ comments it out.
 
 ## Images and media
 
@@ -146,6 +163,8 @@ The build is deterministic. CI audits the packages (`npm audit`), rebuilds, and 
 ```
 SITE_ROOT=/path/to/site node tools/a11y/editor.mjs http://127.0.0.1:8099 --user=… --pass=… --db=TEST_DB --mysql="mysql -h127.0.0.1 -uroot" --yes
 ```
+
+`tools/a11y/source-editor.mjs` covers the HTML source editor in Chrome and Firefox: every tool, line numbers after inserting, deleting, formatting, undo, redo, replacing and a 4,000-line paste, wrapped lines (one number, hanging indent), the settings after a trip to the visual editor, highlighting colours, safe Format (indentation, the cursor kept, a failing or meaning-changing formatter refused), Find & Replace (count, next, previous, case, whole words, regular expressions, Replace, Replace all, Clear, Escape), every shortcut, image and video at the cursor, the visual switch keeping text, cursor and history, full screen, autosave, Ctrl+S with a reload, 30-level nesting, typing speed in a large document, and 12 widths from 320 to 1920 px.
 
 `tools/a11y/media-dialogs.mjs` covers the media insertion system in Chrome and Firefox (`--browser=firefox`; a snap Firefox needs `TMPDIR` inside the home folder): the Media Library above the image dialog (layer, inert, clicks, scroll lock), search, format filter, selection and confirmation, the dialog's state kept, preview, Clear, Cancel and a fresh reopen, invalid and broken addresses, upload progress, duplicate prevention and the server's confirmation, insertion at the cursor in both modes, editing and custom widths, several insertions, Escape and the close button, keyboard only (Tab trapped both ways, arrows, Space, Enter), quick repeated clicks, an empty library, failed and interrupted requests, a text file named `.jpg`, oversized files (in the browser and on the server), uploads without the CSRF token, an author without the Media permission, markup in library titles and descriptions, the video and gallery dialogs, Jodit's link, table and special-character popups, and 12 widths from 320 to 1920 px.
 

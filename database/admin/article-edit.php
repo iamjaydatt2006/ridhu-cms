@@ -534,7 +534,8 @@ $wfBtn    = static function (string $action, string $icon, string $cls = '', str
         return '';
     }
     return '<button class="btn' . ($cls !== '' ? ' ' . $cls : '') . '" type="submit" name="wf_action" value="' . $action . '"'
-        . ($confirm !== '' ? ' data-confirm="' . e($confirm) . '"' : '') . ' data-wf="' . $action . '"><i class="fa-solid ' . $icon . '" aria-hidden="true"></i>'
+        . ($confirm !== '' ? ' data-confirm="' . e($confirm) . '"' : '') . ($action === 'save_draft' && !$editing ? ' data-save-shortcut' : '')   // Ctrl+S in the editor: a new story is saved as a draft
+        . ' data-wf="' . $action . '"><i class="fa-solid ' . $icon . '" aria-hidden="true"></i>'
         . e(App\Workflow::ACTIONS[$action][3]) . '</button>';
 };
 $history  = $editing ? App\Workflow::history($id, 6) : [];
@@ -881,7 +882,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . (($form['type'] ?? '') === 'live_blo
           <textarea id="f-review-note" name="review_note" rows="3" maxlength="2000" placeholder="What should the writer change?"></textarea></div>
         <?php endif; ?>
         <div class="pub-actions">
-          <?php if ($editing && $canEditStory): ?><button class="btn ghost" type="submit" name="wf_action" value="save" data-wf="save"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $status === 'published' ? 'Update' : 'Save' ?></button><?php endif; ?>
+          <?php if ($editing && $canEditStory): ?><button class="btn ghost" type="submit" name="wf_action" value="save" data-wf="save" data-save-shortcut><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $status === 'published' ? 'Update' : 'Save' ?></button><?php endif; ?>
           <?= $status !== 'draft' || !$editing ? $wfBtn('save_draft', 'fa-file-pen', 'ghost', in_array($status, ['published', 'scheduled'], true) ? 'Move this story back to draft? It will be hidden from readers.' : '') : '' ?>
           <button class="btn ghost" type="submit" name="wf_action" value="preview" formtarget="_blank" formnovalidate data-wf="preview"><i class="fa-solid fa-eye" aria-hidden="true"></i>Preview</button>
           <?= $wfBtn('submit', 'fa-paper-plane') ?>

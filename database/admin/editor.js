@@ -106,7 +106,41 @@
     if (typeof window.html_beautify !== 'function') return html;
     return window.html_beautify(html, { indent_size: 2, wrap_line_length: 0, preserve_newlines: true, max_preserve_newlines: 1, end_with_newline: false,
       inline: ['a', 'abbr', 'b', 'bdi', 'bdo', 'big', 'br', 'cite', 'code', 'data', 'del', 'dfn', 'em', 'i', 'img', 'ins', 'kbd', 'mark', 'q', 'rp', 'rt', 'ruby', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'wbr'],
-      content_unformatted: ['pre', 'textarea'] });
+      content_unformatted: ['pre', 'textarea', 'script', 'style'], indent_scripts: 'keep' });
+  }
+  /* Formatting may change only the whitespace that does not show: the same elements, attributes, text and comments, and
+     the same spaces between words and inline elements. Compared on the parsed HTML (<template> is inert). */
+  // inline as the site shows them (typography.css: video, audio and iframe are blocks, an <oembed> becomes a figure)
+  var INLINE = /^(a|abbr|b|bdi|bdo|big|br|cite|code|data|del|dfn|em|i|img|ins|kbd|mark|q|rp|rt|ruby|s|samp|small|span|strong|sub|sup|time|u|var|wbr|label|input|select|button|textarea|picture)$/i;
+  function htmlSignature(markup) {
+    var tpl = document.createElement('template'); tpl.innerHTML = markup;
+    var out = [];
+    (function walk(node, pre) {
+      Array.prototype.forEach.call(node.childNodes, function (c, i, all) {
+        if (c.nodeType === 3) {
+          var txt = c.data;
+          if (pre) { out.push('T' + txt); return; }
+          if (/^\s*$/.test(txt)) {                                   // whitespace only: shows only between two inline things
+            var a = all[i - 1], z = all[i + 1];
+            var inl = function (n) { return n && (n.nodeType === 3 || (n.nodeType === 1 && INLINE.test(n.tagName))); };
+            if (inl(a) && inl(z)) out.push('T ');
+            return;
+          }
+          out.push('T' + txt.replace(/\s+/g, ' ').replace(/^ | $/g, function (m, at) {    // edge spaces count next to inline neighbours
+            var n = at === 0 ? all[i - 1] : all[i + 1];
+            return n && n.nodeType === 1 && INLINE.test(n.tagName) ? ' ' : '';
+          }));
+        } else if (c.nodeType === 1) {
+          var at = Array.prototype.map.call(c.attributes, function (x) { return x.name + '=' + x.value; }).sort().join(' ');
+          out.push('<' + c.tagName + (at ? ' ' + at : '') + '>');
+          walk(c.tagName === 'TEMPLATE' ? c.content : c, pre || /^(PRE|TEXTAREA|SCRIPT|STYLE)$/.test(c.tagName));
+          out.push('</' + c.tagName + '>');
+        } else if (c.nodeType === 8) {
+          out.push('C' + c.data.trim());
+        }
+      });
+    })(tpl.content, false);
+    return out.join('');
   }
   function plainOf(html) { var t = document.createElement('template'); t.innerHTML = html; return t.content.textContent || ''; }   // <template> is inert
   function words(text) { var m = String(text || '').trim().match(/\S+/g); return m ? m.length : 0; }
@@ -752,22 +786,26 @@
     var tVis = el('button', { type: 'button', role: 'tab', 'aria-selected': 'true', 'class': 'ed-tab' }, '<i class="fa-solid fa-eye" aria-hidden="true"></i>Visual');
     var tSrc = el('button', { type: 'button', role: 'tab', 'aria-selected': 'false', 'class': 'ed-tab' }, '<i class="fa-solid fa-code" aria-hidden="true"></i>HTML source');
     tabs.appendChild(tVis); tabs.appendChild(tSrc);
-    var tools = el('div', { 'class': 'ed-tools', role: 'toolbar', 'aria-label': 'Source tools' });
-    function tool(icon, label, title, pressed) {
-      var b = el('button', { type: 'button', 'class': 'ed-tool', title: title || label }, '<i class="fa-solid ' + icon + '" aria-hidden="true"></i><span>' + label + '</span>');
+    var tools = el('div', { 'class': 'ed-tools', role: 'toolbar', 'aria-label': 'Editor tools' });
+    /* a tool: its label is always its accessible name (on phones only the icon shows); g = the first of a group */
+    function tool(icon, label, title, pressed, g) {
+      var b = el('button', { type: 'button', 'class': 'ed-tool' + (g ? ' ed-tool-gs' : ''), title: title || label, 'aria-label': label }, '<i class="fa-solid ' + icon + '" aria-hidden="true"></i><span>' + label + '</span>');
+      if (title && title !== label) b.setAttribute('aria-description', title);
       if (pressed !== undefined) b.setAttribute('aria-pressed', pressed ? 'true' : 'false');
       return b;
     }
     var srcTools = {
-      fmt: tool('fa-align-left', 'Format', 'Format HTML (indent the code)'), find: tool('fa-magnifying-glass', 'Find', 'Find (Ctrl+F)'),
-      repl: tool('fa-right-left', 'Replace', 'Find and replace (Ctrl+F, then the replace field)'), undo: tool('fa-rotate-left', 'Undo', 'Undo (Ctrl+Z)'),
-      redo: tool('fa-rotate-right', 'Redo', 'Redo (Ctrl+Y)'), copy: tool('fa-copy', 'Copy all', 'Copy the whole HTML'), all: tool('fa-i-cursor', 'Select all', 'Select all (Ctrl+A)'),
-      wrapT: tool('fa-text-width', 'Wrap', 'Wrap long lines', true), nums: tool('fa-list-ol', 'Line numbers', 'Show line numbers', true),
-      img: tool('fa-image', 'Image', 'Insert an image at the cursor (Media Library, upload or address)'), vid: tool('fa-film', 'Video', 'Insert a video or embed at the cursor'),
-      back: tool('fa-eye', 'Visual editor', 'Return to the visual editor')
+      fmt: tool('fa-align-left', 'Format', 'Format the HTML: indent nested elements (Ctrl+Shift+F)'),
+      find: tool('fa-magnifying-glass', 'Find', 'Find in the HTML (Ctrl+F)', undefined, true),
+      repl: tool('fa-right-left', 'Replace', 'Find and replace (Ctrl+H)'),
+      undo: tool('fa-rotate-left', 'Undo', 'Undo (Ctrl+Z)', undefined, true), redo: tool('fa-rotate-right', 'Redo', 'Redo (Ctrl+Y or Ctrl+Shift+Z)'),
+      copy: tool('fa-copy', 'Copy all', 'Copy the whole HTML', undefined, true), all: tool('fa-i-cursor', 'Select all', 'Select all (Ctrl+A)'),
+      wrapT: tool('fa-text-width', 'Wrap', 'Wrap long lines (on or off)', true, true), nums: tool('fa-list-ol', 'Line numbers', 'Show line numbers (on or off)', true),
+      img: tool('fa-image', 'Image', 'Insert an image at the cursor (Media Library, upload or address)', undefined, true), vid: tool('fa-film', 'Video', 'Insert a video or embed at the cursor'),
+      back: tool('fa-eye', 'Visual editor', 'Return to the visual editor', undefined, true)
     };
     Object.keys(srcTools).forEach(function (k) { srcTools[k].hidden = true; tools.appendChild(srcTools[k]); });
-    var bFull = tool('fa-expand', 'Full screen', 'Full screen (Esc to exit)', false);
+    var bFull = tool('fa-expand', 'Full screen', 'Full screen (Esc to exit)', false, true);
     tools.appendChild(bFull);
     bar.appendChild(tabs); bar.appendChild(tools);
     wrap.appendChild(bar);
@@ -837,9 +875,44 @@
         doc: '', lang: 'html', label: 'Story HTML source', wrap: true, lineNumbers: true, lint: sourceLint,
         onChange: function () { changed(); },
         onBlur: function () { ta.value = getHtml(); fire(ta, 'richtext-blur'); },
-        onKey: { 'Escape': function () { if (wrap.classList.contains('is-full')) { toggleFull(false); return true; } return false; } }
+        onKey: { 'Escape': function () { if (wrap.classList.contains('is-full')) { toggleFull(false); return true; } return false; } },
+        onHistory: function (u, r) { srcTools.undo.disabled = !u; srcTools.redo.disabled = !r; },
+        onFormat: function () { formatSource(); return true; },
+        onSave: function () { return saveShortcut(); }
       });
+      syncToggles();
       return S.cm;
+    }
+    /* the Wrap and Line numbers buttons show the editor's real settings */
+    function syncToggles() {
+      if (!S.cm) return;
+      srcTools.wrapT.setAttribute('aria-pressed', S.cm.wrap() ? 'true' : 'false');
+      srcTools.nums.setAttribute('aria-pressed', S.cm.lineNumbers() ? 'true' : 'false');
+    }
+    /* a short message that goes away by itself (an error or a question stays) */
+    var flashT = 0;
+    function flash(msg) { show(msg, 'info'); clearTimeout(flashT); flashT = setTimeout(function () { if (notice.classList.contains('is-info')) show(''); }, 3500); }
+    /* Format: only whitespace that does not show may change; otherwise nothing changes and the reason is shown */
+    function formatSource() {
+      if (!S.cm) return;
+      var src = S.cm.getValue(), out;
+      if (typeof window.html_beautify !== 'function') { show('Formatting is not available: the formatter did not load. Nothing was changed.', 'error'); return; }
+      try { out = beautify(src); } catch (e) { show('The HTML could not be formatted (' + esc(e && e.message || 'formatter error') + '). Nothing was changed.', 'error'); return; }
+      if (out === src) { flash('The HTML is already formatted.'); S.cm.focus(); return; }
+      if (htmlSignature(out) !== htmlSignature(src)) {
+        show('<b>Formatting would change this HTML</b> (its text, spaces between words, or its elements), so nothing was changed. Fix the structure first: the marks in the margin show broken tags.', 'warn');
+        return;
+      }
+      S.cm.transform(out); S.cm.focus();
+      flash('Formatted. Undo (Ctrl+Z) restores the previous layout.');
+    }
+    /* Ctrl+S: the page's own save button (marked data-save-shortcut), with all its checks; never the browser's "Save page" */
+    function saveShortcut() {
+      var f = ta.form, b = f && f.querySelector('[data-save-shortcut]');
+      if (!b || b.disabled) { flash('Ctrl+S has no action on this page: save with its buttons.'); return true; }
+      ta.value = getHtml(); S.touched = S.touched || ta.value !== original;
+      if (typeof f.requestSubmit === 'function') f.requestSubmit(b); else b.click();
+      return true;
     }
     function setModeUi(mode) {
       S.mode = mode; modeInput.value = mode === 'source' ? 'html' : 'visual';
@@ -855,9 +928,12 @@
       var html = visualHtml();
       // nothing edited visually since the last switch: the source exactly as it was left
       var text = S.srcLeft !== null && S.visAtSwitch === html ? S.srcLeft : beautify(html);
+      var same = text === S.cm.getValue();                            // the same text: the same state (cursor, undo, scroll)
       S.quiet++; S.cm.setValue(text); S.quiet--;
       S.srcAtSwitch = text;
       setModeUi('source');
+      syncToggles();
+      if (same && S.srcScroll) S.cm.setScrollTop(S.srcScroll);
       ta.value = getHtml();
       if (silent === true) return;                                     // opening a field in HTML source: not an edit
       fire(ta, 'richtext-change');                                     // the mode and the text's form are part of the draft
@@ -885,6 +961,7 @@
       if (!S.jodit) { show('The visual editor is not available. Keep writing in HTML source.', 'error'); return; }
       var src = S.cm.getValue();
       if (src === S.srcAtSwitch) {                                     // no source edits: the visual editor as it was
+        S.srcScroll = S.cm.scrollTop();
         setModeUi('visual'); ta.value = getHtml(); fire(ta, 'richtext-change'); S.jodit.s.focus(); return;
       }
       var prev = S.jodit.value;
@@ -903,7 +980,7 @@
         return;
       }
       show('');
-      S.srcLeft = src; S.visAtSwitch = visualHtml();
+      S.srcLeft = src; S.visAtSwitch = visualHtml(); S.srcScroll = S.cm.scrollTop();
       setModeUi('visual');
       ta.value = getHtml();
       fire(ta, 'richtext-change');
@@ -914,6 +991,7 @@
       wrap.classList.toggle('is-full', on); document.documentElement.classList.toggle('ed-lock', on);
       bFull.setAttribute('aria-pressed', on ? 'true' : 'false');
       bFull.innerHTML = on ? '<i class="fa-solid fa-compress" aria-hidden="true"></i><span>Exit full screen</span>' : '<i class="fa-solid fa-expand" aria-hidden="true"></i><span>Full screen</span>';
+      bFull.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
       syncOffset();
     }
     function syncOffset() {
@@ -930,28 +1008,39 @@
       if (S.mode === 'visual') { toSource(); tSrc.focus(); } else { toVisual(false); if (S.mode === 'visual') tVis.focus(); }
     });
     srcTools.back.addEventListener('click', function () { toVisual(false); });
-    srcTools.fmt.addEventListener('click', function () { if (!S.cm) return; var c = S.cm.cursor(); S.cm.setValue(beautify(S.cm.getValue()), { keepHistory: true }); S.cm.setCursor(c); S.cm.focus(); });
+    srcTools.fmt.addEventListener('click', formatSource);
     srcTools.find.addEventListener('click', function () { if (S.cm) S.cm.find(); });
     srcTools.repl.addEventListener('click', function () { if (S.cm) S.cm.replace(); });
     srcTools.undo.addEventListener('click', function () { if (S.cm) { S.cm.undo(); S.cm.focus(); } });
     srcTools.redo.addEventListener('click', function () { if (S.cm) { S.cm.redo(); S.cm.focus(); } });
+    srcTools.undo.disabled = srcTools.redo.disabled = true;
     srcTools.all.addEventListener('click', function () { if (S.cm) S.cm.selectAll(); });
     srcTools.copy.addEventListener('click', function () {
       if (!S.cm) return;
-      S.cm.copyAll().then(function (ok) { show(ok ? 'The whole HTML is copied.' : 'Copying was blocked by the browser: use Select all, then Ctrl+C.', ok ? 'info' : 'warn'); setTimeout(function () { if (notice.classList.contains('is-info')) show(''); }, 3000); });
+      S.cm.copyAll().then(function (ok) { if (ok) flash('The whole HTML is copied (' + S.cm.getValue().length.toLocaleString() + ' characters).'); else show('Copying was blocked by the browser: use Select all, then Ctrl+C.', 'warn'); });
     });
-    srcTools.wrapT.addEventListener('click', function () { var on = srcTools.wrapT.getAttribute('aria-pressed') !== 'true'; S.cm.setWrap(on); srcTools.wrapT.setAttribute('aria-pressed', on ? 'true' : 'false'); });
-    srcTools.nums.addEventListener('click', function () { var on = srcTools.nums.getAttribute('aria-pressed') !== 'true'; S.cm.setLineNumbers(on); srcTools.nums.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    srcTools.wrapT.addEventListener('click', function () { if (!S.cm) return; S.cm.setWrap(!S.cm.wrap()); syncToggles(); S.cm.focus(); });
+    srcTools.nums.addEventListener('click', function () { if (!S.cm) return; S.cm.setLineNumbers(!S.cm.lineNumbers()); syncToggles(); S.cm.focus(); });
+    // Ctrl+S in the visual editor too (HTML source handles it in its own keymap)
+    wrap.addEventListener('keydown', function (e) {
+      if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || String(e.key).toLowerCase() !== 's') return;
+      e.preventDefault(); saveShortcut();
+    });
     srcTools.img.addEventListener('click', function () { ctx.image(); });
     srcTools.vid.addEventListener('click', function () { ctx.media(); });
     bFull.addEventListener('click', function () { toggleFull(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && wrap.classList.contains('is-full') && S.mode === 'visual' && !document.querySelector('.ed-dialog, .media-modal.open, .jodit-popup, .jodit-dialog')) toggleFull(false); });
     var resizeT = 0;
     window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(syncOffset, 100); });
+    // the tools show their names when the editor is wide enough, icons only below 900 px (its own width: the page decides it)
+    var narrowAt = function (w) { wrap.classList.toggle('ed-narrow', w > 0 && w < 900); };
+    if (window.ResizeObserver) new ResizeObserver(function (en) { narrowAt(en[0].contentRect.width); }).observe(wrap);
+    narrowAt(wrap.getBoundingClientRect().width);
 
     /* ---- public contract */
     ta.ridhuGetHtml = getHtml;
     ta.ridhuMode = function () { return S.mode; };
+    ta.ridhuCodeEditor = function () { return S.cm; };              // the HTML source editor (RidhuCodeMirror), once opened
     ta.ridhuEditable = function () { return S.mode === 'visual' && S.jodit ? S.jodit.editor : null; };
     ta.ridhuSetHtml = function (html) {
       html = String(html == null ? '' : html);

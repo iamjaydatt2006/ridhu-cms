@@ -320,10 +320,10 @@ else:
         <?php endif; ?>
         <div class="pg-buttons">
           <?php if ($sys): ?>
-          <button class="btn" type="submit" name="op" value="save"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save</button>
+          <button class="btn" type="submit" name="op" value="save" data-save-shortcut><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save</button>
           <?php else: ?>
-          <button class="btn" type="submit" name="op" value="publish"><i class="fa-solid fa-upload" aria-hidden="true"></i><?= $v('status') === 'published' && !$isNew ? 'Update' : 'Publish' ?></button>
-          <button class="btn ghost" type="submit" name="op" value="draft"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $v('status') === 'published' && !$isNew ? 'Unpublish and save as draft' : 'Save draft' ?></button>
+          <button class="btn" type="submit" name="op" value="publish"<?= $v('status') === 'published' && !$isNew ? ' data-save-shortcut' : '' ?>><i class="fa-solid fa-upload" aria-hidden="true"></i><?= $v('status') === 'published' && !$isNew ? 'Update' : 'Publish' ?></button>
+          <button class="btn ghost" type="submit" name="op" value="draft"<?= $v('status') === 'published' && !$isNew ? '' : ' data-save-shortcut' ?>><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $v('status') === 'published' && !$isNew ? 'Unpublish and save as draft' : 'Save draft' ?></button>
           <?php endif; ?>
           <button class="btn ghost" type="submit" name="op" value="preview" formtarget="_blank" formnovalidate><i class="fa-solid fa-eye" aria-hidden="true"></i>Preview<span class="sr-only"> (opens in a new tab)</span></button>
           <?php if (!$isNew && $stt === 'published'): ?><a class="btn ghost" href="<?= e($publicUrl) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>View page<span class="sr-only"> (opens in a new tab)</span></a><?php endif; ?>

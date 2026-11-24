@@ -404,6 +404,12 @@ jobs:
         run: |
           FIREFOX=$(command -v firefox)
           cd tools/a11y && SITE_ROOT="$GITHUB_WORKSPACE" node media-dialogs.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes --browser=firefox --firefox="$FIREFOX"
+      - name: HTML source editor in Chrome (every tool, line numbers, highlighting, Find & Replace, safe Format, shortcuts, image and video at the cursor, visual switch, full screen, autosave, Ctrl+S and reload, large paste, 12 widths)
+        run: cd tools/a11y && SITE_ROOT="$GITHUB_WORKSPACE" node source-editor.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
+      - name: HTML source editor in Firefox (the same flows)
+        run: |
+          FIREFOX=$(command -v firefox)
+          cd tools/a11y && SITE_ROOT="$GITHUB_WORKSPACE" node source-editor.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes --browser=firefox --firefox="$FIREFOX"
       - name: Typography of rich content (the HTML5 fixture as a real story at 13 widths, images, galleries and lightbox, video, embeds, tables, code, preview = published, editor = site, every existing story)
         run: |
           (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null) || echo "ffmpeg not installed: video playback is not tested (layout is)"

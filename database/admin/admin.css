@@ -615,11 +615,27 @@ input[aria-invalid="true"]{border-color:var(--danger) !important}
 .ed-tab:hover{color:var(--ink)}
 .ed-tab[aria-selected="true"]{border-color:var(--line-2);border-top:2px solid var(--brand);background:var(--white);color:var(--ink)}
 .ed-tab:disabled{opacity:.45;cursor:not-allowed}
-.ed-tools{display:flex;flex-wrap:wrap;gap:var(--sp-1);padding-bottom:var(--sp-1)}
-.ed-tool{display:inline-flex;align-items:center;gap:var(--sp-1);height:30px;padding:0 var(--sp-2);border:1px solid var(--line-2);background:var(--white);color:var(--soft);font-size:var(--fs-xs);font-weight:var(--fw-m);cursor:pointer}
-.ed-tool:hover{border-color:var(--ink);color:var(--ink)}
-.ed-tool[aria-pressed="true"]{border-color:var(--ink)}
+.ed-tools{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1);min-width:0;padding-bottom:var(--sp-1)}
+/* the tools in groups (format · find · history · clipboard · view · insert · mode · full screen), a thin rule between them */
+.ed-tool{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;min-width:32px;padding:0 10px;border:1px solid var(--line-2);background:var(--white);color:var(--soft);font-size:var(--fs-xs);font-weight:var(--fw-m);white-space:nowrap;cursor:pointer;transition:border-color .12s,color .12s,background-color .12s}
+.ed-tool > i{width:14px;text-align:center}
+.ed-tool:hover:not(:disabled){border-color:var(--ink);color:var(--ink)}
+.ed-tool:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.ed-tool[aria-pressed="true"]{border-color:var(--brand);background:var(--brand-50,#eef2fa);color:var(--brand)}
+.ed-tool:disabled{opacity:.4;cursor:not-allowed}
 .ed-tool[hidden]{display:none}
+.ed-tool-gs{position:relative;margin-left:calc(var(--sp-2) + 1px)}
+.ed-tool-gs::before{content:"";position:absolute;left:calc(-1 * var(--sp-1) - 3px);top:6px;bottom:6px;width:1px;background:var(--line-2);pointer-events:none}
+/* a narrow editor (under 900 px, set by editor.js): icons only (the name stays for screen readers and as the tooltip) */
+.ed.ed-narrow .ed-tool > span{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.ed.ed-narrow .ed-tool{padding:0;width:34px}
+.ed.ed-narrow .ed-bar{align-items:stretch}
+.ed.ed-narrow .ed-tools{flex:1 1 100%;padding:var(--sp-1) 0}
+@media (pointer:coarse){.ed.ed-narrow .ed-tool{width:44px}}
+/* a narrow source editor keeps more room for the code: slimmer margins beside the line numbers */
+.ed.ed-narrow .ed-source .cm-lineNumbers .cm-gutterElement{min-width:2.4ch;padding:0 6px 0 8px}
+.ed.ed-narrow .ed-source .cm-foldGutter .cm-gutterElement{padding:0 2px}
+.ed.ed-narrow .ed-source .cm-line{padding-right:8px}
 .ed-notice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--sp-2) var(--sp-4);margin-top:var(--sp-2);padding:var(--sp-3);border:1px solid var(--line-2);border-left-width:3px;font-size:var(--fs-sm);line-height:1.5}
 .ed-notice[hidden]{display:none}
 .ed-notice.is-warn{border-left-color:var(--warning)}
@@ -631,9 +647,7 @@ input[aria-invalid="true"]{border-color:var(--danger) !important}
 .ed-visual[hidden],.ed-source[hidden]{display:none}
 .ed-source{margin-top:var(--sp-2);border:1px solid var(--line-2)}
 .ed-source .cm-editor{height:clamp(480px,62vh,900px)}
-.ed-source .cm-panels input,.ed-source .cm-panels button{min-height:28px;font:inherit;font-size:var(--fs-sm)}
-.ed-source .cm-panel.cm-search{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-1);padding:var(--sp-2) var(--sp-3)}
-.ed-source .cm-panel.cm-search label{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-sm)}
+@media (max-width:767px){.ed-source .cm-editor{height:clamp(320px,62vh,720px)}}
 .ed-status{display:flex;flex-wrap:wrap;gap:var(--sp-1) var(--sp-4);padding:var(--sp-2) 0 0;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums}
 .ed-status [data-s="mode"]{font-weight:var(--fw-sb);color:var(--soft)}
 /* touch screens: mode tabs and source tools are 44 px targets; Jodit's menus stay inside a phone screen */
@@ -646,6 +660,7 @@ input[aria-invalid="true"]{border-color:var(--danger) !important}
 .ed.is-full .jodit-workplace{flex:1 1 auto;min-height:0 !important;height:auto !important;overflow:auto}
 .ed.is-full .jodit-wysiwyg{min-height:100%}
 .ed.is-full .ed-source .cm-editor{flex:1 1 auto;height:auto;min-height:0}
+@media (max-width:767px){.ed.is-full{padding:var(--sp-2)}}
 html.ed-lock,html.ed-lock body{overflow:hidden}
 .char-count.over{color:var(--danger);font-weight:var(--fw-sb)}
 .img-rs-handle{position:fixed;z-index:50;width:12px;height:12px;background:#fff;border:2px solid var(--brand)}
