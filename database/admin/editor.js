@@ -1159,6 +1159,8 @@
         if (t && (t.tagName === 'IMG' || (t.closest && t.closest('figure.image')))) { imgTarget = t.tagName === 'IMG' ? t : t.closest('figure.image').querySelector('img'); ctx.image(imgTarget); return false; }
       });
       S.jodit.editor.classList.add('rt-content');                      // the site's typography (assets/css/typography.css)
+      // the editing area is a multi-line text box (a label on a plain div is not allowed: ARIA 1.2)
+      S.jodit.editor.setAttribute('role', 'textbox'); S.jodit.editor.setAttribute('aria-multiline', 'true');
       S.jodit.editor.setAttribute('aria-label', ta.labels && ta.labels[0] ? ta.labels[0].textContent.trim() : 'Story text');
       // stored HTML the visual editor would rewrite (legacy markup, custom blocks): open in source mode instead
       var miss = original.trim() ? lost(original, visualHtml()).filter(function (k) { return !/^(script|object|embed|form|style)$/.test(k.split('[')[0]) && !/\[on/.test(k); }) : [];

@@ -39,8 +39,10 @@ $rows = Database::select("SELECT a.*, c.name AS category_name FROM articles a LE
                            WHERE a.status = 'published' AND a.published_at <= NOW() ORDER BY a.published_at DESC LIMIT 1000");
 $byArticle = [];
 $counts = ['error' => 0, 'warn' => 0, 'info' => 0];
+App\Media::prime(array_column($rows, 'featured_image'));   // the library's alt texts in one query, not one per article
+$dupIndex = App\Articles::duplicateIndex();                 // and the duplicate check
 foreach ($rows as $a) {
-    $f = array_values(array_filter(SeoAudit::article($a, (int) $a['id']), static fn ($x) => $x['level'] !== 'ok'));
+    $f = array_values(array_filter(SeoAudit::article($a, (int) $a['id'], $dupIndex), static fn ($x) => $x['level'] !== 'ok'));
     foreach ($f as $x) { $counts[$x['level']] = ($counts[$x['level']] ?? 0) + 1; }
     if ($f !== []) { $byArticle[(int) $a['id']] = ['a' => $a, 'f' => $f]; }
 }

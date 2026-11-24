@@ -1667,7 +1667,14 @@ function sitemap_css(): string
         . 'dl.meta dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}'
         . '.back{display:inline-flex;align-items:center;min-height:44px;margin-top:8px;font-size:14px}'
         // the table: a real table at every width, scrolling inside its own box on narrow screens
-        . '.tbl{margin:24px 0 32px;overflow-x:auto;-webkit-overflow-scrolling:touch}'
+        // scroll shadows: a soft edge on the side with more columns, gone at the end (background-attachment: local
+        // covers it there); no script
+        . '.tbl{margin:24px 0 32px;overflow-x:auto;-webkit-overflow-scrolling:touch;'
+        . 'background:linear-gradient(to right,#fff 30%,rgba(255,255,255,0)) 0 0/40px 100% no-repeat local,'
+        . 'linear-gradient(to left,#fff 30%,rgba(255,255,255,0)) 100% 0/40px 100% no-repeat local,'
+        . 'radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.16),rgba(0,0,0,0)) 0 0/14px 100% no-repeat scroll,'
+        . 'radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.16),rgba(0,0,0,0)) 100% 0/14px 100% no-repeat scroll}'
+        . '.tbl tbody tr:hover td{background:rgba(0,0,0,.025)}'
         . '.tbl:focus-visible{outline:2px solid ' . $c . ';outline-offset:2px}'
         . 'table{width:100%;min-width:640px;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}'
         . 'caption{padding:0 0 8px;text-align:left;font-size:13px;color:#555}'

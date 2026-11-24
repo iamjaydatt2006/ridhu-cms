@@ -542,11 +542,11 @@ final class Articles
      * Possible duplicates of a story (same headline, or the same text), newest first — used to warn editors.
      * @return list<array{id:int,title:string,slug:string,status:string,reason:string}>
      */
-    public static function duplicates(string $title, string $contentHtml, int $exceptId = 0, string $metaDesc = ''): array
+    public static function duplicates(string $title, string $contentHtml, int $exceptId = 0, string $metaDesc = '', ?array $index = null): array
     {
         $out  = [];
         $hash = trim(Seo::plain($contentHtml)) !== '' ? Seo::contentHash($contentHtml) : '';
-        $rows = Database::select(
+        $rows = $index !== null ? self::duplicatesIn($index, $title, $hash, $exceptId, $metaDesc) : Database::select(
             "SELECT id, title, slug, status, meta_desc, content_hash FROM articles
               WHERE id <> :ex AND status <> 'trash'
                 AND (LOWER(TRIM(title)) = LOWER(TRIM(:t)) OR (:h <> '' AND content_hash = :h2) OR (:d <> '' AND meta_desc = :d2))
@@ -561,6 +561,41 @@ final class Articles
             $out[] = ['id' => (int) $r['id'], 'title' => (string) $r['title'], 'slug' => (string) $r['slug'], 'status' => (string) $r['status'], 'reason' => implode(', ', $why)];
         }
         return $out;
+    }
+
+    /** The comparison key of the duplicate check (the columns' collation: case-insensitive, trailing spaces ignored). */
+    private static function dupKey(string $v): string
+    {
+        return mb_strtolower(rtrim($v));
+    }
+
+    /**
+     * Every non-trash article's headline, text hash and meta description in one query, for a list that checks many
+     * articles for duplicates (the SEO audit): duplicates(…, $index) then needs no query per article.
+     * @return array{rows:array<int,array>,title:array<string,list<int>>,hash:array<string,list<int>>,desc:array<string,list<int>>}
+     */
+    public static function duplicateIndex(): array
+    {
+        $idx = ['rows' => [], 'title' => [], 'hash' => [], 'desc' => []];
+        foreach (Database::select("SELECT id, title, slug, status, meta_desc, content_hash FROM articles WHERE status <> 'trash' ORDER BY id DESC") as $r) {
+            $id = (int) $r['id'];
+            $idx['rows'][$id] = $r;
+            $idx['title'][self::dupKey(trim((string) $r['title']))][] = $id;
+            if ((string) $r['content_hash'] !== '') { $idx['hash'][(string) $r['content_hash']][] = $id; }
+            if ((string) $r['meta_desc'] !== '') { $idx['desc'][self::dupKey((string) $r['meta_desc'])][] = $id; }
+        }
+        return $idx;
+    }
+
+    /** The duplicates query (same headline, text or meta description; newest first; 10) answered from duplicateIndex(). */
+    private static function duplicatesIn(array $idx, string $title, string $hash, int $exceptId, string $metaDesc): array
+    {
+        $ids = $idx['title'][self::dupKey(trim($title))] ?? [];
+        if ($hash !== '') { $ids = array_merge($ids, $idx['hash'][$hash] ?? []); }
+        if ($metaDesc !== '') { $ids = array_merge($ids, $idx['desc'][self::dupKey($metaDesc)] ?? []); }
+        $ids = array_values(array_filter(array_unique($ids), static fn (int $i): bool => $i !== $exceptId));
+        rsort($ids);
+        return array_map(static fn (int $i): array => $idx['rows'][$i], array_slice($ids, 0, 10));
     }
 
     public static function slugExists(string $slug, int $exceptId = 0): bool

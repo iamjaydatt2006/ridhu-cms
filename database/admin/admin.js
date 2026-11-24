@@ -75,6 +75,24 @@
      enhancements (sorting buttons, captions, card labels) may touch them, or they would be saved into the story */
   function isContent(el){ return !!(el.closest && el.closest('.ed, .jodit-container, .rt-content, [contenteditable="true"]')); }
   window.RidhuIsContent = isContent;   /* the other blocks of this file use it too */
+  /* required fields: every form marks them the same way (a red * after the label, as the article and page editors
+     do). Screen readers already announce "required" from the attribute, so the mark is hidden from them. */
+  $$('input[required], select[required], textarea[required]').forEach(function(f){
+    if (f.type === 'hidden' || f.type === 'checkbox' || f.type === 'radio' || isContent(f)) return;
+    var lab = (f.labels && f.labels[0]) || f.closest('label');
+    if (!lab || lab.querySelector('.req') || /\*\s*$/.test(lab.textContent.split('\n')[0] || '')) return;
+    var mark = document.createElement('span'); mark.className = 'req'; mark.setAttribute('aria-hidden', 'true'); mark.textContent = ' *';
+    // the label's own text and the mark in one inline box: in a flex or grid label (.f-label) a separate element would
+    // become a row of its own
+    var first = Array.prototype.find.call(lab.childNodes, function(n){ return n.nodeType === 3 && n.data.trim(); });
+    if (first) {
+      var box = document.createElement('span'); box.className = 'f-text';
+      first.parentNode.insertBefore(box, first); box.appendChild(first); box.appendChild(mark);
+    } else if (!lab.contains(f)) {
+      var hint = lab.querySelector('small, .hint');          // before a note inside the label ("Title (up to 90 characters)")
+      if (hint) lab.insertBefore(mark, hint); else lab.appendChild(mark);
+    }
+  });
   /* sortable table columns — every column except "Action" */
   function cellText(td){ return td ? td.textContent.trim() : ''; }
   $$('.panel table').forEach(function(table){

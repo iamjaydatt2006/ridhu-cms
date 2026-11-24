@@ -96,6 +96,28 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Site-wide audit (every public page type and admin screen at 16 widths, axe-core, keyboard, layout crawl of 217
+  pages, every end-to-end suite):
+  - Admin → All News: the 12-column list ran past its panel at 1280–1440 px (Date and Action cut off). Count columns
+    have icon headers (names kept for screen readers, tooltips and the phone "Sort by" strip), fit-to-content columns,
+    tighter cells on laptops, and the row counter goes first when space is tight. `.nowrap`, used in three lists, was
+    never defined. On phones the search box now takes the full row.
+  - Required fields: 13 admin screens (profile, categories, tags, reporters, redirects, media settings, ads,
+    appearance, web stories, push groups …) did not mark them; every required field now shows the same red `*`.
+  - Forms inside a padded panel (web story editor, live blogs, live updates, error pages) were indented twice; panel
+    titles with an icon had no space after it; the editorial teams search button wrapped under its field.
+  - Accessibility: the visual editor's text area is a labelled `textbox`; its placeholder has 5.3:1 contrast (was
+    2.5:1); the slug field shows its focus ring; small web story elements stay 24 px touch targets in the editor;
+    the collapsed sidebar's count badges use 12 px text. axe-core: 0 serious or critical findings.
+  - Public site: a card picture that cannot load (stories, articles) shows the neutral frame instead of the browser's
+    broken-image icon; the HTML sitemap's tables show a shadow where more columns scroll in.
+  - Performance: Admin → SEO audit ran two queries per article (102 here, up to 2,000 on a large site): the duplicate
+    check and the library alt texts are now loaded once (`Articles::duplicateIndex()`, `Media::prime()`), with the
+    same findings.
+  - CSS: rules defined twice with different values (`.p-sched`, `.char-count.over`, one exact duplicate) merged.
+  - Tests: the backup test's stand-in server took port 8189 even when it was busy (the error scenarios then reached
+    the other server and failed); its upload checks no longer fail on abandoned uploads of earlier runs; the update
+    test takes `--port`; the analyzer test picks a regular article.
 - HTML source: after a visit to the visual editor, Wrap and Line numbers came back on while their buttons still said
   "off" (a new document was built with the first settings). The settings now stay, and the buttons show the editor's
   state. Returning without visual edits also keeps the cursor, the undo history and the scroll position.

@@ -167,25 +167,50 @@ final class Media
      */
     public static function forUrl(string $url): ?array
     {
-        static $memo = [];
         $path = ltrim((string) parse_url($url, PHP_URL_PATH), '/');
         if (!str_starts_with($path, 'assets/uploads/')) {
             return null;
         }
-        if (!array_key_exists($path, $memo)) {
-            try {
-                $r = Database::selectOne("SELECT m.alt_text, m.caption, m.credit, m.decorative, m.width, m.height, md.creator, md.copyright_notice, md.copyright_holder, md.license_url
-                                            FROM media m LEFT JOIN media_metadata md ON md.media_id = m.id WHERE m.url = :u AND m.status = 'active' LIMIT 1", [':u' => $path]);
-            } catch (\Throwable) {
-                $r = null;
-            }
-            $memo[$path] = $r === null ? null : [
-                'alt' => trim((string) $r['alt_text']), 'caption' => trim((string) $r['caption']), 'credit' => trim((string) $r['credit']),
-                'creator' => trim((string) $r['creator']), 'copyright' => trim((string) ($r['copyright_notice'] ?: ($r['copyright_holder'] ? '© ' . $r['copyright_holder'] : ''))),
-                'license_url' => trim((string) $r['license_url']), 'decorative' => (int) $r['decorative'] === 1, 'width' => (int) $r['width'], 'height' => (int) $r['height'],
-            ];
+        if (!array_key_exists($path, self::$urlMemo)) {
+            self::prime([$path]);
         }
-        return $memo[$path];
+        return self::$urlMemo[$path];
+    }
+
+    /** @var array<string,?array> library text by site path (forUrl, prime) */
+    private static array $urlMemo = [];
+
+    /**
+     * Load the library text of many image addresses with one query (a list that calls forUrl() for each row, like the
+     * SEO audit, would otherwise run one query per row).
+     * @param list<string> $urls
+     */
+    public static function prime(array $urls): void
+    {
+        $paths = [];
+        foreach ($urls as $u) {
+            $p = ltrim((string) parse_url((string) $u, PHP_URL_PATH), '/');
+            if (str_starts_with($p, 'assets/uploads/') && !array_key_exists($p, self::$urlMemo)) { $paths[$p] = true; }
+        }
+        foreach (array_chunk(array_keys($paths), 500) as $chunk) {
+            foreach ($chunk as $p) { self::$urlMemo[$p] = null; }          // not in the library unless found below
+            $in = []; $params = [];
+            foreach ($chunk as $i => $p) { $in[] = ':u' . $i; $params[':u' . $i] = $p; }
+            try {
+                $rows = Database::select("SELECT m.url, m.alt_text, m.caption, m.credit, m.decorative, m.width, m.height, md.creator, md.copyright_notice, md.copyright_holder, md.license_url
+                                            FROM media m LEFT JOIN media_metadata md ON md.media_id = m.id WHERE m.url IN (" . implode(',', $in) . ") AND m.status = 'active' ORDER BY m.id", $params);
+            } catch (\Throwable) {
+                $rows = [];
+            }
+            foreach ($rows as $r) {
+                if (self::$urlMemo[(string) $r['url']] !== null) { continue; }    // the first (oldest) entry, as LIMIT 1 did
+                self::$urlMemo[(string) $r['url']] = [
+                    'alt' => trim((string) $r['alt_text']), 'caption' => trim((string) $r['caption']), 'credit' => trim((string) $r['credit']),
+                    'creator' => trim((string) $r['creator']), 'copyright' => trim((string) ($r['copyright_notice'] ?: ($r['copyright_holder'] ? '© ' . $r['copyright_holder'] : ''))),
+                    'license_url' => trim((string) $r['license_url']), 'decorative' => (int) $r['decorative'] === 1, 'width' => (int) $r['width'], 'height' => (int) $r['height'],
+                ];
+            }
+        }
     }
 
     /** URL to show an asset (or one of its sizes) in the admin. Private files go through media-file.php. */

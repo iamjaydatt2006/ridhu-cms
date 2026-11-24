@@ -61,11 +61,14 @@ $statusPill = static fn (string $s): string => App\Workflow::pill($s);
 $counts = [];
 foreach (App\Database::select('SELECT a.status, COUNT(*) n FROM articles a' . ($authorId > 0 ? ' WHERE ' . App\Collab\Access::memberSql($authorId) : '') . ' GROUP BY a.status') as $cr) { $counts[(string) $cr['status']] = (int) $cr['n']; }
 $qs = static fn (array $extra): string => '?' . http_build_query(array_merge(['status' => $status, 'q' => $q, 'sort' => $sort, 'dir' => $dir], $extra));
-$sortTh = static function (string $col, string $label) use ($status, $q, $sort, $dir): string {
+/* a sortable column header; $icon: a narrow count column shows an icon (its name stays for screen readers, as the
+   tooltip, and as text in the phone "Sort by" strip) */
+$sortTh = static function (string $col, string $label, string $icon = '') use ($status, $q, $sort, $dir): string {
     $nextDir = ($sort === $col && $dir === 'asc') ? 'desc' : 'asc';
     $arrow   = $sort === $col ? ' <i class="fa-solid ' . ($dir === 'asc' ? 'fa-sort-up' : 'fa-sort-down') . '" aria-hidden="true"></i><span class="sr-only">' . ($dir === 'asc' ? '(ascending)' : '(descending)') . '</span>' : ' <i class="fa-solid fa-sort" aria-hidden="true" style="opacity:.35"></i>';
     $url     = query_url('articles.php', ['sort' => $col, 'dir' => $nextDir, 'page' => null]);
-    return '<a href="' . e($url) . '" style="color:inherit;text-decoration:none;white-space:nowrap">' . e($label) . $arrow . '</a>';
+    $text = $icon !== '' ? '<i class="fa-solid ' . e($icon) . ' th-ico" aria-hidden="true"></i><span class="th-lbl">' . e($label) . '</span>' : e($label);
+    return '<a href="' . e($url) . '"' . ($icon !== '' ? ' title="' . e($label) . '"' : '') . ' style="color:inherit;text-decoration:none;white-space:nowrap">' . $text . $arrow . '</a>';
 };
 ?>
 <div class="page-head">
@@ -89,7 +92,7 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
       <a href="<?= e(query_url('articles.php', ['status' => $val, 'page' => null])) ?>" class="btn sm<?= $status === $val ? '' : ' ghost' ?>"<?= $status === $val ? ' aria-current="page"' : '' ?>><?= e($lbl) ?> <span class="cnt"><?= number_format($cnt) ?></span></a>
       <?php endforeach; ?>
     </div>
-    <form method="get" action="articles.php" id="newsSearchForm" role="search" style="margin-left:auto;flex:0 1 280px;min-width:0">
+    <form method="get" action="articles.php" id="newsSearchForm" role="search" class="list-search">
       <input type="hidden" name="status" value="<?= e($status) ?>">
       <?php foreach (['sort' => $sort, 'dir' => $dir, 'per_page' => $perPage !== 20 ? $perPage : ''] as $hk => $hv): if ((string) $hv === '') { continue; } ?><input type="hidden" name="<?= $hk ?>" value="<?= e((string) $hv) ?>"><?php endforeach; ?>
       <label class="search-field"><span class="sr-only">Search articles</span><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
@@ -141,7 +144,7 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
   </div>
   <div class="panel-body tbl-wrap">
     <table class="tbl-cards" aria-label="News articles">
-      <thead><tr><?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every article on this page') ?></th><?php endif; ?><th scope="col" style="width:44px">#</th><th scope="col"><?= $sortTh('title', 'Title') ?></th><th scope="col">Category</th><th scope="col">Author</th><th scope="col"><?= $sortTh('status', 'Status') ?></th><th scope="col"><?= $sortTh('views', 'Views') ?></th><th scope="col"><?= $sortTh('likes', 'Likes') ?></th><th scope="col"><?= $sortTh('shares', 'Shares') ?></th><th scope="col"><?= $sortTh('comments', 'Comments') ?></th><th scope="col"><?= $sortTh('created_at', 'Date') ?></th><th scope="col">Action</th></tr></thead>
+      <thead><tr><?php if ($bulk !== null): ?><th scope="col" class="bulk-cell"><?= bulk_check_all('Select every article on this page') ?></th><?php endif; ?><th scope="col" class="col-sn" style="width:44px">#</th><th scope="col"><?= $sortTh('title', 'Title') ?></th><th scope="col">Category</th><th scope="col">Author</th><th scope="col"><?= $sortTh('status', 'Status') ?></th><th scope="col" class="col-num"><?= $sortTh('views', 'Views', 'fa-eye') ?></th><th scope="col" class="col-num"><?= $sortTh('likes', 'Likes', 'fa-heart') ?></th><th scope="col" class="col-num"><?= $sortTh('shares', 'Shares', 'fa-share-nodes') ?></th><th scope="col" class="col-num"><?= $sortTh('comments', 'Comments', 'fa-comment') ?></th><th scope="col" class="col-fit"><?= $sortTh('created_at', 'Date') ?></th><th scope="col" class="col-fit">Action</th></tr></thead>
       <tbody>
       <?php if ($rows === []): ?>
         <tr><td colspan="<?= $bulk !== null ? 12 : 11 ?>" class="tbl-empty"><?= $status === 'trash' ? 'The Trash is empty.' : 'No articles found.' ?></td></tr>
@@ -161,12 +164,12 @@ $sortTh = static function (string $col, string $label) use ($status, $q, $sort, 
           ?><span style="font-size:var(--fs-sm);line-height:1.5"><?= e(implode(', ', $cats)) ?></span></td>
           <td><?= e($a['author_name']) ?></td>
           <td><?= $statusPill($a['status']) ?></td>
-          <td><?= $a['views'] ? number_format((int) $a['views']) : '—' ?></td>
-          <td><?= number_format((int) ($a['likes'] ?? 0)) ?></td>
-          <td><?= number_format((int) ($a['shares'] ?? 0)) ?></td>
-          <td><?= number_format((int) ($a['comment_count'] ?? 0)) ?></td>
-          <td class="nowrap"><?= e(fmt_date($a['published_at'] ?: $a['created_at'], 'M j, Y')) ?></td>
-          <td><div class="row-act">
+          <td class="col-num"><?= $a['views'] ? number_format((int) $a['views']) : '—' ?></td>
+          <td class="col-num"><?= number_format((int) ($a['likes'] ?? 0)) ?></td>
+          <td class="col-num"><?= number_format((int) ($a['shares'] ?? 0)) ?></td>
+          <td class="col-num"><?= number_format((int) ($a['comment_count'] ?? 0)) ?></td>
+          <td class="nowrap col-fit"><?= e(fmt_date($a['published_at'] ?: $a['created_at'], 'M j, Y')) ?></td>
+          <td class="col-fit"><div class="row-act">
             <a title="<?= $a['status'] === 'published' ? 'View' : 'Preview (unpublished)' ?>" aria-label="<?= $a['status'] === 'published' ? 'View' : 'Preview (unpublished)' ?>" target="_blank" rel="noopener" href="<?= e(article_url($a['slug']) . ($a['status'] === 'published' ? '' : '?preview=1')) ?>"><i class="fa-solid fa-eye" aria-hidden="true"></i></a>
             <a title="Edit" aria-label="Edit" href="article-edit.php?id=<?= (int) $a['id'] ?>"><i class="fa-solid fa-pen" aria-hidden="true"></i></a>
             <?php if ($canApprove && $a['status'] === 'pending'): ?><?= review_buttons((int) $a['id'], 'review') ?><?php endif; ?>

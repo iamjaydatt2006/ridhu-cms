@@ -407,6 +407,14 @@
     }
   })(document.currentScript);
 
+  /* Card pictures (16:9 and story frames): one that cannot load is hidden, so the card shows its neutral frame instead
+     of the browser's broken-image icon. Load errors do not bubble: one capturing listener covers images added later. */
+  (function () {
+    const gone = (img) => { if (img.getAttribute('src')) img.classList.add('is-gone'); };
+    document.addEventListener('error', (e) => { const t = e.target; if (t && t.tagName === 'IMG' && t.closest('.media-frame')) gone(t); }, true);
+    $$('.media-frame img').forEach((img) => { if (img.complete && img.naturalWidth === 0 && img.currentSrc) gone(img); });
+  })();
+
   /* Breaking ticker: close for this visit (comes back when the headlines change) */
   (function () {
     const wrap = document.getElementById('bv-ticker'), x = wrap && wrap.querySelector('.bv-br-close');

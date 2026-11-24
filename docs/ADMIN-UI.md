@@ -61,7 +61,19 @@ margin: auto`), cap it at the viewport size and lock the page scroll while one i
 Root cause fixed here: the reset `* { margin: 0 }` removed the browser's `margin: auto` from `<dialog>`, so dialogs
 without their own `margin: auto` (the push summary) opened in the top-left corner.
 
+## Tables
+
+* Column helpers: `.col-num` (counts) and `.col-fit` (dates, actions) shrink to their content so the title column
+  (`td:has(.t-title)`) gets the width; `.nowrap` keeps a cell on one line; `th.col-sn` / `td.cell-sn` (row counter) is
+  hidden between 1025 and 1365 px. A sortable header can show an icon (`$sortTh(col, label, icon)` in articles.php):
+  the label stays in `.th-lbl` for screen readers and becomes the button text in the phone "Sort by" strip.
+* Between 1025 and 1439 px table cells use 12 px side padding (16 px elsewhere). A list that is still wider than its
+  panel scrolls inside `.tbl-wrap`; the page itself never scrolls sideways.
+
 ## Forms
+
+* Required fields: `required` on the control is enough. admin.js adds the red `*` (`.req`, hidden from screen
+  readers, which announce "required" from the attribute) to its label when the label has none.
 
 * `.field` (label, control, `.hint`, `.f-err`), `.form-stack` (vertical), `.row` (two columns).
 * `.fields`: responsive grid; as many columns of at least `--form-col` as fit, one on phones. `.span-all` = full row.

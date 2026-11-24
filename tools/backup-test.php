@@ -616,7 +616,8 @@ $test(5, 'Valid import (chunked upload through the admin API)', static function 
         $id = (int) ($f['json']['id'] ?? 0);
         $b = Manager::find($id);
         $check($b !== null && $b['type'] === 'imported' && hash_file('sha256', Paths::archive((string) $b['file'])) === hash_file('sha256', $file), 'stored archive is identical to the uploaded file');
-        $check((glob(Paths::root() . '/incoming/*') ?: []) === [], 'no partial upload left behind');
+        // this upload's own partial file (abandoned uploads of other scenarios are removed later by Paths::cleanup)
+        $check(!is_file(Paths::root() . '/incoming/' . $token . '.part'), 'no partial upload left behind');
         $p = $apiPost(['action' => 'preflight', 'id' => (string) $id]);
         $check(($p['json']['ok'] ?? false) === true, 'restore preflight of the imported backup passes (import summary shown before restoring)');
         $r = $apiPost(['action' => 'restore', 'id' => (string) $id, 'confirm' => 'restore please']);
@@ -626,7 +627,7 @@ $test(5, 'Valid import (chunked upload through the admin API)', static function 
         $s = $apiPost(['action' => 'upload-start', 'name' => 'bad.zip', 'size' => (string) strlen($bad)]);
         $http('POST', '/admin/backups-api.php?action=upload-chunk&token=' . $s['json']['token'] . '&offset=0', $bad, ['X-CSRF: ' . $csrf, 'Content-Type: application/octet-stream'], $jar);
         $f = $apiPost(['action' => 'upload-finish', 'token' => (string) $s['json']['token']]);
-        $check($f['code'] === 422 && (glob(Paths::root() . '/incoming/*') ?: []) === [], 'an invalid upload is rejected and deleted');
+        $check($f['code'] === 422 && !is_file(Paths::root() . '/incoming/' . $s['json']['token'] . '.part'), 'an invalid upload is rejected and deleted');
         Manager::delete($id, null);
     } else {
         $skipped[] = '5 over HTTP (needs --base/--user/--pass); tested through the service only';
@@ -1119,8 +1120,10 @@ $test(34, 'Restore without cURL: home page check over cURL or PHP streams, timeo
         $clean();
     }
 
-    // ---- 7 and error answers: the home page on a stand-in server (the backup's address, restored with --take-env)
+    // ---- 7 and error answers: the home page on a stand-in server (the backup's address, restored with --take-env), on
+    // the first free port from 8189 (another server on the port would answer instead and the error cases would pass as OK)
     $port = 8189;
+    while ($port < 8299 && ($fp = @fsockopen('127.0.0.1', $port, $en, $es, 0.2))) { fclose($fp); $port++; }
     file_put_contents($tmp . '/stand.php', <<<'PHP'
 <?php
 $mode = trim((string) @file_get_contents(__DIR__ . '/stand-mode'));

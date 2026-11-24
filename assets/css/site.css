@@ -387,6 +387,7 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 /* picture box: fixed ratio, cover-cropped, grey until loaded */
 .media-frame { position: relative; display: block; overflow: hidden; aspect-ratio: 16 / 9; background: var(--fill); }
 .media-frame img { width: 100%; height: 100%; object-fit: cover; }
+.media-frame img.is-gone { visibility: hidden; }   /* a picture that cannot load: the neutral frame shows (main.js) */
 
 /* section eyebrow above a headline */
 .kicker, .dyn-tag {
@@ -1894,7 +1895,6 @@ h5, h6,
 .lead-title, .title-md, .title-sm, .story-row-title, .brief-title, .dyn-card-title, .ac-title, .adj-title, .ss-title,
 .vs-title, .wsx-title, .lb-up-title, .page-h1, .err-title, .sec-title, .widget-title, .arc-sec-title,
 .sec-list a, .headline-list a, .grid3--text a, .rank-list a, .dyn-rank a, .dyn-list a, .side-latest a, .lb-related a, .err-list a { color: var(--heading); }
-.lb-up.is-important .lb-up-title { color: var(--red); }
 
 /* ---- Live Updates (/live/) and the coverage line of a live blog ---- */
 .lv-counts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }

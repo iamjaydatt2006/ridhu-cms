@@ -355,6 +355,8 @@ input:-webkit-autofill,textarea:-webkit-autofill,select:-webkit-autofill{-webkit
 .panel{min-width:0;background:var(--white);border:1px solid var(--line)}
 .panel-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;min-height:48px;padding:var(--sp-3) var(--sp-4);border-bottom:1px solid var(--line)}
 .panel-title,.panel-head h3,.panel-head strong{font-size:var(--fs-base);font-weight:var(--fw-sb);line-height:var(--lh-tight);letter-spacing:0}
+.panel-title > :is(.fa-solid,.fa-regular):first-child{margin-right:var(--sp-2);color:var(--muted)}   /* a panel title's leading icon: the same space everywhere */
+:is(.ae-sec,.seo-box-head) .panel-title > :is(.fa-solid,.fa-regular):first-child{margin-right:0}   /* (these titles are flex with a gap) */
 .panel-head p{width:100%;margin-top:calc(-1 * var(--sp-2));font-size:var(--fs-sm);color:var(--muted)}
 .panel-head a:not(.btn){font-size:var(--fs-sm);font-weight:var(--fw-m);color:var(--brand)}
 .panel-head a:not(.btn):hover{text-decoration:underline}
@@ -370,6 +372,19 @@ input:-webkit-autofill,textarea:-webkit-autofill,select:-webkit-autofill{-webkit
 .tbl-wrap{position:relative;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .inbox-items,.sb-stack,.tabs,.inbox-tabs,.iv-body,.media-modal-grid,.cat-pick{position:relative}
 table{width:100%;border-collapse:collapse;font-size:var(--fs-md);font-variant-numeric:tabular-nums}
+/* column helpers: .nowrap keeps a cell on one line (dates, codes; it was used in articles, SEO and ads but never defined);
+   .col-num / .col-fit shrink a column to its content, so the title column (td:has(.t-title), below) gets the width */
+.nowrap{white-space:nowrap}
+/* a list's search box in its panel head: at the right on wide screens, the full row on phones */
+.list-search{margin-left:auto;flex:0 1 280px;min-width:0}
+@media (max-width:767px){.list-search{flex:1 1 100%;margin-left:0}}
+.col-num,.col-fit{width:1%;white-space:nowrap}
+:is(th,td):is(.col-num,.col-fit){padding-inline:var(--sp-2)}
+:is(th,td).col-num{text-align:right}
+th .th-lbl{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}   /* icon headers: the name for screen readers */
+/* laptops (1025–1439 px: the sidebar takes part of the width): table cells a little tighter, so wide lists fit without scrolling */
+@media (min-width:1025px) and (max-width:1439px){.tbl-wrap :is(th,td){padding-inline:var(--sp-3)}.tbl-wrap :is(th,td):is(.col-num,.col-fit){padding-inline:var(--sp-2)}.tbl-wrap td:has(.t-title){min-width:200px}}
+@media (min-width:1025px) and (max-width:1365px){.tbl-wrap :is(th.col-sn,td.cell-sn){display:none}}   /* the row counter goes first when a wide list is tight (the pager shows the range) */
 caption{padding:var(--sp-2) var(--sp-4);text-align:left;font-size:var(--fs-sm);color:var(--muted)}
 thead th{padding:var(--sp-3) var(--sp-4);background:var(--fill);border-bottom:1px solid var(--line);text-align:left;vertical-align:bottom;font-size:var(--fs-xs);font-weight:var(--fw-sb);letter-spacing:.04em;text-transform:uppercase;color:var(--soft);white-space:nowrap}
 thead th a{color:inherit}
@@ -428,10 +443,9 @@ td:has(.t-title){min-width:260px;white-space:normal}
 .p-draft{color:var(--muted);border-color:var(--line-2)}
 .p-pend{color:var(--warning);border-color:var(--warning)}
 .p-ok{color:var(--brand);border-color:var(--brand)}
-.p-sched{color:var(--ink);border-color:var(--ink);border-style:dashed}
+.p-sched{color:var(--brand);border-color:var(--brand);border-style:dashed}
 .p-rej{color:var(--danger);border-color:var(--danger)}
 .p-spam{color:var(--danger);border-color:var(--danger)}
-.p-sched{color:var(--brand);border-color:var(--brand)}
 .count{display:inline-grid;place-items:center;min-width:20px;height:18px;padding:0 6px;border:1px solid var(--line-2);font-size:var(--fs-2xs);font-weight:var(--fw-sb);color:var(--soft);font-variant-numeric:tabular-nums}
 
 /* ---- pagination ---- */
@@ -537,6 +551,7 @@ a.stat:hover,a.kpi:hover{background:var(--fill)}
    (below the header and its menus, the mobile sidebar, dialogs and the media library). It wraps on wide screens; on
    phones the buttons that do not fit are in Jodit's "…" menu. Its menus and popups keep Jodit's own layer. */
 .ed .jodit_sticky > .jodit-toolbar__box{z-index:var(--z-sticky)}
+.ed .jodit-placeholder{color:var(--muted)}   /* Jodit's #a5a5a5 is 2.5:1 on white */
 .ed .jodit-toolbar__box:not(:empty){overflow:visible;background:var(--fill)}
 .ed .jodit-toolbar-editor-collection{max-width:100%}
 .ed .jodit-ui-group{flex-wrap:wrap}
@@ -662,7 +677,6 @@ input[aria-invalid="true"]{border-color:var(--danger) !important}
 .ed.is-full .ed-source .cm-editor{flex:1 1 auto;height:auto;min-height:0}
 @media (max-width:767px){.ed.is-full{padding:var(--sp-2)}}
 html.ed-lock,html.ed-lock body{overflow:hidden}
-.char-count.over{color:var(--danger);font-weight:var(--fw-sb)}
 .img-rs-handle{position:fixed;z-index:50;width:12px;height:12px;background:#fff;border:2px solid var(--brand)}
 .img-rs-handle[data-dir="r"]{cursor:nwse-resize}
 .img-rs-handle[data-dir="l"]{cursor:nesw-resize}
@@ -1023,6 +1037,7 @@ tr.is-current td{background:var(--fill)}
 /* ---- settings ---- */
 .set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-4) var(--sp-6);align-items:start;padding:var(--sp-4)}
 .panel-body.set-grid{padding:var(--sp-4)}
+.panel-body .set-grid:not(.panel-body){padding:0}   /* inside a padded panel body: no second padding (the grid lines up with the fields around it) */
 .set-grid > *{min-width:0}
 .set-grid .set-full{grid-column:1 / -1}
 .set-grid .f-label > .hint{font-weight:var(--fw-r)}
@@ -1078,7 +1093,7 @@ html[data-width="fixed"]{--content-max:1280px}
   html[data-sb="rail"] :is(.sb-name,.sb-label,.sb-sec,.sb-caret){display:none}
   html[data-sb="rail"] .sb-brand,html[data-sb="rail"] .sb-nav a,html[data-sb="rail"] .sb-user,html[data-sb="rail"] .sb-logout{justify-content:center;padding-left:0;padding-right:0}
   html[data-sb="rail"] .sb-group.collapsed .sb-nav{display:flex}
-  html[data-sb="rail"] .sb-badge{position:absolute;top:4px;right:8px;min-width:16px;height:16px;padding:0 4px;font-size:10px}
+  html[data-sb="rail"] .sb-badge{position:absolute;top:3px;right:6px;min-width:18px;height:18px;padding:0 4px;font-size:var(--fs-2xs)}
   html[data-sb="rail"] .sb-group + .sb-group{margin-top:var(--sp-2);padding-top:var(--sp-2)}
 }
 
@@ -1097,7 +1112,7 @@ html[data-width="fixed"]{--content-max:1280px}
   .sidebar:not(.open) :is(.sb-name,.sb-label,.sb-sec,.sb-caret){display:none}
   .sidebar:not(.open) :is(.sb-brand,.sb-nav a,.sb-user,.sb-logout){justify-content:center;padding-left:0;padding-right:0}
   .sidebar:not(.open) .sb-group.collapsed .sb-nav{display:flex}
-  .sidebar:not(.open) .sb-badge{position:absolute;top:4px;right:8px;min-width:16px;height:16px;padding:0 4px;font-size:10px}
+  .sidebar:not(.open) .sb-badge{position:absolute;top:3px;right:6px;min-width:18px;height:18px;padding:0 4px;font-size:var(--fs-2xs)}
   .sidebar.open{position:fixed;top:0;left:0;bottom:0;z-index:var(--z-drawer);width:var(--sidebar);height:auto}
   .sidebar.open .sb-close{display:inline-grid}
 }
@@ -1138,6 +1153,9 @@ html[data-width="fixed"]{--content-max:1280px}
   table.tbl-cards thead th{display:none;padding:0 !important;border:0 !important;background:none;white-space:nowrap}
   /* the bulk column's "select all" is offered by bulk.js above the list; other tables keep theirs (.cb) in the strip */
   table.tbl-cards thead th:is(.th-sort,.th-link,.cb){display:block}
+  table.tbl-cards thead th .th-lbl{position:static;width:auto;height:auto;margin:0;overflow:visible;clip:auto}   /* the "Sort by" strip names its buttons */
+  table.tbl-cards thead th .th-ico{display:none}
+  table.tbl-cards :is(th,td):is(.col-num,.col-fit){width:auto}   /* the desktop "fit to content" hint does not apply to cards and sort buttons */
   table.tbl-cards thead th.cb{order:-1;display:flex;align-items:center;min-height:var(--tap)}
   table.tbl-cards thead .th-btn,table.tbl-cards thead th > a{display:inline-flex;align-items:center;gap:var(--sp-1);width:auto;min-height:var(--tap);padding:0 var(--sp-2);border:1px solid var(--line-2)}
     table.tbl-cards thead:not(:has(th:is(.th-sort,.th-link,.cb))){display:none}
@@ -1464,6 +1482,7 @@ html[data-width="fixed"]{--content-max:1280px}
 .se-canvas:focus{outline:none}
 .se-bg,.se-bg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .se-e{position:absolute;box-sizing:border-box;outline:1px dashed transparent;cursor:move}
+.se-canvas:not(.is-play) .se-e{min-height:24px}   /* in the editor a small text box stays a usable target (WCAG 2.5.8); the stored size is unchanged */
 .se-canvas:not(.is-play) .se-e:hover{outline-color:rgba(255,255,255,.7)}
 .se-e.is-sel{outline:2px solid #2d8cff;z-index:5}.se-e:focus-visible{outline:2px solid #ffd400}
 .se-e.is-over{outline:2px solid #ff3b30}
@@ -2561,7 +2580,7 @@ select.ms-native{width:100%;max-width:560px}
 .content select[multiple] option:disabled{color:var(--muted)}
 .et-form{max-width:760px;margin-bottom:var(--sp-4)}
 .et-sub{display:block;margin-top:2px;font-size:var(--fs-xs);color:var(--muted)}
-.et-search{display:flex;gap:var(--sp-2);flex-wrap:wrap}
+.et-search{display:flex;align-items:center;gap:var(--sp-2);flex:0 1 auto;min-width:0}   /* field and button on one line (the panel head wraps on narrow screens) */
 .et-search input{min-width:0;width:min(240px,100%)}
 .lb-settings{display:grid;gap:var(--sp-4);max-width:880px}
 .lb-settings .panel{margin:0}
@@ -2650,8 +2669,8 @@ select.ms-native{width:100%;max-width:560px}
 .pg-fields{display:flex;flex-direction:column;gap:var(--sp-4)}
 .pg-fields .field-error{margin:0;font-size:var(--fs-xs);font-weight:var(--fw-m);color:var(--danger)}
 .pg-slug{display:flex;align-items:center;min-width:0;border:1px solid var(--control-border);background:var(--white)}
-.pg-slug:focus-within{outline:2px solid var(--focus);outline-offset:1px}
-.pg-slug input{flex:1 1 140px;min-width:0;border:0 !important;outline:0 !important;padding-left:2px}
+.pg-slug input{flex:1 1 140px;min-width:0;border:0 !important;padding-left:2px}
+.pg-slug input:focus{outline:2px solid var(--focus) !important;outline-offset:-2px}   /* the focus ring on the field itself (it is the focused element) */
 .pg-slug input[readonly]{color:var(--muted);background:var(--fill)}
 .pg-slug-pre{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 var(--sp-2);color:var(--muted);font-size:var(--fs-sm)}
 .pg-slug-pre:last-child{padding-left:0}

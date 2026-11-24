@@ -132,7 +132,7 @@ $g3[5]['author'] = [['@id' => "$origin/#nobody"]];
 $r = Analyzer::paste($page(['ld' => $ld($g3)]), $kw, false);
 $t('15b dangling reference → ld-refs FAIL', $st($r, 'ld-refs') === 'fail');
 // 16 broken internal links (own site, real requests)
-$slug = (string) Database::scalar("SELECT slug FROM articles WHERE status = 'published' AND published_at <= NOW() ORDER BY published_at DESC LIMIT 1");
+$slug = (string) Database::scalar("SELECT slug FROM articles WHERE status = 'published' AND type = 'article' AND published_at <= NOW() ORDER BY published_at DESC LIMIT 1");
 $aid = (int) Database::scalar('SELECT id FROM articles WHERE slug = :s', [':s' => $slug]);
 $row = Database::selectOne('SELECT * FROM articles WHERE id = :id', [':id' => $aid]);
 $draft = ['id' => $aid] + array_map('strval', $row);

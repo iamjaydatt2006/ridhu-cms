@@ -18,7 +18,7 @@ declare(strict_types=1);
  * which only exist when the copy's config sets update.test_mode.
  */
 if (PHP_SAPI !== 'cli') { exit(2); }
-$o = getopt('', ['yes', 'only:', 'keep', 'user:', 'pass:', 'db-host:', 'db-port:', 'db-user:', 'db-pass:', 'source-db:']);
+$o = getopt('', ['yes', 'only:', 'keep', 'user:', 'pass:', 'db-host:', 'db-port:', 'db-user:', 'db-pass:', 'source-db:', 'port:']);
 if (!isset($o['yes'])) {
     fwrite(STDERR, "Builds a disposable copy in /tmp and runs every update scenario: php tools/update-test.php --yes [--only=a,b] [--keep]\n");
     exit(2);
@@ -28,7 +28,8 @@ $T = '/tmp/ridhu-update-test';
 $D = $T . '/site';
 $P = $T . '/pristine';
 $F = $T . '/fake';
-$SITE = 'http://127.0.0.1:8188';
+$PORT = (int) ($o['port'] ?? 8188);                        // the copy's port (--port: when 8188 is busy with another site)
+$SITE = 'http://127.0.0.1:' . $PORT;
 $API = 'http://127.0.0.1:8199';
 $DB = 'bt_update_test';
 $USER = (string) ($o['user'] ?? 'designqa');
@@ -254,7 +255,7 @@ $publish = static function (array $releases, string $mode = 'ok') use ($F): void
 $publish([$rel($version, ['assets' => []])]);
 
 // ---------------------------------------------------------------------- servers
-foreach ([8188, 8199] as $port) {                         // another server on these ports would answer instead of the copy
+foreach ([$PORT, 8199] as $port) {                         // another server on these ports would answer instead of the copy
     $fp = @fsockopen('127.0.0.1', $port, $en, $es, 0.5);
     if ($fp !== false) { fclose($fp); fwrite(STDERR, "Port $port is in use; stop that server first.\n"); exit(1); }
 }
@@ -262,7 +263,7 @@ $start = static function (string $dir, string $addr, string $router, string $log
     $cmd = 'cd ' . escapeshellarg($dir) . ' && PHP_CLI_SERVER_WORKERS=6 exec php -d max_execution_time=0 -S ' . $addr . ' ' . escapeshellarg($router) . ' > ' . escapeshellarg($log) . ' 2>&1 & echo $!';
     $pids[] = (int) trim((string) shell_exec($cmd));
 };
-$start($D, '127.0.0.1:8188', 'router.php', $T . '/site-server.log');
+$start($D, '127.0.0.1:' . $PORT, 'router.php', $T . '/site-server.log');
 $start($F, '127.0.0.1:8199', 'router.php', $T . '/fake-server.log');
 usleep(800000);
 

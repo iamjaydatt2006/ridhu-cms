@@ -12,8 +12,11 @@ namespace App;
  */
 final class SeoAudit
 {
-    /** @param array $a article fields as saved/submitted (title, slug, content, meta_title, …) */
-    public static function article(array $a, int $id = 0): array
+    /**
+     * @param array $a article fields as saved/submitted (title, slug, content, meta_title, …)
+     * @param ?array $dupIndex Articles::duplicateIndex() when many articles are checked (one query instead of one each)
+     */
+    public static function article(array $a, int $id = 0, ?array $dupIndex = null): array
     {
         $f   = [];
         $add = static function (string $level, string $field, string $msg) use (&$f): void {
@@ -115,7 +118,7 @@ final class SeoAudit
             }
         }
         // ---- duplicates
-        foreach (Articles::duplicates($title, (string) ($a['content'] ?? ''), $id, trim((string) ($a['meta_desc'] ?? ''))) as $d) {
+        foreach (Articles::duplicates($title, (string) ($a['content'] ?? ''), $id, trim((string) ($a['meta_desc'] ?? '')), $dupIndex) as $d) {
             $add($d['reason'] === 'same meta description' ? 'warn' : 'warn', 'title',
                 'Possible duplicate of #' . $d['id'] . ' “' . Seo::trim($d['title'], 70) . '” (' . $d['status'] . '): ' . $d['reason'] . '.');
         }
