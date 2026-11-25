@@ -71,27 +71,27 @@
   var EXTRA_TAGS = Object.keys(ALLOWED_TAGS).concat(['iframe', 'oembed']);
   var EXTRA_ATTRS = Object.keys(ALLOWED_ATTR).map(function (k) { return k.slice(k.lastIndexOf('.') + 1); })
     .concat(['target', 'rel', 'contenteditable', 'spellcheck', 'allowfullscreen', 'frameborder', 'allow', 'loading', 'url', 'srcset', 'sizes', 'media', 'playsinline']);
-  var STRICT = false;                                              // read by the iframe hook while a strict clean is running
-  DOMPurify.addHook('afterSanitizeAttributes', function (node) {
-    if (STRICT && node.nodeName === 'IFRAME' && !trustedFrame(node.getAttribute('src'))) node.remove();
-  });
   function clean(html, strict, asFragment) {
-    STRICT = !!strict;
-    try {
-      return DOMPurify.sanitize(String(html == null ? '' : html), {
-        ADD_TAGS: EXTRA_TAGS, ADD_ATTR: EXTRA_ATTRS,
-        FORBID_TAGS: strict ? ['script', 'object', 'embed', 'applet', 'base', 'meta', 'link', 'form', 'frame', 'frameset'] : [],
-        FORBID_ATTR: ['srcdoc', 'formaction'],
-        SANITIZE_DOM: false,                                      // an id or name such as "title" is the writer's, not an attack on this page
-        RETURN_DOM_FRAGMENT: !!asFragment
-      });
-    } finally { STRICT = false; }
+    var frag = DOMPurify.sanitize(String(html == null ? '' : html), {
+      ADD_TAGS: EXTRA_TAGS, ADD_ATTR: EXTRA_ATTRS,
+      FORBID_TAGS: strict ? ['script', 'object', 'embed', 'applet', 'base', 'meta', 'link', 'form', 'frame', 'frameset'] : [],
+      FORBID_ATTR: ['srcdoc', 'formaction'],
+      SANITIZE_DOM: false,                                        // an id or name such as "title" is the writer's, not an attack on this page
+      FORCE_BODY: true,                                           // a leading <style> or whitespace stays where it was written
+      RETURN_DOM_FRAGMENT: true
+    });
+    if (strict) frag.querySelectorAll('iframe').forEach(function (f) { if (!trustedFrame(f.getAttribute('src'))) f.remove(); });
+    if (asFragment) return frag;
+    var box = document.createElement('div'); box.appendChild(frag);   // already clean: serialising it runs nothing
+    return box.innerHTML;
   }
   /* the cleaned HTML as a fragment (inert: nothing in it loads or runs) and what DOMPurify took out */
   function inspect(html) {
     var frag = clean(html, false, true), gone = (DOMPurify.removed || []).slice();
     return { frag: frag, removed: gone };
   }
+  /* Before HTML goes into the visual editor (a live DOM inside the admin): nothing in it may run. (Also window.RidhuEditor.inert.) */
+  function inert(html) { return clean(html, true, false); }
   function inventory(html, raw) {
     var frag = inspect(html).frag, out = raw ? rawTags(html) : {};
     var alias = ALIAS;
@@ -147,7 +147,7 @@
   var INLINE = /^(a|abbr|b|bdi|bdo|big|br|cite|code|data|del|dfn|em|i|img|ins|kbd|mark|q|rp|rt|ruby|s|samp|small|span|strong|sub|sup|time|u|var|wbr|label|input|select|button|textarea|picture)$/i;
   function htmlSignature(markup) {
     var tpl = { content: inspect(markup).frag };
-    var out = scanComments(markup).comments.map(function (c) { return 'C' + c.trim(); });   // comments: DOMPurify drops them, the signature keeps them
+    var out = [];
     (function walk(node, pre) {
       Array.prototype.forEach.call(node.childNodes, function (c, i, all) {
         if (c.nodeType === 3) {
@@ -198,8 +198,8 @@
      on the way out, so the stored HTML never carries it. */
   var MEDIA_SEL = 'figure.media, figure.raw-html-embed, figure.gallery';
   function toVisualHtml(html) {
-    var frag = clean(html, true, true), box = document.createElement('div');
-    box.appendChild(document.importNode(frag, true));
+    var box = document.createElement('div');
+    box.appendChild(clean(html, true, true));
     box.querySelectorAll(MEDIA_SEL).forEach(function (f) { f.setAttribute('contenteditable', 'false'); });
     return box.innerHTML;
   }

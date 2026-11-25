@@ -628,7 +628,7 @@
   function blockRoot() {
     var r = editable(); if (r) return r;
     if (!window.DOMPurify) return null;
-    return DOMPurify.sanitize(contentHtml(), { RETURN_DOM_FRAGMENT: true, ADD_TAGS: ['iframe', 'oembed'], SANITIZE_DOM: false });
+    return DOMPurify.sanitize(contentHtml(), { RETURN_DOM_FRAGMENT: true, ADD_TAGS: ['iframe', 'oembed'], SANITIZE_DOM: false, FORCE_BODY: true });
   }
   function paragraphs() {
     var root = blockRoot();

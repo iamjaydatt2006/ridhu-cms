@@ -61,7 +61,7 @@ const editor = read('database/admin/editor.js');
 ok(!/DOMParser\(\)\.parseFromString/.test(editor), 'editor.js parses no HTML string with DOMParser');
 ok(!/\.replace\(\/<!--/.test(editor), 'editor.js has no comment-stripping replace');
 ok(/DOMPurify\.sanitize\(/.test(editor) && /RETURN_DOM_FRAGMENT/.test(editor), 'editor.js cleans HTML with DOMPurify');
-ok(!/toVisualHtml\(inert\(/.test(editor) && !/function inert\(/.test(editor), 'editor.js has one cleaning path (toVisualHtml)');
+ok(!/toVisualHtml\(inert\(/.test(editor) && /function inert\(html\) \{ return clean\(/.test(editor) && /inert: inert/.test(editor), 'editor.js: inert (also window.RidhuEditor.inert) is DOMPurify-backed');
 ok(!/innerHTML = (?:html|markup)\b/.test(editor.replace(/function el\([\s\S]*?\n  }\n/, '')), 'editor.js assigns no raw HTML to innerHTML');
 ok(/DOMPurify\.sanitize\(/.test(read('database/admin/collab.js')) && !/innerHTML = contentHtml\(\)/.test(read('database/admin/collab.js')), 'collab.js parses the source through DOMPurify');
 ok(/DOMPurify\.sanitize\(/.test(read('database/admin/article-kit.js')) && !/d\.innerHTML = html/.test(read('database/admin/article-kit.js')), 'article-kit.js parses the story through DOMPurify');

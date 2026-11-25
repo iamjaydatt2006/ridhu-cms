@@ -58,7 +58,7 @@
         // the first sentence of the first paragraphs: a starting point the editor must check and rewrite
         var ta = document.getElementById('f-content'), html = ta && ta.ridhuGetHtml ? ta.ridhuGetHtml() : (ta ? ta.value : '');
         if (!window.DOMPurify) { return; }
-        var d = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true, SANITIZE_DOM: false });   // cleaned, inert: only its text is read
+        var d = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true, SANITIZE_DOM: false, FORCE_BODY: true });   // cleaned, inert: only its text is read
         var out = [];
         $$('p', d).forEach(function (p) {
           if (out.length >= 4 || p.closest('blockquote, li, figure')) { return; }
