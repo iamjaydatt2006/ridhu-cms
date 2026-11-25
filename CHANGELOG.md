@@ -4,6 +4,18 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+Fixes for the 17 open CodeQL code-scanning alerts (JavaScript). No database or setting changes.
+- Admin editor: every HTML string the visual and source editors, the comments drawer and the key-points helper turn into
+  elements now goes through DOMPurify (new vendored `assets/vendor/dompurify`, built by `tools/editor-build`) instead of
+  a hand-written filter. HTML comments are found by scanning, not by a replace that could leave `<!--` behind.
+- Addresses read from a field or attribute (image previews in the admin, the media editor, the lightbox script, the
+  installer's summary link) are accepted only as http(s) (same origin for scripts and redirects) and percent-encoded once;
+  the click-to-load embed scripts are limited to the three platform scripts the server writes.
+- Homepage sections (Appearance): story ids and the limit read from stored JSON are whole numbers before they reach markup.
+- `tools/a11y/updates-ui.mjs` escapes every regular-expression metacharacter, the backslash included.
+- New `tools/js-security-test.mjs` (run in CI) checks these helpers against hostile input.
+
 ## [1.4.0] - 2026-11-24
 
 A new content editor (Jodit for visual editing, CodeMirror 6 for HTML source), a full Pages module, a redesigned media

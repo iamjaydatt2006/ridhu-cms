@@ -48,6 +48,7 @@
 
   /* ---------------------------------------------------------------- click-to-load embeds */
   var loadedScripts = {};
+  var EMBED_SCRIPTS = ['https://platform.twitter.com/widgets.js', 'https://www.instagram.com/embed.js', 'https://www.tiktok.com/embed.js'];   // the same three the server allows (ArticleKit\View)
   document.addEventListener('click', function (e) {
     var f = e.target.closest('[data-facade]');
     if (f) {
@@ -71,9 +72,12 @@
         if (window.instgrm && instgrm.Embeds) { instgrm.Embeds.process(); }
         return;
       }
-      loadedScripts[src] = true;
+      // only the three platform scripts the server writes are ever loaded; the attribute is page content, not a script address
+      var scriptUrl = EMBED_SCRIPTS.indexOf(src) >= 0 ? EMBED_SCRIPTS[EMBED_SCRIPTS.indexOf(src)] : '';
+      if (!scriptUrl) { return; }
+      loadedScripts[scriptUrl] = true;
       var sc = document.createElement('script');
-      sc.async = true; sc.src = src;
+      sc.async = true; sc.src = scriptUrl;
       document.body.appendChild(sc);
     }
   });

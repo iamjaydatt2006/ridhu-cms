@@ -73,7 +73,17 @@
     var dd = add('Library', ''); var a = document.createElement('a'); a.href = d.item_url; a.textContent = 'Open item #' + d.id; dd.appendChild(a);
     facts.hidden = false;
   }
-  function showImage(url) {
+  /* an address from a field or an attribute, made safe to hand to an element: http(s) only (never javascript: or data:), resolved,
+     and percent-encoded once; '' when it is not a web address */
+  function safeWebUrl(value) {
+    var u, text = String(value == null ? '' : value).trim();
+    if (!text) return '';
+    try { u = new URL(text, location.href); } catch (e) { return ''; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    return encodeURI(u.href).replace(/%25([0-9A-F]{2})/gi, '%$1');
+  }
+  function showImage(value) {
+    var url = safeWebUrl(value);
     view.hidden = !url;
     if (bClear) bClear.hidden = !url;
     if (!url) { img.removeAttribute('src'); facts.textContent = ''; return; }

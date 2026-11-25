@@ -352,6 +352,15 @@
           .then(function(){ btn.textContent = lbl; btn.disabled = false; fi.value = ''; });
       });
     });
+    /* an address from a field or an attribute, made safe to hand to an element: http(s) only (never javascript: or data:), resolved,
+       and percent-encoded once; '' when it is not a web address */
+    function safeWebUrl(value) {
+      var u, text = String(value == null ? '' : value).trim();
+      if (!text) return '';
+      try { u = new URL(text, location.href); } catch (e) { return ''; }
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+      return encodeURI(u.href).replace(/%25([0-9A-F]{2})/gi, '%$1');
+    }
     /* live thumbnail preview for inputs with data-preview="#box" */
     $$('input[data-preview]').forEach(function(inp){
       var box = document.querySelector(inp.getAttribute('data-preview'));
@@ -361,8 +370,8 @@
         if(!box) return;
         var v = inp.value.trim();
         if (box.classList.contains('media-thumb')){
-          var im = box.querySelector('img');
-          if (v){ if(!im){ im = document.createElement('img'); im.alt = ''; box.appendChild(im); } if (im.getAttribute('src') !== v) im.src = v; box.classList.add('has'); }
+          var im = box.querySelector('img'), sv = safeWebUrl(v);
+          if (sv){ if(!im){ im = document.createElement('img'); im.alt = ''; box.appendChild(im); } if (im.getAttribute('src') !== sv) im.src = sv; box.classList.add('has'); }
           else { if (im) im.remove(); box.classList.remove('has'); }
           return;
         }

@@ -401,7 +401,11 @@
       if (img.complete && img.naturalWidth === 0 && img.currentSrc) broken(img);
       else img.addEventListener('error', () => broken(img), { once: true });
     });
-    const src = me && me.getAttribute('data-lightbox');
+    // the lightbox is this site's own script: any other address in the attribute is ignored
+    const own = (value) => {
+      try { if (!String(value || '').trim()) return ''; const u = new URL(String(value), location.href); return u.origin === location.origin ? encodeURI(u.href).replace(/%25([0-9A-F]{2})/gi, '%$1') : ''; } catch (e) { return ''; }
+    };
+    const src = own(me && me.getAttribute('data-lightbox'));
     if (src && $('figure.gallery img, figure.mg img')) {
       const s = document.createElement('script'); s.src = src; s.defer = true; document.head.appendChild(s);
     }

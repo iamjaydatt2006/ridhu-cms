@@ -19,7 +19,7 @@
 (function () {
   'use strict';
   var J = window.Jodit, CMX = window.RidhuCodeMirror, CFG = window.RIDHU_EDITOR || {};
-  if (!J && !CMX) return;                                         // the vendor files did not load: the plain textarea stays usable
+  if ((!J && !CMX) || !window.DOMPurify) return;                 // the vendor files did not load: the plain textarea stays usable
   var CSRF = CFG.csrf || ((document.querySelector('meta[name="admin-csrf"]') || {}).content || '');
 
   /* ------------------------------------------------------------------ the site's HTML rules (the server's lists) */
@@ -43,16 +43,59 @@
      raw: count the tags as written in the text, not as the browser parsed them, so markup the HTML parser itself
      drops (a <td> outside a table, a stray </div>) is reported too. Attributes are counted on the parsed document. */
   var ALIAS = { b: 'strong', i: 'em', strike: 's' };
+  /* The HTML comments of a text, found by scanning (no pattern replacement that could leave a new "<!--" behind once one
+     is cut out): the text without them, and what they said. An unterminated comment stays in the text, as written. */
+  function scanComments(text) {
+    var src = String(text || ''), kept = '', found = [], at = 0, open, close;
+    for (;;) {
+      open = src.indexOf('<!--', at);
+      if (open < 0) break;
+      close = src.indexOf('-->', open + 4);
+      if (close < 0) break;
+      kept += src.slice(at, open); found.push(src.slice(open + 4, close)); at = close + 3;
+    }
+    return { text: kept + src.slice(at), comments: found };
+  }
   function rawTags(html) {
     var out = {}, m, re = /<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/g;
-    var text = String(html || '').replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|textarea|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '<$1>');
+    var text = scanComments(html).text.replace(/<(script|style|textarea|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '<$1>');
     while ((m = re.exec(text))) { var t = m[1].toLowerCase(); t = ALIAS[t] || t; out[t] = (out[t] || 0) + 1; }
     return out;
   }
+
+  /* ------------------------------------------------------------------ HTML in the admin goes through DOMPurify
+     Every HTML string this editor parses (the writer's source, a pasted embed, a dialog's result) is cleaned by DOMPurify
+     (assets/vendor/dompurify) before it becomes elements: no script, event handler, javascript: address or srcdoc survives.
+     Two uses: "strict" (what is loaded into the visual editor: untrusted frames go too) and "inspect" (to report what the
+     visual editor or the server would change: nothing is dropped except what DOMPurify always drops, and that is reported). */
+  var EXTRA_TAGS = Object.keys(ALLOWED_TAGS).concat(['iframe', 'oembed']);
+  var EXTRA_ATTRS = Object.keys(ALLOWED_ATTR).map(function (k) { return k.slice(k.lastIndexOf('.') + 1); })
+    .concat(['target', 'rel', 'contenteditable', 'spellcheck', 'allowfullscreen', 'frameborder', 'allow', 'loading', 'url', 'srcset', 'sizes', 'media', 'playsinline']);
+  var STRICT = false;                                              // read by the iframe hook while a strict clean is running
+  DOMPurify.addHook('afterSanitizeAttributes', function (node) {
+    if (STRICT && node.nodeName === 'IFRAME' && !trustedFrame(node.getAttribute('src'))) node.remove();
+  });
+  function clean(html, strict, asFragment) {
+    STRICT = !!strict;
+    try {
+      return DOMPurify.sanitize(String(html == null ? '' : html), {
+        ADD_TAGS: EXTRA_TAGS, ADD_ATTR: EXTRA_ATTRS,
+        FORBID_TAGS: strict ? ['script', 'object', 'embed', 'applet', 'base', 'meta', 'link', 'form', 'frame', 'frameset'] : [],
+        FORBID_ATTR: ['srcdoc', 'formaction'],
+        SANITIZE_DOM: false,                                      // an id or name such as "title" is the writer's, not an attack on this page
+        RETURN_DOM_FRAGMENT: !!asFragment
+      });
+    } finally { STRICT = false; }
+  }
+  /* the cleaned HTML as a fragment (inert: nothing in it loads or runs) and what DOMPurify took out */
+  function inspect(html) {
+    var frag = clean(html, false, true), gone = (DOMPurify.removed || []).slice();
+    return { frag: frag, removed: gone };
+  }
   function inventory(html, raw) {
-    var doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html'), out = raw ? rawTags(html) : {};
+    var frag = inspect(html).frag, out = raw ? rawTags(html) : {};
     var alias = ALIAS;
-    doc.body.querySelectorAll('*').forEach(function (n) {
+    frag.querySelectorAll('*').forEach(function (n) {
       var t = n.tagName.toLowerCase(); t = alias[t] || t;
       if (!raw) out[t] = (out[t] || 0) + 1;
       Array.prototype.forEach.call(n.attributes, function (a) {
@@ -74,33 +117,23 @@
   }
   /* What the server's allow-list will remove when the story is saved. */
   function serverIssues(html) {
-    var doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html'), out = {};
-    doc.body.querySelectorAll('*').forEach(function (n) {
+    var res = inspect(html), out = {};
+    function attrIssue(t, an, value) {
+      if (/^on/.test(an)) { out[an + ' (event handler)'] = 1; return; }
+      if ((an === 'href' || an === 'src' || an === 'poster' || an === 'url') && unsafeUrl(value)) { out[an + '="' + String(value).slice(0, 16) + '…"'] = 1; return; }
+      if (t === 'iframe' && an === 'src' && !trustedFrame(value)) { out['<iframe> from ' + (String(value).replace(/^https?:\/\//, '').split('/')[0] || 'unknown host')] = 1; return; }
+      if (!ALLOWED_ATTR['*.' + an] && !ALLOWED_ATTR[t + '.' + an] && !/^(data-|aria-)/.test(an)) out[t + ' ' + an + '=""'] = 1;
+    }
+    res.removed.forEach(function (r) {                              // dropped by DOMPurify: scripts, handlers, javascript: addresses, srcdoc ...
+      if (r.element) { var rt = String(r.element.nodeName || '').toLowerCase(); if (rt && rt.charAt(0) !== '#' && !ALLOWED_TAGS[rt]) out['<' + rt + '>'] = 1; return; }
+      if (r.attribute && r.from) attrIssue(String(r.from.nodeName || '').toLowerCase(), String(r.attribute.name).toLowerCase(), r.attribute.value);
+    });
+    res.frag.querySelectorAll('*').forEach(function (n) {
       var t = n.tagName.toLowerCase();
       if (!ALLOWED_TAGS[t]) { out['<' + t + '>'] = 1; return; }
-      Array.prototype.forEach.call(n.attributes, function (a) {
-        var an = a.name.toLowerCase();
-        if (/^on/.test(an)) { out[an + ' (event handler)'] = 1; return; }
-        if ((an === 'href' || an === 'src' || an === 'poster' || an === 'url') && unsafeUrl(a.value)) { out[an + '="' + a.value.slice(0, 16) + '…"'] = 1; return; }
-        if (t === 'iframe' && an === 'src' && !trustedFrame(a.value)) { out['<iframe> from ' + (String(a.value).replace(/^https?:\/\//, '').split('/')[0] || 'unknown host')] = 1; return; }
-        if (!ALLOWED_ATTR['*.' + an] && !ALLOWED_ATTR[t + '.' + an] && !/^(data-|aria-)/.test(an)) out[t + ' ' + an + '=""'] = 1;
-      });
+      Array.prototype.forEach.call(n.attributes, function (a) { attrIssue(t, a.name.toLowerCase(), a.value); });
     });
     return Object.keys(out);
-  }
-  /* Before HTML goes into the visual editor (a live DOM inside the admin): nothing in it may run. */
-  function inert(html) {
-    var doc = new DOMParser().parseFromString('<body>' + String(html || '') + '</body>', 'text/html');
-    doc.body.querySelectorAll('script, object, embed, applet, base, meta, link, form, frame, frameset').forEach(function (n) { n.remove(); });
-    doc.body.querySelectorAll('*').forEach(function (n) {
-      Array.prototype.slice.call(n.attributes).forEach(function (a) {
-        var an = a.name.toLowerCase();
-        if (/^on/.test(an) || an === 'srcdoc' || an === 'formaction' || (/^(href|src|poster|action|xlink:href|data)$/.test(an) && unsafeUrl(a.value))) n.removeAttribute(a.name);
-      });
-      if (n.tagName === 'IFRAME' && !trustedFrame(n.getAttribute('src'))) n.remove();
-    });
-    var out = doc.body.innerHTML;
-    return out === String(html || '') ? html : out;
   }
   function beautify(html) {
     if (typeof window.html_beautify !== 'function') return html;
@@ -113,8 +146,8 @@
   // inline as the site shows them (typography.css: video, audio and iframe are blocks, an <oembed> becomes a figure)
   var INLINE = /^(a|abbr|b|bdi|bdo|big|br|cite|code|data|del|dfn|em|i|img|ins|kbd|mark|q|rp|rt|ruby|s|samp|small|span|strong|sub|sup|time|u|var|wbr|label|input|select|button|textarea|picture)$/i;
   function htmlSignature(markup) {
-    var tpl = document.createElement('template'); tpl.innerHTML = markup;
-    var out = [];
+    var tpl = { content: inspect(markup).frag };
+    var out = scanComments(markup).comments.map(function (c) { return 'C' + c.trim(); });   // comments: DOMPurify drops them, the signature keeps them
     (function walk(node, pre) {
       Array.prototype.forEach.call(node.childNodes, function (c, i, all) {
         if (c.nodeType === 3) {
@@ -142,7 +175,7 @@
     })(tpl.content, false);
     return out.join('');
   }
-  function plainOf(html) { var t = document.createElement('template'); t.innerHTML = html; return t.content.textContent || ''; }   // <template> is inert
+  function plainOf(html) { return inspect(html).frag.textContent || ''; }   // a cleaned, inert fragment
   function words(text) { var m = String(text || '').trim().match(/\S+/g); return m ? m.length : 0; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function el(tag, attrs, html) {
@@ -165,10 +198,10 @@
      on the way out, so the stored HTML never carries it. */
   var MEDIA_SEL = 'figure.media, figure.raw-html-embed, figure.gallery';
   function toVisualHtml(html) {
-    if (!/<(figure|iframe|video|audio)\b/i.test(html)) return html;
-    var doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html');
-    doc.body.querySelectorAll(MEDIA_SEL).forEach(function (f) { f.setAttribute('contenteditable', 'false'); });
-    return doc.body.innerHTML;
+    var frag = clean(html, true, true), box = document.createElement('div');
+    box.appendChild(document.importNode(frag, true));
+    box.querySelectorAll(MEDIA_SEL).forEach(function (f) { f.setAttribute('contenteditable', 'false'); });
+    return box.innerHTML;
   }
   function fromVisualHtml(html) {
     return String(html || '').replace(/\s+contenteditable="false"/g, '').replace(/\s+data-jodit-[a-z-]+="[^"]*"/g, '')
@@ -952,7 +985,7 @@
     }
     function loadVisual(html) {
       S.quiet++;
-      S.jodit.value = toVisualHtml(inert(html));
+      S.jodit.value = toVisualHtml(html);
       writingLine();
       S.quiet--;
     }
@@ -1068,7 +1101,7 @@
       S.jodit.s.focus();
       if (saved && S.jodit.editor.contains(saved.commonAncestorContainer)) { try { S.jodit.s.selectRange(saved); } catch (e) {} }
       saved = null;
-      S.jodit.s.insertHTML(toVisualHtml(inert(html)));
+      S.jodit.s.insertHTML(toVisualHtml(html));
       var line = writingLine();
       // the cursor ends inside the inserted picture or block (after the image): it goes to the line below it, so what
       // is typed next is a new paragraph and not part of the figure
@@ -1107,7 +1140,7 @@
         remember();
         imageDialog(cur, function (html) {
           if (cur && cur.node && S.jodit.editor.contains(cur.node)) {
-            var t = document.createElement('template'); t.innerHTML = toVisualHtml(inert(html));
+            var t = document.createElement('template'); t.innerHTML = toVisualHtml(html);
             cur.node.replaceWith(t.content);
             S.jodit.synchronizeValues(); changed();
           } else { insertHere(html); }
@@ -1123,7 +1156,7 @@
         remember();
         mediaDialog(cur, function (html) {
           if (cur && S.jodit.editor.contains(cur.node)) {
-            var t = document.createElement('template'); t.innerHTML = toVisualHtml(inert(html));
+            var t = document.createElement('template'); t.innerHTML = toVisualHtml(html);
             cur.node.replaceWith(t.content); S.jodit.synchronizeValues(); changed();
           } else { insertHere(html); }
         }, cur ? function () { if (S.jodit.editor.contains(cur.node)) { cur.node.remove(); S.jodit.synchronizeValues(); changed(); } } : null);
@@ -1134,7 +1167,7 @@
         remember();
         galleryDialog(cur, function (html) {
           if (cur && S.jodit.editor.contains(cur.node)) {
-            var t = document.createElement('template'); t.innerHTML = toVisualHtml(inert(html));
+            var t = document.createElement('template'); t.innerHTML = toVisualHtml(html);
             cur.node.replaceWith(t.content); S.jodit.synchronizeValues(); changed();
           } else { insertVisual(html); }
         });

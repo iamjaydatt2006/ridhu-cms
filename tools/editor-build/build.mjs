@@ -1,5 +1,7 @@
 // Builds the editor's browser files from the pinned packages (package-lock.json):
 //   assets/vendor/jodit/        Jodit's own English build (jodit.min.js, jodit.min.css) and its licence
+//   assets/vendor/dompurify/    DOMPurify's own minified build (purify.min.js) and its licence: every HTML string the editor
+//                               parses in the admin goes through it
 //   assets/vendor/codemirror6/  CodeMirror 6 bundled with tools/editor-build/src/codemirror.js (ridhu-codemirror.min.js)
 //                               and the licences of every package inside it
 // Run: cd tools/editor-build && npm ci && npm run build. The output is deterministic: CI rebuilds it and fails when the
@@ -21,6 +23,13 @@ copyFileSync(join(nm, 'jodit', 'es2021.en', 'jodit.fat.min.js'), join(jo, 'jodit
 copyFileSync(join(nm, 'jodit', 'es2021.en', 'jodit.fat.min.css'), join(jo, 'jodit.min.css'));
 copyFileSync(join(nm, 'jodit', 'LICENSE.txt'), join(jo, 'LICENSE.txt'));
 writeFileSync(join(jo, 'VERSION'), 'jodit ' + pkg('jodit').version + '\n');
+
+// ---- DOMPurify (prebuilt by its authors: no rebuild needed)
+const dp = join(root, 'assets', 'vendor', 'dompurify');
+mkdirSync(dp, { recursive: true });
+copyFileSync(join(nm, 'dompurify', 'dist', 'purify.min.js'), join(dp, 'purify.min.js'));
+copyFileSync(join(nm, 'dompurify', 'LICENSE'), join(dp, 'LICENSE'));
+writeFileSync(join(dp, 'VERSION'), 'dompurify ' + pkg('dompurify').version + '\n');
 
 // ---- CodeMirror 6
 const cm = join(root, 'assets', 'vendor', 'codemirror6');
@@ -53,4 +62,4 @@ for (const name of ['codemirror', 'crelt', 'style-mod', 'w3c-keyname']) {
 }
 writeFileSync(join(cm, 'LICENSE'), 'ridhu-codemirror.min.js bundles the following packages (all MIT licensed):\n\n' + parts.join('\n\n') + '\n');
 writeFileSync(join(cm, 'VERSION'), versions.join('\n') + '\n');
-console.log('built assets/vendor/jodit (' + pkg('jodit').version + ') and assets/vendor/codemirror6 (' + versions.length + ' packages)');
+console.log('built assets/vendor/jodit (' + pkg('jodit').version + '), assets/vendor/dompurify (' + pkg('dompurify').version + ') and assets/vendor/codemirror6 (' + versions.length + ' packages)');

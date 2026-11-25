@@ -103,7 +103,8 @@
     }
     function render() {
       list.innerHTML = blocks.map(function (b, i) {
-        b.cats = b.cats || []; b.ids = b.ids || [];
+        b.cats = Array.isArray(b.cats) ? b.cats : []; b.ids = (Array.isArray(b.ids) ? b.ids : []).map(function (v) { return parseInt(v, 10); }).filter(function (v) { return v > 0; });   // story ids are whole numbers: anything else in the stored JSON is dropped
+        var lim = parseInt(b.limit, 10) || 6;
         return '<li class="blk' + (b.visible ? '' : ' is-off') + '" data-i="' + i + '">' +
           '<div class="blk-head"><b>Section ' + (i + 1) + '</b>' +
           '<span class="row-act">' +
@@ -115,7 +116,7 @@
             '<label>Layout<select data-k="type">' + Object.keys(TYPES).map(function (t) { return '<option value="' + t + '"' + (b.type === t ? ' selected' : '') + '>' + TYPES[t] + '</option>'; }).join('') + '</select></label>' +
             '<label>Category' + catSelect(b.cats[0] || '', i, 0) + '</label>' +
             (b.type === 'pair' ? '<label>Second category' + catSelect(b.cats[1] || '', i, 1) + '</label>' : '') +
-            '<label>Stories<input type="number" min="3" max="12" data-k="limit" value="' + (b.limit || 6) + '"></label>' +
+            '<label>Stories<input type="number" min="3" max="12" data-k="limit" value="' + lim + '"></label>' +
             '<label>Stories come from<select data-k="source"><option value="auto"' + (b.source !== 'manual' ? ' selected' : '') + '>Automatic (newest)</option><option value="manual"' + (b.source === 'manual' ? ' selected' : '') + '>Manual (picked)</option></select></label>' +
             '<label>Title <small>(blank = category name)</small><input data-k="title" maxlength="60" value="' + esc(b.title || '') + '"></label>' +
           '</div>' +

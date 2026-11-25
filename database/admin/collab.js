@@ -622,9 +622,14 @@
 
   /* ------------------------------------------------------------------ comments drawer */
   var drawer = $('#clDrawer'), scrim = $('#clScrim'), openBtn = $('#cbComments'), listEl = $('#clList'), filter = 'open', lastFocus = null;
-  /* the story's blocks: from the visual editor, or parsed from the HTML source (inert template) in source mode */
+  /* the story's blocks: from the visual editor, or parsed from the HTML source (cleaned, inert) in source mode */
   function editable() { return ta && ta.ridhuEditable ? ta.ridhuEditable() : null; }
-  function blockRoot() { var r = editable(); if (r) return r; var t = document.createElement('template'); t.innerHTML = contentHtml(); return t.content; }
+  /* source mode: the HTML is cleaned by DOMPurify into an inert fragment (nothing in it runs or loads) */
+  function blockRoot() {
+    var r = editable(); if (r) return r;
+    if (!window.DOMPurify) return null;
+    return DOMPurify.sanitize(contentHtml(), { RETURN_DOM_FRAGMENT: true, ADD_TAGS: ['iframe', 'oembed'], SANITIZE_DOM: false });
+  }
   function paragraphs() {
     var root = blockRoot();
     var nodes = root ? $$(':scope > *', root) : [];

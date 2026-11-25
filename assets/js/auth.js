@@ -201,7 +201,10 @@
       if (i >= rows.length) {
         say('Installation complete. Opening the summary.');
         running = false;
-        location.href = inst.getAttribute('data-done-url');
+        // the summary page is on this site: an address on another origin (or javascript:) is never followed
+        var doneUrl = '';
+        try { var du = new URL(String(inst.getAttribute('data-done-url') || '').trim() || '#', location.href); if (du.origin === location.origin) { doneUrl = encodeURI(du.href).replace(/%25([0-9A-F]{2})/gi, '%$1'); } } catch (e) {}
+        if (doneUrl) { location.href = doneUrl; }
         return;
       }
       var row = rows[i];

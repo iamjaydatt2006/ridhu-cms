@@ -150,11 +150,20 @@
 
   /* featured image preview */
   var img = document.getElementById('pg-image'), prev = document.getElementById('pgImgPrev'), clear = document.getElementById('pgImgClear');
+  /* an address from a field or an attribute, made safe to hand to an element: http(s) only (never javascript: or data:), resolved,
+     and percent-encoded once; '' when it is not a web address */
+  function safeWebUrl(value) {
+    var u, text = String(value == null ? '' : value).trim();
+    if (!text) return '';
+    try { u = new URL(text, location.href); } catch (e) { return ''; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    return encodeURI(u.href).replace(/%25([0-9A-F]{2})/gi, '%$1');
+  }
   function preview() {
     if (!img || !prev) return;
-    var u = img.value.trim(), ok = /^(https?:\/\/|\/(?!\/))[^\s"'<>]+$/i.test(u);
+    var u = img.value.trim(), ok = /^(https?:\/\/|\/(?!\/))[^\s"'<>]+$/i.test(u), safe = ok ? safeWebUrl(u) : '';
     prev.textContent = '';
-    if (ok) { var im = document.createElement('img'); im.src = u; im.alt = ''; prev.appendChild(im); } else { var sp = document.createElement('span'); sp.textContent = u ? 'The address must start with https:// or /' : 'No image'; prev.appendChild(sp); }
+    if (safe) { var im = document.createElement('img'); im.src = safe; im.alt = ''; prev.appendChild(im); } else { var sp = document.createElement('span'); sp.textContent = u ? 'The address must start with https:// or /' : 'No image'; prev.appendChild(sp); }
     if (clear) clear.hidden = u === '';
   }
   if (img) { img.addEventListener('input', preview); img.addEventListener('change', preview); }

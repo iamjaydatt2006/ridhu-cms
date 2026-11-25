@@ -8,6 +8,8 @@ import puppeteer from 'puppeteer-core';
 import { existsSync } from 'fs';
 
 const args = Object.fromEntries(process.argv.slice(3).map(a => { const s = a.replace(/^--/, ''); const i = s.indexOf('='); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; }));
+// every regular-expression metacharacter, the backslash included, is escaped: the version is matched literally
+const reEscape = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 if (!('yes' in args) || !args.version) { console.error('Test copies only: --yes --version=X.Y.Z --user=… --pass=…'); process.exit(2); }
 const BASE = (process.argv[2] || 'http://127.0.0.1:8188').replace(/\/$/, '');
 const chrome = ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find(existsSync);
@@ -82,7 +84,7 @@ try {
   ok(reloaded, 'the page was reloaded during the update');
   const res = await p.$eval('#upResult', e => e.innerText);
   ok(res.includes('Ridhu CMS has been successfully updated!'), 'result: successfully updated');
-  ok(/Previous version\s*1\.2\.0/.test(res) && new RegExp('Current version\\s*' + args.version.replace(/\./g, '\\.')).test(res), 'result: previous and current version');
+  ok(/Previous version\s*1\.2\.0/.test(res) && new RegExp('Current version\\s*' + reEscape(args.version)).test(res), 'result: previous and current version');
   ok(/Backup\s*Verified/.test(res) && /Database migrations\s*Successful/.test(res) && /Installation verification\s*Passed/.test(res), 'result: backup verified, migrations successful, verification passed');
 
   // phone width: nothing wider than the screen

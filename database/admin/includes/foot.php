@@ -4,6 +4,7 @@
 </div><!-- /.main -->
 </div><!-- /.app -->
 <?php if (!empty($adminRichText)): $vend = static fn (string $f): string => e(base_url('assets/vendor/' . $f)) . '?v=' . filemtime(APP_ROOT . '/assets/vendor/' . $f); ?>
+<script src="<?= $vend('dompurify/purify.min.js') ?>"></script>
 <script src="<?= $vend('jodit/jodit.min.js') ?>"></script>
 <script src="<?= $vend('codemirror6/ridhu-codemirror.min.js') ?>"></script>
 <script src="<?= $vend('js-beautify/beautify-html.min.js') ?>"></script>

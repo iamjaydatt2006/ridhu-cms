@@ -14,7 +14,14 @@
 
   img.onload = function(){ $('ieLoading').hidden = true; $('ieOrig').src = img.src; build(); fullCrop(); };
   img.onerror = function(){ $('ieLoading').textContent = 'The image could not be loaded.'; };
-  img.src = root.getAttribute('data-src');
+  var imgUrl = (function (value) {                  /* the address the server wrote: http(s) only, resolved, percent-encoded once */
+    var u;
+    if (!String(value || '').trim()) return '';
+    try { u = new URL(String(value), location.href); } catch (e) { return ''; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    return encodeURI(u.href).replace(/%25([0-9A-F]{2})/gi, '%$1');
+  })(root.getAttribute('data-src'));
+  if (imgUrl) { img.src = imgUrl; } else { img.onerror(); }
 
   function build(){
     var sw = img.naturalWidth, sh = img.naturalHeight, turn = st.rot % 180 !== 0;

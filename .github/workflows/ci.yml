@@ -73,6 +73,8 @@ jobs:
             node --check "$f"
             echo "ok  $f"
           done
+      - name: Browser-side security fixes (hostile addresses, comment scanning, regular-expression escaping)
+        run: node tools/js-security-test.mjs
 
   sanitizer:
     name: HTML sanitiser (XSS payloads)
@@ -169,9 +171,9 @@ jobs:
         run: |
           set -e
           cd tools/editor-build && npm run build && cd ../..
-          git status --porcelain -- assets/vendor/jodit assets/vendor/codemirror6
-          git diff --exit-code --stat -- assets/vendor/jodit assets/vendor/codemirror6 || { echo "::error::assets/vendor/jodit or assets/vendor/codemirror6 differ from a fresh build (cd tools/editor-build && npm ci && npm run build)"; exit 1; }
-          [ -z "$(git status --porcelain -- assets/vendor/jodit assets/vendor/codemirror6)" ] || { echo "::error::the build adds files that are not committed"; exit 1; }
+          git status --porcelain -- assets/vendor/jodit assets/vendor/dompurify assets/vendor/codemirror6
+          git diff --exit-code --stat -- assets/vendor/jodit assets/vendor/dompurify assets/vendor/codemirror6 || { echo "::error::assets/vendor/jodit, assets/vendor/dompurify or assets/vendor/codemirror6 differ from a fresh build (cd tools/editor-build && npm ci && npm run build)"; exit 1; }
+          [ -z "$(git status --porcelain -- assets/vendor/jodit assets/vendor/dompurify assets/vendor/codemirror6)" ] || { echo "::error::the build adds files that are not committed"; exit 1; }
 
   clean-install:
     name: Fresh install through install.php has no demo branding

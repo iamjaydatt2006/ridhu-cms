@@ -16,9 +16,10 @@ It replaced CKEditor 5 and CodeMirror 5 in release 1.4.0. Stored HTML and the da
 | `database/admin/includes/foot.php` | Loads the vendor files and `editor.js`, and passes `RIDHU_EDITOR`: the server's allowed elements, attributes and iframe hosts, the upload address, the accepted file types and the size limit. |
 | `database/admin/admin.css` | The editor's frame, dialogs and media blocks (search for "rich-text editor"). The text itself uses the site's typography: `assets/css/typography.css` ([TYPOGRAPHY.md](TYPOGRAPHY.md)), loaded by `includes/head.php` with the site's fonts; the editing area has the class `rt-content`. |
 | `assets/vendor/jodit/` | Jodit's own English build, unchanged, with its licence. |
+| `assets/vendor/dompurify/` | DOMPurify, unchanged, with its licence. Every HTML string the editor turns into elements (the source, a pasted embed, a dialog's result) goes through it first; without it the editor does not start and the plain textarea stays usable. |
 | `assets/vendor/codemirror6/ridhu-codemirror.min.js` | CodeMirror 6 with HTML and robots.txt support. It exposes `window.RidhuCodeMirror`. `LICENSE` holds the licences of every package inside. |
 | `assets/vendor/js-beautify/` | Used by "Format" in HTML source. |
-| `tools/editor-build/` | Builds the two vendor folders from pinned npm packages. It is not shipped. |
+| `tools/editor-build/` | Builds the three vendor folders from pinned npm packages. It is not shipped. |
 
 CodeMirror 6 is also the code editor for robots.txt (*SEO → robots.txt*) and custom code (*Integrations → Head / Body / Footer code*).
 
@@ -139,10 +140,10 @@ Stored markup (the same classes CKEditor wrote, so existing stories and the publ
 ```
 cd tools/editor-build
 npm ci            # exact versions from package-lock.json
-npm run build     # writes assets/vendor/jodit and assets/vendor/codemirror6
+npm run build     # writes assets/vendor/jodit, assets/vendor/dompurify and assets/vendor/codemirror6
 ```
 
-The build is deterministic. CI audits the packages (`npm audit`), rebuilds, and fails if the committed files differ from a fresh build. To update, change the version in `package.json`, run `npm install`, `npm run build` and `node tools/a11y/editor.mjs …`, then commit `package.json`, `package-lock.json` and both vendor folders.
+The build is deterministic. CI audits the packages (`npm audit`), rebuilds, and fails if the committed files differ from a fresh build. To update, change the version in `package.json`, run `npm install`, `npm run build` and `node tools/a11y/editor.mjs …`, then commit `package.json`, `package-lock.json` and the vendor folders.
 
 ## Tests
 
