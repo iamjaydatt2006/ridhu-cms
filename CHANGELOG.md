@@ -4,8 +4,24 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-11-25
+
+A security release: fixes for the 17 open CodeQL code-scanning alerts (JavaScript, all rated High: 13 in admin scripts,
+3 in public scripts including the installer, 1 in a browser test tool). No new features, no database change, no
+migration, no setting change; stored stories and pages are not modified.
+
+**Compatibility.** Unchanged from 1.4.0: PHP 8.1 minimum (every file is checked on 8.1, 8.2 and 8.3, all tests run on
+8.3), MySQL 8.0 tested, the same PHP extensions. One new vendored browser file: DOMPurify 3.5.0
+(`assets/vendor/dompurify`, MPL-2.0 or Apache-2.0), loaded only by the admin rich-text editor.
+
+**Upgrading.** From 1.3.x or 1.4.0: *Admin → System → Updates → Update now* (a verified backup is made first, the package
+is checked against its SHA-256 and `release.json`, and a failed update is rolled back). By hand: back up, replace the
+files with this package (keep `config/`, `assets/uploads/` and `storage/`).
+
+**Known limitations.** As in 1.4.0: between 1025 and about 1270 px wide, with the admin sidebar open, the 12-column
+*All News* list scrolls inside its box; the AMP Web Story player (Google's runtime) has controls without accessible names.
+
 ### Security
-Fixes for the 17 open CodeQL code-scanning alerts (JavaScript). No database or setting changes.
 - Admin editor: every HTML string the visual and source editors, the comments drawer and the key-points helper turn into
   elements now goes through DOMPurify (new vendored `assets/vendor/dompurify`, built by `tools/editor-build`) instead of
   a hand-written filter. HTML comments are found by scanning, not by a replace that could leave `<!--` behind.
@@ -15,6 +31,8 @@ Fixes for the 17 open CodeQL code-scanning alerts (JavaScript). No database or s
 - Homepage sections (Appearance): story ids and the limit read from stored JSON are whole numbers before they reach markup.
 - `tools/a11y/updates-ui.mjs` escapes every regular-expression metacharacter, the backslash included.
 - New `tools/js-security-test.mjs` (run in CI) checks these helpers against hostile input.
+- If DOMPurify does not load, the rich-text editor does not start and the plain text area stays usable (as when Jodit
+  is missing); the server still sanitises every save (`App\Html::forStorage`).
 
 ## [1.4.0] - 2026-11-24
 
