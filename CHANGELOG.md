@@ -4,6 +4,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- Footer credit: “Developed by Jaydatt Khodave” is plain text (no link).
+
 ## [1.4.2] - 2026-11-27
 
 Signed releases. From this version on, one-click updates install only packages signed by the publisher. No new

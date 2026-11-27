@@ -133,7 +133,7 @@ $ftCols    = App\Appearance::on('ap_ft_show');
           <?php if (App\Integrations\Config::consentOn() && App\Integrations\Render::enabled()): /* reopen the cookie banner (assets/js/integrations.js) */ ?><li><button type="button" class="ft-push-btn" data-rtc-open>Cookie preferences</button></li><?php endif; ?>
           <?php $pushCfg = App\Push\Config::publicPrompt(); if ($pushCfg['toggle']): /* reader's own on / off switch (assets/js/push.js) */ ?><li class="ft-push" hidden><button type="button" class="ft-push-btn" data-push-toggle aria-pressed="false"><?= icon('bell') ?><span data-push-label><?= e($pushCfg['text']['toggle_on']) ?></span></button></li><?php endif; ?></ul>
       </nav>
-      <?php if (App\Appearance::on('ap_ft_credit')): ?><p class="ft-credit">Developed by <a href="https://jaydatt.pages.dev/" target="_blank" rel="noopener author">Jaydatt Khodave<span class="sr-only"> (opens in a new tab)</span></a></p><?php endif; ?>
+      <?php if (App\Appearance::on('ap_ft_credit')): ?><p class="ft-credit">Developed by <strong>Jaydatt Khodave</strong></p><?php endif; ?>
     </div>
   </div>
 </footer>
