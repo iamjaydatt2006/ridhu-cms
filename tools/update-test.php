@@ -277,8 +277,12 @@ foreach ([$PORT, 8199] as $port) {                         // another server on 
     $fp = @fsockopen('127.0.0.1', $port, $en, $es, 0.5);
     if ($fp !== false) { fclose($fp); fwrite(STDERR, "Port $port is in use; stop that server first.\n"); exit(1); }
 }
+// opcache.revalidate_freq=0: every request checks the files' timestamps. $reset puts the copy's files back between
+// scenarios behind the server's back (the updater itself invalidates OPcache for what it changes); with PHP's default of
+// 2 s, a worker could still run the previous scenario's src/Cms.php (version 1.3.0) right after the reset, and the
+// release check made then would store "1.3.0 is not newer than the installed 1.3.0" (Update now stays disabled).
 $start = static function (string $dir, string $addr, string $router, string $log) use (&$pids): void {
-    $cmd = 'cd ' . escapeshellarg($dir) . ' && PHP_CLI_SERVER_WORKERS=6 exec php -d max_execution_time=0 -S ' . $addr . ' ' . escapeshellarg($router) . ' > ' . escapeshellarg($log) . ' 2>&1 & echo $!';
+    $cmd = 'cd ' . escapeshellarg($dir) . ' && PHP_CLI_SERVER_WORKERS=6 exec php -d max_execution_time=0 -d opcache.revalidate_freq=0 -S ' . $addr . ' ' . escapeshellarg($router) . ' > ' . escapeshellarg($log) . ' 2>&1 & echo $!';
     $pids[] = (int) trim((string) shell_exec($cmd));
 };
 $start($D, '127.0.0.1:' . $PORT, 'router.php', $T . '/site-server.log');

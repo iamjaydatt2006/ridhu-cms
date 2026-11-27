@@ -251,6 +251,7 @@ jobs:
         run: php tools/seo-validate.php http://127.0.0.1:8099 --host=blueticknews.com --max=80
       - name: Image processing (Imagick preferred, GD and ffmpeg fallbacks, real conversions)
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources   # unused by this job; when it fails, apt-get update fails with it
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
           php -r 'echo "imagick: ", extension_loaded("imagick") ? Imagick::getVersion()["versionString"] : "missing", PHP_EOL;'
           php tools/image-test.php
@@ -431,6 +432,7 @@ jobs:
           cd tools/a11y && SITE_ROOT="$GITHUB_WORKSPACE" node source-editor.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes --browser=firefox --firefox="$FIREFOX"
       - name: Typography of rich content (the HTML5 fixture as a real story at 13 widths, images, galleries and lightbox, video, embeds, tables, code, preview = published, editor = site, every existing story)
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources   # unused by this job; when it fails, apt-get update fails with it
           (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null) || echo "ffmpeg not installed: video playback is not tested (layout is)"
           cd tools/a11y && SITE_ROOT="$GITHUB_WORKSPACE" node typography.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
       - name: Responsive layout (admin and public pages, 10 widths)
@@ -659,6 +661,7 @@ jobs:
       - name: Apache 2.4, PHP 8.3 (Ubuntu packages), the site from the ZIP
         run: |
           set -e
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources   # unused by this job; when it fails, apt-get update fails with it
           sudo apt-get update -qq
           sudo apt-get install -y -qq apache2 libapache2-mod-php8.3 php8.3-fpm php8.3-mysql php8.3-mbstring php8.3-xml php8.3-gd \
             php8.3-curl php8.3-zip php8.3-intl > /dev/null
