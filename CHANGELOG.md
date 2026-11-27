@@ -4,8 +4,27 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-11-28
+
+A maintenance release. No new features, no database change, no migration, no setting change.
+
+**Compatibility.** Unchanged from 1.4.2: PHP 8.1 minimum, MySQL 8.0 tested, the same PHP extensions (`sodium` to check
+release signatures).
+
+**Upgrading.** From 1.4.2: *Admin → System → Updates → Update now* (the package's signature is checked). From 1.3.x,
+1.4.0 or 1.4.1: the same, with the SHA-256 check only, since those versions have no release key yet. By hand: back
+up, replace the files with this package (keep `config/`, `assets/uploads/` and `storage/`).
+
 ### Changed
 - Footer credit: “Developed by Jaydatt Khodave” is plain text (no link).
+
+### Release engineering
+- `tools/update-test.php`: the test copy's servers check file timestamps on every request (`opcache.revalidate_freq=0`).
+  After a reset between scenarios, a server process could still run the previous scenario's code, so the browser
+  update test failed now and then with *Update now* disabled. Live sites are not affected: the updater clears OPcache
+  for the files it replaces.
+- CI: the runner image's unused `packages.microsoft.com` source is removed before `apt-get update`; a 403 from it
+  failed the Apache job.
 
 ## [1.4.2] - 2026-11-27
 
