@@ -4,6 +4,19 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-11-27
+
+Signed releases. From this version on, one-click updates install only packages signed by the publisher. No new
+features, no database change, no migration, no setting change.
+
+**Compatibility.** Unchanged from 1.4.1: PHP 8.1 minimum, MySQL 8.0 tested, the same PHP extensions. Checking a
+signature needs PHP's `sodium` extension (bundled with PHP since 7.2 and enabled on almost every host); without it,
+Admin → Updates refuses signed updates with a message saying so.
+
+**Upgrading.** From 1.3.x, 1.4.0 or 1.4.1: *Admin → System → Updates → Update now*. These versions have no release key
+yet, so they install 1.4.2 with the SHA-256 check, as before; every later update is also checked against the signature.
+By hand: back up, replace the files with this package (keep `config/`, `assets/uploads/` and `storage/`).
+
 ### Security
 - Update packages are signed. `App\Cms::RELEASE_PUBLIC_KEY` now holds the release public key (Ed25519), and tag builds
   attach `ridhu-cms-vX.Y.Z.zip.sig`, made from the `RELEASE_SIGNING_KEY` secret. From this release on, *Admin → System →
@@ -11,6 +24,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   this release with the SHA-256 check, as before ([docs/UPDATES.md](docs/UPDATES.md#publishing-a-release)).
 - `tools/update-test.php` signs its test packages with a throwaway key and adds a `signature` scenario (no `.sig`,
   and a signature from another key, are both refused); a successful update reports the signature as verified.
+- `tools/a11y/updates-ui.mjs`: when *Update now* stays disabled, the failure names the reason (status, progress, alerts).
 
 ## [1.4.1] - 2026-11-25
 
