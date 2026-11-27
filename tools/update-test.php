@@ -112,7 +112,18 @@ $sh('cd ' . escapeshellarg($D) . ' && php -r ' . escapeshellarg('require "includ
 // The copy runs this code under the version number 1.2.0, so the scenarios can publish fixed newer versions
 // (1.2.1 patch, 1.3.0 minor, 2.0.0 major …) whatever App\Cms::VERSION the working tree carries. Only the constant
 // differs; every file is the code under test.
-file_put_contents($D . '/src/Cms.php', (string) preg_replace("/const VERSION = '[^']+'/", "const VERSION = '1.2.0'", (string) file_get_contents($D . '/src/Cms.php')));
+// Release signatures: the copy trusts a throwaway Ed25519 key made for this run (never the real release key, whose
+// secret half lives only in the RELEASE_SIGNING_KEY secret of the release workflow); every test package is signed with it.
+$testKey = sodium_crypto_sign_keypair();
+$TEST_SK = sodium_crypto_sign_secretkey($testKey);
+$TEST_PK = bin2hex(sodium_crypto_sign_publickey($testKey));
+$withTestKey = static fn (string $php): string => (string) preg_replace("/const RELEASE_PUBLIC_KEY = '[^']*'/", "const RELEASE_PUBLIC_KEY = '$TEST_PK'", $php);
+/** the .sig asset of a package, as tools/package.sh writes it (signed with $sk: the run's test key by default) */
+$sign = static function (string $dir, string $zipName, ?string $sk = null) use ($TEST_SK): void {
+    $msg = 'ridhu-cms-release:' . hash_file('sha256', $dir . '/' . $zipName) . ':' . $zipName;
+    file_put_contents($dir . '/' . $zipName . '.sig', base64_encode(sodium_crypto_sign_detached($msg, $sk ?? $TEST_SK)) . "\n");
+};
+file_put_contents($D . '/src/Cms.php', $withTestKey((string) preg_replace("/const VERSION = '[^']+'/", "const VERSION = '1.2.0'", (string) file_get_contents($D . '/src/Cms.php'))));
 $version = (static fn (string $f): string => preg_match("/const VERSION = '([^']+)'/", (string) file_get_contents($f), $m) ? $m[1] : '')($D . '/src/Cms.php');
 echo "  copy of $version at $D\n";
 
@@ -137,7 +148,7 @@ $ship = $shipList();
 /**
  * Build ridhu-cms-v$v.zip (+ .sha256, release.json) into fake/pkgs/v$v/. $mod changes the build folder first.
  */
-$build = static function (string $v, ?callable $mod = null, array $manifestArgs = []) use ($REPO, $F, $T, $ship, $sh): string {
+$build = static function (string $v, ?callable $mod = null, array $manifestArgs = []) use ($REPO, $F, $T, $ship, $sh, $withTestKey, $sign): string {
     $b = $T . '/build-' . $v;
     exec('rm -rf ' . escapeshellarg($b));
     foreach ($ship as $to => $from) {
@@ -145,7 +156,7 @@ $build = static function (string $v, ?callable $mod = null, array $manifestArgs 
         copy($REPO . '/' . $from, $b . '/' . $to);
     }
     $cms = (string) file_get_contents($b . '/src/Cms.php');
-    file_put_contents($b . '/src/Cms.php', (string) preg_replace("/const VERSION = '[^']+'/", "const VERSION = '$v'", $cms));
+    file_put_contents($b . '/src/Cms.php', $withTestKey((string) preg_replace("/const VERSION = '[^']+'/", "const VERSION = '$v'", $cms)));
     // a visible change in many files (each class file gets a comment), so the update really replaces files
     $n = 0;
     foreach (glob($b . '/src/*.php') ?: [] as $f) {
@@ -166,6 +177,7 @@ $build = static function (string $v, ?callable $mod = null, array $manifestArgs 
     }
     $z->close();
     file_put_contents($dir . '/' . $zipName . '.sha256', hash_file('sha256', $dir . '/' . $zipName) . '  ' . $zipName . "\n");
+    $sign($dir, $zipName);
     copy($b . '/release.json', $dir . '/release.json');
     exec('rm -rf ' . escapeshellarg($b));
     return $dir;
@@ -188,6 +200,12 @@ $z->open($d123 . '/ridhu-cms-v1.2.3.zip');
 $z->addFromString('../../evil-update-test.php', '<?php echo "pwned";');
 $z->close();
 file_put_contents($d123 . '/ridhu-cms-v1.2.3.zip.sha256', hash_file('sha256', $d123 . '/ridhu-cms-v1.2.3.zip') . '  ridhu-cms-v1.2.3.zip' . "\n");
+$sign($d123, 'ridhu-cms-v1.2.3.zip');
+// 1.2.6: no signature at all; 1.2.7: signed, but with another key (both must be refused before anything is changed)
+$d126 = $build('1.2.6');
+unlink($d126 . '/ridhu-cms-v1.2.6.zip.sig');
+$d127 = $build('1.2.7');
+$sign($d127, 'ridhu-cms-v1.2.7.zip', sodium_crypto_sign_secretkey(sodium_crypto_sign_keypair()));
 // 1.2.5: ships a config/config.php (production secrets must never travel in a package)
 $build('1.2.5', static function (string $b): void { file_put_contents($b . '/config/config.php', "<?php return ['db' => ['pass' => 'leaked']];\n"); });
 echo '  packages built: ' . implode(', ', array_map('basename', glob($F . '/pkgs/*') ?: [])) . "\n";
@@ -460,6 +478,7 @@ $run('patch', static function () use ($publish, $rel, $freshCheck, $check, $upda
     $check(($b['type'] ?? '') === 'pre-update' && $b['status'] === 'completed' && $b['verify_status'] === 'ok', 'the backup is listed in Backup & Restore (pre-update, verified)');
     $check($j['migration_status'] === 'ok', 'migrations: ok');
     $check(($rep['package']['sha256'] ?? '') === hash_file('sha256', App_FAKE . '/pkgs/v1.2.1/ridhu-cms-v1.2.1.zip'), 'the SHA-256 of the package was verified');
+    $check(($rep['package']['signature'] ?? '') === 'verified', 'the Ed25519 signature of the package was verified', (string) ($rep['package']['signature'] ?? 'none'));
     $fails = array_filter((array) ($rep['checks'] ?? []), static fn ($c) => $c[0] === 'fail');
     $check($fails === [] && count((array) ($rep['checks'] ?? [])) >= 10, 'post-update verification passed', count((array) ($rep['checks'] ?? [])) . ' checks: ' . implode('; ', array_map(static fn ($c) => $c[1], array_slice((array) ($rep['checks'] ?? []), 0, 12))));
     $check($lockState() === null, 'maintenance mode is off');
@@ -530,6 +549,15 @@ $run('checksum-mismatch', static function () use ($publish, $rel, $freshCheck, $
     $freshCheck();
     $before = $fingerprint();
     $failedClean($update('1.2.4'), 'verify', $before, 'checksum does not match');
+});
+$run('signature', static function () use ($publish, $rel, $freshCheck, $update, $fingerprint, $failedClean) {
+    $publish([$rel('1.2.6')]);
+    $freshCheck();
+    $before = $fingerprint();
+    $failedClean($update('1.2.6'), 'verify', $before, 'no valid signature');
+    $publish([$rel('1.2.7')]);
+    $freshCheck();
+    $failedClean($update('1.2.7'), 'verify', $before, 'signature does not match');
 });
 $run('low-disk', static function () use ($publish, $rel, $freshCheck, $update, $fingerprint, $failedClean, $faults, $pdo, $check) {
     $publish([$rel('1.2.1')]);

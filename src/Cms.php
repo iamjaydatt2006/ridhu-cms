@@ -24,5 +24,5 @@ final class Cms
      * workflow from the RELEASE_SIGNING_KEY secret). '' = releases are not signed yet: the SHA-256 checksum from the
      * release is still required. Once a key is set here, every update package must carry a valid signature.
      */
-    public const RELEASE_PUBLIC_KEY = '';
+    public const RELEASE_PUBLIC_KEY = '043e8d78de5173d84d6873ddecc3a1f4b0896780a94c4dcfa6580ef199c9e118';
 }

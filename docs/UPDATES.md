@@ -170,15 +170,21 @@ extensions, MySQL, MariaDB), `upgrade_from`, `migration`, `commit`, `built_at`, 
 SHA-256 of every file). To mark a security release, set `RELEASE_SECURITY=1`. To limit direct upgrades, set
 `RELEASE_UPGRADE_FROM='>=1.2.0'`.
 
-**Signing (recommended).**
+**Signing.** Releases are signed from 1.4.2 on. The release workflow signs
+`ridhu-cms-release:<sha256>:<zip name>` with the Ed25519 secret key in the repository secret `RELEASE_SIGNING_KEY`
+(`tools/package.sh`, tag builds only) and attaches the `.zip.sig`. Every installation checks it against
+`App\Cms::RELEASE_PUBLIC_KEY`, the public half, which ships in the code.
 
-1. Create a key pair:
-   `php -r '$k = sodium_crypto_sign_keypair(); echo bin2hex(sodium_crypto_sign_secretkey($k)), "\n", bin2hex(sodium_crypto_sign_publickey($k)), "\n";'`
-2. Store the first line as the repository secret `RELEASE_SIGNING_KEY`.
-3. Put the second line in `App\Cms::RELEASE_PUBLIC_KEY`.
-
-From the release that contains the key, every update must carry a valid signature. Until then, the SHA-256 from the
-release is the integrity check. It proves the download is intact, but not who published it.
+- A site checks updates against the key it already has. Sites on 1.4.1 or older have no key, so they install 1.4.2
+  with the SHA-256 check only. From 1.4.2 on, a package without a valid signature is refused before anything changes.
+- Keep an offline copy of the secret key. If it is lost, signed sites refuse every new package and must be updated
+  by replacing the files by hand once (with a release that carries a new public key).
+- To replace the key: publish one release, signed with the old key, that carries the new public key in
+  `App\Cms::RELEASE_PUBLIC_KEY`; then change `RELEASE_SIGNING_KEY` to the new secret key before the next release.
+- To create a key pair (the secret key goes only into the repository secret and the offline copy):
+  `php -r '$k = sodium_crypto_sign_keypair(); echo bin2hex(sodium_crypto_sign_secretkey($k)), "\n", bin2hex(sodium_crypto_sign_publickey($k)), "\n";'`
+- `tools/update-test.php` signs its test packages with a throwaway key made for each run, and checks that unsigned
+  packages and packages signed with another key are refused.
 
 ## Hosting requirements and limits
 

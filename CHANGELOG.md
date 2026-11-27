@@ -4,6 +4,14 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Security
+- Update packages are signed. `App\Cms::RELEASE_PUBLIC_KEY` now holds the release public key (Ed25519), and tag builds
+  attach `ridhu-cms-vX.Y.Z.zip.sig`, made from the `RELEASE_SIGNING_KEY` secret. From this release on, *Admin → System →
+  Updates* refuses a package without a valid signature, before anything is changed. Sites on 1.4.1 or older install
+  this release with the SHA-256 check, as before ([docs/UPDATES.md](docs/UPDATES.md#publishing-a-release)).
+- `tools/update-test.php` signs its test packages with a throwaway key and adds a `signature` scenario (no `.sig`,
+  and a signature from another key, are both refused); a successful update reports the signature as verified.
+
 ## [1.4.1] - 2026-11-25
 
 A security release: fixes for the 17 open CodeQL code-scanning alerts (JavaScript, all rated High: 13 in admin scripts,
