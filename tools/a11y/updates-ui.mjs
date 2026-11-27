@@ -44,7 +44,12 @@ try {
     await new Promise(r => setTimeout(r, 2000));
     await p.reload({ waitUntil: 'networkidle2' });
   }
-  const why = await p.evaluate(() => { const x = document.querySelector('[data-up-open]'); return x && !x.disabled ? '' : 'Update now is ' + (x ? 'disabled' : 'missing') + '; page says: ' + (document.querySelector('main, .content') || document.body).innerText.replace(/\s+/g, ' ').slice(0, 400); });
+  const why = await p.evaluate(() => { const x = document.querySelector('[data-up-open]'); if (x && !x.disabled) return '';
+    // the three reasons the server disables the button: an incompatible release (its problems are listed), an update
+    // still running, an interrupted one; the alerts and the status say which
+    const t = (e) => (e ? e.innerText : '').replace(/\s+/g, ' ').trim();
+    const alerts = [...document.querySelectorAll('.alert')].map(t).filter(Boolean).join(' | ');
+    return 'Update now is ' + (x ? 'disabled' : 'missing') + '; status: ' + t(document.getElementById('upState')) + '; progress shown: ' + !document.getElementById('upProgress')?.hidden + '; alerts: ' + (alerts || 'none').slice(0, 600); });
   if (why) throw new Error(why);
   let opened = false;
   for (let i = 0; i < 3 && !opened; i++) {
