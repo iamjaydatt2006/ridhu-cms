@@ -23,6 +23,8 @@ up, replace the files with this package (keep `config/`, `assets/uploads/` and `
   After a reset between scenarios, a server process could still run the previous scenario's code, so the browser
   update test failed now and then with *Update now* disabled. Live sites are not affected: the updater clears OPcache
   for the files it replaces.
+- `tools/a11y/updates-ui.mjs`: the progress check also counts the stages the page marks as finished while the update
+  runs; on a fast runner every stage before *apply* could finish between two samples.
 - CI: the runner image's unused `packages.microsoft.com` source is removed before `apt-get update`; a 403 from it
   failed the Apache job.
 

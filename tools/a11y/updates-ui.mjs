@@ -72,8 +72,11 @@ try {
   let reloaded = false;
   const t0 = Date.now();
   while (Date.now() - t0 < 120000) {
-    const st = await p.evaluate(() => { const li = document.querySelector('#upSteps li.now'); const bar = document.getElementById('upBar'); return { now: li ? li.dataset.stage : '', pct: bar ? bar.value : -1, url: location.href, done: !!document.getElementById('upResult') }; }).catch(() => ({ now: '', pct: -1, url: '', done: false }));
+    const st = await p.evaluate(() => { const li = document.querySelector('#upSteps li.now'); const bar = document.getElementById('upBar'); return { now: li ? li.dataset.stage : '', ok: [...document.querySelectorAll('#upSteps li.ok')].map(x => x.dataset.stage), pct: bar ? bar.value : -1, url: location.href, done: !!document.getElementById('upResult') }; }).catch(() => ({ now: '', ok: [], pct: -1, url: '', done: false }));
     if (st.now) { stages.add(st.now); }
+    // stages the page marks as finished while the update is still running count too: on a fast server the stages
+    // before "apply" can all finish between two samples (only "apply" is held, by the test's pause)
+    if (!st.done) { st.ok.forEach((k) => stages.add(k)); }
     if (st.done || /job=/.test(st.url)) { break; }
     if (!reloaded && stages.has('apply')) {
       // the browser reloads in the middle of the update: the page shows the same job and keeps following it
