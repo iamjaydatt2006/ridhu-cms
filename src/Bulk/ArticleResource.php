@@ -314,7 +314,7 @@ final class ArticleResource extends Resource
 
     public function finish(string $action, int $ok, int $jobId): void
     {
-        Cache::forget('home_data_v1');
+        Cache::forgetHome();
         if (in_array($action, ['category', 'tags_add', 'tags_remove', 'author', 'delete'], true)) {
             SitemapStore::dirty(['category', 'tag', 'author']);
         }

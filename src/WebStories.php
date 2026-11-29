@@ -858,7 +858,7 @@ final class WebStories
     public static function changed(int $id = 0): void
     {
         SitemapStore::dirty(['story', 'page']);
-        Cache::forget('home_data_v1');
+        Cache::forgetHome();
     }
 
     /** actions: submit, publish, schedule, unpublish, archive, restore. Returns an error text or ''. */

@@ -1,25 +1,21 @@
 <?php declare(strict_types=1); ?>
 <?php
 /**
- * Home right column below the top band: numbered "Most Read" list and box ads.
- * INPUT: $items (articles)
+ * Home right column beside the category blocks: editorial widgets (App\Layout\Widgets: Most Read, Trending News,
+ * Latest Updates, Popular Articles, Editor's Picks; only those with stories) and box ads.
+ * INPUTS: $widgets (Widgets::build), $ads (advertisement HTML, only placements that show something)
  */
-$items = array_slice(array_values($items ?? []), 0, 8);
+$widgets = $widgets ?? [];
+$ads     = array_values($ads ?? []);
+$first   = array_shift($ads);
 ?>
-<aside class="hm-side" aria-label="Most read">
-<?php if ($items !== []): ?>
-  <section class="widget">
-    <h2 class="widget-title">Most Read</h2>
-    <ol class="rank-list">
-<?php foreach ($items as $a): ?>
-      <li><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a></li>
-<?php endforeach; ?>
-    </ol>
-  </section>
+<aside class="hm-side" aria-label="More stories">
+<?php $variant = 'home'; $all = $widgets; $widgets = array_slice($all, 0, 1); require __DIR__ . '/../side-widgets.php'; ?>
+<?php if ($first !== null): ?>
+  <div class="ad-box"><span class="ad-label">Advertisement</span><?= $first ?></div>
 <?php endif; ?>
-<?php foreach (['home_box_1', 'home_box_2'] as $slot): ?>
-<?php if ($adHtml = ad_slot($slot, '300x250')): ?>
+<?php $widgets = array_slice($all, 1); require __DIR__ . '/../side-widgets.php'; ?>
+<?php foreach ($ads as $adHtml): ?>
   <div class="ad-box"><span class="ad-label">Advertisement</span><?= $adHtml ?></div>
-<?php endif; ?>
 <?php endforeach; ?>
 </aside>

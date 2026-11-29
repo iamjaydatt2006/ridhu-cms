@@ -18,7 +18,7 @@ Auth::requireRole('admin');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     csrf_check();
     CC::save($_POST);
-    App\Cache::forget('home_data_v1');
+    App\Cache::forgetHome();
     App\SitemapStore::dirtyAll();   // author pages and bylines may list other people now
     $_SESSION['_admin_flash'] = 'Newsroom collaboration settings saved.';
     redirect(base_url('admin/collab-settings.php'));

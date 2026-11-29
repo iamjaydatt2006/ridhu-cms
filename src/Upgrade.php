@@ -1715,7 +1715,7 @@ final class Upgrade
                     [':h' => sha1_file($path), ':m' => $info['mime'] ?? null, ':id' => (int) $m['id']]);
             }
         }
-        Cache::forget('home_data_v4');
+        Cache::forgetHome();
     }
 
     private static function applyBharatVistaarBrand(): void

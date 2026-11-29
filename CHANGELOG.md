@@ -4,6 +4,23 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Public site, empty areas beside the stories: the homepage top band gave each column a fixed number of stories
+  (6 rows, 6 briefs, 10 *Just In* lines), and the right columns of the homepage, section and story pages held only
+  *Most Read*, so the left and right columns ended 400–2,000 px before the centre. Columns are now filled to about the
+  same height from estimated item heights (`App\Layout\Fit`, `App\Layout\Picker`), and side columns get editorial
+  widgets from real stories (`App\Layout\Widgets`: Most Read, Trending News, Latest Updates, Popular Articles,
+  Editor's Picks; a widget is shown only with at least three stories). See docs/LAYOUT.md.
+- No story appears twice on a page: homepage category blocks continue with stories the top band does not show, and
+  side widgets skip the page's own stories. Web Story rows no longer repeat the same posters (homepage *Trending*,
+  `/web-stories/` *Featured* / *Trending* when they would be the whole catalogue).
+- The homepage cache was never cleared when a story changed: invalidation removed `home_data_v1` while the page used
+  `home_data_v5_…`. `Cache::forgetHome()` now removes every homepage bundle.
+- A sticky side column taller than the window hid its last widgets until the end of the page; it now sticks by its
+  bottom edge.
+- Tablet (769–1024 px): the left headlines run in a full-width row under the lead and *Just In* instead of lengthening
+  the centre column beside a short right column.
+
 ## [1.4.3] - 2026-11-28
 
 A maintenance release. No new features, no database change, no migration, no setting change.

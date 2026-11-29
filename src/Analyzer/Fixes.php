@@ -77,7 +77,7 @@ final class Fixes
         }
         \App\Collab\Revisions::commit($articleId, $before, 'bulk', null, 'SEO Analyzer fix: ' . (self::LABELS[$fixer] ?? $fixer), $by);
         \App\SitemapStore::dirtyArticle($articleId);
-        \App\Cache::forget('home_data_v1');
+        \App\Cache::forgetHome();
         \App\SeoLog::add('info', 'analyzer', 'Analyzer fix “' . (self::LABELS[$fixer] ?? $fixer) . '” applied to article #' . $articleId, ['by' => $by]);
         return ['ok' => true, 'message' => 'Applied: ' . (self::LABELS[$fixer] ?? $fixer) . '.'];
     }

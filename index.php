@@ -23,45 +23,90 @@ $buildSections = static function (array $plan): array {
             if ($cat === null || !empty($cat['parent_id']) || (int) ($cat['is_active'] ?? 1) !== 1) {
                 continue;
             }
-            $items = $b['source'] === 'manual' && $n === 0 && $b['ids'] !== []
-                ? Articles::byIds($b['ids'])
-                : Articles::byCategory((int) $cat['id'], $b['limit'], 0, false);
+            $manual = $b['source'] === 'manual' && $n === 0 && $b['ids'] !== [];
+            // automatic blocks read extra stories: the page shows each story once (index.php), so a block whose
+            // newest stories are already in the top band continues with the next ones of its category
+            $items = $manual
+                ? array_slice(Articles::byIds($b['ids']), 0, $b['limit'])
+                : Articles::byCategory((int) $cat['id'], $b['limit'] + 40, 0, false);
             if ($items !== []) {
                 if (($b['title'] ?? '') !== '' && $n === 0) { $cat['name'] = $b['title']; }
-                $secs[] = ['cat' => $cat, 'items' => array_slice($items, 0, $b['limit'])];
+                $secs[] = ['cat' => $cat, 'items' => $items, 'limit' => (int) $b['limit'], 'manual' => $manual];
             }
         }
         if ($secs !== []) {
-            $out[] = ['type' => $b['type'] === 'pair' && count($secs) < 2 ? 'grid3' : $b['type'], 'secs' => $secs];
+            $out[] = ['type' => $b['type'], 'secs' => $secs];
         }
     }
     return $out;
 };
 
 /* ---------- Homepage data bundle (cached 60s — this is the bulk of the page's
-   DB work: featured/latest/most-read + the category-section queries).
+   DB work: featured/latest + the category-section queries).
    A news homepage tolerates up-to-60s staleness; the cache fails open,
-   so an unwritable storage/ dir just means every request recomputes. ---------- */
-$home = App\Cache::remember('home_data_v5_' . substr(sha1((string) json_encode($mainPlan)), 0, 12), 60, static function () use ($mainPlan, $buildSections): array {
+   so an unwritable storage/ dir just means every request recomputes.
+   Every key starts with "home_data_": Cache::forgetHome() drops them when a story changes. ---------- */
+$home = App\Cache::remember('home_data_v6_' . substr(sha1((string) json_encode($mainPlan)), 0, 12), 60, static function () use ($mainPlan, $buildSections): array {
     return [
         'featured'  => Articles::featured(6),
-        'latestAll' => Articles::latest(26),
-        'mostRead'  => Articles::mostRead(8),
+        'latestAll' => Articles::latest(80),     // the top band's pool: its columns take what fits (App\Layout\Picker)
         'mainSecs'  => $buildSections($mainPlan),
     ];
 });
 $featured  = $home['featured'];
 $latestAll = $home['latestAll'];
-$mostRead  = $home['mostRead'];
-$mainSecs  = $home['mainSecs'];
 
-/* ---------- Hero + rails (cheap in-memory derivations from the cached data) ---------- */
+/* ---------- Distribution (in memory, from the cached data): every story appears once on the page, in reading
+   order; side-by-side columns get about the same height of content instead of a fixed number of stories. ---------- */
+$pick = new App\Layout\Picker();
 $lead = $featured[0] ?? ($latestAll[0] ?? null);
-$pool = array_values(array_filter($latestAll, static fn ($a) => (int) $a['id'] !== (int) ($lead['id'] ?? -1)));
-
-if ($mostRead === []) {
-    $mostRead = array_slice($latestAll, 0, 8);
+$top  = ['lead' => $lead, 'rows' => [], 'left' => [], 'justIn' => [], 'ad' => ''];
+if ($lead !== null && App\Appearance::on('ap_home_top')) {
+    $pick->mark([$lead]);
+    $avail = count($pick->available($latestAll));
+    // the centre's story rows set the band's height; with few stories the rows give way so the side columns get some
+    $top['rows'] = $pick->take($latestAll, $avail >= 18 ? 6 : intdiv($avail, 3));
+    $centreH = App\Layout\Fit::lead($lead, story_dek($lead, 34))
+        + App\Layout\Picker::height($top['rows'], static fn (array $a): float => App\Layout\Fit::row($a, story_dek($a, 24) !== ''));
+    $top['left'] = $pick->fill($latestAll, $centreH, static fn (array $a, int $i): float => App\Layout\Fit::brief($a, $i === 0));
+    $top['ad'] = (string) ad_slot('sidebar_300x250', '300x250');
+    $top['justIn'] = $pick->fill($latestAll, $centreH - ($top['ad'] !== '' ? App\Layout\Fit::AD_BOX : 0) - App\Layout\Fit::WIDGET,
+        static fn (array $a): float => App\Layout\Fit::timeline($a));
+} elseif ($lead !== null) {
+    $pick->mark([$lead]);
 }
+
+/* category blocks: stories not shown above; hand-picked blocks keep the editor's choice */
+$mainSecs = [];
+foreach ($home['mainSecs'] as $grp) {
+    $secs = [];
+    foreach ($grp['secs'] as $sec) {
+        $items = $sec['manual'] ? $sec['items'] : $pick->take($sec['items'], $sec['limit']);
+        $pick->mark($items);
+        if ($items !== []) {
+            $secs[] = ['cat' => $sec['cat'], 'items' => $items];
+        }
+    }
+    if ($secs !== []) {
+        $mainSecs[] = ['type' => $grp['type'] === 'pair' && count($secs) < 2 ? 'grid3' : $grp['type'], 'secs' => $secs];
+    }
+}
+
+/* the right column beside the blocks: widgets up to the blocks' height */
+$sideAds = [];
+foreach (['home_box_1', 'home_box_2'] as $slot) {
+    if (($h = ad_slot($slot, '300x250')) !== '') {
+        $sideAds[] = $h;
+    }
+}
+$midAds = array_filter([1 => ad_slot('home_mid_1'), 4 => ad_slot('home_mid_2')], static fn (string $h): bool => $h !== '');
+$mainH = 0.0;
+foreach ($mainSecs as $i => $grp) {
+    $mainH += App\Layout\Fit::homeSection($grp['type'], $grp['secs'][0]['items']) + (isset($midAds[$i]) ? 160 : 0);
+}
+$sideWidgets = App\Appearance::on('ap_home_sidebar')
+    ? App\Layout\Widgets::build($pick, $mainH - count($sideAds) * App\Layout\Fit::AD_BOX)
+    : [];
 
 /** Render a home partial with an isolated variable scope. */
 function home_part(string $name, array $vars = []): void
@@ -84,7 +129,7 @@ require __DIR__ . '/includes/partials/header.php';
 <!-- TOP BAND: left headlines · lead story + rows · ad + "Just In" -->
 <?php if (App\Appearance::on('ap_home_top')): ?>
 <div class="wrap">
-  <?php home_part('top', ['lead' => $lead, 'pool' => $pool]); ?>
+  <?php home_part('top', $top); ?>
 </div>
 <?php endif; ?>
 
@@ -92,7 +137,8 @@ require __DIR__ . '/includes/partials/header.php';
 
 <!-- CATEGORY BLOCKS (main categories) + right column -->
 <div class="wrap">
-  <div class="hm-layout<?= App\Appearance::on('ap_home_sidebar') ? '' : ' hm-layout--full' ?>">
+  <?php $hasSide = $sideWidgets !== [] || $sideAds !== []; /* nothing for the right column: the blocks take the full width */ ?>
+  <div class="hm-layout<?= $hasSide ? '' : ' hm-layout--full' ?>">
     <div class="hm-main">
       <?php foreach ($mainSecs as $i => $grp): ?>
         <?php if ($grp['type'] === 'pair'): ?>
@@ -102,11 +148,10 @@ require __DIR__ . '/includes/partials/header.php';
         <?php else: ?>
           <?php home_part('section', ['cat' => $grp['secs'][0]['cat'], 'items' => $grp['secs'][0]['items'], 'layout' => $grp['type']]); ?>
         <?php endif; ?>
-        <?php if ($i === 1 && ($a = ad_slot('home_mid_1'))): ?><aside class="tp-ad" aria-label="Advertisement between sections"><div class="lbl" aria-hidden="true">Advertisement</div><?= $a ?></aside><?php endif; ?>
-        <?php if ($i === 4 && ($a = ad_slot('home_mid_2'))): ?><aside class="tp-ad" aria-label="Second advertisement between sections"><div class="lbl" aria-hidden="true">Advertisement</div><?= $a ?></aside><?php endif; ?>
+        <?php if (isset($midAds[$i])): ?><aside class="tp-ad" aria-label="<?= $i === 1 ? 'Advertisement between sections' : 'Second advertisement between sections' ?>"><div class="lbl" aria-hidden="true">Advertisement</div><?= $midAds[$i] ?></aside><?php endif; ?>
       <?php endforeach; ?>
     </div>
-    <?php if (App\Appearance::on('ap_home_sidebar')) { home_part('sidebar', ['items' => $mostRead]); } ?>
+    <?php if ($hasSide) { home_part('sidebar', ['widgets' => $sideWidgets, 'ads' => $sideAds]); } ?>
   </div>
 </div>
 <?php if ($a = ad_slot('home_mid_3')): ?><aside class="wrap tp-ad" aria-label="Advertisement above web stories"><div class="lbl" aria-hidden="true">Advertisement</div><?= $a ?></aside><?php endif; ?>

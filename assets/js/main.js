@@ -21,6 +21,18 @@
   // Edition links navigate to the other edition's site; close the menu, then let the link follow.
   $$('#langMenu a').forEach((a) => on(a, 'click', () => { langMenu.classList.remove('open'); setLangExpanded(false); }));
 
+  /* ----------  Sticky side columns taller than the window  ----------
+     The right column follows the reader (position: sticky). When it is taller than the window its lower widgets
+     would stay out of view until the end of the page; with its height known (--side-h), CSS sticks it by its
+     bottom edge instead (top: min(…, 100vh − height)). Without this script the column simply sticks at the top. */
+  if ('ResizeObserver' in window) {
+    const sides = $$('.hm-side, .dyn-side-col');
+    if (sides.length) {
+      const ro = new ResizeObserver((entries) => entries.forEach((en) => en.target.style.setProperty('--side-h', Math.ceil(en.target.getBoundingClientRect().height) + 'px')));
+      sides.forEach((el) => ro.observe(el));
+    }
+  }
+
   /* ----------  3. Section drawer (masthead ☰, nav ☰, bottom-nav Menu)  ---------- */
   const drawer = $('#drawer'), overlay = $('#drawerOverlay');
   const drawerBtns = $$('#hamburger, .js-open-drawer');

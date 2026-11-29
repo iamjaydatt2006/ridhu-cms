@@ -53,6 +53,9 @@ if ($tagName !== '') {
 $home     = $catId === 0 && $tagName === '';
 $featured = $home && $page === 1 ? WebStories::featured(6) : [];
 $trend    = $home && $page === 1 ? WebStories::trending(6) : [];
+// the highlight rows only when they add something: with few stories they would repeat the whole list below
+if (count($featured) >= $total) { $featured = []; }
+if (count($trend) >= $total) { $trend = []; }
 $cats     = WebStories::categoriesInUse();
 $tags     = WebStories::tagsInUse(14);
 $path     = $storyCat ? 'web-stories/category/' . rawurlencode((string) $storyCat['slug']) . '/' : ($tagName !== '' ? 'web-stories/tag/' . rawurlencode($tagSlug) . '/' : 'web-stories/');

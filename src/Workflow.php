@@ -159,7 +159,7 @@ final class Workflow
         Database::execute('UPDATE articles SET ' . implode(', ', $set) . ' WHERE id = :id', $p);
         SitemapStore::dirtyArticle($id);
         self::log($id, $action, $from, $to, $note);
-        Cache::forget('home_data_v1');
+        Cache::forgetHome();
         Collab\Hooks::workflow($id, $action, $from, $to, $note);   // assignment status, team notifications
 
         if ($to === 'published' && $from !== 'published') {
@@ -224,7 +224,7 @@ final class Workflow
             }
         }
         if ($done !== []) {
-            Cache::forget('home_data_v1');
+            Cache::forgetHome();
             SeoLog::add('success', 'schedule', count($done) . ' scheduled stor' . (count($done) === 1 ? 'y' : 'ies') . ' published', ['ids' => $done]);
         }
         return $done;

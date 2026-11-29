@@ -194,7 +194,7 @@ final class LiveBlogs
             Database::execute("UPDATE articles SET modified_at = NOW() WHERE id = :a AND status = 'published'", [':a' => $articleId]);
             SitemapStore::dirtyArticle($articleId);
         }
-        Cache::forget('home_data_v1');
+        Cache::forgetHome();
         return (int) Database::scalar('SELECT rev FROM live_blogs WHERE article_id = :a', [':a' => $articleId]);
     }
 

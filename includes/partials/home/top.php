@@ -5,19 +5,22 @@
  *   left   — compact text-first headlines with section labels (first one pictured)
  *   centre — lead story (headline above a large picture) + story rows with standfirst
  *   right  — box ad + "Just In" time line
- * Tablet: centre + right, left drops below the centre. Phone: centre, left, right.
+ * Tablet: centre + right side by side, the left headlines in a row below both. Phone: centre, left, right.
  *
- * INPUTS: $lead (article|null), $pool (articles, newest first, without the lead)
+ * INPUTS (index.php, App\Layout\Picker): $lead (article|null), $rows, $left, $justIn (articles, each shown once on the
+ * page; the side columns hold about as much as the centre, not a fixed number), $ad (box advertisement HTML or '').
+ * A column with nothing to show is left out and the others take its room.
  */
 if (empty($lead)) {
     return;
 }
-$pool   = array_values($pool ?? []);
-$rows   = array_slice($pool, 0, 6);
-$left   = array_slice($pool, 6, 6);
-$justIn = array_slice($pool, 12, 10);
+$rows   = array_values($rows ?? []);
+$left   = array_values($left ?? []);
+$justIn = array_values($justIn ?? []);
+$ad     = (string) ($ad ?? '');
+$mods   = ($left === [] ? ' hm-top--no-left' : '') . ($justIn === [] && $ad === '' ? ' hm-top--no-right' : '');
 ?>
-<section class="hm-top" aria-label="Top stories">
+<section class="hm-top<?= $mods ?>" aria-label="Top stories">
 
   <div class="hm-centre">
     <article class="lead">
@@ -55,9 +58,10 @@ $justIn = array_slice($pool, 12, 10);
   </div>
 <?php endif; ?>
 
+<?php if ($justIn !== [] || $ad !== ''): ?>
   <aside class="hm-right" aria-label="Just in">
-<?php if ($adHtml = ad_slot('sidebar_300x250', '300x250')): ?>
-    <div class="ad-box"><span class="ad-label">Advertisement</span><?= $adHtml ?></div>
+<?php if ($ad !== ''): ?>
+    <div class="ad-box"><span class="ad-label">Advertisement</span><?= $ad ?></div>
 <?php endif; ?>
 <?php if ($justIn !== []): ?>
     <section class="widget">
@@ -70,5 +74,6 @@ $justIn = array_slice($pool, 12, 10);
     </section>
 <?php endif; ?>
   </aside>
+<?php endif; ?>
 
 </section>

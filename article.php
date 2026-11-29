@@ -119,8 +119,6 @@ if (!$isPreview) {
 
 $related      = Articles::relatedSmart($articleId, (int) $article['category_id'], 7);
 $adjacent     = $isPreview || empty($article['published_at']) ? ['prev' => null, 'next' => null] : Articles::adjacent($articleId, (string) $article['published_at']);
-$sideLatest   = array_values(array_filter(Articles::latest(6), static fn (array $a): bool => (int) $a['id'] !== $articleId));
-$sideMostRead = Articles::mostRead(6);
 $sideVids     = Articles::byType('video', 4);
 
 /* ---- SEO: everything (title, description, canonical, robots, OG, X, NewsArticle graph) from App\Seo ---- */
@@ -384,27 +382,21 @@ require __DIR__ . '/includes/partials/header.php';
       </div>
       <?php endif; ?>
 
-      <?php if ($sideLatest !== []): ?>
-      <div class="dyn-widget">
-        <h2 class="widget-title"><?= App\SeoConfig::isNews() ? 'Latest News' : 'Latest' ?></h2>
-        <ul class="side-latest">
-          <?php foreach (array_slice($sideLatest, 0, 5) as $a): ?>
-          <li><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a><time datetime="<?= e(date('c', strtotime((string) $a['published_at']))) ?>"><?= e(time_ago($a['published_at'])) ?></time></li>
-          <?php endforeach; ?>
-        </ul>
-      </div>
-      <?php endif; ?>
-
-      <?php if ($sideMostRead !== []): ?>
-      <div class="dyn-widget">
-        <h2 class="widget-title">Most Read</h2>
-        <ol class="dyn-rank">
-          <?php foreach ($sideMostRead as $i => $a): ?>
-          <li><span class="n"><?= $i + 1 ?></span><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a></li>
-          <?php endforeach; ?>
-        </ol>
-      </div>
-      <?php endif; ?>
+      <?php
+      // editorial widgets (Latest, Most Read, Trending, Popular, Editor's Picks) up to about the story's height,
+      // never repeating this story, its related stories or the previous / next story
+      $sidePick = new App\Layout\Picker();
+      $sidePick->mark(array_merge([['id' => $articleId]], $related, array_values(array_filter([$adjacent['prev'], $adjacent['next']]))));
+      $storyH = 700 + App\Layout\Fit::body((string) ($article['content'] ?? ''));
+      if ($isLive) {                                   // a live blog's length is its updates (this page of them)
+          foreach (array_merge($liveFeed['pinned'], $liveFeed['items']) as $u) { $storyH += 120 + App\Layout\Fit::body((string) ($u['body'] ?? '')) + (!empty($u['image']) ? 380 : 0); }
+      }
+      $widgets = App\Layout\Widgets::build($sidePick, $storyH
+          - ($relatedSide !== [] ? App\Layout\Fit::WIDGET + 90 * count($relatedSide) : 0) - ($sideVids !== [] ? 400 : 0) - 160,
+          ['latest', 'most_read', 'trending', 'popular', 'picks']);
+      $variant = 'dyn';
+      require __DIR__ . '/includes/partials/side-widgets.php';
+      ?>
 
       <?php if ($adHtml = ad_slot('sidebar_300x250', '300x250')): ?>
       <div class="dyn-widget ad-slot ad-slot-sidebar">

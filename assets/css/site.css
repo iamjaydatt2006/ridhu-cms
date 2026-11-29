@@ -533,6 +533,10 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 .hm-left { grid-area: left; }
 .hm-centre { grid-area: centre; min-width: 0; }
 .hm-right { grid-area: right; min-width: 0; }
+/* a column with nothing to show is not printed (top.php): the others take its room */
+.hm-top--no-left { grid-template-columns: minmax(0, 1fr) var(--side-w); grid-template-areas: "centre right"; }
+.hm-top--no-right { grid-template-columns: minmax(0, 1fr) minmax(0, 2.75fr); grid-template-areas: "left centre"; }
+.hm-top--no-left.hm-top--no-right { grid-template-columns: minmax(0, 1fr); grid-template-areas: "centre"; }
 
 .brief { padding-block: var(--sp-4); border-bottom: var(--bw) solid var(--line); }
 .brief:first-child { padding-top: 0; }
@@ -1344,14 +1348,15 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
 /* ==========================================================================
    §15  RESPONSIVE · REDUCED MOTION · PRINT
    ========================================================================== */
-/* desktop: right rail follows the reader through long section stacks */
+/* desktop: right rail follows the reader through long section stacks (a rail taller than the window sticks by its
+   bottom edge: --side-h, assets/js/main.js) */
 @media (min-width: 769px) {
-  .hm-side { position: sticky; top: calc(var(--nav-h) + var(--sp-6)); align-self: start; }
+  .hm-side { position: sticky; top: min(calc(var(--nav-h) + var(--sp-6)), calc(100vh - var(--side-h, 0px) - var(--sp-6))); align-self: start; }
 }
 /* story / section pages: two columns from 900px (story ≥ ~580px wide); below, the story uses the full width and the
    sidebar widgets follow it in a grid (two per row on tablets, one on phones) */
 @media (min-width: 900px) {
-  .dyn-side-col { position: sticky; top: calc(var(--nav-h) + var(--sp-6)); align-self: start; }
+  .dyn-side-col { position: sticky; top: min(calc(var(--nav-h) + var(--sp-6)), calc(100vh - var(--side-h, 0px) - var(--sp-6))); align-self: start; }
 }
 @media (min-width: 900px) and (max-width: 1199.98px) {
   .dyn-layout { --side-w: 260px; }
@@ -1368,13 +1373,17 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
   :root { --gap: var(--sp-6); }
 }
 
-/* lg ≤1024 (tablet landscape): centre + right; left headlines become a 2-column strip under the lead */
+/* lg ≤1024 (tablet landscape): centre + right; left headlines become a full-width strip under both */
 @media (max-width: 1024px) {
   :root { --side-w: 280px; --thumb-md: 144px; --thumb-lg: 200px; }
-  .hm-top { grid-template-columns: minmax(0, 1fr) var(--side-w); grid-template-areas: "centre right" "left right"; }
-  .hm-left { display: grid; grid-template-columns: 1fr 1fr; align-content: start; column-gap: var(--gap); margin-top: var(--sp-6); padding-top: var(--sp-6); border-top: var(--bw) solid var(--line); }
-  .hm-left .brief:nth-child(-n+2) { padding-top: 0; }
-  .hm-left .brief:nth-last-child(-n+2) { border-bottom: 0; }
+  /* centre + right side by side (filled to about the same height, index.php); the left headlines run in a row
+     under both, as many per line as fit */
+  .hm-top, .hm-top--no-left { grid-template-columns: minmax(0, 1fr) var(--side-w); grid-template-areas: "centre right" "left left"; }
+  .hm-top--no-right, .hm-top--no-left.hm-top--no-right { grid-template-columns: minmax(0, 1fr); grid-template-areas: "centre" "left"; }
+  .hm-left { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); align-content: start; gap: var(--sp-4) var(--gap); margin-top: var(--sp-6); padding-top: var(--sp-6); border-top: var(--bw) solid var(--line); }
+  .hm-left .brief, .hm-left .brief:first-child { padding: 0 0 var(--sp-4); }
+  .hm-left .brief:last-child { border-bottom: var(--bw) solid var(--line); }
+  .hm-left .brief:first-child { grid-row: span 2; }   /* the pictured brief: two lines of headlines beside it, no gap */
   .team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sec-lead { gap: var(--sp-6); }
 }
@@ -1408,9 +1417,6 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
 
   .hm-top, .hm-layout { display: block; }
   .hm-top { padding-block: var(--sp-4) var(--sp-6); }
-  .hm-left { grid-template-columns: 1fr; }
-  .hm-left .brief:nth-child(2) { padding-top: var(--sp-4); }
-  .hm-left .brief:nth-last-child(2) { border-bottom: var(--bw) solid var(--line); }
   .hm-right { margin-top: var(--sp-6); }
   .hm-side { margin-top: var(--sp-7); }
   .hm-pair { grid-template-columns: 1fr; }

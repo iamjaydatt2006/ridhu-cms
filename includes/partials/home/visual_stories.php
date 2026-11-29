@@ -5,7 +5,8 @@
  * 'published', publish time reached, at least one visible page; drafts, pending, scheduled and archived stories are
  * excluded by the query), with
  * their own cover (WebStories::cardImage) and address (/web-stories/{slug}). News articles never appear here: with
- * no published story the section is not shown at all. A "Trending" row follows when at least three stories have views.
+ * no published story the section is not shown at all. A "Trending" row follows when at least three viewed stories are
+ * not already in the first row.
  */
 
 $ws = \App\WebStories::viewable(12);   // published and openable (a story with no visible page would be a dead link)
@@ -16,7 +17,9 @@ $stripStories = $ws;
 $stripTitle   = 'Visual Stories';
 $stripId      = 'sec-web-stories';
 require __DIR__ . '/../story-strip.php';
-$tr = array_values(array_filter(\App\WebStories::trending(8), static fn (array $s): bool => \App\WebStories::visiblePages($s) !== []));
+// "Trending" lists only stories the row above does not show (never the same posters twice)
+$shown = array_flip(array_map(static fn (array $s): int => (int) $s['id'], $ws));
+$tr = array_values(array_filter(\App\WebStories::trending(8), static fn (array $s): bool => !isset($shown[(int) $s['id']]) && \App\WebStories::visiblePages($s) !== []));
 if (count($tr) >= 3) {
     $stripStories = $tr; $stripTitle = 'Trending Visual Stories'; $stripId = 'sec-trending-stories';
     require __DIR__ . '/../story-strip.php';

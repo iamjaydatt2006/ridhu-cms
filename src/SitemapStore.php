@@ -97,7 +97,7 @@ final class SitemapStore
             flock($h, LOCK_UN);
             fclose($h);
         }
-        Cache::forget('home_data_v1');
+        Cache::forgetHome();
     }
 
     /**

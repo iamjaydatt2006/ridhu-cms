@@ -31,7 +31,6 @@ $offset  = ($page - 1) * $perPage;
 
 $items    = Articles::byCategory($catId, $perPage, $offset);
 feed_partial($page, $pages, static function () use ($items): void { foreach ($items as $a) { card($a); } });
-$mostRead = Articles::mostRead(6);
 $vids     = Articles::byType('video', 4);
 
 $catParents = [];
@@ -84,16 +83,14 @@ require __DIR__ . '/includes/partials/header.php';
     <!-- Sidebar -->
     <aside class="dyn-side-col">
       <?= ad_block('sidebar_top', 'Advertisement at the top of the sidebar', 'dyn-widget ad-slot') ?>
-      <?php if ($mostRead !== []): ?>
-      <div class="dyn-widget">
-        <h2 class="widget-title">Most Read</h2>
-        <ol class="dyn-rank">
-          <?php foreach ($mostRead as $i => $a): ?>
-          <li><span class="n"><?= $i + 1 ?></span><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a></li>
-          <?php endforeach; ?>
-        </ol>
-      </div>
-      <?php endif; ?>
+      <?php
+      // editorial widgets up to about the height of this page's story list, without the stories it already shows
+      $sidePick = new App\Layout\Picker();
+      $sidePick->mark($items);
+      $widgets = App\Layout\Widgets::build($sidePick, App\Layout\Picker::height($items, static fn (array $a): float => App\Layout\Fit::card($a)) - ($vids !== [] ? 400 : 0));
+      $variant = 'dyn';
+      require __DIR__ . '/includes/partials/side-widgets.php';
+      ?>
 
       <?php
       // Sidebar "Live TV": a manually-set live id wins; otherwise play the channel's

@@ -116,6 +116,19 @@ final class Articles
         return $rows;
     }
 
+    /**
+     * Stories readers engaged with most in the last 30 days (shares, comments, likes; views are "Most Read"). Only
+     * stories with at least one interaction: an empty list when nobody shared, liked or commented.
+     */
+    public static function popular(int $limit = 10): array
+    {
+        return Database::select(
+            "SELECT " . self::CARD_COLS . " " . self::from() .
+            " AND a.published_at > (NOW() - INTERVAL 30 DAY) AND (a.shares + a.likes + a.comment_count) > 0
+              ORDER BY (a.shares * 2 + a.comment_count * 3 + a.likes) DESC, a.views DESC, a.published_at DESC, a.id DESC LIMIT " . max(0, $limit)
+        );
+    }
+
     public static function byType(string $type, int $limit = 6): array
     {
         return Database::select(
@@ -477,7 +490,7 @@ final class Articles
     public static function setStatus(int $id, string $status): void
     {
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
-        Cache::forget('home_data_v1');
+        Cache::forgetHome();
         \live_slugs(true);                  // a live blog's address is /live/{slug}
         if (!in_array($status, ['draft', 'pending', 'published', 'scheduled', 'trash'], true)) {
             return;
@@ -609,7 +622,7 @@ final class Articles
     /** Insert a new article; returns its id. */
     public static function create(array $d): int
     {
-        Cache::forget('home_data_v1');
+        Cache::forgetHome();
         \live_slugs(true);                  // a live blog's address is /live/{slug}
         Database::execute(
             "INSERT INTO articles
@@ -642,7 +655,7 @@ final class Articles
     public static function update(int $id, array $d): void
     {
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
-        Cache::forget('home_data_v1');
+        Cache::forgetHome();
         \live_slugs(true);                  // a live blog's address is /live/{slug}
         $old    = Database::selectOne('SELECT * FROM articles WHERE id = :id', [':id' => $id]) ?? [];
         $params = self::bindParams($d);
@@ -689,7 +702,7 @@ final class Articles
     public static function delete(int $id): void
     {
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
-        Cache::forget('home_data_v1');
+        Cache::forgetHome();
         \live_slugs(true);                  // a live blog's address is /live/{slug}
         $gone = Database::selectOne("SELECT slug, type FROM articles WHERE id = :id AND status IN ('published','archived')", [':id' => $id]);
         $slug = (string) ($gone['slug'] ?? '');
