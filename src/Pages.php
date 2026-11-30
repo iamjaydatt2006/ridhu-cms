@@ -301,6 +301,7 @@ final class Pages
             return ['id' => $id, 'errors' => ['db' => 'The page could not be saved (a database error). Nothing was changed; your text is still in the form. Try again in a moment.'], 'conflict' => null, 'row' => $row];
         }
         SitemapStore::dirty(['page']);
+        Nav::flush();                       // menus link pages by id: titles, addresses and status follow
         return ['id' => $id, 'errors' => [], 'conflict' => null, 'row' => $row];
     }
 
@@ -319,6 +320,7 @@ final class Pages
     public static function save(string $slug, array $d): void
     {
         SitemapStore::dirty(['page']);
+        Nav::flush();                       // menus link pages by id: titles, addresses and status follow
         Database::execute(
             'UPDATE pages SET title = :t, meta_desc = :m, body = :b, version = version + 1 WHERE slug = :s',
             [':t' => $d['title'], ':m' => $d['meta_desc'] ?? '', ':b' => $d['body'] ?? '', ':s' => $slug]
@@ -370,6 +372,7 @@ final class Pages
             return 'The page could not be deleted (a database error). Nothing was changed.';
         }
         SitemapStore::dirty(['page']);
+        Nav::flush();                       // menus link pages by id: titles, addresses and status follow
         return '';
     }
 
@@ -384,6 +387,7 @@ final class Pages
             . ', version = version + 1, updated_by = :by, updated_at = NOW() WHERE id = :id', [':s' => $pub ? 'published' : 'draft', ':by' => $by, ':id' => $id]);
         if ($pub) { Gone::remove(self::path($p)); Database::execute('DELETE FROM redirects WHERE from_path = :p', [':p' => self::path($p)]); }
         SitemapStore::dirty(['page']);
+        Nav::flush();                       // menus link pages by id: titles, addresses and status follow
         return '';
     }
 

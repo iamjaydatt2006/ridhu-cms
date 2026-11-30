@@ -166,6 +166,23 @@ function phone_links(string $raw): string
     ));
 }
 
+/**
+ * Was this request made over HTTPS? Directly (HTTPS / port 443), or through a TLS-terminating proxy or CDN that
+ * forwards the scheme (X-Forwarded-Proto, X-Forwarded-SSL, Cloudflare's CF-Visitor; Hostinger's CDN and LiteSpeed
+ * set these). Used for generated links when no site address is configured, the session cookie and HSTS; trusting
+ * the header can only make those stricter, never weaker.
+ */
+function is_https_request(): bool
+{
+    $s = $_SERVER;
+    return (!empty($s['HTTPS']) && strtolower((string) $s['HTTPS']) !== 'off')
+        || (string) ($s['SERVER_PORT'] ?? '') === '443'
+        || strtolower((string) ($s['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https'
+        || strtolower((string) ($s['HTTP_X_FORWARDED_SSL'] ?? '')) === 'on'
+        || str_contains(strtolower((string) ($s['HTTP_CF_VISITOR'] ?? '')), '"https"')
+        || strtolower((string) ($s['REQUEST_SCHEME'] ?? '')) === 'https';
+}
+
 /** Absolute site base URL (no trailing slash); auto-detects host if not configured. */
 function base_url(string $path = ''): string
 {
@@ -186,7 +203,7 @@ function base_url(string $path = ''): string
         $base = (string) config('app.base_url', '');
     }
     if ($base === '') {
-        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $scheme = is_https_request() ? 'https' : 'http';
         $host   = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
         // Only trust the Host header if it's a known host — a forged Host must not poison
         // generated links / canonicals (Host-header injection).
@@ -260,6 +277,19 @@ function brand_asset_abs(string $settingKey, string $fallbackAsset): string
  * Public address of a story: /article/{slug}, or /live/{slug} for a live blog. Pass $type when the row is at hand;
  * without it the live blog slugs are looked up once per request (live_slugs()).
  */
+/**
+ * Alt text of a story thumbnail on a card, next to the story's headline link. The headline already names the link,
+ * so repeating it as alt text only made screen readers and text extraction read every headline twice: the alt is
+ * empty (decorative), unless the editor described the picture (Image alt text) with something the headline does
+ * not already say.
+ */
+function card_image_alt(array $a): string
+{
+    $alt = trim((string) ($a['image_alt'] ?? ''));
+    $title = trim((string) ($a['title'] ?? ''));
+    return $alt !== '' && mb_strtolower($alt) !== mb_strtolower($title) ? $alt : '';
+}
+
 function article_url(string $slug, ?string $type = null): string
 {
     $live = $type !== null ? $type === 'live_blog' : isset(live_slugs()[$slug]);
@@ -1010,6 +1040,11 @@ function page_body(?string $html): string
     if ($html === '' || !str_contains($html, '{{')) {
         return $html;
     }
+    if (str_contains($html, '{{newsroom_team}}')) {
+        // the newsroom list (Editorial Team page): built from the staff accounts, so it is never out of date
+        $team = newsroom_team_html();
+        $html = str_replace(['<p>{{newsroom_team}}</p>', '{{newsroom_team}}'], [$team, $team], $html);
+    }
     $map = [
         '{{site_name}}'             => e(site_name()),
         '{{site_url}}'              => e(base_url()),
@@ -1027,6 +1062,51 @@ function page_body(?string $html): string
         static fn (array $m): string => public_setting_key($m[1]) ? e((string) setting($m[1], '')) : '',
         $html
     ) ?? $html;
+}
+
+/**
+ * {{newsroom_team}} in a page (the Editorial Team page): the Editor-in-Chief (Site Settings → Editor-in-Chief) and
+ * the public authors who have published stories, each with their designation and story count, linked to their author
+ * page. Only accounts and facts the newsroom entered are shown; nothing is listed when there is nothing to show.
+ */
+function newsroom_team_html(): string
+{
+    static $html = null;
+    if ($html !== null) {
+        return $html;
+    }
+    try {
+        $people = App\Authors::directory('', 200, 0)['items'];
+    } catch (\Throwable $e) {
+        error_log('[newsroom_team] ' . $e->getMessage());
+        $people = [];
+    }
+    $ed = trim((string) setting('editor_name', ''));
+    $person = static function (array $u, string $role): string {
+        $name = (string) $u['name'];
+        $av = avatar_url((string) ($u['avatar'] ?? ''));
+        $n = (int) ($u['stories'] ?? 0);
+        $desig = trim((string) ($u['designation'] ?? ''));
+        $sub = array_filter([$role !== '' && strcasecmp($role, $desig) !== 0 ? $role : '', $desig, $n > 0 ? number_format($n) . ' ' . ($n === 1 ? 'story' : 'stories') : '']);
+        return '<li class="nt-p">' . ($av !== '' ? '<img src="' . e($av) . '" alt="" width="56" height="56" loading="lazy" decoding="async">' : '<span class="nt-i" aria-hidden="true">' . e(mb_strtoupper(mb_substr($name, 0, 1))) . '</span>')
+            . '<span class="nt-tx"><a href="' . e(App\Authors::url((string) $u['author_slug'])) . '">' . e($name) . '</a>'
+            . ($sub !== [] ? '<small>' . e(implode(' · ', $sub)) . '</small>' : '') . '</span></li>';
+    };
+    $lead = '';
+    $rest = '';
+    foreach ($people as $u) {
+        if ($ed !== '' && $lead === '' && mb_strtolower(trim((string) $u['name'])) === mb_strtolower($ed)) {
+            $lead = $person($u, 'Editor-in-Chief');
+        } elseif ((int) ($u['stories'] ?? 0) > 0) {
+            $rest .= $person($u, '');
+        }
+    }
+    if ($lead === '' && $ed !== '') {
+        $lead = '<li class="nt-p"><span class="nt-i" aria-hidden="true">' . e(mb_strtoupper(mb_substr($ed, 0, 1))) . '</span><span class="nt-tx"><strong>' . e($ed) . '</strong><small>Editor-in-Chief</small></span></li>';
+    }
+    $html = ($lead !== '' ? '<h2>Editor-in-Chief</h2><ul class="nt-list">' . $lead . '</ul>' : '')
+        . ($rest !== '' ? '<h2>Reporters and writers</h2><ul class="nt-list">' . $rest . '</ul>' : '');
+    return $html = $html !== '' ? '<div class="nt">' . $html . '</div>' : '';
 }
 
 /**

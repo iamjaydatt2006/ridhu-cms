@@ -77,6 +77,9 @@ $draftRow    = App\Collab\Drafts::get($editing ? $id : null, $draftKey, $meId);
 if (!$editing && $draftKey !== null && $draftRow === null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
     $draftKey = null;                                   // gone (saved or discarded elsewhere): a fresh new story
 }
+// A fresh new story gets its draft key now (nothing is stored until the first autosave), so every autosave, also one
+// sent while the page closes, and the Save button use the same key: one working copy per story, settled on Save.
+$issuedKey   = !$editing && $draftKey === null ? App\Collab\Drafts::issueKey($meId) : null;
 $checkpointId = max(0, (int) ($_GET['checkpoint'] ?? 0));   // "Load into the editor" from the history page
 $credits     = $editing ? App\Collab\Credits::forArticle($id) : [];
 $creditList  = $editing ? array_map(static fn (array $c): array => ['user_id' => (int) $c['user_id'], 'role' => (string) $c['role']], $credits)
@@ -551,7 +554,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . (($form['type'] ?? '') === 'live_blo
   <?= csrf_field() ?>
   <input type="hidden" name="base_version" value="<?= (int) $baseVersion ?>" id="f-base-version">
   <input type="hidden" name="resolved_rev" value="<?= (int) $resolvedRev ?>">
-  <?php if (!$editing): ?><input type="hidden" name="draft_key" id="f-draft-key" value="<?= e((string) $draftKey) ?>"><?php endif; ?>
+  <?php if (!$editing): ?><input type="hidden" name="draft_key" id="f-draft-key" value="<?= e((string) ($draftKey ?? $issuedKey)) ?>"><?php endif; ?>
   <?php if ($editing): ?>
   <input type="hidden" name="orig_push" value="<?= e(is_string($_POST['orig_push'] ?? null) ? $_POST['orig_push'] : $pushHash($id)) ?>"><input type="hidden" name="orig_live" value="<?= e(is_string($_POST['orig_live'] ?? null) ? $_POST['orig_live'] : $liveHash($id)) ?>">
   <?php endif; ?>
@@ -1253,6 +1256,7 @@ window.RC = <?= json_encode([
     'draft' => $draftRow === null ? null : ['key' => $draftRow['draft_key'], 'rev' => (int) $draftRow['rev'], 'base' => (int) $draftRow['base_version'],
         'hash' => (string) $draftRow['client_hash'], 'at' => date('c', (int) strtotime((string) $draftRow['updated_at']))],
     'draftKey' => $draftKey,
+    'newKey' => $issuedKey,                                              // the key this page's first autosave uses
     'openDraft' => !$editing && $draftKey !== null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET',   // ?draft=: continue that story
     'checkpoint' => $checkpointId,
     'published' => in_array($status, ['published', 'scheduled'], true),

@@ -261,6 +261,18 @@ final class Upgrade
             self::failed('seed web stories', $e);
         }
         try {
+            if (Settings::get('deny_files_v2') === null) {
+                // the deny files of private folders written by older versions ("Deny from all" outside <IfModule>)
+                // answer 500 on Apache 2.4 without mod_access_compat: rewritten with both syntaxes guarded
+                foreach (['/storage/backups', '/storage/updates', '/storage/sessions', '/storage/media-trash', '/storage/media-private', '/storage/bin'] as $d) {
+                    Hosting::protectDir(APP_ROOT . $d);
+                }
+                Settings::set('deny_files_v2', date('c'));
+            }
+        } catch (\Throwable $e) {
+            self::failed('deny_files_v2', $e);
+        }
+        try {
             if (!is_file(APP_ROOT . '/errors/500.html')) {
                 ErrorPages::writeStatic();   // generated from this site's identity (not shipped in the repository)
             }
@@ -2233,6 +2245,31 @@ final class Upgrade
         }
     }
 
+    /**
+     * The trending topics are a menu since navigation v2 (Admin → Navigation). When the demo's topics change here, the
+     * menu follows, but only while it still holds exactly the previous topics (an admin's own edits are never touched).
+     */
+    private static function retagTrendingMenu(string $old, string $new): void
+    {
+        try {
+            $menu = (int) Database::scalar("SELECT id FROM nav_menus WHERE slug = 'trending-topics'");
+        } catch (\Throwable) {
+            return;                                        // navigation v2 not migrated yet: the migration reads the setting
+        }
+        $split = static fn (string $s): array => array_values(array_filter(array_map('trim', explode(',', $s))));
+        $labels = array_map('strval', array_column(Database::select('SELECT label FROM nav_items WHERE menu_id = :m ORDER BY position, id', [':m' => $menu]), 'label'));
+        if ($menu <= 0 || $labels !== $split($old)) {
+            return;
+        }
+        Database::execute('DELETE FROM nav_items WHERE menu_id = :m', [':m' => $menu]);
+        foreach ($split($new) as $i => $t) {
+            Database::execute("INSERT INTO nav_items (menu, menu_id, parent_id, label, type, url, position, is_active, new_tab, created_at)
+                               VALUES (:k, :m, NULL, :l, 'internal', :u, :p, 1, 0, NOW())",
+                [':k' => 'm' . $menu, ':m' => $menu, ':l' => mb_substr($t, 0, 120), ':u' => '/search?q=' . urlencode($t), ':p' => ($i + 1) * 10]);
+        }
+        Nav::flush();
+    }
+
     /** Hindi text for static pages, category SEO fields, site taglines and the TV schedule. */
     private static function applyHindiContent(string $file): void
     {
@@ -2255,7 +2292,11 @@ final class Upgrade
         }
         foreach ($d['settings'] ?? [] as $row) {
             if (in_array($row['setting_key'] ?? '', ['site_tagline', 'default_meta_desc', 'footer_about', 'trending_tags', 'contact_address'], true)) {
+                $before = (string) (Settings::raw((string) $row['setting_key']) ?? '');
                 Settings::set($row['setting_key'], (string) $row['setting_value']);
+                if ($row['setting_key'] === 'trending_tags') {
+                    self::retagTrendingMenu($before, (string) $row['setting_value']);
+                }
             }
         }
         foreach ($d['users'] ?? [] as $u) {

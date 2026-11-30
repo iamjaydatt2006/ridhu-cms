@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.1', '8.2', '8.3']
+        php: ['8.1', '8.2', '8.3', '8.4', '8.5']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
@@ -209,6 +209,110 @@ jobs:
       - name: PHP log
         if: always()
         run: "! grep -E 'PHP (Fatal|Warning|Parse)' /tmp/php.log || (cat /tmp/php.log; exit 1)"
+
+  database-matrix:
+    # Every supported database server runs the real CMS: install through the wizard, the CMS's own database layer
+    # (CRUD, transactions, foreign keys, utf8mb4, collations, FULLTEXT, migrations, export / import), the site's end to
+    # end flows, the installer recovery paths (including the exact "Saving configuration" failure followed by "16 Ridhu
+    # CMS tables" on retry), Backup & Restore, and migration and restore to and from a server of the other kind.
+    # link() and symlink() are disabled for the installer, as on Hostinger.
+    name: ${{ matrix.db }} (PHP ${{ matrix.php }}, partner ${{ matrix.partner }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { db: 'mysql:8.0',     php: '8.2', partner: 'mariadb:11.8',  health: 'mysqladmin ping -h127.0.0.1 -pci',                  phealth: 'healthcheck.sh --connect --innodb_initialized' }
+          - { db: 'mysql:8.4',     php: '8.4', partner: 'mariadb:10.6',  health: 'mysqladmin ping -h127.0.0.1 -pci',                  phealth: 'healthcheck.sh --connect --innodb_initialized' }
+          - { db: 'mariadb:10.6',  php: '8.2', partner: 'mysql:8.4',     health: 'healthcheck.sh --connect --innodb_initialized',    phealth: 'mysqladmin ping -h127.0.0.1 -pci' }
+          - { db: 'mariadb:10.11', php: '8.3', partner: 'mysql:8.0',     health: 'healthcheck.sh --connect --innodb_initialized',    phealth: 'mysqladmin ping -h127.0.0.1 -pci' }
+          - { db: 'mariadb:11.4',  php: '8.4', partner: 'mysql:8.4',     health: 'healthcheck.sh --connect --innodb_initialized',    phealth: 'mysqladmin ping -h127.0.0.1 -pci' }
+          - { db: 'mariadb:11.8',  php: '8.3', partner: 'mysql:8.0',     health: 'healthcheck.sh --connect --innodb_initialized',    phealth: 'mysqladmin ping -h127.0.0.1 -pci' }
+    services:
+      db:
+        image: ${{ matrix.db }}
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+          MARIADB_ROOT_PASSWORD: ci
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="${{ matrix.health }}" --health-interval=5s --health-timeout=5s --health-retries=40
+      partner:
+        image: ${{ matrix.partner }}
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+          MARIADB_ROOT_PASSWORD: ci
+        ports: ['3307:3306']
+        options: >-
+          --health-cmd="${{ matrix.phealth }}" --health-interval=5s --health-timeout=5s --health-retries=40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_mysql, mbstring, openssl, dom, libxml, gd, fileinfo, exif, curl, zip
+          ini-values: memory_limit=512M
+          coverage: none
+      - name: Servers, databases and site copies without configuration
+        run: |
+          set -e
+          # shellcheck disable=SC2016  # PHP code in single quotes
+          php -r '
+            foreach ([3306 => ["ridhu_recovery", "ridhu_resume", "scratch_a", "scratch_b"], 3307 => ["scratch_a", "scratch_b"]] as $port => $dbs) {
+              for ($i = 0; ; $i++) { try { $p = new PDO("mysql:host=127.0.0.1;port=$port", "root", "ci"); break; } catch (Throwable $e) { if ($i > 30) { throw $e; } sleep(2); } }
+              echo $port, ": ", $p->query("SELECT VERSION()")->fetchColumn(), "\n";
+              foreach ($dbs as $d) { $p->exec("CREATE DATABASE `$d` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); }
+            }'
+          for d in site rec res cross; do
+            mkdir -p /tmp/$d && cp -r . /tmp/$d && cp -r database/admin /tmp/$d/admin
+            rm -rf /tmp/$d/.git /tmp/$d/config/config.php /tmp/$d/config/install.lock
+          done
+          (cd /tmp/site && PHP_CLI_SERVER_WORKERS=4 php -d disable_functions=link,symlink -S 127.0.0.1:8099 router.php > /tmp/php-site.log 2>&1 &)
+          (cd /tmp/res && PHP_CLI_SERVER_WORKERS=4 php -d disable_functions=link,symlink -S 127.0.0.1:8096 router.php > /tmp/php-res.log 2>&1 &)
+          (cd /tmp/cross && PHP_CLI_SERVER_WORKERS=4 php -d disable_functions=link,symlink -S 127.0.0.1:8095 router.php > /tmp/php-cross.log 2>&1 &)
+          for p in 8099 8096 8095; do for _ in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:$p/install.php" && break; sleep 1; done; done
+      - name: Install through the web wizard (with demo content) on ${{ matrix.db }}
+        run: |
+          php tools/install-test.php http://127.0.0.1:8099 --root=/tmp/site --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci \
+            --db-name=ridhu_wizard_test --site-name='Matrix Test' --admin=owner --admin-pass='Matrix-Install-1!' --demo
+      - name: CMS database layer (schema, indexes, migrations, utf8mb4, CRUD, transactions, foreign keys, JSON, FULLTEXT, export and import)
+        run: cd /tmp/site && php tools/db-integration-test.php --yes
+      - name: Site end to end (stories, categories, tags, authors, uploads, sitemaps, routing, permissions)
+        run: cd /tmp/site && php tools/site-test.php --yes --any-db --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!'
+      - name: Editor and visitor flow over HTTP (publish through the editor, upload an image, public pages, private files)
+        run: php tools/package-smoke-test.php http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!' --tag=matrix
+      - name: Installer recovery scenarios (config failure, resume, repair, fresh installation, concurrency)
+        run: php -d disable_functions=link,symlink tools/install-recovery-test.php --root=/tmp/rec --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci --db-name=ridhu_recovery
+      - name: The exact Hostinger failure through the wizard (16 tables, "Saving configuration" fails, a new session resumes)
+        run: php tools/install-resume-test.php http://127.0.0.1:8096 --root=/tmp/res --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci --db-name=ridhu_resume
+      - name: Migration to and from ${{ matrix.partner }} (fixture with awkward data, and this site's database)
+        run: |
+          php tools/db-migrate-test.php --real=/tmp/site/config/config.php \
+            --s1=primary,127.0.0.1,3306,root,ci,scratch_a,scratch_b --s2=partner,127.0.0.1,3307,root,ci,scratch_a,scratch_b
+      - name: Backup & Restore end to end (backup, restore, rollback at every stage, interrupted jobs, malicious archives, access control)
+        run: cd /tmp/site && php tools/backup-test.php --yes --any-db --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!'
+      - name: A backup restored on ${{ matrix.partner }}, and one from there restored here
+        run: |
+          php tools/install-test.php http://127.0.0.1:8095 --root=/tmp/cross --db-host=127.0.0.1 --db-port=3307 --db-user=root --db-pass=ci \
+            --db-name=ridhu_cross_test --site-name='Partner Test' --admin=owner --admin-pass='Matrix-Install-1!' > /tmp/cross-install.log || { cat /tmp/cross-install.log; exit 1; }
+          bash tools/cross-restore-test.sh /tmp/site /tmp/cross http://127.0.0.1:8095
+          bash tools/cross-restore-test.sh /tmp/cross /tmp/site http://127.0.0.1:8099
+      - name: PHP logs (fail on fatal errors, warnings and parse errors)
+        if: always()
+        run: |
+          if grep -E 'PHP (Fatal|Warning|Parse)' /tmp/php-*.log; then echo "::error::PHP errors in the server logs (above)"; exit 1; fi
+          echo "no PHP fatal errors, warnings or parse errors"
+      - name: Diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: db-matrix-logs-${{ strategy.job-index }}
+          path: |
+            /tmp/php-*.log
+            /tmp/site/storage/logs/
+          if-no-files-found: ignore
+          retention-days: 7
 
   seo:
     name: SEO output (demo site, production host)
@@ -412,6 +516,8 @@ jobs:
         run: cd tools/a11y && node messages-layout.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
       - name: Newsroom desk services (mail over SMTP with a local fake server, messages, assignment search and counts, image integrity and AVIF / JPEG copies, push to nobody)
         run: php tools/desk-test.php --yes --any-db
+      - name: Hosting compatibility (diagnostics page, SMTP settings and test email, web cron with token and lock, command-line cron, password recovery by email, web server checks)
+        run: php tools/hosting-test.php --yes --base=http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --smtp-port=2526 --smtp-dir=/tmp/smtp-out
       - name: Autosave and draft recovery (every field, new stories, offline, retry, crash, published stories, two tabs, two editors, checkpoints)
         run: cd tools/a11y && node autosave.mjs http://127.0.0.1:8099 --user=ci-ui --pass='CI-UI-Pass-1!' --db=ridhu_ui_test --mysql="mysql -h127.0.0.1 -uroot -pci" --yes
       - name: Rich-text editor (Jodit + CodeMirror 6; every tool, source mode, sync, images, embeds, autosave, saving, 6 widths, full screen, live updates, pages)
@@ -580,7 +686,7 @@ jobs:
           echo "$(wc -l < /tmp/files.txt) files"
           for f in index.php install.php .htaccess admin/login.php admin/includes/.htaccess database/install.sql src/Cms.php src/Upgrade.php \
                    includes/bootstrap.php lib/vendor/autoload.php assets/vendor/jodit/LICENSE.txt assets/vendor/codemirror6/LICENSE tools/cron.php tools/backup.php config/config.sample.php \
-                   storage/.htaccess assets/uploads/.htaccess sw.js README.md CHANGELOG.md INSTALL.md release.json src/Update/Updater.php admin/updates.php \
+                   storage/.htaccess assets/uploads/.htaccess sw.js README.md CHANGELOG.md INSTALL.md HOSTINGER_INSTALLATION.md HOSTING_REQUIREMENTS.md BACKUPS.md DATABASE_COMPATIBILITY.md release.json src/Update/Updater.php admin/updates.php \
                    database/migrations/202611250001_baseline.php; do
             grep -qx "$f" /tmp/files.txt || { echo "::error::missing from the package: $f"; exit 1; }
           done
@@ -807,7 +913,7 @@ jobs:
     name: GitHub Release (package, checksum, manifest)
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    needs: [php-lint, static-analysis, js-check, sanitizer, hygiene, workflow-lint, secrets, dependencies, clean-install, seo, browser-flows, layout, package, apache, upgrade]
+    needs: [php-lint, static-analysis, js-check, sanitizer, hygiene, workflow-lint, secrets, dependencies, clean-install, database-matrix, seo, browser-flows, layout, package, apache, upgrade]
     permissions:
       contents: write
     steps:
@@ -831,8 +937,6 @@ jobs:
           # the release notes: this version's CHANGELOG.md section
           awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on {print}' CHANGELOG.md > /tmp/notes.md
           [ -s /tmp/notes.md ] || echo "Ridhu CMS $v" > /tmp/notes.md
-          pre=""
-          case "$v" in *-*) pre="--prerelease" ;; esac
           if gh release view "$TAG" > /dev/null 2>&1; then
             have=$(gh release view "$TAG" --json assets --jq '.assets[].name')
             for a in "${assets[@]}"; do
@@ -843,5 +947,33 @@ jobs:
               fi
             done
           else
-            gh release create "$TAG" "${assets[@]}" --verify-tag --title "Ridhu CMS $v" --notes-file /tmp/notes.md $pre
+            # published as a pre-release first: the updater in installed sites ignores pre-releases, so nothing installs
+            # this package until "Release package verification" has tested the published ZIP and "Promote" marks it stable
+            gh release create "$TAG" "${assets[@]}" --verify-tag --title "Ridhu CMS $v" --notes-file /tmp/notes.md --prerelease
           fi
+
+  release-verify:
+    # the ZIP as published: downloaded from its public URL, checksum checked, installed on Apache + PHP-FPM with MySQL and
+    # MariaDB, a story published and an image uploaded through the admin, a backup made, the site damaged and restored
+    name: Published package verification
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [release]
+    uses: ./.github/workflows/release-verify.yml
+    with:
+      tag: ${{ github.ref_name }}
+
+  promote:
+    name: Mark the verified release as the latest stable release
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    needs: [release-verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease,isLatest,url

@@ -8,6 +8,9 @@ website: the name, logo, colours and contact details of your site are set in *Ad
 
 ## 1. Requirements
 
+Full list, PHP settings and hosting types: [HOSTING_REQUIREMENTS.md](HOSTING_REQUIREMENTS.md). Hostinger step by step:
+[HOSTINGER_INSTALLATION.md](HOSTINGER_INSTALLATION.md).
+
 - PHP **8.1+** with extensions: `pdo_mysql`, `mbstring`, `fileinfo`, and `imagick` or `gd` (required); `openssl`
   (push, encrypted backups), `zip` (backups), `curl`, `exif` and `dom` are recommended. The installer checks each one. Full list: README.md → Requirements
 - MySQL **5.7+** or MariaDB **10.4+**
@@ -24,8 +27,11 @@ Upload the files (or deploy them, see [DEPLOYMENT.md](DEPLOYMENT.md)), create a 
 1. **Requirements**: PHP version, extensions, folder permissions, each marked Passed, Warning or Failed with how to
    fix it, and a *Check again* button. Failed items block the next step.
 2. **Database**: host, port, name, user, password and *Test connection*. The installer never creates a database
-   unless you tick *Create the database if it does not exist*. If the database already holds Ridhu CMS tables,
-   you must tick a confirmation and type the database name before they are replaced.
+   unless you tick *Create the database if it does not exist*. The database is inspected: Ridhu CMS tables are
+   told apart from tables of other applications (never touched), and the installer says whether this is a new
+   database, an **interrupted installation**, an **existing website** or a database that needs **repair**. You then
+   choose how to continue (see *Recovering an installation* below). Nothing is replaced without a backup, a
+   confirmation box and typing the database name.
 3. **Website**: name, address (URL), timezone and content language.
 4. **Administrator**: username, e-mail and a password that meets the rules shown (at least 10 characters, three of
    lower case / upper case / numbers / symbols or a 16+ character passphrase, not common, not containing the
@@ -37,9 +43,34 @@ Upload the files (or deploy them, see [DEPLOYMENT.md](DEPLOYMENT.md)), create a 
    file) and writing `config/install.lock`. A failed stage can be retried; finished stages are not repeated.
 7. **Done**: the site address, an *Admin sign-in* button, security checks and a button to delete `install.php`.
 
+### Recovering an installation
+
+The progress of an installation is stored in the database (`settings.install_state`, no secrets), so a closed browser,
+an expired session or a failed stage never forces a restart. Open `install.php` again, enter the same database and
+the installer inspects it:
+
+| Detected | Offered | What it does |
+|---|---|---|
+| New (no Ridhu CMS tables) | New installation | Creates the schema, the administrator, `config/config.php`, the lock. |
+| Interrupted installation | **Resume** (default), Fresh installation | Reuses existing tables (no SQL repeated for them), creates only what is missing, updates the one administrator in place (never a second account), then saves the configuration. |
+| Existing website (finished, or with content) | **Resume** (default), Fresh installation | Recovers a lost `config/config.php`. Content, accounts, passwords and settings are not changed. |
+| Missing tables, columns or indexes | **Repair** (default), Fresh installation | Makes a verified backup, then adds only what is missing. Rows are never changed or deleted. |
+| Any | Fresh installation | Needs a confirmation box and the database name typed. Makes a verified backup, drops and recreates only the Ridhu CMS tables listed on the page. Other tables are never touched. |
+
+Backups made by the installer are SQL files in `storage/install-backups/` (random file names, web access denied,
+never downloadable through the web; copy them with File Manager or SFTP). Later schema changes (new tables and columns
+of newer versions) are applied by the CMS itself on the first page view after installing (`App\Migrations`).
+
+If **Saving configuration** fails, the page names the cause (for example that `config/` is not writable and which
+permission it has, a PHP function disabled by the host, a full disk), what to do and that retrying is safe. A run that
+cannot save its configuration is stopped at the first stage, before any table is created. If the configuration was
+saved but the last stage was interrupted, opening `install.php` offers **Finish installation**, which uses the saved
+`config/config.php` and no form data.
+
 The installer closes for good once `config/config.php`, `config/config.local.php` or `config/install.lock` exists.
 Keep `database/install.sql` (web access is blocked; Backup & Restore uses it to recognise the CMS tables).
-`php tools/install-test.php` tests the whole wizard against a fresh copy of the site (CI runs it).
+`php tools/install-test.php` tests the whole wizard against a fresh copy of the site; `tools/install-recovery-test.php`
+and `tools/install-resume-test.php` test the recovery paths (CI runs all three, on MySQL and MariaDB).
 
 ## 3. Manual install
 

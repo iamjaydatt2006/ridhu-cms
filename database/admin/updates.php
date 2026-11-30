@@ -78,7 +78,7 @@ require __DIR__ . '/includes/head.php';
   <div class="alert alert-success" role="status"><div>Your Ridhu CMS is up to date.</div></div>
 <?php endif; ?>
 <?php if (Config::autoCheck() && ($cronLast === '' || strtotime($cronLast) < time() - 3 * 3600)): ?>
-  <div class="alert alert-warning" role="status"><div>Automatic update checks run from the cron job (<code>tools/cron.php</code>), which has not run <?= $cronLast === '' ? 'yet' : 'since ' . e($when($cronLast)) ?>. Until it runs, use “Check again”.</div></div>
+  <div class="alert alert-warning" role="status"><div>Automatic update checks run from the cron job (<code>tools/cron.php</code>), which has not run <?= $cronLast === '' ? 'yet' : 'since ' . e($when($cronLast)) ?>. Until it runs, use “Check again”. <a href="hosting.php#cron">Set up the cron job</a>.</div></div>
 <?php endif; ?>
 </div>
 

@@ -100,6 +100,17 @@ final class Fit
         };
     }
 
+    /** "More Beats" (includes/partials/home/beats.php): beats three per row, each a picture story and headlines. */
+    public static function beats(array $secs): float
+    {
+        $rows = (int) ceil(count($secs) / 3);
+        $tallest = 0.0;
+        foreach ($secs as $s) {
+            $tallest = max($tallest, 160 + max(0, count($s['items']) - 1) * 62);
+        }
+        return 31 + 16 + 48 + $rows * ($tallest + 32);
+    }
+
     /** Archive card (includes/partials/_card.php): headline, standfirst, byline, share row beside a picture. */
     public static function card(array $a): float
     {

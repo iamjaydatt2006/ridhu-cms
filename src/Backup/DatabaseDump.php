@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Backup;
 
 use App\Database;
+use App\DbCompat;
 use PDO;
 
 /**
@@ -78,10 +79,16 @@ final class DatabaseDump
         $pdo = self::connect(true);
         $pdo->exec('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');   // one point in time for every table
+        // a failed write (disk full, quota) stops the export instead of producing a short file that looks complete
+        $put = static function (string $x) use ($out): void {
+            if (fwrite($out, $x) !== strlen($x)) {
+                throw new BackupException('Writing the database export failed (the disk is full or over its quota).');
+            }
+        };
         $counts = [];
         $hashes = [];
         try {
-            fwrite($out, "-- ridhu-cms-dump " . self::FORMAT . "\n-- server " . str_replace("\n", ' ', (string) $pdo->query('SELECT VERSION()')->fetchColumn()) . "\n");
+            $put("-- ridhu-cms-dump " . self::FORMAT . "\n-- server " . str_replace("\n", ' ', (string) $pdo->query('SELECT VERSION()')->fetchColumn()) . "\n");
             foreach ($tables as $i => $t) {
                 if ($tick !== null) { $tick($t, $i, count($tables)); }
                 $q = '`' . str_replace('`', '``', $t) . '`';
@@ -89,7 +96,7 @@ final class DatabaseDump
                 $rows = (int) $pdo->query("SELECT COUNT(*) FROM $q")->fetchColumn();
                 $cols = array_map(static fn ($r) => (string) $r[0], $pdo->query("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = " . $pdo->quote($t) . " AND (extra IS NULL OR extra NOT REGEXP '(VIRTUAL|STORED|PERSISTENT) GENERATED') ORDER BY ordinal_position")->fetchAll());
                 $counts[$t] = $rows;
-                fwrite($out, "-- table $q rows $rows\n" . str_replace(["\r\n", "\n", "\r"], ' ', $ddl) . ";\n");
+                $put("-- table $q rows $rows\n" . str_replace(["\r\n", "\n", "\r"], ' ', $ddl) . ";\n");
                 $h = hash_init('sha256');
                 if ($rows === 0) {
                     $hashes[$t] = hash_final($h);
@@ -116,12 +123,12 @@ final class DatabaseDump
                     $buf .= ($buf === '' ? '' : ',') . $tuple;
                     $seen++;
                     if (strlen($buf) >= self::BATCH_BYTES) {
-                        fwrite($out, "INSERT INTO $q $colList VALUES $buf;\n");
+                        $put("INSERT INTO $q $colList VALUES $buf;\n");
                         $buf = '';
                     }
                 }
                 if ($buf !== '') {
-                    fwrite($out, "INSERT INTO $q $colList VALUES $buf;\n");
+                    $put("INSERT INTO $q $colList VALUES $buf;\n");
                 }
                 $st->closeCursor();
                 $pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
@@ -130,7 +137,7 @@ final class DatabaseDump
                 }
                 $hashes[$t] = hash_final($h);
             }
-            fwrite($out, '-- end ' . count($tables) . " tables\n");
+            $put('-- end ' . count($tables) . " tables\n");
             $facts = $inSnapshot !== null ? $inSnapshot($pdo) : [];
             $pdo->exec('COMMIT');
         } catch (\Throwable $e) {
@@ -246,7 +253,14 @@ final class DatabaseDump
                         throw new BackupException("A foreign key of table $t could not be read.");
                     }
                     $ddl = '`' . str_replace('`', '``', $prefix . $t) . '`' . substr($ddl, strlen($m[0]) - 2);   // keeps ' (' and the column list
-                    $pdo->exec('CREATE TABLE ' . $ddl);
+                    // a dump from the other kind of server (MySQL <-> MariaDB): collations, options and engines the target lacks are converted
+                    $target ??= ['engine' => DbCompat::server($pdo)['engine'], 'collations' => DbCompat::collations($pdo)];
+                    $notes = [];
+                    $adapted = DbCompat::adaptDdl('CREATE TABLE ' . $ddl, $target, $notes);
+                    if ($adapted === null) {
+                        throw new BackupException("The table definition of $t cannot be used on this database server (" . implode('; ', $notes) . ').');
+                    }
+                    $pdo->exec($adapted);
                     if ($tick !== null) { $tick($t, count($declared)); }
                 } elseif (preg_match('/^INSERT INTO `((?:[^`]|``)+)` \(/', $l, $m)) {
                     $t = str_replace('``', '`', $m[1]);

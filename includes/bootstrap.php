@@ -14,6 +14,30 @@ define('APP_ROOT', dirname(__DIR__));
 $localConfig  = APP_ROOT . '/config/config.local.php'; // optional, local testing only (git-ignored)
 $realConfig   = APP_ROOT . '/config/config.php';
 $sampleConfig = APP_ROOT . '/config/config.sample.php';
+// Not installed yet (no configuration): a web request opens the installer instead of trying the sample database
+// (a fresh upload to shared hosting must lead to install.php, not to a database error). The command line keeps the
+// sample, for tools and tests.
+if (!is_file($localConfig) && !is_file($realConfig) && PHP_SAPI !== 'cli') {
+    $docRoot = realpath((string) ($_SERVER['DOCUMENT_ROOT'] ?? '')) ?: '';
+    $appReal = realpath(APP_ROOT) ?: APP_ROOT;
+    $prefix = $docRoot !== '' && str_starts_with($appReal, $docRoot) ? str_replace('\\', '/', substr($appReal, strlen($docRoot))) : '';
+    $prefix = '/' . trim($prefix, '/');
+    if (!headers_sent()) {
+        header('Cache-Control: no-store');
+        header('X-Robots-Tag: noindex, nofollow');
+    }
+    if (is_file(APP_ROOT . '/install.php')) {
+        header('Location: ' . rtrim($prefix, '/') . '/install.php', true, 302);
+        exit;
+    }
+    http_response_code(503);
+    header('Retry-After: 3600');
+    echo '<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not configured</title>'
+        . '<body style="font:16px/1.6 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem"><h1>This website is not configured yet</h1>'
+        . '<p>The configuration file config/config.php is missing, and so is install.php. Upload install.php from the Ridhu CMS package and open it, '
+        . 'or restore config/config.php from your backup.</p></body>';
+    exit;
+}
 /** @var array<string,mixed> $config */
 $config = is_file($localConfig) ? require $localConfig : (is_file($realConfig) ? require $realConfig : require $sampleConfig);
 $GLOBALS['app_config'] = $config;
@@ -113,12 +137,27 @@ App\SeoConfig::enforce();   // optional 301 to the canonical host / https (Admin
 if (session_status() !== PHP_SESSION_ACTIVE && !defined('NO_SESSION')) {   // the app API (api/index.php) is stateless
     // behind a TLS-terminating proxy (Cloudflare, a load balancer) the origin sees plain HTTP: the forwarded scheme
     // still marks the cookie Secure (trusting it can only make the cookie stricter)
-    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || (($_SERVER['SERVER_PORT'] ?? null) == 443)
-        || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+    $https = is_https_request();
     ini_set('session.use_strict_mode', '1');      // never adopt a session id the server did not create (fixation)
     ini_set('session.use_only_cookies', '1');
     ini_set('session.use_trans_sid', '0');
+    // Sessions are stored where PHP is configured to keep them (hPanel / cPanel manage that). When that folder is
+    // missing or not writable (some shared hosts, open_basedir), use storage/sessions inside the site instead of
+    // failing every sign-in. The folder is denied to the web like the rest of storage/.
+    if (session_module_name() === 'files') {
+        $sp = (string) session_save_path();
+        $spDir = $sp === '' ? sys_get_temp_dir() : (str_contains($sp, ';') ? substr($sp, strrpos($sp, ';') + 1) : $sp);
+        if (!@is_dir($spDir) || !@is_writable($spDir)) {
+            $own = APP_ROOT . '/storage/sessions';
+            if (!is_dir($own)) {
+                @mkdir($own, 0700, true);
+                @file_put_contents($own . '/.htaccess', "<IfModule mod_authz_core.c>\n  Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n  Order allow,deny\n  Deny from all\n</IfModule>\n");
+            }
+            if (is_dir($own) && is_writable($own)) {
+                session_save_path($own);
+            }
+        }
+    }
 
     session_set_cookie_params([
         'lifetime' => 0,
@@ -148,8 +187,8 @@ if (!headers_sent()) {
     // base policy + the hosts of enabled integrations on public pages (Settings → Integrations & Monetization → Advanced)
     $cspPath = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
     header('Content-Security-Policy: ' . App\Integrations\Csp::header(!preg_match('#/admin(/|$)#', $cspPath)));
-    // HSTS only over HTTPS (ignored on plain-HTTP dev, enforced in production).
-    if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
+    // HSTS only over HTTPS (also behind a TLS proxy / CDN; ignored on plain-HTTP dev, enforced in production).
+    if (is_https_request()) {
         header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
     }
 }

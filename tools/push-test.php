@@ -167,7 +167,6 @@ try {
         if ($json !== null) { curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($json)); }
         $b = (string) curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
         return [$code, json_decode($b, true) ?? $b];
     };
     [$code, $r] = $http('GET', '/api/v1/push/key');

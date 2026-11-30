@@ -78,7 +78,7 @@ final class StoryMedia
         if ($tmp === '' || !is_uploaded_file($tmp)) {
             throw new \RuntimeException('Invalid upload.');
         }
-        $mime = (string) finfo_file(finfo_open(FILEINFO_MIME_TYPE), $tmp);
+        $mime = function_exists('finfo_open') ? (string) finfo_file(finfo_open(FILEINFO_MIME_TYPE), $tmp) : '';
         if (!in_array($mime, ['video/mp4', 'video/webm'], true)) {
             throw new \RuntimeException('Only MP4 (H.264) and WebM videos are accepted. This file looks like ' . ($mime ?: 'an unknown type') . '.');
         }

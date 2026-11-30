@@ -200,7 +200,6 @@ final class YouTube
             ]);
             $body = curl_exec($ch);
             $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
         } else {
             $ctx  = stream_context_create(['http' => ['timeout' => 8, 'ignore_errors' => true]]);
             $body = @file_get_contents($url, false, $ctx);

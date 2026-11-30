@@ -13,9 +13,12 @@ declare(strict_types=1);
  *   POST autosave           id (0 = new story) | draft (key), base_version, fields, client {id, seq, rev, hash, source, force}
  *                                                                          the person's private working copy (Drafts::save):
  *                                                                          200 saved | 200 stale (ignored) | 409 conflict |
- *                                                                          429 throttled | 413 too large | 403 | 419 | 500
+ *                                                                          429 throttled | 413 too large | 410 gone (a new
+ *                                                                          story's key that was saved or discarded) | 403 | 419 | 500
  *   GET  draft              id | draft                                   the working copy (recovery)
  *   POST draft_discard      id | draft                                   (its last state is kept as a checkpoint)
+ *   POST drafts_discard     keys (list of draft keys) | all=1            unsaved new stories of the signed-in person, for
+ *                                                                          good (copy + checkpoints); never a saved story
  *   GET  checkpoint         cp                                           one of the person's own checkpoints (load into the editor)
  *   GET  token                                                           a fresh CSRF token for this session (after a sign-in)
  *   GET  comments           id, filter (open|all)
@@ -180,6 +183,9 @@ try {
                     $out(['ok' => false, 'success' => false, 'saved' => false, 'status' => 'throttled', 'retry_after' => 1, 'error' => 'Saving too often; trying again in a moment.'] + $common, 429);
                 case 'too_large':
                     $out(['ok' => false, 'success' => false, 'saved' => false, 'status' => 'too_large', 'error' => 'This story is too large to autosave; press Save to keep your work.'] + $common, 413);
+                case 'gone':
+                    $out(['ok' => false, 'success' => false, 'saved' => false, 'status' => 'gone',
+                        'error' => 'This story\'s autosaved copy was saved or discarded (perhaps in another tab). Nothing was written.'] + $common, 410);
             }
             $fail('Not saved.', 500);
         }
@@ -194,6 +200,18 @@ try {
             [$aid, $key] = $target($in, false);
             Drafts::discard($aid, $key, $me);
             $out(['ok' => true]);
+        }
+        case 'drafts_discard': {
+            if ($method !== 'POST') { $fail('POST only.', 405); }
+            $keys = null;
+            if (empty($in['all'])) {
+                $keys = array_values(array_filter((array) ($in['keys'] ?? []), 'is_string'));
+                if ($keys === [] || count($keys) > 100) {
+                    $fail('Choose the unsaved stories to discard.', 422);
+                }
+            }
+            $removed = Drafts::discardForever($me, $keys);
+            $out(['ok' => true, 'removed' => $removed, 'remaining' => count(Drafts::newStories($me))]);
         }
         case 'checkpoint': {
             $cp = Drafts::checkpointGet((int) ($in['cp'] ?? 0), $me);    // only the person's own checkpoints

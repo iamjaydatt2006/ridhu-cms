@@ -103,7 +103,7 @@ require __DIR__ . '/includes/head.php';
   <div class="alert alert-warning" role="status">The latest backup attempt (#<?= (int) $lastFailed['id'] ?>, <?= e($when($lastFailed['created_at'])) ?>) failed: <?= e((string) $lastFailed['error']) ?></div>
 <?php endif; ?>
 <?php if ($schedule !== 'off' && ($cronLast === '' || strtotime($cronLast) < time() - 3600)): ?>
-  <div class="alert alert-warning" role="status">Automatic backups are on, but the cron job has not run <?= $cronLast === '' ? 'yet' : 'since ' . e($when($cronLast)) ?>. Scheduled backups only run from <code>tools/cron.php</code>.</div>
+  <div class="alert alert-warning" role="status">Automatic backups are on, but the cron job has not run <?= $cronLast === '' ? 'yet' : 'since ' . e($when($cronLast)) ?>. Scheduled backups only run from the cron job: <a href="hosting.php#cron">set it up in Hosting &amp; Server</a>.</div>
 <?php endif; ?>
 </div>
 
@@ -197,7 +197,7 @@ require __DIR__ . '/includes/head.php';
       <p class="hint">Encrypted backups always contain them, protected by the password.</p>
     </fieldset>
     <label class="check"><input type="checkbox" name="before_update" value="1"<?= $beforeUpdate ? ' checked' : '' ?>> Back up before the CMS updates its database</label>
-    <p class="hint">Automatic backups run from the server's cron job (<code>* * * * * php <?= e(APP_ROOT) ?>/tools/cron.php</code>), not from the browser, and are not encrypted. Retention removes only automatic backups (scheduled, before updates, before restores); manual and imported backups, the latest verified full backup and the only verified backup are never removed automatically.</p>
+    <p class="hint">Automatic backups run from the server's cron job (<code>* * * * * <?= e(App\Hosting::cronCommand()) ?></code>; see <a href="hosting.php#cron">Hosting &amp; Server</a>), not from the browser, and are not encrypted. Retention removes only automatic backups (scheduled, before updates, before restores); manual and imported backups, the latest verified full backup and the only verified backup are never removed automatically.</p>
     <div class="form-actions"><button class="btn" type="submit">Save settings</button><span class="hint" id="bkSetMsg" role="status"></span></div>
   </form>
 </section>

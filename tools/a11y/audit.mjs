@@ -34,7 +34,7 @@ const ADMIN = (args.admin || [
   'seo.php', 'seo.php?tab=sitemaps', 'seo.php?tab=robots', 'seo.php?tab=feeds', 'seo.php?tab=canonical', 'seo.php?tab=validation', 'seo.php?tab=logs',
   'help-google-analytics.php', 'help-youtube-api.php',
   'media.php?view=list', 'media-trash.php', 'media-galleries.php', 'media-galleries.php?new=1', 'media-settings.php',
-  'system.php', 'system.php?tab=cache', 'system.php?tab=logs', 'seo-audit.php', 'seo-redirects.php', 'seo-schema.php', 'seo-schema.php?url=%2F',
+  'system.php', 'system.php?tab=cache', 'system.php?tab=logs', 'hosting.php', 'navigation.php', 'seo-audit.php', 'seo-redirects.php', 'seo-schema.php', 'seo-schema.php?url=%2F',
 ].join(',')).split(',');
 
 /** Checks that run in the page. */
@@ -136,6 +136,9 @@ async function axe(page) {
   if (args.only !== 'public' && args.user) {
     await page.goto(BASE + '/admin/login.php');
     await run('admin/login.php', BASE + '/admin/login.php');
+    await run('admin/forgot-password.php', BASE + '/admin/forgot-password.php');
+    await run('admin/reset-password.php', BASE + '/admin/reset-password.php?token=' + '0'.repeat(64));   // the "link expired" page
+    await page.goto(BASE + '/admin/login.php');
     await page.type('input[name=identifier]', args.user); await page.type('input[name=password]', args.pass || '');
     await Promise.all([page.waitForNavigation(), page.click('button[type=submit]')]);
     for (const p of ADMIN) await run('admin/' + p, BASE + '/admin/' + p);

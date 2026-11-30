@@ -123,7 +123,7 @@ require __DIR__ . '/includes/head.php';
         <?php endif; ?></dd>
       <dt>EXIF reading</dt><dd><?= $caps['exif'] ? 'Available (orientation, camera and copyright fields)' : 'Not available: the PHP exif extension is missing' ?></dd>
       <dt>Upload limit</dt><dd><?= e(Media::humanBytes(MediaSettings::maxBytes())) ?> per file (setting <?= (int) MediaSettings::int('media_max_upload_mb') ?> MB; server allows <?= e(Media::humanBytes(MediaSettings::serverLimitBytes())) ?>: upload_max_filesize <?= e((string) ini_get('upload_max_filesize')) ?>, post_max_size <?= e((string) ini_get('post_max_size')) ?>)</dd>
-      <dt>Cron</dt><dd><?= $cronLast !== '' ? 'Last run ' . e(fmt_date($cronLast, 'j M Y, H:i')) : 'No run recorded. Add <code>* * * * * php ' . e(APP_ROOT) . '/tools/cron.php</code>; until then page requests run the jobs and the cleanup.' ?></dd>
+      <dt>Cron</dt><dd><?= $cronLast !== '' ? 'Last run ' . e(fmt_date($cronLast, 'j M Y, H:i')) : 'No run recorded. Add <code>* * * * * ' . e(App\Hosting::cronCommand()) . '</code> (<a href="hosting.php#cron">Hosting &amp; Server</a>); until then page requests run the jobs and the cleanup.' ?></dd>
     </dl>
   </div>
 </section>

@@ -40,8 +40,13 @@ done
   || { echo "package is incomplete" >&2; exit 1; }
 
 # the installation guides travel with the package (the root .htaccess refuses *.md, so they are never served)
-for f in README.md CHANGELOG.md INSTALL.md DEPLOYMENT.md SECURITY.md; do
+for f in README.md CHANGELOG.md INSTALL.md DEPLOYMENT.md SECURITY.md HOSTING_REQUIREMENTS.md HOSTINGER_INSTALLATION.md \
+         HOSTINGER_CRON_SETUP.md HOSTINGER_EMAIL_SETUP.md HOSTINGER_MIGRATION.md; do
   [ -f "$WORK/src/$f" ] && cp "$WORK/src/$f" "$WORK/site/$f"
+done
+# backup, update and database guides from docs/ (docs/ itself is not shipped)
+for f in BACKUPS.md UPDATES.md DATABASE_COMPATIBILITY.md; do
+  [ -f "$WORK/src/docs/$f" ] && cp "$WORK/src/docs/$f" "$WORK/site/$f"
 done
 
 # version: the tag on HEAD (vX.Y.Z) must match App\Cms::VERSION; untagged builds are named version-commit

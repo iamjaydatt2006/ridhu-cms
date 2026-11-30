@@ -41,7 +41,7 @@ if (isset($_GET['cp'])) {
     $cpView = ['cp' => $cp, 'prev' => $prev];
 }
 $cpSources = ['auto' => 'Autosave', 'blur' => 'Autosave', 'section' => 'Autosave', 'retry' => 'Autosave (after a retry)', 'leave' => 'Leaving the page', 'recover' => 'Recovered copy',
-    'manual' => 'Kept on purpose', 'discard' => 'Before it was discarded', 'replaced' => 'Replaced by another tab'];
+    'manual' => 'Kept on purpose', 'discard' => 'Before it was discarded', 'replaced' => 'Replaced by another tab', 'saved' => 'Left over after the story was saved'];
 /** form field name → label, for comparing two checkpoints (the form fields as the editor shows them) */
 $cpLabel = static function (string $k): string {
     $map = ['title' => 'Headline', 'subtitle' => 'Short description', 'slug' => 'Address (slug)', 'content' => 'Story text', 'featured_image' => 'Featured image', 'image_alt' => 'Image alt text',

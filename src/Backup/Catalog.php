@@ -262,7 +262,7 @@ final class Catalog
     /** Content counts for the manifest and the restore report, from table row counts. table => label */
     public const CONTENT_TABLES = ['articles' => 'Articles', 'pages' => 'Pages', 'categories' => 'Categories', 'tags' => 'Tags',
         'article_category' => 'Article-category links', 'article_tag' => 'Article-tag links', 'users' => 'Users', 'comments' => 'Comments',
-        'media' => 'Media library items', 'nav_items' => 'Menu items', 'redirects' => 'Redirects', 'web_stories' => 'Web stories',
+        'media' => 'Media library items', 'nav_menus' => 'Menus', 'nav_items' => 'Menu items', 'nav_locations' => 'Menu locations', 'redirects' => 'Redirects', 'web_stories' => 'Web stories',
         'live_blogs' => 'Live blogs', 'article_revisions' => 'Revisions', 'advertisements' => 'Advertisements', 'settings' => 'Settings'];
 
     /** @return list<string> CMS tables that exist in the current database, sorted */

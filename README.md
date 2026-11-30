@@ -160,6 +160,11 @@ Hosting: HTTPS (Web Push and secure cookies need it), a cron job every minute, `
 
 ### From a release (recommended for shared hosting)
 
+Hostinger, cPanel and other shared hosting: no SSH, Composer or Node.js needed. Step-by-step guides:
+[HOSTING_REQUIREMENTS.md](HOSTING_REQUIREMENTS.md), [HOSTINGER_INSTALLATION.md](HOSTINGER_INSTALLATION.md),
+[HOSTINGER_CRON_SETUP.md](HOSTINGER_CRON_SETUP.md), [HOSTINGER_EMAIL_SETUP.md](HOSTINGER_EMAIL_SETUP.md) and
+[HOSTINGER_MIGRATION.md](HOSTINGER_MIGRATION.md). After installing, Admin → Hosting & Server checks the server.
+
 1. Download `ridhu-cms-vX.Y.Z.zip` from the [GitHub Releases](https://github.com/iamjaydatt2006/ridhu-cms/releases) page and check it against the `.sha256` file.
 2. Create an empty MySQL database and a user with all privileges on it (cPanel → MySQL Databases).
 3. Upload the ZIP to the web root (for example `public_html`) and extract it there. It contains the admin panel in `admin/`, the installer, `.htaccess` and empty `storage/` and `assets/uploads/` folders; no configuration.
@@ -235,7 +240,9 @@ To roll back: upload the previous release's files again and restore the backup t
 
 ## Cron
 
-Run `tools/cron.php` every minute (cPanel → Cron Jobs):
+Run `tools/cron.php` every minute (hPanel → Advanced → Cron Jobs, cPanel → Cron Jobs). Admin → Hosting & Server shows
+the exact command for your server, and a secret web cron address (`cron.php?token=…`) for hosts without command-line
+cron. See [HOSTINGER_CRON_SETUP.md](HOSTINGER_CRON_SETUP.md).
 
 ```
 * * * * * /usr/local/bin/php /home/ACCOUNT/public_html/tools/cron.php >/dev/null 2>&1

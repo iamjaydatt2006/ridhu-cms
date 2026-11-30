@@ -120,7 +120,8 @@
   /* A new story's copy is keyed by this tab until the server issues its draft key (sessionStorage: survives a reload). */
   var newTab = (function () { try { var t = sessionStorage.getItem('rc-new-tab'); if (!t) { t = tab; sessionStorage.setItem('rc-new-tab', t); } return t; } catch (e) { return tab; } })();
   var S = {
-    key: RC.draftKey || (RC.draft && RC.draft.key) || null,   // a new story's draft key
+    key: RC.draftKey || (RC.draft && RC.draft.key) || null,   // a new story's draft key (confirmed by the server)
+    issued: RC.newKey || null,                                // the key this page was given, used until the server confirms one
     rev: RC.draft ? +RC.draft.rev : 0,                        // the server copy this tab builds on
     confirmed: null, confirmedAt: '',                         // hash of the state the server confirmed, and when
     seq: 0, inflight: null, queued: null, failures: 0, lastSent: 0,
@@ -162,17 +163,29 @@
     schedule(now - firstChange > 10000 ? 0 : (kind === 'text' ? 1500 : 300));
   }
   function schedule(ms, source) { clearTimeout(timer); timer = setTimeout(function () { flush(source || 'auto'); }, ms); }
+  function draftParam() { return RC.id ? '' : (S.key || S.issued || ''); }
   function setKey(k) {
-    if (!k || RC.id || S.key === k) return;
+    if (!k || RC.id) return;
+    S.issued = null;
+    if (!new RegExp('[?&]draft=' + k + '(&|$)').test(location.search)) {          // a reload continues this story
+      try { history.replaceState(history.state, '', 'article-edit.php?draft=' + k + location.hash); } catch (e) {}
+    }
+    if (S.key === k) return;
     var old = localKey();
     S.key = k;
     var hid = $('#f-draft-key'); if (hid) hid.value = k;
-    try { history.replaceState(history.state, '', 'article-edit.php?draft=' + k + location.hash); } catch (e) {}
     Local.get(old).then(function (e) { if (e) { e.k = localKey(); e.key = k; Local.put(e); Local.del(old); } });
+  }
+  /* the new story's autosaved copy was saved or discarded elsewhere: stop autosaving here, keep the page as it is */
+  function gone() {
+    if (submitting) return;                           // the form is saving this story right now
+    S.blocked = 'gone';
+    keepLocal(true);
+    status('error', 'Autosave stopped: this story\'s autosaved copy was saved or discarded in another tab. This page is kept on this device. Press Save draft to keep it, or Retry now to start a new autosaved copy.', true);
   }
   function payload(source) {
     var f = fields();
-    return { f: f, h: hashOf(fingerprint(f)), body: { id: RC.id || 0, draft: RC.id ? '' : (S.key || ''), base_version: +(($('#f-base-version') || {}).value || RC.version || 0), fields: f,
+    return { f: f, h: hashOf(fingerprint(f)), body: { id: RC.id || 0, draft: draftParam(), base_version: +(($('#f-base-version') || {}).value || RC.version || 0), fields: f,
       client: { id: tab, seq: ++S.seq, rev: S.rev, hash: '', source: source, force: S.force, replace: S.replace } } };
   }
   function flush(source) {
@@ -209,6 +222,8 @@
       offerConflict(d.server || {});
     } else if (code === 429) {
       schedule(((d && d.retry_after) || 1) * 1000 + 250, 'retry');
+    } else if (code === 410 && d && d.status === 'gone') {
+      gone();
     } else if (code === 403) {
       S.blocked = 'forbidden';
       status('readonly', (d && d.error) || 'You cannot change this story. Your changes are kept on this device.');
@@ -244,6 +259,14 @@
   }
   if (retryBtn) retryBtn.addEventListener('click', function () {
     S.failures = 0; clearTimeout(retryTimer);
+    if (S.blocked === 'gone') {                       // chosen on purpose: this page becomes a new autosaved copy
+      var old = localKey();
+      S.key = null; S.issued = null; S.rev = 0; S.confirmed = null; S.replace = false; S.blocked = null;
+      var hid = $('#f-draft-key'); if (hid) hid.value = '';
+      try { history.replaceState(history.state, '', 'article-edit.php' + location.hash); } catch (e) {}
+      Local.del(old); keepLocal(true);
+      flush('manual'); return;
+    }
     if (S.blocked === 'session') refreshToken(); else { if (S.blocked !== 'conflict') S.blocked = null; flush('retry'); }
   });
   form.addEventListener('input', function (e) { onChange(e.target && /^(TEXTAREA|INPUT)$/.test(e.target.tagName) && !/checkbox|radio|hidden/.test(e.target.type) ? 'text' : 'choice'); });
@@ -255,7 +278,7 @@
   var lastSec = null;
   form.addEventListener('focusin', function (e) { var sec = e.target.closest && e.target.closest('.ae-sec'); if (sec && lastSec && sec !== lastSec && timer) flush('section'); if (sec) lastSec = sec; });
   $$('.ae-jump a').forEach(function (a) { a.addEventListener('click', function () { if (timer) flush('section'); }); });
-  window.addEventListener('online', function () { if (S.blocked !== 'conflict' && S.blocked !== 'forbidden') { if (S.blocked === 'session') { refreshToken(); return; } S.blocked = null; S.failures = 0; flush('retry'); } });
+  window.addEventListener('online', function () { if (S.blocked !== 'conflict' && S.blocked !== 'forbidden' && S.blocked !== 'gone') { if (S.blocked === 'session') { refreshToken(); return; } S.blocked = null; S.failures = 0; flush('retry'); } });
   window.addEventListener('offline', function () { if (unsynced()) status('offline', 'You are offline. Changes are stored locally and will sync when connection returns.', true); });
   // every 10 s: anything the server has not confirmed is sent again
   setInterval(function () { if (!submitting && RC.canEdit !== false && !S.blocked && !S.inflight && baseline !== null && currentHash() !== S.confirmed) flush('retry'); }, 10000);
@@ -267,7 +290,20 @@
     var p = payload('leave'); p.body.client.hash = p.h;
     var body = JSON.stringify(Object.assign({ action: 'autosave' }, p.body));
     if (body.length < 60000) {
-      try { fetch(RC.api + '?action=autosave', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF': RC.csrf }, body: body }); } catch (e) {}
+      try {
+        // the page may live on (a hidden tab): learn the key and revision, so the next autosave updates this copy
+        fetch(RC.api + '?action=autosave', { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF': RC.csrf }, body: body })
+          .then(function (r) { return r.json().then(function (d) { d._status = r.status; return d; }); })
+          .then(function (d) {
+            if (d && d.status === 'saved' && d.client_hash === p.h) {
+              S.rev = Math.max(S.rev, +d.rev || 0);
+              if (d.draft_key) setKey(d.draft_key);
+              if (!S.inflight && currentHash() === p.h) { S.confirmed = p.h; S.confirmedAt = d.saved_at || ''; status(S.recovered ? 'recovered' : 'saved', savedText()); Local.del(localKey()); }
+            } else if (d && d._status === 410 && d.status === 'gone' && !submitting) {
+              gone();
+            }
+          }).catch(function () {});
+      } catch (e) {}
     }
   }
   document.addEventListener('visibilitychange', function () { if (document.hidden) leaveSave(); });
@@ -361,7 +397,14 @@
       } else {
         box.hidden = true;
         Local.del(localKey());
-        if (main.where !== 'checkpoint') api('draft_discard', { id: RC.id || 0, draft: RC.id ? '' : (S.key || '') }).then(function () { S.replace = false; S.rev = 0; });
+        if (main.where !== 'checkpoint') api('draft_discard', { id: RC.id || 0, draft: draftParam() }).then(function () {
+          S.replace = false; S.rev = 0;
+          if (!RC.id && S.key) {                                          // that key is closed now: this page starts a new copy
+            S.key = null; S.issued = null; S.confirmed = null;
+            var hid = $('#f-draft-key'); if (hid) hid.value = '';
+            try { history.replaceState(history.state, '', 'article-edit.php' + location.hash); } catch (e) {}
+          }
+        });
         notice('Discarded. The last state stays in the story history for a while, should you need it.', 'info');
       }
     };
@@ -380,7 +423,7 @@
       box.hidden = true; dis.hidden = false;
       r.innerHTML = '<i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Restore them';
       if (b.getAttribute('data-recover') === 'restore') { S.blocked = null; S.force = true; flush('manual'); return; }   // the other version is kept as a checkpoint
-      api('draft', { id: RC.id || 0, draft: RC.id ? '' : (S.key || '') }, 'GET').then(function (d) {
+      api('draft', { id: RC.id || 0, draft: draftParam() }, 'GET').then(function (d) {
         var dr = d && d.draft; S.blocked = null;
         if (!dr) { flush('manual'); return; }
         keepLocal(true);
@@ -394,7 +437,7 @@
     var submitted = null; try { submitted = sessionStorage.getItem('rc-submitted'); sessionStorage.removeItem('rc-submitted'); } catch (e) {}
     var legacyKey = 'rc-work-' + (RC.id || 'new') + '-' + RC.me.id, legacy = null;
     try { legacy = JSON.parse(localStorage.getItem(legacyKey) || 'null'); localStorage.removeItem(legacyKey); } catch (e) {}
-    var getDraft = RC.draft ? api('draft', { id: RC.id || 0, draft: RC.id ? '' : (S.key || '') }, 'GET').then(function (d) { return d && d.ok ? d.draft : null; }, function () { return null; }) : Promise.resolve(null);
+    var getDraft = RC.draft ? api('draft', { id: RC.id || 0, draft: draftParam() }, 'GET').then(function (d) { return d && d.ok ? d.draft : null; }, function () { return null; }) : Promise.resolve(null);
     var getLocal = Local.get(localKey()).then(function (e) {
       if (e && RC.saved && submitted === e.k) { Local.del(e.k); return null; }        // that copy was saved by the form
       if (!e && legacy && legacy.fields) e = { fields: legacy.fields, base: legacy.base, rev: 0, at: new Date(legacy.at).getTime(), hash: hashOf(fingerprint(legacy.fields)) };
@@ -435,6 +478,47 @@
     noticeEl.hidden = false;
     if (!keep) setTimeout(function () { if (noticeEl.innerHTML === html) noticeEl.hidden = true; }, 12000);
   }
+
+  /* ------------------------------------------------------------------ unsaved new stories (Add New): discard */
+  var drafts = $('#cbDrafts');
+  function ask(o) { return window.RidhuDialog ? window.RidhuDialog.confirm(o) : Promise.resolve(window.confirm(o.text)); }
+  if (drafts) drafts.addEventListener('click', function (e) {
+    var one = e.target.closest('[data-draft-discard]'), all = e.target.closest('[data-draft-discard-all]');
+    if (!one && !all) return;
+    var btn = one || all, li = one ? one.closest('li') : null;
+    var items = all ? $$('li[data-key]', drafts) : [li];
+    var keys = items.map(function (x) { return x.getAttribute('data-key'); });
+    var title = li ? ($('.cb-d-t', li) || {}).textContent || 'Untitled story' : '';
+    ask(all
+      ? { title: 'Discard all ' + keys.length + ' unsaved stories?', text: 'Their autosaved text and autosave history are deleted for good. Stories you saved, submitted or published are not affected.', ok: 'Discard all', danger: true }
+      : { title: 'Discard this unsaved story?', text: '“' + title + '”: its autosaved text and autosave history are deleted for good. Stories you saved, submitted or published are not affected.', ok: 'Discard', danger: true }
+    ).then(function (yes) {
+      if (!yes) { btn.focus(); return; }
+      btn.disabled = true;
+      api('drafts_discard', all ? { all: 1 } : { keys: keys }).then(function (d) {
+        btn.disabled = false;
+        if (!d || !d.ok) {
+          notice(esc((d && d._status === 419) ? 'Your session expired. Reload the page and try again; nothing was discarded.' : ((d && d.error) || 'Nothing was discarded. Try again.')), 'warning');
+          return;
+        }
+        var next = li && (li.nextElementSibling || li.previousElementSibling);
+        items.forEach(function (x) { Local.del(RC.me.id + ':d' + x.getAttribute('data-key')); x.remove(); });
+        var left = $$('li[data-key]', drafts).length;
+        notice(all || keys.length > 1 ? 'Discarded ' + (d.removed || keys.length) + ' unsaved stories.' : 'Discarded “' + esc(title) + '”.', 'info');
+        if (!left) {                                                 // nothing left to recover: the panel goes away
+          drafts.remove(); drafts = null;
+          var t = $('#f-title'); if (t) t.focus();
+          return;
+        }
+        var n = $('#cbDraftsN'); if (n) n.textContent = left;
+        var fa = $('.cb-drafts-f', drafts); if (fa && left < 2) fa.remove();
+        var f = next && next.isConnected ? $('a, button', next) : $('summary', drafts); if (f) f.focus();
+      }, function () {
+        btn.disabled = false;
+        notice('Nothing was discarded: the server could not be reached. Try again.', 'warning');
+      });
+    });
+  });
 
   /* ------------------------------------------------------------------ presence */
   var people = $('#cbPeople'), beatTimer = null, beatFail = 0, seenVersion = +RC.version || 0, lastStatus = RC.status;

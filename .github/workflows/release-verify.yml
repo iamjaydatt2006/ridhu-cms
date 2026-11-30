@@ -1,0 +1,135 @@
+name: Release package verification
+
+# Tests the PUBLISHED release package, downloaded from its public release URL, in clean directories on Apache with
+# PHP-FPM (as most shared hosts run PHP), against MySQL and MariaDB. Nothing from the repository is used by the site:
+# the checkout only provides the test scripts, which run from outside the site over HTTP and through the site's own
+# shipped CLI (tools/backup.php, tools/cron.php).
+#
+# Called by CI after a tag published its release (the release stays marked "pre-release" until this passes), and can
+# be run by hand for any published tag (Actions → Release package verification → Run workflow).
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to verify (e.g. v1.5.0)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Published ZIP on Apache + PHP-FPM with ${{ matrix.db }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { db: 'mysql:8.0',     health: 'mysqladmin ping -h127.0.0.1 -pci' }
+          - { db: 'mysql:8.4',     health: 'mysqladmin ping -h127.0.0.1 -pci' }
+          - { db: 'mariadb:10.11', health: 'healthcheck.sh --connect --innodb_initialized' }
+          - { db: 'mariadb:11.8',  health: 'healthcheck.sh --connect --innodb_initialized' }
+    services:
+      db:
+        image: ${{ matrix.db }}
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+          MARIADB_ROOT_PASSWORD: ci
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="${{ matrix.health }}" --health-interval=5s --health-timeout=5s --health-retries=40
+    env:
+      TAG: ${{ inputs.tag }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Download the published package from its public release URL and check its SHA-256
+        run: |
+          set -euo pipefail
+          case "$TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "::error::not a version tag: $TAG"; exit 1 ;; esac
+          mkdir -p /tmp/release && cd /tmp/release
+          base="https://github.com/$REPO/releases/download/$TAG"
+          for _ in 1 2 3 4 5 6; do curl -fsSL -o "ridhu-cms-$TAG.zip" "$base/ridhu-cms-$TAG.zip" && break; sleep 10; done
+          curl -fsSL -o "ridhu-cms-$TAG.zip.sha256" "$base/ridhu-cms-$TAG.zip.sha256"
+          curl -fsSL -o release.json "$base/release.json"
+          sha256sum -c "ridhu-cms-$TAG.zip.sha256"
+          sha256sum "ridhu-cms-$TAG.zip"
+          ls -la
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.tag }}
+          path: harness            # test scripts only; the site never sees this folder
+      - name: Apache 2.4 + PHP-FPM 8.3 (Ubuntu packages), the package extracted into a clean folder
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq apache2 php8.3-fpm php8.3-cli php8.3-mysql php8.3-mbstring php8.3-xml php8.3-gd php8.3-curl php8.3-zip php8.3-intl > /dev/null
+          sudo update-alternatives --set php /usr/bin/php8.3
+          sudo a2enmod -q rewrite headers expires proxy_fcgi setenvif > /dev/null
+          sudo a2enconf -q php8.3-fpm > /dev/null
+          sudo rm -rf /var/www/ridhu && sudo mkdir -p /var/www/ridhu
+          sudo unzip -q "/tmp/release/ridhu-cms-$TAG.zip" -d /var/www/ridhu
+          # the package alone: no repository files, no configuration, no lock
+          for f in .git .github router.php config/config.php config/install.lock tools/install-test.php; do
+            [ ! -e "/var/www/ridhu/$f" ] || { echo "::error::the package contains $f"; exit 1; }
+          done
+          [ -f /var/www/ridhu/install.php ] && [ -f /var/www/ridhu/lib/vendor/autoload.php ] && [ -f /var/www/ridhu/admin/login.php ] || { echo "::error::the package is incomplete"; exit 1; }
+          sudo chown -R www-data:www-data /var/www/ridhu
+          sudo tee /etc/apache2/sites-available/ridhu.conf > /dev/null <<'VHOST'
+          Listen 8080
+          <VirtualHost 127.0.0.1:8080>
+            DocumentRoot /var/www/ridhu
+            <Directory /var/www/ridhu>
+              AllowOverride All
+              Require all granted
+            </Directory>
+            ErrorLog /var/log/apache2/ridhu-error.log
+          </VirtualHost>
+          VHOST
+          sudo a2dissite -q 000-default > /dev/null
+          sudo a2ensite -q ridhu > /dev/null
+          echo 'disable_functions = link,symlink' | sudo tee /etc/php/8.3/fpm/conf.d/99-shared-host.ini > /dev/null   # as on Hostinger
+          sudo systemctl restart php8.3-fpm apache2
+          curl -s -o /dev/null -w 'install.php: %{http_code}\n' http://127.0.0.1:8080/install.php
+      - name: A database user with access to one database only, and a long random password (as a host gives you)
+        run: |
+          set -euo pipefail
+          pw="Rv-$(openssl rand -hex 18)"
+          echo "::add-mask::$pw"
+          echo "APP_DB_PASS=$pw" >> "$GITHUB_ENV"
+          # shellcheck disable=SC2016
+          php -r '
+            for ($i = 0; ; $i++) { try { $p = new PDO("mysql:host=127.0.0.1;port=3306", "root", "ci"); break; } catch (Throwable $e) { if ($i > 30) { throw $e; } sleep(2); } }
+            echo "server: ", $p->query("SELECT VERSION()")->fetchColumn(), "\n";
+            $p->exec("CREATE USER \"ridhu_app\"@\"%\" IDENTIFIED BY " . $p->quote($argv[1]));
+            $p->exec("GRANT ALL PRIVILEGES ON `ridhu_release`.* TO \"ridhu_app\"@\"%\"");
+          ' "$pw"
+      - name: Fresh installation through install.php (requirements, database, administrator, configuration, lock)
+        run: |
+          php harness/tools/install-test.php http://127.0.0.1:8080 --root=/var/www/ridhu --db-host=127.0.0.1 --db-port=3306 --db-user=ridhu_app --db-pass="$APP_DB_PASS" \
+            --db-name=ridhu_release --site-name='Release Check' --admin=owner --admin-pass='Release-Check-1!'
+          sudo test -f /var/www/ridhu/config/config.php && sudo test -f /var/www/ridhu/config/install.lock
+          sudo -u www-data php /var/www/ridhu/tools/cron.php --quiet
+      - name: Admin, editor and visitor flow (sign in, publish a story through the editor, upload an image, public pages, installer closed)
+        run: |
+          set -euo pipefail
+          php harness/tools/package-smoke-test.php http://127.0.0.1:8080 --user=owner --pass='Release-Check-1!' --tag=release | tee /tmp/smoke.out
+          tail -1 /tmp/smoke.out | grep -q '^RESULT ' || { echo "::error::no result line"; exit 1; }
+          tail -1 /tmp/smoke.out | cut -d' ' -f2- > /tmp/smoke.result
+      - name: Backup and restore with the shipped tools/backup.php (backup, verify, damage, restore, check)
+        run: |
+          read -r slug img < /tmp/smoke.result
+          bash harness/tools/package-restore-test.sh /var/www/ridhu http://127.0.0.1:8080 "$slug" "$img" www-data
+      - name: Server logs (fail on PHP errors and unknown .htaccess directives)
+        if: always()
+        run: |
+          if sudo grep -E 'Invalid command|PHP (Fatal|Parse|Warning)' /var/log/apache2/ridhu-error.log /var/log/php8.3-fpm.log; then echo "::error::errors in the server logs"; exit 1; fi
+          echo "no PHP or .htaccess errors"

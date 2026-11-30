@@ -45,7 +45,6 @@ $http = static function (string $method, string $path, ?array $post = null, ?str
         + ($jar !== null ? [CURLOPT_COOKIEFILE => $jar, CURLOPT_COOKIEJAR => $jar] : []) + ($post !== null ? [CURLOPT_POSTFIELDS => http_build_query($post)] : []));
     $b = (string) curl_exec($c);
     $r = ['code' => (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE), 'body' => $b];
-    curl_close($c);
     return $r;
 };
 $signIn = static function () use ($http, $pdo, $args): bool {

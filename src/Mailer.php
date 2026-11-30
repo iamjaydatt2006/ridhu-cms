@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace App;
 
 /**
- * Outgoing email for the admin (replies to contact messages). No dependencies.
+ * Outgoing email: replies to contact messages, password resets, newsroom and backup notifications. No dependencies.
  *
- * Transport, from config/config.php (never from the database, so the password is not in backups or the admin):
+ * Transport: config/mail.php (written by Admin → Hosting & Server → Email), else config/config.php 'mail'. Never
+ * from the database, so the password is not in backups:
  *
  *   'mail' => [
  *       'transport'  => 'smtp',            // smtp | mail (PHP mail(), the default when no SMTP host is set)
@@ -29,10 +30,110 @@ final class Mailer
     /** Test hook: fn(array $msg): array{ok:bool,error?:string} replaces the transport. */
     public static $transport = null;
 
+    /** Admin → Hosting & Server → Email writes this file (outside the database, so the password is never in a backup). */
+    public const FILE = '/config/mail.php';
+
+    /** The settings saved in the admin (config/mail.php), or [] when there are none. @return array<string,mixed> */
+    public static function fileConfig(): array
+    {
+        $f = APP_ROOT . self::FILE;
+        if (!is_file($f)) {
+            return [];
+        }
+        $c = (static fn (string $p) => include $p)($f);   // @phpstan-ignore include.fileNotFound (optional, written by the admin)
+        return is_array($c) ? $c : [];
+    }
+
+    /** Where the transport comes from: 'admin' (config/mail.php), 'config' (config/config.php 'mail') or 'none'. */
+    public static function source(): string
+    {
+        if (trim((string) (self::fileConfig()['host'] ?? '')) !== '') {
+            return 'admin';
+        }
+        return trim((string) (config('mail', [])['host'] ?? '')) !== '' ? 'config' : 'none';
+    }
+
+    /**
+     * Validate and save the SMTP settings (admin only). An empty password keeps the saved one. Written atomically
+     * with mode 0640; never contains anything but the mail settings.
+     * @return array{ok:bool,errors:array<string,string>}
+     */
+    public static function saveFile(array $in): array
+    {
+        $old = self::fileConfig() ?: (array) config('mail', []);
+        $v = [
+            'transport'  => 'smtp',
+            'host'       => strtolower(trim((string) ($in['host'] ?? ''))),
+            'port'       => (int) ($in['port'] ?? 0),
+            'encryption' => strtolower(trim((string) ($in['encryption'] ?? 'ssl'))),
+            'username'   => trim((string) ($in['username'] ?? '')),
+            'password'   => (string) ($in['password'] ?? ''),
+            'from_email' => trim((string) ($in['from_email'] ?? '')),
+            'from_name'  => self::clean(trim((string) ($in['from_name'] ?? ''))),
+            'timeout'    => 15,
+        ];
+        if ($v['password'] === '' && !empty($in['keep_password'])) {
+            $v['password'] = (string) ($old['password'] ?? '');
+        }
+        $e = [];
+        if ($v['host'] === '' || strlen($v['host']) > 253 || !preg_match('/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/', $v['host'])) {
+            $e['host'] = 'Enter the SMTP server name only, for example smtp.hostinger.com (no https://, no port).';
+        }
+        if (!in_array($v['encryption'], ['ssl', 'tls', 'none'], true)) {
+            $e['encryption'] = 'Choose SSL, TLS (STARTTLS) or none.';
+        }
+        if ($v['port'] <= 0) {
+            $v['port'] = $v['encryption'] === 'ssl' ? 465 : ($v['encryption'] === 'tls' ? 587 : 25);
+        }
+        if ($v['port'] > 65535) {
+            $e['port'] = 'Enter a port between 1 and 65535 (465 for SSL, 587 for TLS).';
+        }
+        if ($v['username'] !== '' && (strlen($v['username']) > 254 || preg_match('/[\r\n\0]/', $v['username']))) {
+            $e['username'] = 'The username is not valid.';
+        }
+        if (strlen($v['password']) > 512 || preg_match('/[\r\n\0]/', $v['password'])) {
+            $e['password'] = 'The password is not valid.';
+        }
+        if ($v['from_email'] !== '' && !filter_var($v['from_email'], FILTER_VALIDATE_EMAIL)) {
+            $e['from_email'] = 'Enter a valid sender address, for example news@your-domain.com.';
+        }
+        if (mb_strlen($v['from_name']) > 120) {
+            $e['from_name'] = 'Use at most 120 characters.';
+        }
+        if ($e !== []) {
+            return ['ok' => false, 'errors' => $e];
+        }
+        $php = "<?php\n\n// Outgoing email (SMTP), saved in Admin → Hosting & Server → Email on " . date('Y-m-d H:i') . ".\n"
+            . "// Holds the SMTP password: keep it private, never commit it. Delete this file to use config/config.php 'mail' again.\n"
+            . 'return ' . var_export($v, true) . ";\n";
+        $file = APP_ROOT . self::FILE;
+        $tmp = dirname($file) . '/.mail-' . bin2hex(random_bytes(6)) . '.tmp';
+        if (@file_put_contents($tmp, $php, LOCK_EX) !== strlen($php)) {
+            @unlink($tmp);
+            return ['ok' => false, 'errors' => ['_' => 'config/mail.php could not be written. Make the config/ folder writable (755, owned by your hosting account).']];
+        }
+        @chmod($tmp, 0640);
+        if (!@rename($tmp, $file)) {
+            @unlink($tmp);
+            return ['ok' => false, 'errors' => ['_' => 'config/mail.php could not be saved.']];
+        }
+        if (function_exists('opcache_invalidate')) {
+            @opcache_invalidate($file, true);
+        }
+        return ['ok' => true, 'errors' => []];
+    }
+
+    /** Remove the admin's SMTP settings (config/config.php 'mail', or PHP mail(), applies again). */
+    public static function deleteFile(): bool
+    {
+        $f = APP_ROOT . self::FILE;
+        return !is_file($f) || @unlink($f);
+    }
+
     /** @return array{transport:string,host:string,port:int,encryption:string,username:string,password:string,from_email:string,from_name:string,timeout:int} */
     public static function config(): array
     {
-        $c = (array) config('mail', []);
+        $c = self::fileConfig() ?: (array) config('mail', []);
         $host = trim((string) ($c['host'] ?? ''));
         $transport = strtolower((string) ($c['transport'] ?? ($host !== '' ? 'smtp' : 'mail')));
         $enc = strtolower((string) ($c['encryption'] ?? ''));
@@ -59,9 +160,10 @@ final class Mailer
     public static function describe(): string
     {
         $c = self::config();
+        $src = ['admin' => 'Admin → Hosting & Server', 'config' => 'config/config.php', 'none' => ''][self::source()];
         return $c['transport'] === 'smtp'
-            ? 'SMTP ' . $c['host'] . ':' . $c['port'] . ' (' . $c['encryption'] . '), from ' . $c['from_email']
-            : 'PHP mail() on this server, from ' . $c['from_email'] . ' (no SMTP server set in config/config.php)';
+            ? 'SMTP ' . $c['host'] . ':' . $c['port'] . ' (' . $c['encryption'] . '), from ' . $c['from_email'] . ($src !== '' ? ' · set in ' . $src : '')
+            : 'PHP mail() on this server, from ' . $c['from_email'] . ' (no SMTP server set)';
     }
 
     /**
@@ -96,6 +198,10 @@ final class Mailer
             $headers[] = 'Reply-To: <' . $replyTo . '>';
         }
         $inReply = (string) ($opt['in_reply_to'] ?? '');
+        if (!empty($opt['auto'])) {                        // automatic message: no out-of-office replies to it
+            $headers[] = 'Auto-Submitted: auto-generated';
+            $headers[] = 'X-Auto-Response-Suppress: All';
+        }
         if (preg_match('/^<[^<>\s]{3,200}>$/', $inReply)) {
             $headers[] = 'In-Reply-To: ' . $inReply;
             $headers[] = 'References: ' . $inReply;
@@ -111,7 +217,7 @@ final class Mailer
             return $err === null ? ['ok' => true, 'transport' => 'smtp', 'error' => null, 'message_id' => $msgId] : $fail($err);
         }
         if (!function_exists('mail')) {
-            return $fail('PHP mail() is disabled on this server and no SMTP server is set in config/config.php.');
+            return $fail('PHP mail() is disabled on this server and no SMTP server is set (Admin → Hosting & Server → Email).');
         }
         // mail() takes To and Subject separately
         $extra = array_values(array_filter($headers, static fn (string $h): bool => !str_starts_with($h, 'To:') && !str_starts_with($h, 'Subject:')));
@@ -120,7 +226,7 @@ final class Mailer
             $ok = @mail($to, self::encode($subject), $body, implode("\r\n", $extra));     // some hosts refuse -f
         }
         return $ok ? ['ok' => true, 'transport' => 'mail', 'error' => null, 'message_id' => $msgId]
-            : $fail('The server\'s mail program refused the message (PHP mail() returned false). Set an SMTP server in config/config.php.');
+            : $fail('The server\'s mail program refused the message (PHP mail() returned false). Set an SMTP server in Admin → Hosting & Server → Email.');
     }
 
     /** One SMTP conversation. @return string|null error, null when the server accepted the message */

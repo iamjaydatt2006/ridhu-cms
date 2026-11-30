@@ -15,7 +15,7 @@ namespace App;
  * that request only), and publish() writes the draft to the live keys. reset()
  * restores the defaults and keeps the previous values in `appearance_backup`.
  *
- * Menus live in the nav_items table (see App\Nav) and change immediately.
+ * Menus are edited in Admin → Navigation (App\Nav) and change when they are saved.
  */
 final class Appearance
 {
@@ -40,14 +40,20 @@ final class Appearance
     ];
 
     /** Default homepage blocks (the layout the site shipped with). */
+    /**
+     * The homepage plan when Admin → Appearance → Homepage was never saved: the major sections each get their own
+     * block, every other menu category is grouped in "More Beats" (a block of type beats with no categories = every
+     * active "Show in menu" category that has no block of its own). Blocks whose category does not exist, or that have
+     * no story to show, are left out (index.php).
+     */
     public const HOME_DEFAULT = [
-        ['type' => 'lead',  'cats' => ['india'],                       'limit' => 6, 'visible' => true, 'source' => 'auto', 'ids' => []],
-        ['type' => 'grid3', 'cats' => ['world'],                       'limit' => 6, 'visible' => true, 'source' => 'auto', 'ids' => []],
-        ['type' => 'pair',  'cats' => ['politics', 'crime'],           'limit' => 6, 'visible' => true, 'source' => 'auto', 'ids' => []],
-        ['type' => 'grid3', 'cats' => ['sports'],                      'limit' => 6, 'visible' => true, 'source' => 'auto', 'ids' => []],
-        ['type' => 'grid3', 'cats' => ['entertainment'],               'limit' => 6, 'visible' => true, 'source' => 'auto', 'ids' => []],
-        ['type' => 'pair',  'cats' => ['business', 'spiritual'],       'limit' => 6, 'visible' => true, 'source' => 'auto', 'ids' => []],
-        ['type' => 'pair',  'cats' => ['education-career', 'opinion'], 'limit' => 6, 'visible' => true, 'source' => 'auto', 'ids' => []],
+        ['type' => 'lead',  'cats' => ['india'],            'limit' => 6, 'visible' => true, 'source' => 'auto', 'ids' => []],
+        ['type' => 'grid3', 'cats' => ['world'],            'limit' => 6, 'visible' => true, 'source' => 'auto', 'ids' => []],
+        ['type' => 'grid3', 'cats' => ['sports'],           'limit' => 6, 'visible' => true, 'source' => 'auto', 'ids' => []],
+        ['type' => 'grid3', 'cats' => ['entertainment'],    'limit' => 6, 'visible' => true, 'source' => 'auto', 'ids' => []],
+        ['type' => 'grid3', 'cats' => ['business'],         'limit' => 6, 'visible' => true, 'source' => 'auto', 'ids' => []],
+        ['type' => 'grid3', 'cats' => ['education-career'], 'limit' => 6, 'visible' => true, 'source' => 'auto', 'ids' => []],
+        ['type' => 'beats', 'cats' => [],                   'limit' => 3, 'visible' => true, 'source' => 'auto', 'ids' => [], 'title' => 'More Beats'],
     ];
 
     /**
@@ -81,18 +87,19 @@ final class Appearance
             'ap_home_top'       => ['home', 'bool', '1', 'Top band (lead story, headlines, Just In)', []],
             'ap_home_sidebar'   => ['home', 'bool', '1', 'Right column (Most Read)', []],
             'ap_home_stories'   => ['home', 'bool', '1', 'Web stories strip', []],
+            'ap_home_stories_min' => ['home', 'range', '4', 'Web stories strip: shown from this many published stories', ['min' => 1, 'max' => 12, 'step' => 1]],
             'ap_home_blocks'    => ['home', 'blocks', '', 'Category sections', []],
             // Footer
             'ap_ft_show'        => ['footer', 'bool', '1', 'Show the footer columns (the bottom bar always shows)', []],
             'ap_ft_brand'       => ['footer', 'bool', '1', 'Column 1: logo, about text and follow icons', []],
             'ap_ft_identity'    => ['footer', 'text', '', 'Editorial identity line under the about text (blank = site tagline)', ['max' => 160]],
-            'ap_ft_sections'    => ['footer', 'bool', '1', 'Column 2: sections (footer menu, or categories when the menu is empty)', []],
-            'ap_ft_company'     => ['footer', 'bool', '1', 'Column 3: company links (company menu)', []],
-            'ap_ft_contact'     => ['footer', 'bool', '1', 'Column 4: contact details', []],
-            'ap_ft_newsletter'  => ['footer', 'bool', '0', 'Newsletter sign-up in column 4', []],
-            'ap_ft_t_sections'  => ['footer', 'text', 'Sections', 'Column 2 title', ['max' => 40]],
-            'ap_ft_t_company'   => ['footer', 'text', 'Company', 'Column 3 title', ['max' => 40]],
-            'ap_ft_t_contact'   => ['footer', 'text', 'Contact', 'Column 4 title', ['max' => 40]],
+            'ap_ft_sections'    => ['footer', 'bool', '1', 'Categories column (Navigation → Footer categories)', []],
+            'ap_ft_company'     => ['footer', 'bool', '1', 'Newsroom column, shown first after the brand (Navigation → Footer navigation)', []],
+            'ap_ft_contact'     => ['footer', 'bool', '1', 'Contact column: contact details and the Footer contact & support links', []],
+            'ap_ft_newsletter'  => ['footer', 'bool', '0', 'Newsletter sign-up in the contact column', []],
+            'ap_ft_t_sections'  => ['footer', 'text', 'Sections', 'Categories column title', ['max' => 40]],
+            'ap_ft_t_company'   => ['footer', 'text', 'Company', 'Newsroom column title', ['max' => 40]],
+            'ap_ft_t_contact'   => ['footer', 'text', 'Contact', 'Contact column title', ['max' => 40]],
             'ap_ft_news_text'   => ['footer', 'text', 'Get the day\'s top stories in your inbox.', 'Newsletter text', ['max' => 160]],
             'ap_ft_copyright'   => ['footer', 'text', '© {{year}} {{site_name}}. All rights reserved.', 'Copyright line ({{year}} and {{site_name}} are filled in)', ['max' => 200]],
             'ap_ft_credit'      => ['footer', 'bool', '1', 'Show “Developed by Jaydatt Khodave” in the bottom bar', []],
@@ -122,7 +129,6 @@ final class Appearance
     public const GROUPS = [
         'branding'   => ['Branding', 'fa-id-badge'],
         'header'     => ['Header', 'fa-window-maximize'],
-        'nav'        => ['Navigation', 'fa-bars'],
         'home'       => ['Homepage', 'fa-house'],
         'footer'     => ['Footer', 'fa-shoe-prints'],
         'typography' => ['Typography', 'fa-font'],
@@ -227,16 +233,16 @@ final class Appearance
             if (!is_array($b)) {
                 continue;
             }
-            $type = in_array($b['type'] ?? '', ['lead', 'grid3', 'pair', 'list'], true) ? (string) $b['type'] : 'grid3';
-            $cats = array_values(array_filter(array_map(static fn ($c): string => (string) preg_replace('/[^a-z0-9-]/', '', strtolower((string) $c)), (array) ($b['cats'] ?? []))));
-            $cats = array_slice($cats, 0, $type === 'pair' ? 2 : 1);
+            $type = in_array($b['type'] ?? '', ['lead', 'grid3', 'pair', 'list', 'beats'], true) ? (string) $b['type'] : 'grid3';
+            $cats = array_values(array_unique(array_filter(array_map(static fn ($c): string => (string) preg_replace('/[^a-z0-9-]/', '', strtolower((string) $c)), (array) ($b['cats'] ?? [])))));
+            $cats = array_slice($cats, 0, $type === 'beats' ? 12 : ($type === 'pair' ? 2 : 1));   // beats: none = automatic
             $ids  = array_values(array_unique(array_filter(array_map('intval', (array) ($b['ids'] ?? [])), static fn (int $i): bool => $i > 0)));
             $out[] = [
                 'type'    => $type,
                 'cats'    => $cats,
-                'limit'   => max(3, min(12, (int) ($b['limit'] ?? 6))),
+                'limit'   => $type === 'beats' ? max(2, min(6, (int) ($b['limit'] ?? 3))) : max(3, min(12, (int) ($b['limit'] ?? 6))),
                 'visible' => !empty($b['visible']),
-                'source'  => ($b['source'] ?? '') === 'manual' ? 'manual' : 'auto',
+                'source'  => $type !== 'beats' && ($b['source'] ?? '') === 'manual' ? 'manual' : 'auto',
                 'ids'     => array_slice($ids, 0, 12),
                 'title'   => mb_substr(trim((string) ($b['title'] ?? '')), 0, 60),
             ];

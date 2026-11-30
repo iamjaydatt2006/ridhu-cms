@@ -135,20 +135,13 @@ final class Notify
         if (is_callable(self::$mailer)) {
             return (bool) (self::$mailer)($to, $subject, $text);
         }
-        $host = (string) (parse_url(base_url('/'), PHP_URL_HOST) ?: 'localhost');
-        $from = 'no-reply@' . preg_replace('/^www\./', '', $host);
+        // the site's mail transport: SMTP when it is set up (Admin → Hosting & Server → Email), else PHP mail()
         $reply = (string) (Settings::raw('editorial_email') ?: Settings::raw('contact_email') ?: '');
-        $headers = [
-            'From: ' . '=?UTF-8?B?' . base64_encode(site_name()) . '?= <' . $from . '>',
-            'MIME-Version: 1.0',
-            'Content-Type: text/plain; charset=UTF-8',
-            'Content-Transfer-Encoding: 8bit',
-            'X-Auto-Response-Suppress: All',
-        ];
-        if (filter_var($reply, FILTER_VALIDATE_EMAIL)) {
-            $headers[] = 'Reply-To: ' . $reply;
+        $r = \App\Mailer::send($to, $subject, $text, ['auto' => true] + (filter_var($reply, FILTER_VALIDATE_EMAIL) ? ['reply_to' => $reply] : []));
+        if (!$r['ok']) {
+            error_log('[notify] email to a staff member failed: ' . (string) $r['error']);
         }
-        return @mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $text, implode("\r\n", $headers));
+        return $r['ok'];
     }
 
     /** Push to every active browser of a staff member. @return int accepted */
@@ -190,7 +183,6 @@ final class Notify
             CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS]);
         curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
         return $code;
     }
 

@@ -268,7 +268,6 @@ final class Sender
             $err = $code >= 200 && $code < 300 ? '' : (mb_substr(trim((string) curl_multi_getcontent($ch)), 0, 200) ?: curl_error($ch));
             $out[$did] = [$code, $err, $retry[$did] ?? null];
             curl_multi_remove_handle($mh, $ch);
-            curl_close($ch);
         }
         curl_multi_close($mh);
         return $out;

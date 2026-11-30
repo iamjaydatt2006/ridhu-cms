@@ -67,7 +67,6 @@ $http = static function (string $key, string $path, array $o = []) use ($base, &
         + (isset($o['post']) ? [CURLOPT_POST => true, CURLOPT_POSTFIELDS => is_array($o['post']) ? http_build_query($o['post']) : $o['post']] : []));
     $b = (string) curl_exec($c);
     $code = (int) curl_getinfo($c, CURLINFO_HTTP_CODE);
-    curl_close($c);
     return [$code, $b];
 };
 $csrfOf = static function (string $key) use ($http): string {

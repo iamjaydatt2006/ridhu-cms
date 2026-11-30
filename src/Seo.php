@@ -344,7 +344,24 @@ final class Seo
         if (($addr = Organization::postalAddress()) !== null) {
             $org['address'] = $addr;
         }
-        return $org;
+        // the newsroom's published standards pages (Admin → Pages): only while they are public (looked up once a request)
+        static $stdCache = null;
+        $std = $stdCache ?? [];
+        foreach ($stdCache === null ? ['publishingPrinciples' => 'editorial-policy', 'correctionsPolicy' => 'corrections-policy', 'masthead' => 'editorial-team'] : [] as $prop => $slug) {
+            try {
+                $pg = Pages::visible($slug);
+            } catch (\Throwable) {
+                $pg = null;
+            }
+            if ($pg !== null && (int) ($pg['is_system'] ?? 0) === 0 && (string) ($pg['robots'] ?? '') !== 'noindex') {
+                $std[$prop] = self::origin() . Pages::path($pg);
+            }
+        }
+        $stdCache = $std;
+        if ($org['@type'] !== 'NewsMediaOrganization') {
+            $std = array_intersect_key($std, ['publishingPrinciples' => 1]);   // the other two are NewsMediaOrganization properties
+        }
+        return $org + $std;
     }
 
     public static function website(): array

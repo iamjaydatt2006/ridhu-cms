@@ -69,7 +69,6 @@ $http = static function (string $url, array $o = []): array {
         + (isset($o['post']) ? [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($o['post'])] : []));
     $b = (string) curl_exec($c);
     $code = (int) curl_getinfo($c, CURLINFO_HTTP_CODE);
-    curl_close($c);
     return [$code, $b];
 };
 $page = static fn (string $p): string => $http($base . $p)[1];

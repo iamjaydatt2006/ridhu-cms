@@ -84,7 +84,6 @@ final class IndexNow
             curl_exec($ch);
             $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $note = $code === 0 ? curl_error($ch) : '';
-            curl_close($ch);
         } catch (\Throwable $e) {
             $note = $e->getMessage();
         }

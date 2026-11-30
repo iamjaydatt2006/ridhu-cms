@@ -81,7 +81,7 @@ $pt = Config::promptTexts();
 <?php if ($flash): ?><div class="alert alert-success" role="status"><?= e((string) $flash) ?></div><?php endif; ?>
 <?php if ($err): ?><div class="alert alert-danger" role="alert"><?= e((string) $err) ?></div><?php endif; ?>
 <?php if ($errors): ?><div class="alert alert-danger" role="alert"><?= e(implode(' ', $errors)) ?></div><?php endif; ?>
-<?php if (!$cronOk): ?><div class="alert alert-warning" role="status">Cron has not run tools/cron.php in the last 5 minutes<?= $cronLast !== '' ? ' (last ' . e(fmt_date($cronLast, 'j M, H:i')) . ')' : '' ?>. Scheduled notifications and retries are then only sent when pages are visited. Add the cron job (see DEPLOYMENT.md).</div><?php endif; ?>
+<?php if (!$cronOk): ?><div class="alert alert-warning" role="status">Cron has not run tools/cron.php in the last 5 minutes<?= $cronLast !== '' ? ' (last ' . e(fmt_date($cronLast, 'j M, H:i')) . ')' : '' ?>. Scheduled notifications and retries are then only sent when pages are visited. <a href="hosting.php#cron">Add the cron job</a> (Hosting &amp; Server).</div><?php endif; ?>
 
 <form method="post" class="push-settings">
   <?= csrf_field() ?>

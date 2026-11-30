@@ -166,6 +166,9 @@
 .stage-msg { grid-column: 2; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .stage.is-failed .stage-msg { color: var(--red); font-weight: var(--fw-medium); }
 .stage-msg:empty { display: none; }
+.stage-badge { margin-left: var(--sp-2); padding: 1px 8px; border: var(--bw) solid var(--line); border-radius: 999px; font-size: var(--fs-xs, .75rem); font-weight: var(--fw-medium); color: var(--muted); white-space: nowrap; }
+.stage.is-done .stage-badge { color: var(--green, #1a7f37); }
+.stage.is-failed .stage-badge { color: var(--red); }
 
 /* ---- completion ---- */
 .done-mark { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: var(--sp-4); border: var(--bw-2) solid var(--green); color: var(--green); font-size: 22px; }

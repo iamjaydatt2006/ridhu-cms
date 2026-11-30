@@ -222,7 +222,6 @@ final class Fetcher
         $type = (string) curl_getinfo($c, CURLINFO_CONTENT_TYPE);
         $errno = curl_errno($c);
         $err = curl_error($c);
-        curl_close($c);
         if ($ok === false && !$truncated) {
             return ['error' => $errno === CURLE_OPERATION_TIMEDOUT ? 'The request timed out after ' . self::$timeout . ' seconds.' : 'The page could not be loaded: ' . $err, 'status' => $status, 'location' => '', 'body' => '', 'truncated' => false, 'type' => ''];
         }

@@ -96,6 +96,7 @@ final class Categories
     public static function create(array $d): int
     {
         SitemapStore::dirty(['category', 'page']);   // sitemaps and feeds follow content changes
+        Nav::flush();                                 // menus link categories by id: names and addresses follow
         Database::execute(
             "INSERT INTO categories (name, slug, description, color, position, is_active, show_in_menu, created_at)
              VALUES (:name, :slug, :desc, :color, :pos, :active, :menu, NOW())",
@@ -111,6 +112,7 @@ final class Categories
     public static function update(int $id, array $d): void
     {
         SitemapStore::dirty(['category', 'page']);   // sitemaps and feeds follow content changes
+        Nav::flush();                                 // menus link categories by id: names and addresses follow
         $before = (string) Database::scalar('SELECT slug FROM categories WHERE id = :id', [':id' => $id]);
         if ($before !== '' && $before !== (string) $d['slug']) {
             Archive::rememberSlug('category', $before, $id);   // the old address answers 301
@@ -130,6 +132,7 @@ final class Categories
     public static function delete(int $id): bool
     {
         SitemapStore::dirty(['category', 'page']);   // sitemaps and feeds follow content changes
+        Nav::flush();                                 // menus link categories by id: names and addresses follow
         if ((int) Database::scalar('SELECT COUNT(*) FROM articles WHERE category_id = :id', [':id' => $id]) > 0) {
             return false;
         }

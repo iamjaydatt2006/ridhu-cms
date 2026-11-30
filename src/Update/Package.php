@@ -34,7 +34,7 @@ final class Package
         if (preg_match('#^storage/(?:[a-z-]+/)?(\.gitkeep|\.htaccess|index\.html)$#', $p)) {
             return false;                              // the empty runtime folders and their protection files
         }
-        return (bool) preg_match('#^(config/(config|config\.local)\.php|config/install\.lock|\.git/|\.github/|\.env|node_modules/|storage/(backups|cache|logs|sessions|updates|media-trash)/|reference/|dist/)#', $p)
+        return (bool) preg_match('#^(config/(config|config\.local|mail)\.php|config/install\.lock|\.git/|\.github/|\.env|node_modules/|storage/(backups|cache|logs|sessions|updates|media-trash)/|reference/|dist/)#', $p)
             || (bool) preg_match('#(^|/)\.env(\.|$)|\.(pem|key|log|bak|swp)$#i', $p)
             || (preg_match('#\.sql(\.gz)?$#i', $p) === 1 && !in_array($p, ['database/install.sql', 'database/demo/demo.sql'], true));
     }

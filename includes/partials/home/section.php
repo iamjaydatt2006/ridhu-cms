@@ -23,7 +23,7 @@ $url    = static fn (array $a): string => e(article_url($a['slug']));
 <?php if ($layout === 'lead'): $lead = $items[0]; $list = array_slice($items, 1); ?>
   <div class="sec-lead">
     <article class="sec-lead-main">
-      <a class="media-frame" href="<?= $url($lead) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($lead, '640/360')) ?>"<?= img_srcset($lead, '(max-width:760px) 100vw, 420px') ?> alt="<?= e($lead['title']) ?>" width="640" height="360"></a>
+      <a class="media-frame" href="<?= $url($lead) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($lead, '640/360')) ?>"<?= img_srcset($lead, '(max-width:760px) 100vw, 420px') ?> alt="<?= e(card_image_alt($lead)) ?>" width="640" height="360"></a>
       <h3 class="title-md"><a href="<?= $url($lead) ?>"><?= e($lead['title']) ?></a></h3>
       <?php if (($dek = story_dek($lead, 26)) !== ''): ?><p class="dek"><?= e($dek) ?></p><?php endif; ?>
       <p class="meta"><?= e($lead['author_name']) ?> <span aria-hidden="true">·</span> <?= e(time_ago($lead['published_at'])) ?></p>
@@ -39,7 +39,7 @@ $url    = static fn (array $a): string => e(article_url($a['slug']));
 
 <?php elseif ($layout === 'half'): $lead = $items[0]; $rows = array_slice($items, 1, 3); ?>
   <article class="sec-half-lead">
-    <a class="media-frame" href="<?= $url($lead) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($lead, '640/360')) ?>"<?= img_srcset($lead, '(max-width:760px) 100vw, 400px') ?> alt="<?= e($lead['title']) ?>" width="640" height="360"></a>
+    <a class="media-frame" href="<?= $url($lead) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($lead, '640/360')) ?>"<?= img_srcset($lead, '(max-width:760px) 100vw, 400px') ?> alt="<?= e(card_image_alt($lead)) ?>" width="640" height="360"></a>
     <h3 class="title-md"><a href="<?= $url($lead) ?>"><?= e($lead['title']) ?></a></h3>
     <p class="meta"><?= e($lead['author_name']) ?> <span aria-hidden="true">·</span> <?= e(time_ago($lead['published_at'])) ?></p>
   </article>
@@ -48,7 +48,7 @@ $url    = static fn (array $a): string => e(article_url($a['slug']));
 <?php foreach ($rows as $a): ?>
     <article class="mini-row">
       <h3 class="title-sm"><a href="<?= $url($a) ?>"><?= e($a['title']) ?></a></h3>
-      <a class="mini-row-img media-frame" href="<?= $url($a) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($a, '240/136')) ?>"<?= img_srcset($a, '120px') ?> alt="<?= e($a['title']) ?>" width="240" height="136"></a>
+      <a class="mini-row-img media-frame" href="<?= $url($a) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($a, '240/136')) ?>"<?= img_srcset($a, '120px') ?> alt="<?= e(card_image_alt($a)) ?>" width="240" height="136"></a>
     </article>
 <?php endforeach; ?>
   </div>
@@ -65,7 +65,7 @@ $url    = static fn (array $a): string => e(article_url($a['slug']));
   <div class="grid3">
 <?php foreach ($big as $a): ?>
     <article class="tile">
-      <a class="media-frame" href="<?= $url($a) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($a, '480/270')) ?>"<?= img_srcset($a, '(max-width:760px) 100vw, 270px') ?> alt="<?= e($a['title']) ?>" width="480" height="270"></a>
+      <a class="media-frame" href="<?= $url($a) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($a, '480/270')) ?>"<?= img_srcset($a, '(max-width:760px) 100vw, 270px') ?> alt="<?= e(card_image_alt($a)) ?>" width="480" height="270"></a>
       <h3 class="title-sm"><a href="<?= $url($a) ?>"><?= e($a['title']) ?></a></h3>
       <p class="meta"><?= e(time_ago($a['published_at'])) ?></p>
     </article>

@@ -42,7 +42,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         case 'clear_data':
             $n = 0;
             foreach (glob($cacheDir . '/*.cache') ?: [] as $f) {
-                if (!str_starts_with(basename($f), 'api_rl_') && @unlink($f)) { $n++; }   // rate-limit counters stay
+                if (!preg_match('/^(api_rl_|pwreset_)/', basename($f)) && @unlink($f)) { $n++; }   // rate-limit counters stay
             }
             $msg = $n . ' cached page and data file(s) removed. They are rebuilt on the next visit.';
             break;
@@ -94,6 +94,7 @@ require __DIR__ . '/includes/head.php';
   <?php foreach (['health' => ['System Health', 'fa-heart-pulse'], 'cache' => ['Cache Management', 'fa-database'], 'logs' => ['Activity Logs', 'fa-clock-rotate-left']] as $k => [$l, $ic]): ?>
   <a href="system.php<?= $k !== 'health' ? '?tab=' . $k : '' ?>"<?= $tab === $k ? ' class="on" aria-current="page"' : '' ?>><i class="fa-solid <?= $ic ?>" aria-hidden="true"></i><?= $l ?></a>
   <?php endforeach; ?>
+  <a href="hosting.php"><i class="fa-solid fa-server" aria-hidden="true"></i>Hosting &amp; Server</a>
   <a href="backups.php"><i class="fa-solid fa-box-archive" aria-hidden="true"></i>Backup &amp; Restore</a>
 </nav>
 <?php if ($flash): ?><div class="alert alert-success" role="status"><?= e((string) $flash) ?></div><?php endif; ?>

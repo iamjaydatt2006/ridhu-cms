@@ -1,5 +1,8 @@
 # Deploying with cPanel Git Version Control
 
+> Not on cPanel? Hostinger's hPanel does not run `.cpanel.yml`. Install from the release ZIP instead:
+> [HOSTINGER_INSTALLATION.md](HOSTINGER_INSTALLATION.md). Updates then come from Admin → Updates.
+
 This guide deploys Ridhu CMS from GitHub to a cPanel account with **Git Version Control** and the `.cpanel.yml`
 file in this repository. It is written for the production site:
 

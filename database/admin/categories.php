@@ -104,7 +104,7 @@ require __DIR__ . '/includes/head.php';
             <?php if ($bulk !== null): ?><td class="bulk-cell"><?= bulk_check($bulk, (int) $c['id'], $bulkStates, (string) $c['name']) ?></td><?php endif; ?>
             <td><div class="t-title"><span class="cat-dot"><i style="background:<?= e((string) ($c['color'] ?? '#e00000')) ?>"></i><?= e($c['name']) ?></span></div><div style="font-size:var(--fs-xs);color:var(--muted)">/<?= e($c['slug']) ?></div></td>
             <td><?= (int) $c['position'] ?></td>
-            <td><form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="field" value="show_in_menu"><input type="hidden" name="id" value="<?= (int) $c['id'] ?>"><button type="submit" title="Toggle menu"><?= $c['show_in_menu'] ? '<span class="pill p-pub">Yes</span>' : '<span class="pill p-draft">No</span>' ?></button></form></td>
+            <td><form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="field" value="show_in_menu"><input type="hidden" name="id" value="<?= (int) $c['id'] ?>"><button type="submit" title="Shown by the automatic category lists of Admin → Navigation"><?= $c['show_in_menu'] ? '<span class="pill p-pub">Yes</span>' : '<span class="pill p-draft">No</span>' ?></button></form></td>
             <td><form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="field" value="is_active"><input type="hidden" name="id" value="<?= (int) $c['id'] ?>"><button type="submit" title="Toggle active"><?= $c['is_active'] ? '<span class="pill p-pub">Active</span>' : '<span class="pill p-draft">Off</span>' ?></button></form></td>
             <td><?= (int) $c['article_count'] ?></td>
             <td><div class="row-act">
@@ -139,6 +139,7 @@ require __DIR__ . '/includes/head.php';
         </div>
         <label style="display:flex;gap:8px;align-items:center;font-size:var(--fs-sm);font-weight:600"><input type="checkbox" name="is_active" <?= $form['is_active'] ? 'checked' : '' ?>> Active</label>
         <label style="display:flex;gap:8px;align-items:center;font-size:var(--fs-sm);font-weight:600"><input type="checkbox" name="show_in_menu" <?= $form['show_in_menu'] ? 'checked' : '' ?>> Show in menu</label>
+        <p class="hint">Menus that use “All menu categories” in <a href="navigation.php">Navigation</a> show it (and the app). An inactive category is never shown.</p>
         <button class="btn" type="submit" style="justify-content:center"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $form['id'] ? 'Update Category' : 'Create Category' ?></button>
         <?php if ($form['id']): ?><a href="categories.php" style="text-align:center;font-size:var(--fs-sm);color:var(--muted)">Cancel edit</a><?php endif; ?>
       </form>

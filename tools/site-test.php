@@ -44,7 +44,6 @@ $http = static function (string $method, string $path, $body = null, array $head
         + ($jar !== null ? [CURLOPT_COOKIEFILE => $jar, CURLOPT_COOKIEJAR => $jar] : []) + ($body !== null ? [CURLOPT_POSTFIELDS => $body] : []));
     $b = (string) curl_exec($c);
     $r = ['code' => (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE), 'type' => (string) curl_getinfo($c, CURLINFO_CONTENT_TYPE), 'body' => $b, 'headers' => $h, 'loc' => (string) curl_getinfo($c, CURLINFO_REDIRECT_URL)];
-    curl_close($c);
     return $r;
 };
 /** public profile address of an account (App\Authors: /author/{slug}/; the map is reloaded because accounts are created here) */
@@ -73,7 +72,7 @@ $png = static function (string $name, array $rgb) use (&$made): string {
     imagefill($im, 0, 0, imagecolorallocate($im, ...$rgb));
     $rel = 'assets/uploads/' . $name;
     imagepng($im, APP_ROOT . '/' . $rel);
-    imagedestroy($im);
+    unset($im);
     $made['files'][] = APP_ROOT . '/' . $rel;
     return '/' . $rel;
 };
@@ -259,10 +258,12 @@ foreach ([
     ['/article/' . $slug($a1), 200], ['/article/no-such-story-' . $suffix, 404], [(string) parse_url($pubUrl($A['username']), PHP_URL_PATH), 200], ['/author/' . $A['username'], 404], ['/author/no-such-person-' . $suffix, 404],
     ['/category/site-test-' . $suffix, 200], ['/category/no-such-category-' . $suffix, 404], ['/tag/sitetest' . $suffix, 200], ['/tag/no-such-tag-' . $suffix, 404],
     ['/assets/css/no-such-file.css', 404], ['/no/such/page/' . $suffix, 404], ['/admin/', 302], ['/admin/no-such-page.php', 404], ['/api/v1/articles', 200], ['/api/v1/no-such-route', 404],
-    ['/config/config.php', 404], ['/storage/backups/', 404], ['/.git/HEAD', 404],
+    // private paths: refused, as 404 (PHP's server through router.php) or 403 (Apache / LiteSpeed through .htaccess)
+    ['/config/config.php', [403, 404]], ['/storage/backups/', [403, 404]], ['/.git/HEAD', [403, 404]],
 ] as [$path, $want]) {
     $r = $http('GET', $path);
-    $check($r['code'] === $want, "$path → $want", $r['code'] !== $want ? 'got ' . $r['code'] : '');
+    $ok = is_array($want) ? in_array($r['code'], $want, true) : $r['code'] === $want;
+    $check($ok, "$path → " . (is_array($want) ? implode(' or ', $want) : $want), !$ok ? 'got ' . $r['code'] : '');
 }
 $nf = $http('GET', '/article/no-such-story-' . $suffix);
 $check(str_contains($nf['body'], '<header') && str_contains($nf['body'], '<footer') && str_contains($nf['body'], 'name="q"') && str_contains($nf['body'], 'noindex'), 'the 404 page has the site header and footer, a search form and noindex');

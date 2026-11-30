@@ -314,7 +314,6 @@ $http = static function (string $method, string $path, ?array $post = null, arra
         + ($post !== null ? [CURLOPT_POSTFIELDS => http_build_query($post)] : []));
     $b = (string) curl_exec($c);
     $r = ['code' => (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE), 'body' => $b, 'errno' => curl_errno($c)];
-    curl_close($c);
     return $r;
 };
 $csrf = '';

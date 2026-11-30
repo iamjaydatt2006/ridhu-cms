@@ -196,7 +196,6 @@ final class FfmpegInstaller
         ]);
         $ok = curl_exec($ch);
         $err = $ok ? '' : 'download failed (' . curl_error($ch) . ')';
-        curl_close($ch);
         fclose($fh);
         if ($err === '' && filesize($to) !== $size) {
             $err = 'the download is incomplete (' . (int) filesize($to) . ' of ' . $size . ' bytes)';

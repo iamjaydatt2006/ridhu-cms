@@ -140,7 +140,6 @@ final class ImageAnalyzer
         curl_exec($c);
         $code = (int) curl_getinfo($c, CURLINFO_HTTP_CODE);
         $len = (int) curl_getinfo($c, CURLINFO_CONTENT_LENGTH_DOWNLOAD);
-        curl_close($c);
         if (in_array($code, [301, 302, 307, 308], true)) {
             $code = 200;   // redirected image: reachable (the browser follows it)
         }

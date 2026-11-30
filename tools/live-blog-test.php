@@ -42,7 +42,6 @@ $http = static function (string $method, string $path, $body = null, array $head
         + ($jar !== null ? [CURLOPT_COOKIEFILE => $jar, CURLOPT_COOKIEJAR => $jar] : []) + ($body !== null ? [CURLOPT_POSTFIELDS => $body] : []));
     $b = (string) curl_exec($c);
     $r = ['code' => (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE), 'type' => (string) curl_getinfo($c, CURLINFO_CONTENT_TYPE), 'body' => $b, 'loc' => (string) curl_getinfo($c, CURLINFO_REDIRECT_URL)];
-    curl_close($c);
     return $r;
 };
 $tmp = sys_get_temp_dir() . '/lbtest-' . bin2hex(random_bytes(4));

@@ -67,7 +67,6 @@ final class Browser
         $raw = (string) curl_exec($c);
         $this->code = (int) curl_getinfo($c, CURLINFO_HTTP_CODE);
         $hs = (int) curl_getinfo($c, CURLINFO_HEADER_SIZE);
-        curl_close($c);
         $head = substr($raw, 0, $hs);
         $this->location = preg_match('/^Location:\s*(\S+)/mi', $head, $m) ? $m[1] : '';
         return substr($raw, $hs);
@@ -118,12 +117,18 @@ ok($pdo->query('SHOW DATABASES LIKE ' . $pdo->quote($db['name']))->fetchColumn()
 ok($db['pass'] === '' || !str_contains($h, 'value="' . htmlspecialchars($db['pass']) . '"'), 'the database password is not written back into the form');
 $h = $b->follow('/install.php', $dbPost(['action' => 'db_test', '_csrf' => $t, 'create_db' => '1']));
 ok(str_contains($h, 'Connection successful') && str_contains($h, 'The database was created'), 'the database is created only when that option is ticked');
-// a database that already holds CMS tables needs an explicit confirmation
+// a database that already holds CMS tables is inspected, and nothing continues until a way of continuing was chosen
 $pdo->exec('CREATE TABLE `' . str_replace('`', '', $db['name']) . '`.`users` (id INT)');
+$pdo->exec('CREATE TABLE `' . str_replace('`', '', $db['name']) . '`.`other_app_orders` (id INT)');
 $h = $b->follow('/install.php', $dbPost(['action' => 'db_save', '_csrf' => $t, 'db_pass' => '', 'db_pass_keep' => '1']));
-ok(str_contains($h, 'already contains Ridhu CMS tables') && str_contains($h, 'Confirm that the existing tables'), 'existing CMS tables block the step until replacing them is confirmed');
-$h = $b->follow('/install.php', $dbPost(['action' => 'db_save', '_csrf' => $t, 'replace_ok' => '1', 'replace_name' => 'nope']));
-ok(str_contains($h, 'Type the database name exactly'), 'the confirmation needs the exact database name');
+ok(str_contains($h, 'Interrupted installation') && str_contains($h, 'Choose how to continue') && str_contains($h, 'Resume installation') && str_contains($h, 'name="db_mode"'), 'existing CMS tables are detected and a recovery mode must be chosen');
+ok(preg_match('/id="m-resume"[^>]*checked/', $h) === 1 && str_contains($h, 'tables of other applications (never touched)'), 'resume is the preselected default; unrelated tables are reported as untouched');
+$h = $b->follow('/install.php', $dbPost(['action' => 'db_save', '_csrf' => $t, 'db_mode' => 'reset', 'replace_ok' => '1', 'replace_name' => 'nope']));
+ok(str_contains($h, 'Type the database name exactly'), 'the destructive fresh installation needs the exact database name');
+$h = $b->follow('/install.php', $dbPost(['action' => 'db_save', '_csrf' => $t, 'db_mode' => 'reset', 'replace_name' => $db['name']]));
+ok(str_contains($h, 'Tick this box to replace'), 'the destructive fresh installation needs the confirmation box');
+ok($pdo->query('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ' . $pdo->quote($db['name']) . " AND table_name IN ('users','other_app_orders')")->fetchColumn() == 2, 'nothing was dropped by those refused requests');
+$pdo->exec('DROP TABLE `' . str_replace('`', '', $db['name']) . '`.`other_app_orders`');
 $pdo->exec('DROP TABLE `' . str_replace('`', '', $db['name']) . '`.`users`');
 $h = $b->follow('/install.php', $dbPost(['action' => 'db_save', '_csrf' => $t, 'db_pass' => '', 'db_pass_keep' => '1']));
 ok(str_contains($h, 'Your website'), 'an empty database continues to step 3 (saved password kept)');

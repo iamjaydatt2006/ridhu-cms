@@ -16,26 +16,36 @@ $mainPlan = array_values(array_filter(App\Appearance::homeBlocks(), static fn (a
 
 $buildSections = static function (array $plan): array {
     $out = [];
+    // "More Beats" without chosen categories: every active menu category that has no block of its own, in order
+    $taken = [];
     foreach ($plan as $b) {
+        if ($b['type'] !== 'beats') {
+            foreach ($b['cats'] as $slug) { $taken[$slug] = true; }
+        }
+    }
+    foreach ($plan as $b) {
+        if ($b['type'] === 'beats' && $b['cats'] === []) {
+            $b['cats'] = array_values(array_filter(array_map(static fn (array $c): string => (string) $c['slug'], Categories::menu()), static fn (string $s): bool => !isset($taken[$s])));
+        }
         $secs = [];
         foreach ($b['cats'] as $n => $slug) {
             $cat = Categories::findBySlug($slug);
             if ($cat === null || !empty($cat['parent_id']) || (int) ($cat['is_active'] ?? 1) !== 1) {
                 continue;
             }
-            $manual = $b['source'] === 'manual' && $n === 0 && $b['ids'] !== [];
+            $manual = $b['type'] !== 'beats' && $b['source'] === 'manual' && $n === 0 && $b['ids'] !== [];
             // automatic blocks read extra stories: the page shows each story once (index.php), so a block whose
             // newest stories are already in the top band continues with the next ones of its category
             $items = $manual
                 ? array_slice(Articles::byIds($b['ids']), 0, $b['limit'])
                 : Articles::byCategory((int) $cat['id'], $b['limit'] + 40, 0, false);
             if ($items !== []) {
-                if (($b['title'] ?? '') !== '' && $n === 0) { $cat['name'] = $b['title']; }
+                if (($b['title'] ?? '') !== '' && $n === 0 && $b['type'] !== 'beats') { $cat['name'] = $b['title']; }
                 $secs[] = ['cat' => $cat, 'items' => $items, 'limit' => (int) $b['limit'], 'manual' => $manual];
             }
         }
         if ($secs !== []) {
-            $out[] = ['type' => $b['type'], 'secs' => $secs];
+            $out[] = ['type' => $b['type'], 'secs' => $secs, 'title' => (string) ($b['title'] ?? '') !== '' ? (string) $b['title'] : 'More Beats'];
         }
     }
     return $out;
@@ -46,7 +56,7 @@ $buildSections = static function (array $plan): array {
    A news homepage tolerates up-to-60s staleness; the cache fails open,
    so an unwritable storage/ dir just means every request recomputes.
    Every key starts with "home_data_": Cache::forgetHome() drops them when a story changes. ---------- */
-$home = App\Cache::remember('home_data_v6_' . substr(sha1((string) json_encode($mainPlan)), 0, 12), 60, static function () use ($mainPlan, $buildSections): array {
+$home = App\Cache::remember('home_data_v7_' . substr(sha1((string) json_encode($mainPlan)), 0, 12), 60, static function () use ($mainPlan, $buildSections): array {
     return [
         'featured'  => Articles::featured(6),
         'latestAll' => Articles::latest(80),     // the top band's pool: its columns take what fits (App\Layout\Picker)
@@ -88,7 +98,7 @@ foreach ($home['mainSecs'] as $grp) {
         }
     }
     if ($secs !== []) {
-        $mainSecs[] = ['type' => $grp['type'] === 'pair' && count($secs) < 2 ? 'grid3' : $grp['type'], 'secs' => $secs];
+        $mainSecs[] = ['type' => $grp['type'] === 'pair' && count($secs) < 2 ? 'grid3' : $grp['type'], 'secs' => $secs, 'title' => $grp['title'] ?? ''];
     }
 }
 
@@ -102,7 +112,7 @@ foreach (['home_box_1', 'home_box_2'] as $slot) {
 $midAds = array_filter([1 => ad_slot('home_mid_1'), 4 => ad_slot('home_mid_2')], static fn (string $h): bool => $h !== '');
 $mainH = 0.0;
 foreach ($mainSecs as $i => $grp) {
-    $mainH += App\Layout\Fit::homeSection($grp['type'], $grp['secs'][0]['items']) + (isset($midAds[$i]) ? 160 : 0);
+    $mainH += ($grp['type'] === 'beats' ? App\Layout\Fit::beats($grp['secs']) : App\Layout\Fit::homeSection($grp['type'], $grp['secs'][0]['items'])) + (isset($midAds[$i]) ? 160 : 0);
 }
 $sideWidgets = App\Appearance::on('ap_home_sidebar')
     ? App\Layout\Widgets::build($pick, $mainH - count($sideAds) * App\Layout\Fit::AD_BOX)
@@ -141,7 +151,9 @@ require __DIR__ . '/includes/partials/header.php';
   <div class="hm-layout<?= $hasSide ? '' : ' hm-layout--full' ?>">
     <div class="hm-main">
       <?php foreach ($mainSecs as $i => $grp): ?>
-        <?php if ($grp['type'] === 'pair'): ?>
+        <?php if ($grp['type'] === 'beats'): ?>
+          <?php home_part('beats', ['beats' => $grp['secs'], 'title' => $grp['title']]); ?>
+        <?php elseif ($grp['type'] === 'pair'): ?>
           <div class="hm-pair">
             <?php foreach ($grp['secs'] as $sec): home_part('section', ['cat' => $sec['cat'], 'items' => $sec['items'], 'layout' => 'half']); endforeach; ?>
           </div>

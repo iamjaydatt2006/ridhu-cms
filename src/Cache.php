@@ -81,7 +81,7 @@ final class Cache
     }
 
     /**
-     * Drop every cached homepage bundle and the side-widget lists ("home_data_*": the homepage key carries a version
+     * Drop every cached homepage bundle, the side-widget lists and the navigation ("home_data_*": the homepage key carries a version
      * and a hash of the homepage plan, so one fixed name cannot reach it). Called whenever a story or Web Story
      * changes, so the homepage and the sidebars never show a removed or outdated story.
      */
@@ -90,6 +90,7 @@ final class Cache
         foreach (glob(self::dir() . '/home_data_*.cache') ?: [] as $file) {
             @unlink($file);
         }
+        self::forget('nav_v2');   // menus link stories by id (App\Nav): their titles, addresses and status follow
     }
 
     public static function remember(string $key, int $ttl, callable $cb): mixed

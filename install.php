@@ -23,12 +23,16 @@ ini_set('log_errors', '1');
 $ROOT = __DIR__;
 require $ROOT . '/src/PasswordPolicy.php';
 require $ROOT . '/src/Installer.php';
+require $ROOT . '/src/DbCompat.php';
+require $ROOT . '/src/InstallDb.php';
+require $ROOT . '/src/InstallConfig.php';
 require $ROOT . '/includes/auth-ui.php';
 
 use App\Installer;
 use App\PasswordPolicy;
 
 $inst = new Installer($ROOT);
+Installer::$dbPanel = $inst->panel();
 $TOTAL = 7;
 $STEP_NAMES = [1 => 'Requirements', 2 => 'Database', 3 => 'Website', 4 => 'Administrator', 5 => 'Options', 6 => 'Install', 7 => 'Done'];
 
@@ -44,6 +48,7 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-sr
 session_name('ridhu_install');
 session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'httponly' => true, 'secure' => Installer::isHttps(), 'samesite' => 'Strict']);
 ini_set('session.use_strict_mode', '1');
+ini_set('session.gc_maxlifetime', '7200');   // a slow import must not outlive the installer session
 ini_set('session.use_only_cookies', '1');
 session_start();
 if (!isset($_SESSION['inst']) || !is_array($_SESSION['inst'])) {
@@ -58,6 +63,9 @@ $csrf = (string) $_SESSION['csrf'];
 $completed = $S['completed'] ?? null;
 // the session that wrote config/config.php may still finish its last stage; everyone else sees "installed"
 $locked = $inst->installed() && $completed === null && empty($S['done']['config']);
+// config/config.php was saved but the installation was never marked finished (interrupted last stage, lost session):
+// the database settings come from that file, so this page can only finish it, never reinstall
+$unfinished = $locked ? $inst->unfinished() : null;
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $action = $method === 'POST' ? (string) ($_POST['action'] ?? '') : '';
@@ -102,18 +110,35 @@ function run_stage(Installer $inst, array &$S, string $stage): array
             break;
         }
         if (empty($S['done'][$k])) {
-            return ['ok' => false, 'message' => 'The step “' . Installer::STAGES[$k] . '” has to finish first.'];
+            return ['ok' => false, 'message' => 'The step “' . Installer::STAGES[$k] . '” has to finish first.', 'category' => 'order', 'retry_safe' => true, 'manual' => false, 'fix' => 'Run the steps in order; use Retry.'];
         }
     }
     $r = $inst->runStage($stage, $S);
     if ($r['ok']) {
         $S['done'][$stage] = $r['message'];
         unset($S['fail']);
+        $later = false;                                        // what depends on this step is checked again (every step is safe to repeat)
+        foreach (array_keys(Installer::STAGES) as $k) {
+            if ($later) { unset($S['done'][$k]); }
+            if ($k === $stage) { $later = true; }
+        }
     } else {
-        $S['fail'] = ['stage' => $stage, 'message' => $r['message']];
+        $S['fail'] = ['stage' => $stage, 'message' => $r['message'], 'category' => (string) ($r['category'] ?? 'unexpected'), 'fix' => (string) ($r['fix'] ?? ''),
+            'retry_safe' => (bool) ($r['retry_safe'] ?? true), 'manual' => (bool) ($r['manual'] ?? false)];
     }
     return $r;
 }
+
+/** Plain names for the error categories the installer reports. */
+const FAIL_CATEGORIES = [
+    'permissions' => 'File permissions', 'disk_full' => 'Disk space', 'write_failed' => 'Writing a file', 'rename_failed' => 'Renaming a file',
+    'php_function_disabled' => 'PHP function disabled by the host', 'open_basedir' => 'PHP folder restriction (open_basedir)', 'serialization' => 'Configuration content',
+    'existing_config' => 'Existing configuration file', 'verify_failed' => 'Configuration check', 'verify_db' => 'Database check with the saved configuration',
+    'database' => 'Database error', 'database_connection' => 'Database connection', 'database_state' => 'Database state changed', 'schema_import' => 'Schema import',
+    'backup' => 'Backup', 'confirmation' => 'Confirmation needed', 'concurrent' => 'Another step is running', 'admin_conflict' => 'Administrator account',
+    'admin_missing' => 'Administrator account', 'config_missing' => 'Configuration file', 'validation' => 'Invalid details', 'requirements' => 'Server requirements',
+    'files' => 'Package files', 'order' => 'Step order', 'request' => 'Request', 'unexpected' => 'Unexpected error',
+];
 
 /** All stages done: keep only what the summary page shows, forget every secret. */
 function complete(array &$S): void
@@ -126,14 +151,37 @@ function complete(array &$S): void
     session_regenerate_id(true);
 }
 
-/** An exclusive, non-blocking lock across browsers and tabs while a stage runs (config/ is denied to the web). */
+/**
+ * An exclusive, non-blocking lock across browsers and tabs while a stage runs. The lock file lives in config/, else
+ * storage/, else the system temp folder; when none is writable the stage still runs (the database lock inside each
+ * stage keeps two requests apart) instead of reporting a running installation that does not exist.
+ *
+ * @return resource|true|null null = another request holds the lock
+ */
 function stage_lock(string $root)
 {
-    $h = @fopen($root . '/config/.install-running', 'c');
-    if ($h === false || !flock($h, LOCK_EX | LOCK_NB)) {
-        return null;
+    foreach ([$root . '/config/.install-running', $root . '/storage/.install-running', sys_get_temp_dir() . '/ridhu-install-' . substr(md5($root), 0, 12) . '.lock'] as $f) {
+        $h = @fopen($f, 'c');
+        if ($h === false) {
+            continue;
+        }
+        if (!flock($h, LOCK_EX | LOCK_NB)) {
+            fclose($h);
+            return null;
+        }
+        return $h;
     }
-    return $h;
+    return true;
+}
+
+function stage_unlock($h, string $root): void
+{
+    if (is_resource($h)) {
+        flock($h, LOCK_UN);
+        fclose($h);
+        @unlink($root . '/config/.install-running');
+        @unlink($root . '/storage/.install-running');
+    }
 }
 
 // ---------------------------------------------------------------- requests
@@ -142,21 +190,35 @@ if ($method === 'POST') {
     if ($action === 'stage') {
         if ($locked || $completed !== null) { json_out(['ok' => false, 'message' => 'This site is already installed. The installer does not run again.'], 409); }
         if (!$tokenOk) { json_out(['ok' => false, 'message' => 'This page expired. Reload it and select Install now again.'], 419); }
-        if ((int) $S['reached'] < 6) { json_out(['ok' => false, 'message' => 'Complete the previous steps first.'], 409); }
+        if ((int) $S['reached'] < 6) { json_out(['ok' => false, 'category' => 'request', 'retry_safe' => true, 'manual' => true, 'message' => 'The installer session expired or was reset (browser closed, session timeout). Nothing is lost: tables and the administrator already created in the database are detected and reused.', 'fix' => 'Open step 2, enter the database details again and continue; the installer resumes where it stopped.'], 409); }
+        if (!$inst->throttle('stage', 120, 600)) { json_out(['ok' => false, 'category' => 'request', 'retry_safe' => true, 'manual' => false, 'message' => 'Too many installation requests from this address. Wait a few minutes, then retry.'], 429); }
         $stage = (string) ($_POST['stage'] ?? '');
         $h = stage_lock($ROOT);
-        if ($h === null) { json_out(['ok' => false, 'message' => 'Another installation step is running (perhaps in another tab). Wait a moment, then retry.'], 409); }
+        if ($h === null) { json_out(['ok' => false, 'category' => 'concurrent', 'retry_safe' => true, 'manual' => false, 'message' => 'Another installation step is running (perhaps in another tab). Wait a moment, then retry.'], 409); }
         $r = run_stage($inst, $S, $stage);
+        stage_unlock($h, $ROOT);
         if ($r['ok'] && $stage === 'finalize') {
             complete($S);
-            flock($h, LOCK_UN); fclose($h); @unlink($ROOT . '/config/.install-running');
         }
-        json_out(['ok' => $r['ok'], 'message' => $r['message'], 'stage' => $stage]);
+        json_out(['ok' => $r['ok'], 'message' => $r['message'], 'stage' => $stage, 'category' => $r['category'] ?? null, 'category_label' => FAIL_CATEGORIES[$r['category'] ?? ''] ?? null,
+            'fix' => $r['fix'] ?? '', 'retry_safe' => $r['retry_safe'] ?? true, 'manual' => $r['manual'] ?? false]);
     }
     if (!$tokenOk) {
         $notice = ['err', 'This page expired, so nothing was saved. Please check the form and send it again.'];
     } elseif ($locked) {
-        $notice = ['err', 'This site is already installed. The installer does not run again.'];
+        if ($action === 'finish_install' && $unfinished !== null) {
+            if (!$inst->throttle('finish', 20, 600)) {
+                $notice = ['err', 'Too many attempts from this address. Wait a few minutes, then retry.'];
+            } else {
+                $h = stage_lock($ROOT);
+                $r = $h === null ? ['ok' => false, 'message' => 'Another installation step is running. Wait a moment, then retry.'] : $inst->finishUnfinished();
+                stage_unlock($h, $ROOT);
+                $notice = $r['ok'] ? ['ok', $r['message']] : ['err', $r['message'] . (($r['fix'] ?? '') !== '' ? ' ' . $r['fix'] : '')];
+                if ($r['ok']) { $unfinished = null; }
+            }
+        } else {
+            $notice = ['err', 'This site is already installed. The installer does not run again.'];
+        }
     } elseif ($completed !== null) {
         if ($action === 'delete_installer') {
             $S['deleted'] = @unlink(__FILE__) && !is_file(__FILE__);
@@ -168,6 +230,9 @@ if ($method === 'POST') {
     } else {
         switch ($action) {
             case 'requirements':
+                if ($inst->adminCopyable() && !$inst->installAdmin()) {
+                    error_log('[install] admin/ could not be set up from database/admin/');   // shown as a warning in step 1
+                }
                 if (Installer::tally($inst->requirements())['fail'] === 0) {
                     $S['reached'] = max(2, (int) $S['reached']);
                     install_go(2);
@@ -190,6 +255,7 @@ if ($method === 'POST') {
                     reset_stages($S);
                     unset($S['dbtest']);
                     $S['options']['replace_confirmed'] = false;
+                    unset($S['options']['mode'], $S['options']['kind']);
                     $S['reached'] = min((int) $S['reached'], 2);
                 }
                 $S['db'] = $db;
@@ -199,26 +265,44 @@ if ($method === 'POST') {
                     $notice = ['err', 'Check the highlighted fields.'];
                     break;
                 }
+                if (!$inst->throttle('db', 40, 600)) {
+                    $notice = ['err', 'Too many database checks from this address. Wait a few minutes, then try again.'];
+                    break;
+                }
                 $r = $inst->inspectDatabase($db, $create);
                 $S['dbtest'] = $r + ['fp' => db_fp($db)];
                 if ($action === 'db_test' || !$r['ok']) {
                     break;                                             // the result is shown on the page
                 }
-                if (($r['conflicts'] ?? []) !== []) {
-                    if (empty($_POST['replace_ok'])) {
-                        $fieldErr['replace_ok'] = 'Tick this box to replace the existing tables, or choose an empty database.';
-                    }
-                    if (trim((string) ($_POST['replace_name'] ?? '')) !== $db['name']) {
-                        $fieldErr['replace_name'] = 'Type the database name exactly: ' . $db['name'];
-                    }
-                    if ($fieldErr !== []) {
-                        $notice = ['err', 'Confirm that the existing tables may be replaced, or use an empty database.'];
+                $rep = $r['report'];
+                if ($rep['kind'] === 'fresh') {
+                    $mode = 'fresh';
+                } else {
+                    // existing Ridhu tables: nothing continues until a way of continuing was chosen; resume is the default and never destructive
+                    $mode = (string) ($_POST['db_mode'] ?? '');
+                    if (!in_array($mode, $rep['modes'], true)) {
+                        $notice = ['info', 'This database already contains Ridhu CMS tables. Choose how to continue below (the safe default is preselected), then select Continue.'];
                         break;
                     }
-                    $S['options']['replace_confirmed'] = true;
-                } else {
-                    $S['options']['replace_confirmed'] = false;
+                    if ($mode === 'reset') {
+                        if (empty($_POST['replace_ok'])) {
+                            $fieldErr['replace_ok'] = 'Tick this box to replace the Ridhu CMS tables, or choose Resume to keep them.';
+                        }
+                        if (trim((string) ($_POST['replace_name'] ?? '')) !== $db['name']) {
+                            $fieldErr['replace_name'] = 'Type the database name exactly: ' . $db['name'];
+                        }
+                        if ($fieldErr !== []) {
+                            $notice = ['err', 'Confirm the replacement, or choose another option.'];
+                            break;
+                        }
+                    }
                 }
+                if (($S['options']['mode'] ?? null) !== $mode || ($S['options']['kind'] ?? null) !== $rep['kind']) {
+                    reset_stages($S);
+                }
+                $S['options']['mode'] = $mode;
+                $S['options']['kind'] = $rep['kind'];
+                $S['options']['replace_confirmed'] = $mode === 'reset';
                 $S['reached'] = max(3, (int) $S['reached']);
                 install_go(3);
 
@@ -262,7 +346,10 @@ if ($method === 'POST') {
 
             case 'options_save':
                 $demo = !empty($_POST['demo']);
-                if ($demo && !is_file($inst->demoFile())) {
+                $demoBlocked = (($S['options']['mode'] ?? '') === 'repair') || (($S['options']['mode'] ?? '') === 'resume' && ($S['options']['kind'] ?? '') !== 'interrupted');
+                if ($demo && $demoBlocked) {
+                    $fieldErr['demo'] = 'Demo content replaces users, settings and pages, so it can only go into a new database or a fresh installation. Your existing data is kept.';
+                } elseif ($demo && !is_file($inst->demoFile())) {
                     $fieldErr['demo'] = 'The demo content file (database/demo/demo.sql) is missing.';
                 } elseif ($demo && empty($_POST['demo_confirm'])) {
                     $fieldErr['demo_confirm'] = 'Tick this box to confirm that you want the sample content.';
@@ -295,10 +382,11 @@ if ($method === 'POST') {
                     }
                     if ($stage === 'finalize') {
                         complete($S);
-                        flock($h, LOCK_UN); fclose($h); @unlink($ROOT . '/config/.install-running');
+                        stage_unlock($h, $ROOT);
                         install_go(7);
                     }
                 }
+                stage_unlock($h, $ROOT);
                 install_go(6);
         }
     }
@@ -328,8 +416,9 @@ $db = $S['db'] ?? ['host' => 'localhost', 'port' => 3306, 'name' => '', 'user' =
 $dbtest = isset($S['dbtest'], $S['db']) && ($S['dbtest']['fp'] ?? '') === db_fp($S['db']) ? $S['dbtest'] : null;
 $site = $S['site'] ?? ['name' => '', 'url' => Installer::guessUrl(), 'timezone' => date_default_timezone_get() ?: 'UTC', 'lang' => 'en'];
 $admin = $S['admin'] ?? ['user' => 'admin', 'email' => '', 'hash' => ''];
-$opt = ($S['options'] ?? []) + ['demo' => false, 'create_db' => false, 'replace_confirmed' => false];
+$opt = ($S['options'] ?? []) + ['demo' => false, 'create_db' => false, 'replace_confirmed' => false, 'mode' => '', 'kind' => 'fresh'];
 $prefix = $inst->accountPrefix();
+$panel = $inst->panel();
 $fe = static fn (string $k): ?string => $fieldErr[$k] ?? null;
 $h = 'auth_h';
 $ver = static fn (string $f): string => (string) @filemtime($ROOT . '/assets/' . $f);
@@ -368,7 +457,16 @@ $title = $locked ? 'Already installed' : ($STEP_NAMES[$step] ?? 'Install');
     <span class="auth-eyebrow">Installer closed</span>
     <h1>Already installed</h1>
     <p class="auth-lede">This website already has a configuration, so the installer is closed. It does not run again and never changes an existing installation.</p>
-    <?php if ($notice !== null): ?><div class="notice notice--err" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><p><?= $h($notice[1]) ?></p></div><?php endif; ?>
+    <?php if ($notice !== null): ?><div class="notice notice--<?= $h($notice[0]) ?>" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><p><?= $h($notice[1]) ?></p></div><?php endif; ?>
+    <?php if ($unfinished !== null): ?>
+    <div class="notice notice--warn"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><div>
+      <p><strong>The installation was interrupted before it was marked finished.</strong> The configuration is saved and the database is set up, only the last step (locking the installer and verifying the administrator) did not complete.</p>
+      <form method="post" action="install.php" data-guard>
+        <input type="hidden" name="_csrf" value="<?= $h($csrf) ?>">
+        <button class="btn btn-primary" type="submit" name="action" value="finish_install" data-busy-label="Finishing"><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i><span>Finish installation</span></button>
+      </form>
+    </div></div>
+    <?php endif; ?>
     <div class="notice notice--warn"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><p>For security, delete <code>install.php</code> from the website folder (cPanel » File Manager). Deployments do not put it back.</p></div>
     <div class="wiz-actions">
       <a class="btn" href="./"><i class="fa-solid fa-globe" aria-hidden="true"></i>View website</a>
@@ -428,7 +526,7 @@ $title = $locked ? 'Already installed' : ($STEP_NAMES[$step] ?? 'Install');
         </ul>
       </section>
       <?php endforeach; ?>
-      <div class="notice notice--info"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><p>The database connection is tested in the next step, with the details from cPanel » MySQL Databases.</p></div>
+      <div class="notice notice--info"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><p>The database connection is tested in the next step, with the details from <?= $h($inst->where('db')) ?>.</p></div>
       <form method="post" action="install.php" data-guard>
         <input type="hidden" name="_csrf" value="<?= $h($csrf) ?>">
         <div class="wiz-actions">
@@ -443,17 +541,24 @@ $title = $locked ? 'Already installed' : ($STEP_NAMES[$step] ?? 'Install');
 <?php elseif ($step === 2): /* ============================================ database */ ?>
       <span class="auth-eyebrow">Step 2 of <?= $TOTAL ?></span>
       <h1>Connect the database</h1>
-      <p class="auth-lede">Enter the MySQL or MariaDB details from your hosting. The installer does not create databases on its own.</p>
+      <p class="auth-lede">Enter the MySQL or MariaDB details from your hosting. The installer inspects the database first and never replaces existing tables without your explicit confirmation.</p>
       <div class="notice notice--info"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><div>
+        <?php if ($panel === 'hostinger'): ?>
+        <p><strong>On Hostinger:</strong> open hPanel » Websites » Manage » Databases » Management, and create a database with its user and password (the user gets all privileges on it).</p>
+        <p>Hostinger puts your account ID in front of both names<?= $prefix !== '' ? ', for example <code>' . $h($prefix) . '_ridhu</code>' : ' (for example <code>u123456789_ridhu</code>)' ?>. Enter the full names exactly as hPanel shows them. The host is <code>localhost</code>.</p>
+        <?php elseif ($panel === 'cpanel'): ?>
         <p><strong>On cPanel:</strong> open MySQL Databases, create a database and a user, then add the user to the database with <strong>All Privileges</strong>.</p>
         <p>cPanel puts your account name in front of both names<?= $prefix !== '' ? ', for example <code>' . $h($prefix) . '_ridhu</code> and <code>' . $h($prefix) . '_admin</code>' : ' (for example <code>account_ridhu</code>)' ?>. Enter the full names here. The host is usually <code>localhost</code>.</p>
+        <?php else: ?>
+        <p>Create a database and a database user with all privileges on it in your hosting control panel, then enter the details here. The host is usually <code>localhost</code>.</p>
+        <?php endif; ?>
       </div></div>
 
       <?php if ($dbtest !== null): ?>
-        <?php if ($dbtest['ok']): ?>
+        <?php if ($dbtest['ok']): $rp = $dbtest['report'] ?? null; ?>
         <div class="notice notice--ok" role="status"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><div>
           <p><strong>Connection successful.</strong> <?= $h($dbtest['message']) ?></p>
-          <p><?= (int) ($dbtest['tables'] ?? 0) === 0 ? 'The database is empty.' : 'The database has ' . (int) $dbtest['tables'] . ' ' . ((int) $dbtest['tables'] === 1 ? 'table' : 'tables') . '; ' . (count($dbtest['conflicts'] ?? []) === 0 ? 'none of them belong to Ridhu CMS, and they are not changed.' : count($dbtest['conflicts']) . ' of them are Ridhu CMS tables (see below).') ?></p>
+          <?php if (is_array($rp)): ?><p><?= $h(App\InstallDb::describe($rp)) ?></p><?php endif; ?>
         </div></div>
         <?php else: ?>
         <div class="notice notice--err" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><p><strong>Connection failed.</strong> <?= $h($dbtest['message']) ?></p></div>
@@ -499,20 +604,41 @@ $title = $locked ? 'Already installed' : ($STEP_NAMES[$step] ?? 'Install');
           <span>Create the database if it does not exist<br><span class="field-help">Only works when your database user may create databases. On cPanel, create it in MySQL Databases instead.</span></span>
         </label>
 
-        <?php if ($dbtest !== null && $dbtest['ok'] && ($dbtest['conflicts'] ?? []) !== []):
-            $c = $dbtest['conflicts']; ?>
-        <div class="option-box is-danger" role="group" aria-labelledby="rep-title">
-          <p class="status-name" id="rep-title"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> This database already contains Ridhu CMS tables</p>
-          <p class="field-help">Installing replaces these <?= count($c) ?> tables and <strong>deletes their data</strong>: <code><?= $h(implode(', ', array_slice($c, 0, 12))) ?><?= count($c) > 12 ? ', …' : '' ?></code>. Other tables are not changed. If this is a live site, stop and back it up first (phpMyAdmin » Export), or use an empty database.</p>
-          <div class="option-confirm">
-            <label class="auth-check" for="r-ok"><input id="r-ok" type="checkbox" name="replace_ok" value="1" required data-msg-required="Tick this box to replace the existing tables, or use an empty database."<?= auth_aria('r-ok', $fe('replace_ok')) ?>><span>I have a backup, or the data is not needed. Replace these tables.</span></label>
+        <?php if ($dbtest !== null && $dbtest['ok'] && is_array($dbtest['report'] ?? null) && $dbtest['report']['kind'] !== 'fresh'):
+            $rp = $dbtest['report'];
+            $modes = $rp['modes'];
+            $pick = (string) ($_POST['db_mode'] ?? ($S['options']['mode'] ?? ''));
+            $pick = in_array($pick, $modes, true) ? $pick : $rp['default_mode'];
+            $kindLabel = ['interrupted' => 'Interrupted installation', 'existing' => 'Existing Ridhu CMS website', 'incompatible' => 'Damaged or outdated Ridhu CMS data'][$rp['kind']] ?? $rp['kind']; ?>
+        <div class="option-box" role="group" aria-labelledby="rec-title">
+          <p class="status-name" id="rec-title"><i class="fa-solid fa-database" aria-hidden="true"></i> <?= $h($kindLabel) ?>: how should the installer continue?</p>
+          <ul class="check-list">
+            <li><span><?= (int) $rp['present'] ?> of <?= (int) $rp['expected'] ?> core tables present · <?= count($rp['ridhu']) ?> Ridhu CMS tables in total · <?= count($rp['foreign']) ?> tables of other applications (never touched)</span></li>
+            <li><span>Administrator: <?= $rp['admin']['ready'] ? 'an account exists (' . $h($rp['admin']['username']) . ')' : 'none yet' ?><?= $rp['db_version'] !== '' ? ' · installed version ' . $h($rp['db_version']) : '' ?><?= $rp['migration'] !== '' ? ' · last migration ' . $h($rp['migration']) : '' ?> · this package is version <?= $h($rp['code_version']) ?></span></li>
+            <?php if ($rp['has_content']): ?><li><span>Site content found: <?= $h(implode(', ', array_map(static fn ($k, $v) => $v . ' ' . $k, array_keys(array_filter($rp['content'])), array_filter($rp['content'])))) ?></span></li><?php endif; ?>
+            <?php if ($rp['missing'] !== []): ?><li><span>Missing tables: <?= $h(implode(', ', $rp['missing'])) ?></span></li><?php endif; ?>
+            <?php foreach ($rp['missing_columns'] as $t => $cols): ?><li><span>Missing columns in <?= $h($t) ?>: <?= $h(implode(', ', $cols)) ?></span></li><?php endforeach; ?>
+            <?php foreach ($rp['missing_keys'] as $t => $keys): ?><li><span>Missing indexes in <?= $h($t) ?>: <?= $h(implode(', ', $keys)) ?></span></li><?php endforeach; ?>
+            <?php if ($rp['unreadable'] !== []): ?><li><span>Tables that cannot be read: <?= $h(implode(', ', $rp['unreadable'])) ?></span></li><?php endif; ?>
+          </ul>
+          <?php if (in_array('resume', $modes, true)): ?>
+          <label class="auth-check" for="m-resume"><input id="m-resume" type="radio" name="db_mode" value="resume"<?= $pick === 'resume' ? ' checked' : '' ?>><span><strong>Resume installation</strong> (recommended)<br><span class="field-help">Keeps every table and row. Reuses the tables that exist, never repeats their SQL, keeps or completes the administrator account (no duplicate), then saves the configuration.</span></span></label>
+          <?php endif; ?>
+          <?php if (in_array('repair', $modes, true)): ?>
+          <label class="auth-check" for="m-repair"><input id="m-repair" type="radio" name="db_mode" value="repair"<?= $pick === 'repair' ? ' checked' : '' ?>><span><strong>Repair the database</strong> (recommended here)<br><span class="field-help">First makes a verified backup in <code>storage/install-backups/</code>, then adds the missing tables, columns and indexes. Existing rows are never changed or deleted.</span></span></label>
+          <?php endif; ?>
+          <?php if (in_array('reset', $modes, true)): ?>
+          <label class="auth-check" for="m-reset"><input id="m-reset" type="radio" name="db_mode" value="reset"<?= $pick === 'reset' ? ' checked' : '' ?>><span><strong>Fresh installation</strong> (deletes data)<br><span class="field-help">Makes a verified backup, then drops and recreates only these <?= count($rp['ridhu']) ?> Ridhu CMS tables: <code><?= $h(implode(', ', array_slice($rp['ridhu'], 0, 12))) ?><?= count($rp['ridhu']) > 12 ? ', …' : '' ?></code>. Tables of other applications are never touched.</span></span></label>
+          <div class="option-confirm is-danger" data-reveal-when="m-reset"<?= $pick === 'reset' ? '' : ' hidden' ?>>
+            <label class="auth-check" for="r-ok"><input id="r-ok" type="checkbox" name="replace_ok" value="1"<?= auth_aria('r-ok', $fe('replace_ok')) ?>><span>I understand that the data in these Ridhu CMS tables is deleted (a backup is made first).</span></label>
             <?= auth_error('r-ok', $fe('replace_ok')) ?>
             <div class="field">
               <label class="field-label" for="r-name">Type the database name to confirm</label>
-              <input id="r-name" name="replace_name" autocomplete="off" autocapitalize="none" spellcheck="false" required data-equals="<?= $h($db['name']) ?>" data-msg-equals="Type the database name exactly: <?= $h($db['name']) ?>" data-msg-required="Type the database name to confirm."<?= auth_aria('r-name', $fe('replace_name')) ?>>
+              <input id="r-name" name="replace_name" autocomplete="off" autocapitalize="none" spellcheck="false"<?= auth_aria('r-name', $fe('replace_name')) ?>>
               <?= auth_error('r-name', $fe('replace_name')) ?>
             </div>
           </div>
+          <?php endif; ?>
         </div>
         <?php endif; ?>
 
@@ -613,7 +739,8 @@ $title = $locked ? 'Already installed' : ($STEP_NAMES[$step] ?? 'Install');
       </form>
 
 <?php elseif ($step === 5): /* ============================================ options + review */
-      $demoAvailable = is_file($inst->demoFile()); ?>
+      $demoBlocked = $opt['mode'] === 'repair' || ($opt['mode'] === 'resume' && $opt['kind'] !== 'interrupted');
+      $demoAvailable = is_file($inst->demoFile()) && !$demoBlocked; ?>
       <span class="auth-eyebrow">Step 5 of <?= $TOTAL ?></span>
       <h1>Options and review</h1>
       <p class="auth-lede">Choose whether to add sample content, then check your details. Nothing has been written yet.</p>
@@ -626,7 +753,7 @@ $title = $locked ? 'Already installed' : ($STEP_NAMES[$step] ?? 'Install');
               <input id="o-demo" type="checkbox" name="demo" value="1"<?= $opt['demo'] ? ' checked' : '' ?><?= $demoAvailable ? '' : ' disabled' ?><?= auth_aria('o-demo', $fe('demo'), 'o-demo-help') ?>>
               <span><strong>Install demo content</strong> (off by default)</span>
             </label>
-            <p class="field-help" id="o-demo-help"><?= $demoAvailable ? 'Fills the site with the sample news site “Blue Tick News”, to try the CMS before you add your own content:' : 'Not available: database/demo/demo.sql is missing from the package.' ?></p>
+            <p class="field-help" id="o-demo-help"><?= $demoBlocked ? 'Not available: demo content would replace users, settings and pages, so it only goes into a new database. Your existing data is kept.' : ($demoAvailable ? 'Fills the site with the sample news site “Blue Tick News”, to try the CMS before you add your own content:' : 'Not available: database/demo/demo.sql is missing from the package.') ?></p>
             <?php if ($demoAvailable): ?>
             <ul>
               <li>its name, logo, colours and contact details (in place of yours, until you change them in Settings)</li>
@@ -647,7 +774,7 @@ $title = $locked ? 'Already installed' : ($STEP_NAMES[$step] ?? 'Install');
           <h2 class="wiz-section-title sr-only" id="rv-title">Review</h2>
           <dl class="review">
             <div><dt>Database</dt><dd><span><?= $h($db['name']) ?> on <?= $h($db['host']) ?>:<?= (int) $db['port'] ?> (user <?= $h($db['user']) ?>)<?= $opt['create_db'] ? ', created if missing' : '' ?></span><a class="review-edit" href="install.php?step=2">Edit<span class="sr-only"> database</span></a></dd></div>
-            <?php if ($opt['replace_confirmed']): ?><div><dt>Existing tables</dt><dd><span class="field-error">Ridhu CMS tables in this database are replaced</span><a class="review-edit" href="install.php?step=2">Edit<span class="sr-only"> database</span></a></dd></div><?php endif; ?>
+            <?php if ($opt['mode'] !== '' && $opt['mode'] !== 'fresh'): ?><div><dt>Existing tables</dt><dd><span<?= $opt['mode'] === 'reset' ? ' class="field-error"' : '' ?>><?= $h(Installer::MODES[$opt['mode']] ?? $opt['mode']) ?></span><a class="review-edit" href="install.php?step=2">Edit<span class="sr-only"> database</span></a></dd></div><?php endif; ?>
             <div><dt>Website</dt><dd><span><?= $h($site['name']) ?> · <?= $h($site['url']) ?></span><a class="review-edit" href="install.php?step=3">Edit<span class="sr-only"> website</span></a></dd></div>
             <div><dt>Timezone and language</dt><dd><span><?= $h(str_replace('_', ' ', $site['timezone'])) ?> · <?= $h(Installer::LANGUAGES[$site['lang']] ?? $site['lang']) ?></span><a class="review-edit" href="install.php?step=3">Edit<span class="sr-only"> timezone and language</span></a></dd></div>
             <div><dt>Administrator</dt><dd><span><?= $h($admin['user']) ?> · <?= $h($admin['email']) ?> · password saved</span><a class="review-edit" href="install.php?step=4">Edit<span class="sr-only"> administrator</span></a></dd></div>
@@ -668,23 +795,31 @@ $title = $locked ? 'Already installed' : ($STEP_NAMES[$step] ?? 'Install');
       <ol class="stage-list">
         <?php foreach (Installer::STAGES as $key => $label):
             $state = !empty($S['done'][$key]) ? 'done' : (($fail['stage'] ?? '') === $key ? 'failed' : '');
-            $msg = $state === 'done' ? (string) $S['done'][$key] : ($state === 'failed' ? (string) $fail['message'] : ''); ?>
+            $msg = $state === 'done' ? (string) $S['done'][$key] : ($state === 'failed' ? (string) $fail['message'] : '');
+            $badge = $state === 'done' ? 'Completed' : ($state === 'failed' ? (!empty($fail['retry_safe']) ? 'Failed · recoverable' : 'Failed') : 'Pending'); ?>
         <li class="stage<?= $state !== '' ? ' is-' . $state : '' ?>" data-stage="<?= $h($key) ?>">
           <span class="stage-icon" aria-hidden="true"><i class="fa-regular fa-circle i-wait"></i><i class="fa-solid fa-spinner i-run"></i><i class="fa-solid fa-circle-check i-ok"></i><i class="fa-solid fa-circle-xmark i-fail"></i></span>
-          <span class="stage-name"><?= $h($label) ?> <span class="sr-only stage-state"><?= ['done' => 'Done', 'failed' => 'Failed', '' => 'Waiting'][$state] ?></span></span>
+          <span class="stage-name"><?= $h($label) ?> <span class="stage-badge stage-state"><?= $h($badge) ?></span></span>
           <span class="stage-msg"><?= $h($msg) ?></span>
         </li>
         <?php endforeach; ?>
       </ol>
       <p class="sr-only" id="install-status" role="status" aria-live="polite"></p>
-      <div class="notice notice--warn" id="install-failed"<?= $fail ? '' : ' hidden' ?>><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><p>Fix the problem shown above, then select Retry. Steps that finished are not repeated. To change your details, go back to
-        <a href="install.php?step=2">Database</a>, <a href="install.php?step=3">Website</a>, <a href="install.php?step=4">Administrator</a> or <a href="install.php?step=5">Options</a>.</p></div>
+      <div class="notice notice--warn" id="install-failed"<?= $fail ? '' : ' hidden' ?>><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><div>
+        <p><strong>Stopped at: <span id="fail-stage"><?= $h($fail ? (Installer::STAGES[$fail['stage']] ?? '') : '') ?></span></strong> · Problem: <span id="fail-cat"><?= $h($fail ? (FAIL_CATEGORIES[$fail['category'] ?? ''] ?? 'Unexpected error') : '') ?></span></p>
+        <p id="fail-fix"><?= $h($fail ? (string) ($fail['fix'] ?? '') : '') ?></p>
+        <p><span id="fail-safe"><?= $fail ? (!empty($fail['retry_safe']) ? 'Retrying is safe: finished steps and existing data are not repeated or replaced.' : 'Retrying will not help until the cause is fixed.') : '' ?></span>
+           <span id="fail-manual"><?= $fail && !empty($fail['manual']) ? ' This needs an action from you (see above) before retrying.' : '' ?></span></p>
+        <p>Recovery options: <strong>Retry failed step</strong> (button below, the installer resumes at this step) ·
+          <a href="install.php?step=2">Inspect the database again</a> to choose <em>Resume</em>, <em>Repair</em> or <em>Fresh installation</em> ·
+          change your details: <a href="install.php?step=3">Website</a>, <a href="install.php?step=4">Administrator</a>, <a href="install.php?step=5">Options</a>.</p>
+      </div></div>
       <form method="post" action="install.php" data-install data-done-url="install.php?step=7">
         <input type="hidden" name="_csrf" value="<?= $h($csrf) ?>">
         <input type="hidden" name="action" value="install">
         <div class="wiz-actions">
           <a class="btn" href="install.php?step=5"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>Back</span></a>
-          <div class="grow"><button class="btn btn-primary" type="submit" data-install-start><i class="fa-solid fa-download" aria-hidden="true"></i><span><?= $fail ? 'Retry' : (($S['done'] ?? []) !== [] ? 'Continue installation' : 'Install now') ?></span></button></div>
+          <div class="grow"><button class="btn btn-primary" type="submit" data-install-start><i class="fa-solid fa-download" aria-hidden="true"></i><span><?= $fail ? 'Retry failed step' : (($S['done'] ?? []) !== [] ? 'Resume installation' : 'Install now') ?></span></button></div>
         </div>
       </form>
 
@@ -726,7 +861,8 @@ $title = $locked ? 'Already installed' : ($STEP_NAMES[$step] ?? 'Install');
         <h2 id="next-title">Next steps</h2>
         <ul class="check-list">
           <li><i class="fa-solid fa-arrow-right" aria-hidden="true"></i><span>Keep <code>database/install.sql</code>: web access to it is blocked, and Backup &amp; Restore uses it to recognise the CMS tables.</span></li>
-          <li><i class="fa-solid fa-arrow-right" aria-hidden="true"></i><span>Add a cron job that runs every minute: <code>php <?= $h($ROOT) ?>/tools/cron.php</code> (cPanel » Cron Jobs). It publishes scheduled stories on time.</span></li>
+          <li><i class="fa-solid fa-arrow-right" aria-hidden="true"></i><span>Add a cron job that runs every minute<?php if ($panel === 'hostinger'): ?> (hPanel » Websites » Manage » Advanced » Cron Jobs, type PHP): <code><?= $h(str_replace('\\', '/', (string) (realpath($ROOT) ?: $ROOT))) ?>/tools/cron.php</code><?php else: ?>: <code>/usr/bin/php <?= $h(str_replace('\\', '/', (string) (realpath($ROOT) ?: $ROOT))) ?>/tools/cron.php --quiet</code><?= $panel === 'cpanel' ? ' (cPanel » Cron Jobs)' : '' ?><?php endif; ?>. It publishes scheduled stories, sends notifications and runs scheduled backups. Admin » Hosting &amp; Server shows the exact command and checks this server.</span></li>
+          <li><i class="fa-solid fa-arrow-right" aria-hidden="true"></i><span>Set up outgoing email (SMTP) in Admin » Hosting &amp; Server » Email, and send a test email: password reset links need it.</span></li>
           <li><i class="fa-solid fa-arrow-right" aria-hidden="true"></i><span>Set your logo, colours and contact details in Admin » Settings, and make a first backup in Admin » Backup &amp; Restore.</span></li>
           <li><i class="fa-solid fa-arrow-right" aria-hidden="true"></i><span>Updates deployed with cPanel Git Version Control never touch config/, uploads or storage, and never put install.php back.</span></li>
         </ul>

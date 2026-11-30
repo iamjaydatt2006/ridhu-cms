@@ -171,7 +171,9 @@
       box.hidden = !cb.checked;
       $$('input', box).forEach(function (i) { i.disabled = !cb.checked; });
     };
-    cb.addEventListener('change', sync); sync();
+    cb.addEventListener('change', sync);
+    if (cb.type === 'radio') { $$('input[type=radio]').forEach(function (r) { if (r.name === cb.name) r.addEventListener('change', sync); }); }
+    sync();
   });
 
   /* ---- installer: one request per stage, each row shows what the server reported ---- */
@@ -182,11 +184,11 @@
     var rows = $$('.stage[data-stage]');
     var running = false;
     var say = function (t) { if (status) status.textContent = t; };
-    function setRow(row, state, msg) {
+    function setRow(row, state, msg, retrySafe) {
       row.classList.remove('is-running', 'is-done', 'is-failed');
       if (state) row.classList.add('is-' + state);
       var m = row.querySelector('.stage-msg'); if (m && msg !== undefined) m.textContent = msg;
-      var s = row.querySelector('.stage-state'); if (s) s.textContent = { running: 'In progress', done: 'Done', failed: 'Failed' }[state] || 'Waiting';
+      var s = row.querySelector('.stage-state'); if (s) s.textContent = { running: 'Running', done: 'Completed', failed: (retrySafe ? 'Failed · recoverable' : 'Failed') }[state] || 'Pending';
     }
     function post(stage) {
       var fd = new FormData();
@@ -213,11 +215,17 @@
       say(row.querySelector('.stage-name').textContent + '…');
       post(row.getAttribute('data-stage')).then(function (res) {
         if (res && res.ok) { setRow(row, 'done', res.message || ''); next(i + 1); return; }
-        setRow(row, 'failed', (res && res.message) || 'This step failed.');
+        setRow(row, 'failed', (res && res.message) || 'This step failed.', !res || res.retry_safe !== false);
+        var put = function (id, t) { var e = document.getElementById(id); if (e) e.textContent = t || ''; };
+        put('fail-stage', row.querySelector('.stage-name').childNodes[0].textContent.trim());
+        put('fail-cat', (res && (res.category_label || res.category)) || 'Unexpected error');
+        put('fail-fix', (res && res.fix) || '');
+        put('fail-safe', res && res.retry_safe === false ? 'Retrying will not help until the cause is fixed.' : 'Retrying is safe: finished steps and existing data are not repeated or replaced.');
+        put('fail-manual', res && res.manual ? ' This needs an action from you (see above) before retrying.' : '');
         say('Installation stopped: ' + row.querySelector('.stage-name').textContent + ' failed. Fix the problem and retry.');
         running = false;
         startBtn.classList.remove('is-loading'); startBtn.removeAttribute('aria-disabled');
-        startBtn.lastChild.textContent = 'Retry';
+        startBtn.lastChild.textContent = 'Retry failed step';
         var help = document.getElementById('install-failed'); if (help) help.hidden = false;
       });
     }

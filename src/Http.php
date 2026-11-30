@@ -135,7 +135,6 @@ final class Http
         $code = (int) \curl_getinfo($c, CURLINFO_HTTP_CODE);
         $errno = \curl_errno($c);
         $err = \curl_error($c);
-        \curl_close($c);
         if ($code === 0) {
             self::$lastError = $errno === 28 ? 'timed out after ' . $timeout . ' s' : 'cURL error ' . $errno . ($err !== '' ? ': ' . $err : '');
             return null;
@@ -242,7 +241,6 @@ final class Http
         \curl_exec($c);
         $code = (int) \curl_getinfo($c, CURLINFO_HTTP_CODE);
         $errno = \curl_errno($c);
-        \curl_close($c);
         fclose($fh);
         $bytes = (int) @filesize($file);
         $err = $over ? 'the file is larger than allowed (' . $max . ' bytes)' : ($errno !== 0 ? ($errno === 28 ? 'timed out' : 'download interrupted (cURL error ' . $errno . ')') : '');

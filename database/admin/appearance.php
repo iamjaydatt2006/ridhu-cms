@@ -5,21 +5,24 @@ declare(strict_types=1);
 /**
  * Admin → Appearance: branding, header, navigation menus, homepage sections, footer,
  * typography, layout and theme colours, with a live preview of the unpublished draft.
- * Option storage and validation: App\Appearance. Menus: App\Nav.
+ * Option storage and validation: App\Appearance. Menus: Admin → Navigation (navigation.php, App\Nav).
  */
 require __DIR__ . '/includes/guard.php';
 
 use App\Appearance;
 use App\Auth;
-use App\Nav;
 
 Auth::requirePermission('appearance');
 
+// menus moved to Admin → Navigation (older links and bookmarks still arrive here)
+if (($_GET['tab'] ?? '') === 'nav') {
+    redirect(base_url('admin/navigation.php'));
+}
+
 $groups = Appearance::GROUPS;
 $tab    = array_key_exists((string) ($_GET['tab'] ?? ''), $groups) ? (string) $_GET['tab'] : 'branding';
-$menu   = array_key_exists((string) ($_GET['menu'] ?? ''), Nav::MENUS) ? (string) $_GET['menu'] : 'header';
 $isAjax = ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch';
-$self   = static fn (array $q = []): string => 'appearance.php?' . http_build_query(['tab' => $tab] + ($tab === 'nav' ? ['menu' => $menu] : []) + $q);
+$self   = static fn (array $q = []): string => 'appearance.php?' . http_build_query(['tab' => $tab] + $q);
 
 // Newsletter sign-ups as CSV (Footer tab).
 if (($_GET['export'] ?? '') === 'newsletter') {
@@ -67,29 +70,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             case 'undo':
                 $msg = Appearance::undo() ? 'Previous values restored.' : 'Nothing to undo.';
                 break;
-            case 'nav_save':
-                [$item, $errs] = Nav::validate($_POST + ['menu' => $menu]);
-                if ($errs === []) {
-                    Nav::save($item, (int) ($_POST['id'] ?? 0));
-                    $msg = 'Menu saved. The change is live.';
-                }
-                break;
-            case 'nav_delete':
-                Nav::delete((int) ($_POST['id'] ?? 0));
-                $msg = 'Menu item deleted.';
-                break;
-            case 'nav_toggle':
-                Nav::toggle((int) ($_POST['id'] ?? 0));
-                $msg = 'Menu item updated.';
-                break;
-            case 'nav_move':
-                Nav::move((int) ($_POST['id'] ?? 0), ($_POST['dir'] ?? '') === 'up' ? -1 : 1);
-                $msg = 'Order updated.';
-                break;
-            case 'nav_import':
-                $n   = Nav::importDefaults($menu);
-                $msg = $n > 0 ? $n . ' items copied from the current menu. Edit them below.' : 'This menu already has items.';
-                break;
             default:
                 $errs[] = 'Unknown action.';
         }
@@ -102,7 +82,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         exit;
     }
     $_SESSION[$errs === [] ? '_admin_flash' : '_admin_flash_err'] = $errs === [] ? $msg : implode(' ', $errs);
-    if ($errs !== [] && in_array($action, ['draft', 'publish', 'nav_save'], true)) {
+    if ($errs !== [] && in_array($action, ['draft', 'publish'], true)) {
         $_SESSION['_ap_old'] = $_POST;   // give the form back as typed
     }
     redirect(base_url('admin/' . $self()));
@@ -128,7 +108,7 @@ $preview  = base_url(($tab === 'typography' && $sample !== '' ? 'article/' . raw
 $categories = App\Categories::all();
 
 $adminTitle  = 'Appearance';
-$adminActive = $tab === 'nav' ? 'appearance-nav' : 'appearance';
+$adminActive = 'appearance';
 require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head">
@@ -154,70 +134,6 @@ require __DIR__ . '/includes/head.php';
 
 <div class="ap-grid">
   <div class="ap-form">
-<?php if ($tab === 'nav'): ?>
-    <?php $items = Nav::all($menu); $parents = array_values(array_filter($items, static fn (array $i): bool => empty($i['parent_id']))); ?>
-    <section class="panel ae-sec" aria-labelledby="hNav">
-      <h2 class="panel-title" id="hNav"><i class="fa-solid fa-bars" aria-hidden="true"></i>Menus</h2>
-      <p class="hint">Menu changes are live as soon as you save them. An empty menu shows the built-in default.</p>
-      <nav class="seg" aria-label="Menu">
-        <?php foreach (Nav::MENUS as $mk => $ml): ?><a<?= $mk === $menu ? ' aria-current="page"' : '' ?> href="appearance.php?tab=nav&amp;menu=<?= e($mk) ?>"><?= e($ml) ?></a><?php endforeach; ?>
-      </nav>
-      <?php if ($items === []): ?>
-      <div class="empty-box">
-        <p>This menu has no items yet, so the site shows its default <?= $menu === 'header' || $menu === 'footer' ? 'category list' : 'links' ?>.</p>
-        <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="nav_import"><button class="btn sm" type="submit"><i class="fa-solid fa-file-import" aria-hidden="true"></i>Start from the current menu</button></form>
-      </div>
-      <?php else: ?>
-      <ul class="nav-list">
-        <?php foreach ($items as $it): $child = !empty($it['parent_id']); ?>
-        <li class="<?= $child ? 'is-child' : '' ?><?= (int) $it['is_active'] ? '' : ' is-off' ?>">
-          <span class="nl-main"><?php if ($child): ?><i class="fa-solid fa-turn-up fa-rotate-90" aria-hidden="true"></i><?php endif; ?><b><?= e((string) $it['label']) ?></b>
-            <small><?= e(Nav::TYPES[(string) $it['type']] ?? '') ?>: <?= e($it['type'] === 'category' ? (string) ($it['category_name'] ?? 'deleted category') : (string) $it['url']) ?><?= (int) $it['new_tab'] ? ' · new tab' : '' ?><?= (int) $it['is_active'] ? '' : ' · hidden' ?></small></span>
-          <span class="row-act">
-            <?php foreach (['up' => 'fa-arrow-up', 'down' => 'fa-arrow-down'] as $dir => $ic): ?>
-            <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="nav_move"><input type="hidden" name="id" value="<?= (int) $it['id'] ?>"><input type="hidden" name="dir" value="<?= $dir ?>"><button type="submit" title="Move <?= $dir ?>" aria-label="Move <?= e((string) $it['label']) ?> <?= $dir ?>"><i class="fa-solid <?= $ic ?>" aria-hidden="true"></i></button></form>
-            <?php endforeach; ?>
-            <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="nav_toggle"><input type="hidden" name="id" value="<?= (int) $it['id'] ?>"><button type="submit" title="<?= (int) $it['is_active'] ? 'Hide' : 'Show' ?>" aria-label="<?= (int) $it['is_active'] ? 'Hide' : 'Show' ?> <?= e((string) $it['label']) ?>"><i class="fa-solid <?= (int) $it['is_active'] ? 'fa-eye' : 'fa-eye-slash' ?>" aria-hidden="true"></i></button></form>
-            <a href="<?= e($self(['edit' => (int) $it['id']])) ?>#navForm" title="Edit" aria-label="Edit <?= e((string) $it['label']) ?>"><i class="fa-solid fa-pen" aria-hidden="true"></i></a>
-            <form method="post" data-confirm="Delete “<?= e((string) $it['label']) ?>”<?= $child ? '' : ' and its drop-down items' ?>?"><?= csrf_field() ?><input type="hidden" name="action" value="nav_delete"><input type="hidden" name="id" value="<?= (int) $it['id'] ?>"><button type="submit" class="del" title="Delete" aria-label="Delete <?= e((string) $it['label']) ?>"><i class="fa-solid fa-trash" aria-hidden="true"></i></button></form>
-          </span>
-        </li>
-        <?php endforeach; ?>
-      </ul>
-      <?php endif; ?>
-    </section>
-
-    <?php
-      $editId = (int) ($_GET['edit'] ?? 0);
-      $edit   = $editId > 0 ? (array_values(array_filter($items, static fn (array $i): bool => (int) $i['id'] === $editId))[0] ?? null) : null;
-      $nv     = is_array($old) ? $old : ($edit ?? ['type' => 'internal', 'label' => '', 'url' => '', 'category_id' => 0, 'parent_id' => 0, 'is_active' => 1, 'new_tab' => 0]);
-    ?>
-    <section class="panel ae-sec" id="navForm" aria-labelledby="hNavForm">
-      <h2 class="panel-title" id="hNavForm"><i class="fa-solid <?= $edit ? 'fa-pen' : 'fa-plus' ?>" aria-hidden="true"></i><?= $edit ? 'Edit menu item' : 'Add menu item' ?></h2>
-      <form method="post" class="form-stack" id="navItemForm" novalidate>
-        <?= csrf_field() ?>
-        <input type="hidden" name="action" value="nav_save">
-        <input type="hidden" name="menu" value="<?= e($menu) ?>">
-        <input type="hidden" name="id" value="<?= (int) ($edit['id'] ?? 0) ?>">
-        <div class="field"><label for="nvType">Link to</label>
-          <select id="nvType" name="type"><?php foreach (Nav::TYPES as $tk => $tl): ?><option value="<?= $tk ?>"<?= ($nv['type'] ?? '') === $tk ? ' selected' : '' ?>><?= e($tl) ?></option><?php endforeach; ?></select></div>
-        <div class="field" data-nv="category"><label for="nvCat">Category</label>
-          <select id="nvCat" name="category_id"><option value="">Choose…</option><?php foreach ($categories as $c): ?><option value="<?= (int) $c['id'] ?>"<?= (int) ($nv['category_id'] ?? 0) === (int) $c['id'] ? ' selected' : '' ?>><?= e(($c['parent_id'] ? '— ' : '') . $c['name']) ?></option><?php endforeach; ?></select></div>
-        <div class="field" data-nv="internal,external"><label for="nvUrl">Address</label>
-          <input id="nvUrl" name="url" value="<?= e((string) ($nv['url'] ?? '')) ?>" maxlength="500" placeholder="/contact-us.php" aria-describedby="nvUrlHelp">
-          <p class="hint" id="nvUrlHelp">Site pages start with <code>/</code>. External links start with <code>https://</code>.</p></div>
-        <div class="field"><label for="nvLabel">Label</label>
-          <input id="nvLabel" name="label" value="<?= e((string) ($nv['label'] ?? '')) ?>" maxlength="80" placeholder="Shown in the menu (blank = category name)"></div>
-        <?php if ($menu === 'header'): ?>
-        <div class="field"><label for="nvParent">Position</label>
-          <select id="nvParent" name="parent_id"><option value="0">Top level</option><?php foreach ($parents as $p): if ((int) $p['id'] === (int) ($edit['id'] ?? 0)) { continue; } ?><option value="<?= (int) $p['id'] ?>"<?= (int) ($nv['parent_id'] ?? 0) === (int) $p['id'] ? ' selected' : '' ?>>Drop-down under “<?= e((string) $p['label']) ?>”</option><?php endforeach; ?></select></div>
-        <?php endif; ?>
-        <label class="check"><input type="checkbox" name="is_active" value="1"<?= !empty($nv['is_active']) ? ' checked' : '' ?>> Show in the menu</label>
-        <label class="check"><input type="checkbox" name="new_tab" value="1"<?= !empty($nv['new_tab']) ? ' checked' : '' ?>> Open in a new tab</label>
-        <div class="form-actions"><button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><?= $edit ? 'Save item' : 'Add item' ?></button><?php if ($edit): ?><a class="btn ghost" href="<?= e($self()) ?>">Cancel</a><?php endif; ?></div>
-      </form>
-    </section>
-<?php else: ?>
     <form method="post" id="apForm" class="panel ae-sec" novalidate>
       <?= csrf_field() ?>
       <input type="hidden" name="group" value="<?= e($tab) ?>">
@@ -281,7 +197,6 @@ require __DIR__ . '/includes/head.php';
       <form method="post" data-confirm="Restore the values from before the last publish or reset?"><?= csrf_field() ?><input type="hidden" name="action" value="undo"><button class="btn ghost sm" type="submit"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>Undo last publish / reset</button></form>
       <?php endif; ?>
     </div>
-<?php endif; ?>
   </div>
 
   <section class="panel ap-preview" aria-labelledby="hPreview">

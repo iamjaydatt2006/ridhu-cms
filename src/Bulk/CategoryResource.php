@@ -83,6 +83,7 @@ final class CategoryResource extends Resource
     public function finish(string $action, int $ok, int $jobId): void
     {
         SitemapStore::dirty(['category', 'page']);
+        \App\Nav::flush();                  // menus follow category status
         foreach (glob(APP_ROOT . '/storage/cache/*.cache') ?: [] as $f) {
             if (!str_starts_with(basename($f), 'api_rl_')) { @unlink($f); }
         }

@@ -4,6 +4,169 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-30
+
+A feature release: MySQL and MariaDB portability, a recoverable installer, hosting compatibility work for Hostinger
+and cPanel, navigation menus, password recovery by email, and fixes to Backup & Restore.
+
+**Compatibility.** PHP 8.1 minimum (8.2 or newer recommended; CI runs 8.1 to 8.5). Databases: MySQL 8.0 and 8.4,
+MariaDB 10.6, 10.11, 11.4 and 11.8 are each tested in CI with the full installation, the CMS's database layer,
+the site's end-to-end flows, Backup & Restore, and migration to and from the other kind of server. MySQL 5.7 and
+MariaDB 10.4 / 10.5 are still accepted but not tested. Apache with mod_php and with PHP-FPM is tested; LiteSpeed
+reads the same `.htaccess` rules but is not part of the automated tests, and no test ran on a real Hostinger or cPanel
+account. See DATABASE_COMPATIBILITY.md and HOSTING_REQUIREMENTS.md in the package.
+
+**Installing.** Create a database and a user in hPanel (Databases » Management) or cPanel (MySQL Databases), upload
+the ZIP to `public_html`, extract it, and open `https://your-domain/install.php` (HOSTINGER_INSTALLATION.md, INSTALL.md).
+If an earlier attempt stopped at *Saving configuration*, open `install.php` again with the same database: it offers
+**Resume installation**, which keeps the tables and the administrator and only saves the configuration.
+
+**Upgrading.** From 1.4.x: *Admin → System → Updates → Update now* (signature and checksums are checked, a full backup
+is made first, and a failure rolls back). By hand: make a backup in *Backup & Restore*, then extract this package over
+the old files, keeping `config/`, `assets/uploads/` and `storage/`. The first page view runs the new migrations
+(`202611300001_draft_closed_keys`, `202612010001_navigation_menus`, `202612020001_newsroom_ia`,
+`202612030001_password_resets`); they only add tables and columns.
+
+**Known limitations.** Hostinger, cPanel and LiteSpeed were not tested on real hosting accounts. `tools/db-migrate.php`
+needs a command line; without SSH, move a site with *Backup & Restore* (which converts between MySQL and MariaDB too).
+Views, stored routines, events and spatial columns are not migrated (Ridhu CMS uses none).
+
+### Fixed
+- **Installer: "Saving configuration" failed with "An unexpected error stopped this step", and the retry then said
+  "The database already contains 16 Ridhu CMS tables".** The configuration step published `config/config.php` with
+  `link()`; hosts such as Hostinger list it in `disable_functions`, and PHP 8 throws an `Error` for a disabled function
+  (the `@` operator does not suppress it). The tables and the administrator were already created, so the retry found
+  16 tables and refused to continue. The step now uses only `file_put_contents`, `rename` and `unlink`, and the
+  installer no longer treats existing tables as an error.
+
+### Added
+- **MySQL and MariaDB compatibility** (docs/DATABASE_COMPATIBILITY.md). One release runs on MySQL 8.0+ and MariaDB 10.6+
+  (MySQL 5.7 and MariaDB 10.4/10.5 are accepted but untested). `App\DbCompat` detects the server kind and version
+  (installer step 2, Admin → Hosting & Server) and converts what differs between the servers (collations, executable
+  comments, engine options, definers) with a note for every change. Admin → Backup & Restore applies the same
+  conversion when a backup from the other kind of server is restored.
+- **`tools/db-migrate.php`** (`App\DbMigrate`): check, export, import, copy and compare between MySQL and MariaDB in
+  either direction. Backs up the source first (consistent snapshot, validated), never changes the source, refuses to
+  touch existing destination tables without `--replace` and the typed database name, rolls back on failure, and reports
+  success only after row counts, order-independent content hashes, columns, indexes, foreign keys (definitions and
+  orphans), character sets and auto-increment values all match. `tools/db-migrate-test.php` tests every direction;
+  CI job `database-compat` runs it on MySQL 8.0 + MariaDB 10.6 and MySQL 8.4 + MariaDB 11.4.
+- **Installer recovery.** `install.php` inspects the database (`App\InstallDb`): Ridhu CMS tables versus other
+  applications' tables, missing tables, columns and indexes, the administrator, site content and the installed
+  version. It offers **Resume** (default, non-destructive), **Repair** (verified backup, then only additions) and
+  **Fresh installation** (verified backup, confirmation, drops only Ridhu CMS tables). Progress is stored in the
+  database (`settings.install_state`), steps are repeatable without duplicates (database lock per step), and an
+  installation whose configuration was saved can be finished without form data.
+- **Configuration manager** (`App\InstallConfig`): validates the values, checks the folder first (before any table
+  is created), writes atomically, checks the file as PHP, reads it back, connects with it, and reports the cause of a
+  failure (permissions, disabled function, open_basedir, disk, existing file) with the fix, and whether a retry is safe.
+- Installer tests: `tools/install-recovery-test.php`, `tools/install-resume-test.php` (the exact failure: 16 tables
+  and the administrator created, *Saving configuration* fails, a new session resumes; tables, rows, the administrator
+  and an unrelated table are checked unchanged afterwards).
+
+### Release engineering
+- CI job `database-matrix`: MySQL 8.0 / 8.4 and MariaDB 10.6 / 10.11 / 11.4 / 11.8 on PHP 8.2 to 8.4, each with a
+  partner server of the other kind. Every entry installs through the wizard and runs `tools/db-integration-test.php`
+  (schema, indexes, migrations, utf8mb4, CRUD, transactions, foreign keys, JSON text, FULLTEXT, export and import),
+  `tools/site-test.php`, `tools/package-smoke-test.php`, both installer recovery tests, `tools/db-migrate-test.php`,
+  `tools/backup-test.php`, and `tools/cross-restore-test.sh` in both directions. It replaces the jobs
+  `installer-recovery` and `database-compat`.
+- Releases are published as pre-releases (installed sites ignore them), then `.github/workflows/release-verify.yml`
+  downloads the published ZIP from its public URL, checks its SHA-256, installs it on Apache + PHP-FPM against MySQL
+  8.0 / 8.4 and MariaDB 10.11 / 11.8 with a database user limited to one database, publishes a story through the
+  editor, uploads an image, makes a backup, damages the site and restores it (`tools/package-smoke-test.php`,
+  `tools/package-restore-test.sh`). Only then does the `promote` job mark the release as the latest stable release.
+- The package also carries HOSTING_REQUIREMENTS.md, the Hostinger guides, BACKUPS.md, UPDATES.md and
+  DATABASE_COMPATIBILITY.md.
+- `App\Backup\DatabaseDump::export` stops on a failed write (disk full, over quota) instead of reporting a short
+  export as complete.
+- **Hosting compatibility (Hostinger, cPanel, LiteSpeed, Apache, plain PHP hosting)**, no SSH needed
+  (HOSTING_REQUIREMENTS.md, HOSTINGER_*.md):
+  - **Admin → Hosting & Server**: every requirement and limit of this server with Pass / Warning / Fail and how to fix
+    it in hPanel or cPanel. Web server checks request the site like a visitor: URL rewriting, private folders and
+    files, scripts in uploads, directory listings, HTTP → HTTPS, the certificate, and whether the site reaches itself.
+    `tools/hosting-test.php` tests all of it end to end.
+  - **Web cron** `cron.php?token=…` (secret token, 403 without it, at most one run every 30 s, never overlapping the
+    command-line cron, answers at once). The scheduled jobs moved to `App\Cron`; `tools/cron.php` runs the same jobs.
+    A web run with a short PHP time limit leaves the scheduled backup, automatic update install and site crawl to the
+    command-line cron and says so.
+  - **SMTP settings in the admin** (`config/mail.php`, mode 640, outside the database and backups, never shown again)
+    with a test email. Newsroom and backup notifications now use SMTP too (they used PHP `mail()`).
+  - **Password recovery by email** (admin/forgot-password.php): single-use links valid for one hour, only the
+    token's SHA-256 stored, the same answer for unknown accounts, at most 3 links an hour per account and 5 requests
+    per IP, a confirmation email. Migration `202612030001_password_resets` adds one table.
+  - The installer sets up `admin/` from `database/admin/` when a source ZIP was uploaded, and gives hPanel or cPanel
+    directions (PHP version, extensions, options, databases, SSL) for the host it runs on. It also checks json, ctype,
+    session, sodium and the time limit.
+- **Admin → Navigation**: every menu of the website is managed in the CMS (docs/NAVIGATION.md). Admins can create,
+  rename, duplicate, disable and delete any number of menus, with items nested to any depth. Items link to
+  categories, CMS pages and articles (by id, so names and addresses follow renames), addresses on the site, external
+  links or actions. Item options: new tab, Font Awesome icon, description, CSS classes, device visibility, shown or
+  hidden. **Locations** show a menu in the header bar, the secondary row, the breaking-news row, the utility bar, the
+  drawer, the phone bottom bar and the footer columns, on all devices or per device (desktop, tablet, phone). Admins
+  can add their own locations (a row under the menu or above the footer, a footer column, the end of the drawer). The
+  editor offers drag and drop (mouse and touch), full keyboard control, inline renaming, a live desktop and phone
+  preview, save or cancel, conflict protection and an unsaved-changes warning.
+- The main menu bar supports nested drop-downs at any depth (opening to the left near the screen edge) and a
+  configurable number of visible items before **More**. The drawer has expandable sub-menus.
+- **Newsroom structure** (migration `202612020001_newsroom_ia`, docs/NAVIGATION.md): the main menu groups the
+  sections (India, Cities, World, Business, Technology, Sports, Entertainment, Education & Career, Auto, related
+  categories as drop-downs, Home + 8 on desktop). The drawer shows the same menu, followed by an *Explore* list. The
+  footer has five columns: About, Editorial & Newsroom, Important Categories, Legal & Policies, Contact & Support. It
+  applies only to unchanged default menus whose categories are all covered, and categories are not re-parented. A
+  snapshot is kept; `tools/newsroom-ia-rollback.php` restores it.
+- Pages **Editorial Policy**, **Corrections Policy** and **Editorial Team** are created as drafts for editors to
+  review and publish. `{{newsroom_team}}` lists the Editor-in-Chief and the public authors with published stories.
+  Published pages are linked from the Organization structured data (`publishingPrinciples`, `correctionsPolicy`,
+  `masthead`).
+- Footer location **Footer contact & support** (links in the contact column).
+- Homepage block **More Beats**: the smaller categories in a compact grid (lead story and two headlines each).
+- Appearance → Homepage → web stories *shown from* (default 4): the Visual Stories strip needs that many published
+  stories.
+- `tools/author-audit.php`: a read-only check of bylines. It flags placeholder or fictional names, account roles used
+  as job titles, renamed accounts, public profiles without stories, bio, photo or designation, and bylines without a
+  public profile.
+
+### Changed
+- No navigation is defined in templates any more: the header bar, drawer, phone bottom bar, utility bar, trending
+  row and footer columns render from Admin → Navigation (`App\Nav`, `App\NavView`). *Appearance → Navigation* and
+  *Settings → Trending hashtags* moved there. The existing menus, the built-in defaults and the trending topics are
+  migrated with the same addresses.
+- The current page is marked (`aria-current`) in the drawer and the footer too.
+- Card images whose headline is the link text have `alt=""`; the editor's own alt text is kept when it adds
+  something. The image links stay out of the tab order. The breaking-news ticker copy is `inert` and stops moving
+  with *reduce motion*.
+
+### Fixed
+- Shared hosting:
+  - A fresh upload without `config/config.php` opens `install.php` instead of trying the sample database. When
+    install.php is missing too, a short "not configured" page is shown.
+  - HTTPS is detected behind a TLS proxy or CDN (X-Forwarded-Proto, X-Forwarded-SSL, CF-Visitor) for generated links,
+    the session cookie and HSTS.
+  - Sessions fall back to `storage/sessions` when the host's session folder is not writable.
+  - The deny files that older versions wrote for `storage/backups` and `storage/updates` (a bare `Deny from all`) made
+    Apache 2.4 without mod_access_compat answer 500. They are rewritten with guarded syntax, once, on upgrade.
+  - `src/` and `includes/` have their own deny files. The root `.htaccess` also refuses `docs/`, `reference/`,
+    `vendor/`, `node_modules/` and `dist/`.
+  - Compression rules are guarded by `mod_filter`. WebP, AVIF and font types are declared, with longer cache lifetimes.
+  - The uploads deny file covers more script types, works on Apache 2.2 / 2.4 / LiteSpeed, and also guards
+    `mod_php8`.
+  - Image processing raises `memory_limit` to 512M only when it is lower; it never lowers a host's higher limit.
+  - Story video uploads no longer fail with a fatal error when the fileinfo extension is missing.
+  - After new files are uploaded by hand, a visitor's request takes the automatic pre-update backup only when PHP
+    allows 300 seconds or more, and only once. It is never retried on every request.
+  - The admin's cron hints show the full PHP path for the host.
+- PHP 8.5: no deprecated `curl_close()` / `imagedestroy()` calls (they do nothing since PHP 8.0).
+- Accessibility (admin): checkbox lists in Appearance → Homepage (More Beats) and Navigation keep 24 px touch
+  targets. Navigation tree items are named by their visible text and show a focus ring on the item.
+- The main menu marked a category with an external sub-link as the current page on pages that are not category
+  pages (About, Contact, Search …).
+
+### Database
+- Migration `202612010001_navigation_menus`: tables `nav_menus`, `nav_locations`, `nav_assignments`; new columns on
+  `nav_items` (menu, page and article links, icon, description, CSS class, visibility). Additive; the previous menu
+  rows are kept in `nav_v1_snapshot`, and `tools/nav-rollback.php` puts them back.
+
 ### Fixed
 - Public site, empty areas beside the stories: the homepage top band gave each column a fixed number of stories
   (6 rows, 6 briefs, 10 *Just In* lines), and the right columns of the homepage, section and story pages held only
@@ -20,6 +183,22 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bottom edge.
 - Tablet (769–1024 px): the left headlines run in a full-width row under the lead and *Just In* instead of lengthening
   the centre column beside a short right column.
+
+### Fixed
+- Article editor, *Unsaved new stories* on Add New: stories that had been saved, submitted or published kept being
+  listed. Cause: the first autosave of a new story sent while the tab was hidden or closing created a copy whose key the
+  page never learned, so the next autosave made a second copy and Save only removed that one. The page now issues the
+  key up front (the first autosave, the closing-tab save and Save use the same key), and an autosave arriving after the
+  copy was saved or discarded is refused (`410 gone`) instead of creating a new copy. Leftovers from earlier versions
+  whose headline became one of your stories are moved into that story's history.
+
+### Changed
+- *Unsaved new stories* is a compact, collapsed one-line panel, shown only when there is something to recover, with
+  *Continue*, *History* and *Discard* per story and *Discard all*; both ask first and delete the autosaved copy for good
+  (never a saved story). Empty copies are not listed.
+
+### Database
+- Migration `202611300001_draft_closed_keys`: new table `article_draft_closed` (additive; nothing else changes).
 
 ## [1.4.3] - 2026-11-28
 

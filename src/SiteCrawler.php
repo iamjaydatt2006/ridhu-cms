@@ -40,7 +40,6 @@ final class SiteCrawler
                 CURLOPT_NOBODY => !$body, CURLOPT_USERAGENT => 'RidhuSiteCrawl/1.0', CURLOPT_ENCODING => '']);
             $html = (string) curl_exec($ch);
             $info = curl_getinfo($ch);
-            curl_close($ch);
             return [(int) $info['http_code'], (string) ($info['redirect_url'] ?? ''), $html, (string) ($info['content_type'] ?? '')];
         };
         $norm = static function (string $href, string $from) use ($base, $host, $local): ?string {
@@ -166,7 +165,6 @@ final class SiteCrawler
                     curl_exec($ch);
                     $c = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
                 }
-                curl_close($ch);
                 usleep(300000);
                 if ($c !== 200) {
                     $problems[] = ['external-' . $c, $u, 'used on ' . implode(', ', array_slice(array_keys($refs), 0, 2))];

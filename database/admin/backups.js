@@ -69,7 +69,7 @@
   }
   function contentsText(c) {
     if (!c) { return ''; }
-    var names = [['articles', 'articles'], ['pages', 'pages'], ['categories', 'categories'], ['tags', 'tags'], ['users', 'users'], ['comments', 'comments'], ['media', 'media items'], ['media_files', 'media files'], ['nav_items', 'menu items'], ['redirects', 'redirects'], ['application_files', 'application files']];
+    var names = [['articles', 'articles'], ['pages', 'pages'], ['categories', 'categories'], ['tags', 'tags'], ['users', 'users'], ['comments', 'comments'], ['media', 'media items'], ['media_files', 'media files'], ['nav_menus', 'menus'], ['nav_items', 'menu items'], ['redirects', 'redirects'], ['application_files', 'application files']];
     return names.filter(function (n) { return typeof c[n[0]] === 'number'; }).map(function (n) { return num(c[n[0]]) + ' ' + n[1]; }).join(', ');
   }
   function siteHead(w) {

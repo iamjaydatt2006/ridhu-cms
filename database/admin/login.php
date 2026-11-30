@@ -106,7 +106,7 @@ $v = static fn (string $f): string => (string) @filemtime(APP_ROOT . '/assets/' 
       <button class="btn btn-primary auth-submit" type="submit" data-busy-label="Signing in"><i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i><span>Sign in</span></button>
     </form>
 
-    <p class="auth-alt">Forgot your password? An administrator can set a new one in Users<?php if ($help !== ''): ?>, or
+    <p class="auth-alt"><a href="forgot-password.php">Forgot your password?</a> We email you a link to choose a new one<?php if ($help !== ''): ?>, or
       <a href="mailto:<?= e($help) ?>?subject=<?= rawurlencode('Admin password reset: ' . $siteName) ?>">contact the site administrator</a><?php endif; ?>.</p>
   </div>
 </main>

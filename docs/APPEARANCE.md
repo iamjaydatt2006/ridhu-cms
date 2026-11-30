@@ -15,10 +15,9 @@ Every change is saved to a draft (`appearance_draft` setting) a moment after you
 | Tab | Options |
 |---|---|
 | Branding | site name, tagline, description, logo, mobile logo, favicon, footer logo, footer text |
-| Header | layout (centred, left, compact), height, top bar, trending topics, breaking ticker, header ad, header and menu colours |
-| Navigation | the header menu (with one level of drop-downs), the footer *Sections* and *Company* columns, and the bottom-bar links; internal paths, external `https://` links or categories; reorder, hide, open in a new tab. Menus change immediately. An empty menu shows the built-in default; *Start from the current menu* copies it. |
-| Homepage | top band, right column, web stories, and the category sections: layout, category, number of stories (3–12), automatic (newest) or hand-picked stories, title, visibility and order |
-| Footer | footer on/off, which of the four columns show, column titles, editorial identity line, newsletter sign-up, copyright line (`{{year}}`, `{{site_name}}`), developer credit, background, text and link colours. Logo, about text, contact details, map link and social URLs come from Site Settings; categories and company links from Navigation. Sign-ups are stored in `newsletter_subscribers` and can be downloaded as CSV. |
+| Header | layout (centred, left, compact), height, top bar, trending topics row on/off (its links: Admin → Navigation), breaking ticker, header ad, header and menu colours |
+| Homepage | top band, right column, web stories (*shown from* N published stories, default 4: a row of one or two posters is not shown; `/web-stories/` always lists them), and the category sections: layout, category, number of stories (3–12), automatic (newest) or hand-picked stories, title, visibility and order. A **More Beats** block lists the smaller categories in a compact grid (a lead story with picture and two headlines each). It shows every active menu category that has no section of its own, or the categories you pick. |
+| Footer | footer on/off, which columns show (brand, newsroom, categories, contact; footer-column locations from Admin → Navigation are added between categories and contact), column titles, editorial identity line, newsletter sign-up, copyright line (`{{year}}`, `{{site_name}}`), developer credit, background, text and link colours. Logo, about text, contact details, map link and social URLs come from Site Settings; the column links from Admin → Navigation (docs/NAVIGATION.md). With five columns, the footer shows one row from 1280 px, the brand above four columns from 1100 to 1279 px, and two columns on tablets. Sign-ups are stored in `newsletter_subscribers` and can be downloaded as CSV. |
 | Typography | interface font and editorial font, text size, headline weight, article text size |
 | Layout | page width, right-column width |
 | Theme colours | brand, button, icon, headline, body text, page background, lines |
@@ -27,7 +26,7 @@ Colours are plain hex values. A dark menu bar, header or footer switches its tex
 
 ## Where it is stored
 
-Options are ordinary settings (`ap_*` keys plus existing ones such as `site_name` and `brand_color`), read through `App\Appearance::get()`. CSS custom properties come from `Appearance::css()` in the page head. Menus are rows in `nav_items` (`App\Nav`).
+Options are ordinary settings (`ap_*` keys plus existing ones such as `site_name` and `brand_color`), read through `App\Appearance::get()`. CSS custom properties come from `Appearance::css()` in the page head. Menus are edited in Admin → Navigation (`App\Nav`, docs/NAVIGATION.md).
 
 ## Typography system
 

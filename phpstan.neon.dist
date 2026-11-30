@@ -24,6 +24,7 @@ parameters:
     - category-archive.php
     - category.php
     - comment-action.php
+    - cron.php
     - contact-us.php
     - cookie-policy.php
     - disclaimer.php

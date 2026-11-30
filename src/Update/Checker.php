@@ -96,7 +96,11 @@ final class Checker
      * (Config::autoInstall; never a major version, never without its checks and backup).
      * @return array{checked:bool,installed:?string,error:string}
      */
-    public static function tick(): array
+    /**
+     * Cron entry: check GitHub when due; install automatically when allowed. $allowInstall = false (a web-triggered
+     * cron run with a short PHP time limit) only checks: an update then waits for a run that has the time.
+     */
+    public static function tick(bool $allowInstall = true): array
     {
         $out = ['checked' => false, 'installed' => null, 'error' => ''];
         $s = self::status();
@@ -108,7 +112,7 @@ final class Checker
         }
         $l = $s['latest'] ?? null;
         $auto = Config::autoInstall();
-        if ($auto !== 'off' && is_array($l) && Version::compare((string) $l['version'], Cms::VERSION) > 0 && !empty($l['compat']['ok'])) {
+        if ($allowInstall && $auto !== 'off' && is_array($l) && Version::compare((string) $l['version'], Cms::VERSION) > 0 && !empty($l['compat']['ok'])) {
             $kind = Version::kind(Cms::VERSION, (string) $l['version']);
             $security = !empty($l['manifest']['security']);
             $allowed = $kind !== 'major' && !Version::isPrerelease((string) $l['version'])
@@ -126,11 +130,6 @@ final class Checker
 
     public static function protect(string $dir): void
     {
-        if (!is_file($dir . '/.htaccess')) {
-            @file_put_contents($dir . '/.htaccess', "Require all denied\nDeny from all\n");
-        }
-        if (!is_file($dir . '/index.html')) {
-            @file_put_contents($dir . '/index.html', '');
-        }
+        \App\Hosting::protectDir($dir);
     }
 }

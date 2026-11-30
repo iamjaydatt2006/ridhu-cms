@@ -26,7 +26,7 @@ $mods   = ($left === [] ? ' hm-top--no-left' : '') . ($justIn === [] && $ad === 
     <article class="lead">
       <a class="kicker" href="<?= e(category_url($lead['category_slug'])) ?>"><?= e($lead['category_name']) ?></a>
       <h2 class="lead-title"><a href="<?= e(article_url($lead['slug'])) ?>"><?= e($lead['title']) ?></a></h2>
-      <a class="lead-img media-frame" href="<?= e(article_url($lead['slug'])) ?>" tabindex="-1" aria-hidden="true"><img src="<?= e(article_image($lead, '960/540')) ?>"<?= img_srcset($lead, '(max-width:760px) 100vw, 640px') ?> alt="<?= e($lead['title']) ?>" width="960" height="540" fetchpriority="high"></a>
+      <a class="lead-img media-frame" href="<?= e(article_url($lead['slug'])) ?>" tabindex="-1" aria-hidden="true"><img src="<?= e(article_image($lead, '960/540')) ?>"<?= img_srcset($lead, '(max-width:760px) 100vw, 640px') ?> alt="<?= e(card_image_alt($lead)) ?>" width="960" height="540" fetchpriority="high"></a>
       <?php if (($dek = story_dek($lead, 34)) !== ''): ?><p class="lead-dek"><?= e($dek) ?></p><?php endif; ?>
       <p class="meta"><?= e($lead['author_name']) ?> <span aria-hidden="true">·</span> <?= e(time_ago($lead['published_at'])) ?></p>
     </article>
@@ -39,7 +39,7 @@ $mods   = ($left === [] ? ' hm-top--no-left' : '') . ($justIn === [] && $ad === 
           <h3 class="story-row-title"><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a></h3>
           <?php if (($dek = story_dek($a, 24)) !== ''): ?><p class="dek"><?= e($dek) ?></p><?php endif; ?>
         </div>
-        <a class="story-row-img media-frame" href="<?= e(article_url($a['slug'])) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($a, '340/192')) ?>"<?= img_srcset($a, '(max-width:760px) 120px, 170px') ?> alt="<?= e($a['title']) ?>" width="340" height="192"></a>
+        <a class="story-row-img media-frame" href="<?= e(article_url($a['slug'])) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($a, '340/192')) ?>"<?= img_srcset($a, '(max-width:760px) 120px, 170px') ?> alt="<?= e(card_image_alt($a)) ?>" width="340" height="192"></a>
       </article>
 <?php endforeach; ?>
     </div>
@@ -52,7 +52,7 @@ $mods   = ($left === [] ? ' hm-top--no-left' : '') . ($justIn === [] && $ad === 
     <article class="brief">
       <a class="kicker" href="<?= e(category_url($a['category_slug'])) ?>"><?= e($a['category_name']) ?></a>
       <h3 class="brief-title"><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a></h3>
-      <?php if ($i === 0): ?><a class="brief-img media-frame" href="<?= e(article_url($a['slug'])) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($a, '360/220')) ?>"<?= img_srcset($a, '(max-width:760px) 100vw, 220px') ?> alt="<?= e($a['title']) ?>" width="360" height="220"></a><?php endif; ?>
+      <?php if ($i === 0): ?><a class="brief-img media-frame" href="<?= e(article_url($a['slug'])) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($a, '360/220')) ?>"<?= img_srcset($a, '(max-width:760px) 100vw, 220px') ?> alt="<?= e(card_image_alt($a)) ?>" width="360" height="220"></a><?php endif; ?>
     </article>
 <?php endforeach; ?>
   </div>

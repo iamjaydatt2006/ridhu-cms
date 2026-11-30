@@ -338,7 +338,7 @@ require __DIR__ . '/includes/partials/header.php';
         <div class="grid3">
           <?php foreach ($moreCards as $a): ?>
           <article class="tile">
-            <a class="media-frame" href="<?= e(article_url($a['slug'])) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($a, '480/270')) ?>"<?= img_srcset($a, '(max-width:760px) 100vw, 240px') ?> alt="<?= e($a['title']) ?>" width="480" height="270"></a>
+            <a class="media-frame" href="<?= e(article_url($a['slug'])) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($a, '480/270')) ?>"<?= img_srcset($a, '(max-width:760px) 100vw, 240px') ?> alt="<?= e(card_image_alt($a)) ?>" width="480" height="270"></a>
             <h3 class="title-sm"><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a></h3>
             <p class="meta"><?= e($a['author_name']) ?> <span aria-hidden="true">·</span> <?= e(time_ago($a['published_at'])) ?></p>
           </article>

@@ -78,18 +78,13 @@
     b.addEventListener('click', function () { var t = document.getElementById(b.getAttribute('data-color-clear')); if (t) { t.value = ''; t.dispatchEvent(new Event('change', { bubbles: true })); } });
   });
 
-  /* ---- menu item form: show the fields for the chosen link type ---- */
-  var nvType = $('#nvType');
-  function nvShow() { $$('[data-nv]').forEach(function (f) { f.hidden = f.getAttribute('data-nv').split(',').indexOf(nvType.value) < 0; }); }
-  if (nvType) { nvType.addEventListener('change', nvShow); nvShow(); }
-
   /* ---- homepage sections editor (serialised into #apBlocks) ---- */
   var store = $('#apBlocks'), list = $('#blkList');
   if (store && list) {
     var blocks = [];
     try { blocks = JSON.parse(store.value) || []; } catch (e) { blocks = []; }
     var cats = (AP.categories || []).filter(function (c) { return c.top; });
-    var TYPES = { lead: 'Lead story + headlines', grid3: 'Three pictures + headlines', pair: 'Two categories side by side', list: 'Headline list' };
+    var TYPES = { lead: 'Lead story + headlines', grid3: 'Three pictures + headlines', pair: 'Two categories side by side', list: 'Headline list', beats: 'More Beats: several small sections, one card each' };
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
     function catSelect(val, i, n) {
       return '<select data-k="cat" data-n="' + n + '" aria-label="Category ' + (n + 1) + ' for section ' + (i + 1) + '"><option value="">Choose…</option>' + cats.map(function (c) {
@@ -114,12 +109,17 @@
           '</span></div>' +
           '<div class="blk-grid">' +
             '<label>Layout<select data-k="type">' + Object.keys(TYPES).map(function (t) { return '<option value="' + t + '"' + (b.type === t ? ' selected' : '') + '>' + TYPES[t] + '</option>'; }).join('') + '</select></label>' +
-            '<label>Category' + catSelect(b.cats[0] || '', i, 0) + '</label>' +
+            (b.type === 'beats' ? '' : '<label>Category' + catSelect(b.cats[0] || '', i, 0) + '</label>') +
             (b.type === 'pair' ? '<label>Second category' + catSelect(b.cats[1] || '', i, 1) + '</label>' : '') +
-            '<label>Stories<input type="number" min="3" max="12" data-k="limit" value="' + lim + '"></label>' +
-            '<label>Stories come from<select data-k="source"><option value="auto"' + (b.source !== 'manual' ? ' selected' : '') + '>Automatic (newest)</option><option value="manual"' + (b.source === 'manual' ? ' selected' : '') + '>Manual (picked)</option></select></label>' +
-            '<label>Title <small>(blank = category name)</small><input data-k="title" maxlength="60" value="' + esc(b.title || '') + '"></label>' +
+            (b.type === 'beats'
+              ? '<label>Stories per section<input type="number" min="2" max="6" data-k="limit" value="' + Math.max(2, Math.min(6, lim)) + '"></label>'
+              : '<label>Stories<input type="number" min="3" max="12" data-k="limit" value="' + lim + '"></label>' +
+                '<label>Stories come from<select data-k="source"><option value="auto"' + (b.source !== 'manual' ? ' selected' : '') + '>Automatic (newest)</option><option value="manual"' + (b.source === 'manual' ? ' selected' : '') + '>Manual (picked)</option></select></label>') +
+            '<label>Title <small>(blank = ' + (b.type === 'beats' ? '“More Beats”' : 'category name') + ')</small><input data-k="title" maxlength="60" value="' + esc(b.title || '') + '"></label>' +
           '</div>' +
+          (b.type === 'beats' ? '<fieldset class="blk-beats"><legend>Sections <small>(none ticked = every menu category without a section of its own)</small></legend>' + cats.map(function (c) {
+              return '<label class="check"><input type="checkbox" data-k="beatcat" value="' + esc(c.slug) + '"' + (b.cats.indexOf(c.slug) >= 0 ? ' checked' : '') + '> ' + esc(c.name) + '</label>';
+            }).join('') + '</fieldset>' : '') +
           '<label class="check"><input type="checkbox" data-k="visible"' + (b.visible ? ' checked' : '') + '> Show on the homepage</label>' +
           (b.source === 'manual' ? '<div class="blk-pick"><span class="f-label-above">Picked stories</span><ol class="blk-ids">' + b.ids.map(function (id, k) {
               return '<li><span data-title-for="' + id + '">#' + id + '</span><button type="button" data-act="rm-id" data-k2="' + k + '" aria-label="Remove story #' + id + '"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></li>';
@@ -135,9 +135,10 @@
     list.addEventListener('change', function (e) {
       var li = e.target.closest('.blk'); if (!li) return;
       var b = blocks[+li.getAttribute('data-i')], k = e.target.getAttribute('data-k');
-      if (k === 'type') { b.type = e.target.value; if (b.type !== 'pair') b.cats = b.cats.slice(0, 1); commit(); }
+      if (k === 'type') { var was = b.type; b.type = e.target.value; if (b.type === 'beats') { b.cats = []; b.source = 'auto'; b.limit = 3; } else if (b.type !== 'pair') b.cats = was === 'beats' ? [] : b.cats.slice(0, 1); commit(); }
+      else if (k === 'beatcat') { var v = e.target.value; b.cats = b.cats.filter(function (x) { return x !== v; }); if (e.target.checked) b.cats.push(v); commit(false); }
       else if (k === 'cat') { b.cats[+e.target.getAttribute('data-n')] = e.target.value; b.cats = b.cats.filter(Boolean); commit(false); }
-      else if (k === 'limit') { b.limit = Math.max(3, Math.min(12, parseInt(e.target.value, 10) || 6)); e.target.value = b.limit; commit(false); }
+      else if (k === 'limit') { b.limit = b.type === 'beats' ? Math.max(2, Math.min(6, parseInt(e.target.value, 10) || 3)) : Math.max(3, Math.min(12, parseInt(e.target.value, 10) || 6)); e.target.value = b.limit; commit(false); }
       else if (k === 'source') { b.source = e.target.value; commit(); }
       else if (k === 'visible') { b.visible = e.target.checked; li.classList.toggle('is-off', !b.visible); commit(false); }
       else if (k === 'title') { b.title = e.target.value.trim(); commit(false); }

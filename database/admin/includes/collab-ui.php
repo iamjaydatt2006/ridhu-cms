@@ -48,17 +48,36 @@ $verLabel = $editing ? 'Version ' . (int) $baseVersion . ($latest !== null && !e
   <p><strong class="cb-recover-h">Unsaved changes found.</strong> <span class="cb-recover-t"></span></p>
   <div class="btn-group"><button type="button" class="btn sm" data-recover="restore"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Restore them</button><button type="button" class="btn ghost sm" data-recover="alt" hidden></button><button type="button" class="btn ghost sm" data-recover="discard">Discard</button></div>
 </div>
-<?php if ($newDrafts !== []): ?>
-<div class="alert alert-info cb-drafts" role="region" aria-label="Your unsaved new stories">
-  <p><strong>Your unsaved new stories</strong> (autosaved, only you can see them):</p>
-  <ul class="cb-drafts-l">
-    <?php foreach ($newDrafts as $nd): ?>
-    <li><a href="article-edit.php?draft=<?= e($nd['draft_key']) ?>"><?= e($nd['title'] !== '' ? $nd['title'] : 'Untitled story') ?></a>
-      <small class="muted"><?= (int) $nd['words'] ?> words · <?= e(date('M j, H:i', (int) strtotime((string) $nd['updated_at']))) ?></small>
-      <a class="muted" href="revisions.php?draft=<?= e($nd['draft_key']) ?>">History</a></li>
-    <?php endforeach; ?>
-  </ul>
-</div>
+<?php if ($newDrafts !== []): $ndN = count($newDrafts); ?>
+<section class="cb-drafts" id="cbDrafts" aria-labelledby="cbDraftsH">
+  <details>
+    <summary>
+      <i class="fa-solid fa-file-pen" aria-hidden="true"></i>
+      <strong id="cbDraftsH">Unsaved new stories</strong>
+      <span class="cb-count" id="cbDraftsN"><?= $ndN ?></span>
+      <span class="cb-d-sub">autosaved, only you can see them</span>
+      <i class="fa-solid fa-chevron-down cb-d-chev" aria-hidden="true"></i>
+    </summary>
+    <ul class="cb-drafts-l" id="cbDraftsL">
+      <?php foreach ($newDrafts as $nd): $ndT = $nd['title'] !== '' ? $nd['title'] : 'Untitled story'; ?>
+      <li data-key="<?= e($nd['draft_key']) ?>">
+        <span class="cb-d-info">
+          <a class="cb-d-t" href="article-edit.php?draft=<?= e($nd['draft_key']) ?>"><?= e($ndT) ?></a>
+          <span class="cb-d-m"><?= (int) $nd['words'] ?> words · autosaved <time datetime="<?= e(date('c', (int) strtotime((string) $nd['updated_at']))) ?>"><?= e(date('M j, H:i', (int) strtotime((string) $nd['updated_at']))) ?></time></span>
+        </span>
+        <span class="cb-d-a">
+          <a class="btn sm" href="article-edit.php?draft=<?= e($nd['draft_key']) ?>" aria-label="Continue “<?= e($ndT) ?>”"><i class="fa-solid fa-pen" aria-hidden="true"></i>Continue</a>
+          <a class="btn ghost sm" href="revisions.php?draft=<?= e($nd['draft_key']) ?>" aria-label="Autosave history of “<?= e($ndT) ?>”"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span class="hide-sm">History</span></a>
+          <button type="button" class="btn ghost sm danger" data-draft-discard aria-label="Discard “<?= e($ndT) ?>”"><i class="fa-solid fa-trash-can" aria-hidden="true"></i><span class="hide-sm">Discard</span></button>
+        </span>
+      </li>
+      <?php endforeach; ?>
+    </ul>
+    <?php if ($ndN > 1): ?>
+    <div class="cb-drafts-f"><button type="button" class="btn ghost sm danger" data-draft-discard-all><i class="fa-solid fa-trash-can" aria-hidden="true"></i>Discard all</button></div>
+    <?php endif; ?>
+  </details>
+</section>
 <?php endif; ?>
 <?php if (!$canEditStory): ?>
 <div class="alert alert-info" role="note">This story is <?= e(strtolower(App\Workflow::STATUSES[$status] ?? $status)) ?>. You can read it, comment and suggest edits; changing it needs the publish right.</div>

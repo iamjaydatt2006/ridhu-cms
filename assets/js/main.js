@@ -59,7 +59,29 @@
   };
   setExpanded(false);
   drawerBtns.forEach((b) => on(b, 'click', openDrawer));
-  on($('#bnMenu'), 'click', (e) => { e.preventDefault(); openDrawer(); });   // href="#drawer" is the no-JS fallback
+  // menu items with the "Open the menu drawer" action (Admin → Navigation; e.g. "Menu" in the phone bottom bar);
+  // href="#drawer" is the no-JS fallback
+  $$('[data-nav-action="drawer"]').forEach((a) => on(a, 'click', (e) => { e.preventDefault(); openDrawer(); }));
+  // drawer sub-menus: the button beside a link shows or hides its items
+  $$('.dn-toggle').forEach((b) => on(b, 'click', () => {
+    const sub = document.getElementById(b.getAttribute('aria-controls') || '');
+    if (!sub) return;
+    const open = b.getAttribute('aria-expanded') !== 'true';
+    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    sub.hidden = !open;
+  }));
+  // nested drop-downs of the main menu open to the left when there is no room on the right
+  $$('.tp-menu .drop-item').forEach((li) => {
+    const place = () => {
+      const sub = li.querySelector(':scope > .drop');
+      if (!sub) return;
+      li.classList.remove('flip');
+      const r = li.getBoundingClientRect();
+      if (r.right + Math.max(sub.offsetWidth, 208) > document.documentElement.clientWidth - 8) li.classList.add('flip');
+    };
+    on(li, 'mouseenter', place);
+    on(li, 'focusin', place);
+  });
   on($('#drawerClose'), 'click', closeDrawer);
   on(overlay, 'click', closeDrawer);
   on(document, 'keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
@@ -189,15 +211,15 @@
     } catch (e) { /* keep fallback text */ }
   }
 
-  /* ----------  12. Mobile category nav — horizontal scroll arrows  ---------- */
-  const catMenu = $('.tp-menu');
-  const catWrap = catMenu && catMenu.parentElement;
-  if (catMenu && catWrap) {
+  /* ----------  12. Mobile menu strip — horizontal scroll arrows (every main-menu bar)  ---------- */
+  $$('.tp-menu').forEach((catMenu) => {
+    const catWrap = catMenu.parentElement;
+    if (!catWrap) return;
     const mkArrow = (dir, glyph) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'tp-nav-arrow tp-nav-arrow-' + dir;
-      b.setAttribute('aria-label', dir === 'left' ? 'Scroll categories left' : 'Scroll categories right');
+      b.setAttribute('aria-label', dir === 'left' ? 'Scroll the menu left' : 'Scroll the menu right');
       b.innerHTML = glyph;
       return b;
     };
@@ -209,23 +231,24 @@
     catWrap.insertBefore(aR, catMenu.nextSibling);
     const STEP = 180;
     const sync = () => {
+      const visible = catMenu.offsetParent !== null;   // another device's copy of the menu is hidden
       const max = catMenu.scrollWidth - catMenu.clientWidth - 2;
-      aL.classList.toggle('show', catMenu.scrollLeft > 2);
-      aR.classList.toggle('show', catMenu.scrollLeft < max);
+      aL.classList.toggle('show', visible && catMenu.scrollLeft > 2);
+      aR.classList.toggle('show', visible && catMenu.scrollLeft < max);
     };
     on(aL, 'click', () => catMenu.scrollBy({ left: -STEP }));
     on(aR, 'click', () => catMenu.scrollBy({ left: STEP }));
     on(catMenu, 'scroll', sync, { passive: true });
     on(window, 'resize', sync);
     on(window, 'load', sync);
-    // bring the active category into view (centre it in the scroll strip)
-    const activeCat = catMenu.querySelector('a.active');
+    // bring the active item into view (centre it in the scroll strip)
+    const activeCat = catMenu.querySelector(':scope > li > a.active');
     if (activeCat) {
       catMenu.scrollLeft += activeCat.getBoundingClientRect().left - catMenu.getBoundingClientRect().left
         - catMenu.clientWidth / 2 + activeCat.offsetWidth / 2;
     }
     sync();
-  }
+  });
 
   /* ----------  13. Like (AJAX toggle) + comment link  ---------- */
   const csrfTok = ($('meta[name="csrf-token"]') || {}).content || '';
@@ -269,30 +292,36 @@
     }, 5000);
   });
 
-  /* ---- Main menu: categories that don't fit in the bar move into "More" ---- */
-  (function fitMenu(){
-    var ul = document.getElementById('tpMenu'); if (!ul) return;
-    var more = ul.querySelector('.tp-more'), drop = more && more.querySelector('.drop');
+  /* ---- Main menu: items that don't fit in the bar (or beyond the menu's "visible items", data-max) move into "More" ---- */
+  [].slice.call(document.querySelectorAll('ul.tp-menu[data-fit]')).forEach(function fitMenu(ul){
+    var more = ul.querySelector(':scope > .tp-more'), drop = more && more.querySelector(':scope > .drop');
     if (!more || !drop) return;
     var items = [].slice.call(ul.querySelectorAll(':scope > li.mi'));
+    var max = parseInt(ul.getAttribute('data-max') || '0', 10) || 0;
     var nav = ul.closest('.tp-nav'), right = nav && nav.querySelector('.tp-nav-right');
     var mobile = window.matchMedia('(max-width:768px)');   // = site.css nav breakpoint
     function limit(){
-      var r = right && right.offsetParent !== null ? right.getBoundingClientRect().left - 12 : ul.parentNode.getBoundingClientRect().right;
-      return r;
+      return right && right.offsetParent !== null ? right.getBoundingClientRect().left - 12 : ul.parentNode.getBoundingClientRect().right;
     }
+    function shown(li){ return li.offsetParent !== null || getComputedStyle(li).display !== 'none'; }
     function fits(){
-      var last = more.hidden ? (items.filter(function(li){ return li.parentNode === ul; }).pop() || ul.lastElementChild) : more;
+      var last = more.hidden ? (items.filter(function(li){ return li.parentNode === ul && shown(li); }).pop() || ul.lastElementChild) : more;
       return last.getBoundingClientRect().right <= limit();
     }
     function run(){
       items.forEach(function(li){ ul.insertBefore(li, more); });   // everything back in the bar, in order
       more.hidden = true;
-      if (mobile.matches) return;                                 // phones: the bar scrolls sideways instead
-      if (fits()) return;
-      more.hidden = false;
-      var inBar = items.slice();
-      while (inBar.length && !fits()) { drop.insertBefore(inBar.pop(), drop.firstChild); }
+      if (mobile.matches || ul.offsetParent === null) return;   // phones: the bar scrolls sideways; a hidden copy: nothing to fit
+      var inBar = items.filter(shown);
+      if (max > 0 && inBar.length > max) {                       // the admin's number of visible items
+        inBar.slice(max).forEach(function(li){ drop.appendChild(li); });
+        inBar = inBar.slice(0, max);
+        more.hidden = false;
+      }
+      if (!fits()) {
+        more.hidden = false;
+        while (inBar.length && !fits()) { drop.insertBefore(inBar.pop(), drop.firstChild); }
+      }
       more.classList.toggle('has-active', !!drop.querySelector('a.active'));
     }
     var raf = 0;
@@ -312,7 +341,7 @@
     mb.addEventListener('click', function(e){ e.stopPropagation(); setOpen(!more.classList.contains('open')); });
     document.addEventListener('click', function(e){ if (!more.contains(e.target)) setOpen(false); });
     more.addEventListener('keydown', function(e){ if (e.key === 'Escape') { setOpen(false); mb.focus(); } });
-  })();
+  });
 
 
   /* Load More: progressive enhancement over the numbered pager (which stays in the HTML for

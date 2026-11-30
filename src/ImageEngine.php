@@ -263,7 +263,7 @@ final class ImageEngine
         if ($im === false) {
             return 'the image data cannot be decoded' . ($warn ? ' (' . trim((string) preg_replace('/^.*?:\s*/', '', $warn)) . ')' : '');
         }
-        imagedestroy($im);
+        unset($im);
         if ($warn !== null && preg_match('/premature end|corrupt|truncat|bad huffman|crc error|invalid/i', $warn)) {
             return 'the image data is damaged (' . trim((string) preg_replace('/^.*?:\s*/', '', $warn)) . ')';
         }
@@ -483,7 +483,9 @@ final class ImageEngine
             return $fail('Could not create the folder ' . basename($dir) . '.');
         }
         $tmp = $dir . '/.tmp-' . bin2hex(random_bytes(6)) . '.' . $format;
-        @ini_set('memory_limit', '512M');
+        if (($mem = Hosting::iniBytes((string) ini_get('memory_limit'))) !== -1 && $mem < 512 * 1048576) {
+            @ini_set('memory_limit', '512M');                 // raise for decoding large photos; never lower a higher host limit
+        }
         try {
             $err = match ($engine) {
                 'imagick' => self::viaImagick($src, $tmp, $format, $p, $ops, $ew, $eh, $quality),
@@ -576,7 +578,7 @@ final class ImageEngine
         $apply = static function (\GdImage $im, int $rot, bool $fh, bool $fv): \GdImage {
             if ($rot !== 0) {
                 $r = imagerotate($im, 360 - $rot, imagecolorallocatealpha($im, 0, 0, 0, 127));   // GD rotates anticlockwise
-                if ($r) { imagedestroy($im); $im = $r; imagealphablending($im, false); imagesavealpha($im, true); }
+                if ($r) { unset($im); $im = $r; imagealphablending($im, false); imagesavealpha($im, true); }
             }
             if ($fh) { imageflip($im, IMG_FLIP_HORIZONTAL); }
             if ($fv) { imageflip($im, IMG_FLIP_VERTICAL); }
@@ -597,7 +599,7 @@ final class ImageEngine
         imagesavealpha($dst, true);
         imagefill($dst, 0, 0, imagecolorallocatealpha($dst, 0, 0, 0, 127));
         imagecopyresampled($dst, $im, 0, 0, $sx, $sy, $ew, $eh, $sw, $sh);
-        imagedestroy($im);
+        unset($im);
         if (!empty($ops['wm'])) {
             self::gdWatermark($dst, $ops['wm']);
         }
@@ -605,14 +607,14 @@ final class ImageEngine
             $bg = imagecreatetruecolor($ew, $eh);
             imagefill($bg, 0, 0, imagecolorallocate($bg, 255, 255, 255));
             imagecopy($bg, $dst, 0, 0, 0, 0, $ew, $eh);
-            imagedestroy($dst);
+            unset($dst);
             $dst = $bg;
         }
         $ok = match ($format) {
             'webp' => imagewebp($dst, $tmp, $q), 'jpg' => imagejpeg($dst, $tmp, $q), 'png' => imagepng($dst, $tmp, 9),
             'avif' => function_exists('imageavif') && imageavif($dst, $tmp, $q), default => false,
         };
-        imagedestroy($dst);
+        unset($dst);
         return $ok ? '' : 'GD could not write the ' . strtoupper($format) . ' file.';
     }
 
@@ -683,8 +685,8 @@ final class ImageEngine
                     }
                 }
                 imagecopy($dst, $l, $wm['lx'], $wm['ly'], 0, 0, $wm['lw'], $wm['lh']);
-                imagedestroy($l);
-                imagedestroy($logo);
+                unset($l);
+                unset($logo);
             }
         }
         if ($wm['text'] !== '' && $wm['font'] !== '' && function_exists('imagettftext') && !empty(gd_info()['FreeType Support'])) {

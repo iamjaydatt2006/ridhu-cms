@@ -193,9 +193,19 @@ final class Scheduler
             return;
         }
         if ($stored !== null && version_compare($stored, Cms::VERSION, '<') && Settings::get('backup_before_update', '1') === '1' && !Lock::active()) {
-            $id = Manager::create('pre-update', 'Before updating ' . $stored . ' → ' . Cms::VERSION, null);
-            $r = Manager::run($id);
-            SeoLog::add($r['ok'] ? 'info' : 'error', 'backup', $r['ok'] ? 'Backup before the update to ' . Cms::VERSION . ' created (#' . $id . ')' : 'The backup before the update to ' . Cms::VERSION . ' failed: ' . $r['error']);
+            $budget = \App\Hosting::timeBudget();
+            if (Settings::raw('backup_before_update_tried') === Cms::VERSION) {
+                // an earlier request started this backup and did not finish (killed by the host's time limit): never
+                // again on a visitor's request
+                SeoLog::add('warning', 'backup', 'The automatic backup before the update to ' . Cms::VERSION . ' did not finish. Create a backup in Backup & Restore.');
+            } elseif (PHP_SAPI !== 'cli' && $budget > 0 && $budget < 300) {
+                SeoLog::add('warning', 'backup', 'No automatic backup before the update to ' . Cms::VERSION . ': PHP allows only ' . $budget . ' seconds per request here. Create a backup in Backup & Restore or let the command-line cron make one.');
+            } else {
+                Settings::set('backup_before_update_tried', Cms::VERSION);
+                $id = Manager::create('pre-update', 'Before updating ' . $stored . ' → ' . Cms::VERSION, null);
+                $r = Manager::run($id);
+                SeoLog::add($r['ok'] ? 'info' : 'error', 'backup', $r['ok'] ? 'Backup before the update to ' . Cms::VERSION . ' created (#' . $id . ')' : 'The backup before the update to ' . Cms::VERSION . ' failed: ' . $r['error']);
+            }
         }
         Settings::set('cms_version_installed', Cms::VERSION);
     }

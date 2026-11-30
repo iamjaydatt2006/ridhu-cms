@@ -7,6 +7,7 @@
 config/config.php
 config/config.local.php
 config/install.lock
+config/mail.php
 .env
 .env.*
 !.env.example
@@ -24,7 +25,10 @@ config/install.lock
 storage/cache/*
 !storage/cache/.gitkeep
 storage/sessions/
+storage/install-backups/
+storage/db-migration/
 storage/logs/
+storage/*-rollback-*.json
 *.log
 
 # Uploads: the bundled ad banners (assets/uploads/ads/) are demo content used by database/demo/demo.sql.

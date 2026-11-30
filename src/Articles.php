@@ -14,7 +14,7 @@ final class Articles
 {
     /** Columns used by listing cards (no heavy `content`). */
     private const CARD_COLS =
-        "a.id, a.title, a.slug, a.subtitle, LEFT(a.content, 3000) AS content, a.featured_image, a.image_caption,
+        "a.id, a.title, a.slug, a.subtitle, LEFT(a.content, 3000) AS content, a.featured_image, a.image_caption, a.image_alt,
          a.type, a.is_breaking, a.is_featured, a.is_trending,
          a.views, a.likes, a.comment_count, a.reading_time,
          a.video_url, a.source, a.published_at,

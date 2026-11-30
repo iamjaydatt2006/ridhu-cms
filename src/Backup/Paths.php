@@ -38,12 +38,7 @@ final class Paths
         if (!is_dir($r)) {
             @mkdir($r, 0700, true);
         }
-        if (!is_file($r . '/.htaccess')) {
-            @file_put_contents($r . '/.htaccess', "Require all denied\nDeny from all\n");
-        }
-        if (!is_file($r . '/index.html')) {
-            @file_put_contents($r . '/index.html', '');
-        }
+        \App\Hosting::protectDir($r);
     }
 
     public static function archive(string $file): string

@@ -1,13 +1,23 @@
-# Uploaded media — never execute code here (defence in depth)
-<FilesMatch "\.(php|phtml|php[0-9]|pht|phar|cgi|pl)$">
-  Require all denied
+# Uploaded media — never execute code here (defence in depth). Works on Apache 2.2 / 2.4 and LiteSpeed.
+<FilesMatch "(?i)\.(php|phtml|php[0-9]|phps|pht|phar|cgi|pl|py|sh|shtml|asp|aspx|jsp)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
 </FilesMatch>
-# php_flag exists only where PHP runs as an Apache module; on PHP-FPM / CGI hosts the directive is unknown and Apache
-# would answer 500 for every uploaded file, so it is guarded (the FilesMatch rule above blocks scripts everywhere)
+# php_flag exists only where PHP runs as an Apache module; on PHP-FPM / CGI / LiteSpeed (LSAPI) hosts the directive
+# is unknown and the server would answer 500 for every uploaded file, so it is guarded (the FilesMatch rule above
+# blocks scripts everywhere)
 <IfModule mod_php.c>
   php_flag engine off
 </IfModule>
 <IfModule mod_php7.c>
+  php_flag engine off
+</IfModule>
+<IfModule mod_php8.c>
   php_flag engine off
 </IfModule>
 
@@ -16,4 +26,5 @@
   <FilesMatch "\.svgz?$">
     Header set Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
   </FilesMatch>
+  Header set X-Content-Type-Options "nosniff"
 </IfModule>

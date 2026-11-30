@@ -108,7 +108,7 @@ excluded() {
 # never written by a deployment (production secrets and state)
 protected() {
   case "$1" in
-    config/config.php|config/config.local.php|config/install.lock) return 0 ;;
+    config/config.php|config/config.local.php|config/install.lock|config/mail.php) return 0 ;;
   esac
   return 1
 }

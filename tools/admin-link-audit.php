@@ -30,7 +30,6 @@ $req = static function (string $url, ?array $post = null) use ($jar): array {
     $body = (string) curl_exec($c);
     $r = ['code' => (int) curl_getinfo($c, CURLINFO_RESPONSE_CODE), 'loc' => (string) curl_getinfo($c, CURLINFO_REDIRECT_URL), 'body' => $body, 'ms' => (int) ((microtime(true) - $t) * 1000),
           'type' => (string) curl_getinfo($c, CURLINFO_CONTENT_TYPE)];
-    curl_close($c);
     return $r;
 };
 $p = $req($base . '/admin/login.php');

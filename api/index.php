@@ -363,7 +363,8 @@ function api_config(): never
                                        'youtube' => $s('social_youtube'), 'whatsapp' => $s('social_whatsapp')], static fn ($v) => $v !== '' && $v !== '#'),
         'analytics_id' => preg_replace('/[^A-Za-z0-9\-]/', '', (string) ($s('ga_measurement_id') ?? '')),
         'live_tv'     => ['live_video_id' => preg_match('#^[A-Za-z0-9_-]{11}$#', $liveId) ? $liveId : null, 'channel' => $s('youtube_channel_id') ?: null],
-        'trending_tags' => array_values(array_filter(array_map('trim', explode(',', $s('trending_tags'))))),
+        // the trending topics row of the website (Admin → Navigation → Secondary navigation): the item labels
+        'trending_tags' => array_values(array_map(static fn (array $i): string => (string) $i['label'], App\Nav::items('secondary'))),
         'comments_moderated' => $s('comments_moderation', '1') === '1',
     ], [], 300);
 }

@@ -964,7 +964,7 @@ final class Restore
 
     public const COMPONENT_LABELS = ['identity' => 'Website identity', 'branding' => 'Logo and favicon', 'database' => 'Database', 'articles' => 'Articles', 'pages' => 'Pages',
         'categories' => 'Categories', 'tags' => 'Tags', 'article_category' => 'Article-category links', 'article_tag' => 'Article-tag links', 'users' => 'Users',
-        'roles' => 'Roles and permissions', 'comments' => 'Comments', 'media' => 'Media library', 'nav_items' => 'Menus', 'redirects' => 'Redirects',
+        'roles' => 'Roles and permissions', 'comments' => 'Comments', 'media' => 'Media library', 'nav_menus' => 'Menus', 'nav_items' => 'Menu items', 'nav_locations' => 'Menu locations', 'redirects' => 'Redirects',
         'web_stories' => 'Web stories', 'live_blogs' => 'Live blogs', 'article_revisions' => 'Revisions', 'advertisements' => 'Advertisements',
         'seo' => 'SEO settings', 'settings' => 'Website configuration', 'media_files' => 'Media files', 'media_trash' => 'Media Trash',
         'configuration' => 'Website defaults', 'application' => 'Application files'];

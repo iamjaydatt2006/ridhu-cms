@@ -13,8 +13,8 @@ declare(strict_types=1);
 $seo      = App\Seo::normalize($meta ?? []);   // one SEO engine for every page (src/Seo.php)
 ob_start('seo_eager_first_image');   // first picture = LCP element: load it at once (see helpers.php)
 // og:image must be an absolute URL for social scrapers (uploaded images are root-relative).
-$navCats  = App\Categories::menu();
-$navSubs  = App\Categories::menuChildren();
+// Navigation: every menu comes from Admin → Navigation (App\Nav locations, rendered by App\NavView)
+$navCtx   = App\NavView::ctx($seo);
 // Breaking-news ticker (src/ArticleKit/Ticker.php): headlines from Settings → Article Experience in their time
 // window, else stories marked "Breaking" from the last 24 hours (configurable), else the latest headlines labelled
 // "Latest" (optional). Never an old breaking story. Cached for a minute.
@@ -25,12 +25,9 @@ $ver = (string) (@max(
     (int) @filemtime(APP_ROOT . '/assets/css/site.css'),
     (int) @filemtime(APP_ROOT . '/assets/js/main.js')
 ) ?: '1');
-// Secondary navigation: trending topics (Admin → Settings → trending_tags).
-$hdTags = array_values(array_filter(array_map('trim', explode(',', (string) setting('trending_tags', '')))));
 $hdSite = site_name();
-// Admin → Appearance: header layout, visibility toggles, menu (nav_items), mobile logo.
+// Admin → Appearance: header layout, visibility toggles, mobile logo.
 $hdLayout = App\Appearance::get('ap_header_layout');
-$hdMenu   = App\Nav::tree('header');
 $hdLogo   = site_logo();   // '' = no logo configured: the site name is shown as a text wordmark
 $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 ?>
@@ -56,6 +53,11 @@ $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 <!-- Website icon: favicons, home-screen and tile icons, manifest, theme colour (Settings → Branding → Website icon) -->
 <?= App\SiteIcon::tags() ?>
 
+<?php if (App\Nav::usesFontAwesome()): /* a menu item uses a Font Awesome icon the site's own icon set does not have */ $faV = (int) @filemtime(APP_ROOT . '/assets/vendor/fontawesome/css/solid.min.css'); ?>
+<link rel="stylesheet" href="<?= asset('vendor/fontawesome/css/fontawesome.min.css') ?>?v=<?= $faV ?>">
+<link rel="stylesheet" href="<?= asset('vendor/fontawesome/css/solid.min.css') ?>?v=<?= $faV ?>">
+<link rel="stylesheet" href="<?= asset('vendor/fontawesome/css/regular.min.css') ?>?v=<?= $faV ?>">
+<?php endif; ?>
 <!-- Fonts: interface + editorial (Admin → Appearance → Typography), one request, before the stylesheet -->
 <?= App\Appearance::fontLink() ?>
 
@@ -95,11 +97,10 @@ echo App\Integrations\Render::head();
     <div class="wrap util-inner">
       <ul class="util-list">
         <li class="util-date"><time datetime="<?= e(date('Y-m-d')) ?>"><?= e(date('D, M j, Y')) ?></time><?php if ($bvTicker['updated'] !== ''): ?><span class="util-upd" aria-hidden="true">|</span><span class="util-upd">Updated <?= e(date('h:i A', (int) strtotime($bvTicker['updated']))) ?> IST</span><?php endif; ?></li>
-        <li class="util-hide-sm"><a href="<?= e(base_url('web-stories/')) ?>"<?= ($seo['active'] === 'web-stories') ? ' aria-current="page"' : '' ?>>Web Stories</a></li>
-        <li class="util-hide-sm"><a href="<?= e(base_url('feed.xml')) ?>">RSS</a></li>
+        <?= App\NavView::lis('utility', $navCtx) /* Admin → Navigation → Utility navigation */ ?>
         <li class="util-hide-sm util-follow" aria-label="Follow us"><?= follow_icons('sm') ?></li>
       </ul>
-      <a class="util-signin" href="<?= e(base_url('admin/login.php')) ?>">Sign In</a>
+      <?= App\NavView::anchors('utility_account', $navCtx, 'util-signin') ?>
     </div>
   </div>
   <?php endif; ?>
@@ -129,22 +130,8 @@ echo App\Integrations\Render::head();
 <nav class="tp-nav" aria-label="Main menu">
   <div class="wrap tp-nav-inner">
     <a class="tp-nav-logo" href="<?= e(base_url()) ?>" aria-label="<?= e($hdSite) ?> home" tabindex="-1"><?= $hdLogo !== '' ? '<img src="' . e($hdLogo) . '" alt="">' : '<span class="wordmark">' . e($hdSite) . '</span>' ?></a>
-    <?php /* Every category sits in the bar; whatever doesn't fit moves into "More" (assets/js/main.js → fitMenu). */ ?>
-    <ul class="tp-menu" id="tpMenu">
-      <li><a href="<?= e(base_url()) ?>"<?= ($seo['active'] === 'home') ? ' class="active" aria-current="page"' : '' ?>>Home</a></li>
-      <?php if ($hdMenu !== []): /* Admin → Appearance → Navigation */ ?>
-      <?php foreach ($hdMenu as $it): $isAct = $it['slug'] !== '' && ($seo['active'] === $it['slug'] || in_array($seo['active'], array_column($it['children'], 'slug'), true)); $tgt = $it['new_tab'] ? ' target="_blank" rel="noopener' . ($it['external'] ? ' nofollow' : '') . '"' : ''; ?>
-      <li class="mi<?= $it['children'] !== [] ? ' has-sub' : '' ?>"><a href="<?= e($it['url']) ?>"<?= $tgt ?><?= $isAct ? ' class="active" aria-current="page"' : '' ?>><?= e($it['label']) ?></a>
-        <?php if ($it['children'] !== []): ?><div class="drop sub"><?php foreach ($it['children'] as $ch): ?><a href="<?= e($ch['url']) ?>"<?= $ch['new_tab'] ? ' target="_blank" rel="noopener"' : '' ?>><?= e($ch['label']) ?></a><?php endforeach; ?></div><?php endif; ?>
-      </li>
-      <?php endforeach; ?>
-      <?php else: foreach ($navCats as $cat): $subs = ($seo['active'] === 'home') ? [] : ($navSubs[(int) $cat['id']] ?? []); $isAct = $seo['active'] === $cat['slug'] || in_array($seo['active'], array_column($subs, 'slug'), true); ?>
-      <li class="mi<?= $subs !== [] ? ' has-sub' : '' ?>"><a href="<?= e(category_url($cat['slug'])) ?>"<?= $isAct ? ' class="active" aria-current="page"' : '' ?>><?= e($cat['name']) ?></a>
-        <?php if ($subs !== []): ?><div class="drop sub"><?php foreach ($subs as $s): ?><a href="<?= e(category_url($s['slug'])) ?>"><?= e($s['name']) ?></a><?php endforeach; ?></div><?php endif; ?>
-      </li>
-      <?php endforeach; endif; ?>
-      <li class="tp-more" hidden><button type="button" class="tp-more-btn" aria-haspopup="true" aria-expanded="false">More <?= icon('chevron-down', 'cr') ?></button><div class="drop"></div></li>
-    </ul>
+    <?php /* Admin → Navigation → Primary header. Whatever doesn't fit moves into "More" (assets/js/main.js → fitMenu). */ ?>
+    <?= App\NavView::bar('primary', $navCtx) ?>
     <div class="tp-nav-right">
       <a class="icon-btn tp-srch" id="searchToggle" href="<?= e(base_url('search')) ?>" aria-label="Search" title="Search">
         <?= icon('search') ?>
@@ -156,17 +143,23 @@ echo App\Integrations\Render::head();
   </div>
 </nav>
 
-<?php if ($hdTags !== [] && App\Appearance::on('ap_show_trending')): ?>
-<!-- ====================  SECONDARY NAV: trending topics  ==================== -->
-<nav class="sub-nav" aria-label="Trending topics">
+<?php if (App\Appearance::on('ap_show_trending') && App\Nav::location('secondary') !== []): ?>
+<!-- ====================  SECONDARY NAV (Admin → Navigation → Secondary navigation)  ==================== -->
+<nav class="sub-nav" aria-label="<?= e(App\Nav::title('secondary')) ?>">
   <div class="wrap sub-nav-inner">
-    <span class="sub-nav-label">Trending</span>
-    <ul class="sub-nav-list">
-      <?php foreach ($hdTags as $hdTag): ?><li><a href="<?= e(base_url('search?q=' . urlencode($hdTag))) ?>"><?= e($hdTag) ?></a></li><?php endforeach; ?>
-    </ul>
+    <span class="sub-nav-label"><?= e(App\Nav::title('secondary')) ?></span>
+    <?= App\NavView::inline('secondary', $navCtx, 'sub-nav-list') ?>
   </div>
 </nav>
 <?php endif; ?>
+<?php foreach (App\Nav::placed('below_nav') as $navLoc): if (App\Nav::location($navLoc['slug']) === []) { continue; } /* locations added in Admin → Navigation */ ?>
+<nav class="sub-nav sub-nav--custom" aria-label="<?= e($navLoc['name']) ?>">
+  <div class="wrap sub-nav-inner">
+    <span class="sub-nav-label"><?= e(App\Nav::title($navLoc['slug'])) ?></span>
+    <?= App\NavView::inline($navLoc['slug'], $navCtx, 'sub-nav-list') ?>
+  </div>
+</nav>
+<?php endforeach; ?>
 
 <?php if ($adNav = ad_slot('below_nav')): ?><aside class="wrap tp-ad" aria-label="Advertisement below the navigation"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adNav ?></aside><?php endif; ?>
 
@@ -179,7 +172,8 @@ echo App\Integrations\Render::head();
     <div class="bv-br-view">
       <div class="bv-br-track" style="--bv-dur:<?= max(30, count($bvTicker['items']) * 9) ?>s">
         <?php for ($s = 0; $s < 2; $s++): ?>
-        <span class="bv-br-set"<?= $s ? ' aria-hidden="true"' : '' ?>><?php foreach ($bvTicker['items'] as $it): ?><?php if ($it['url'] !== ''): ?><a href="<?= e($it['url']) ?>"<?= $s ? ' tabindex="-1"' : '' ?>><?= e($it['title']) ?></a><?php else: ?><span class="bv-br-plain"><?= e($it['title']) ?></span><?php endif; ?><?php endforeach; ?></span>
+        <?php /* the second set only makes the loop seamless: hidden from assistive technology, never focusable (inert) */ ?>
+        <span class="bv-br-set"<?= $s ? ' aria-hidden="true" inert' : '' ?>><?php foreach ($bvTicker['items'] as $it): ?><?php if ($it['url'] !== ''): ?><a href="<?= e($it['url']) ?>"<?= $s ? ' tabindex="-1"' : '' ?>><?= e($it['title']) ?></a><?php else: ?><span class="bv-br-plain"><?= e($it['title']) ?></span><?php endif; ?><?php endforeach; ?></span>
         <?php endfor; ?>
       </div>
     </div>
@@ -188,6 +182,14 @@ echo App\Integrations\Render::head();
 </div>
 <?php /* hidden before the first paint when the reader closed the same headlines in this visit (no layout shift) */ ?>
 <script>(function(){try{var t=document.getElementById('bv-ticker');if(t&&sessionStorage.getItem('rt-ticker-closed')===t.getAttribute('data-sig')){t.hidden=true;}}catch(e){}})();</script>
+<?php endif; ?>
+<?php if (App\Nav::location('breaking') !== []): /* Admin → Navigation → Breaking news navigation */ ?>
+<nav class="sub-nav sub-nav--breaking" aria-label="<?= e(App\Nav::title('breaking')) ?>">
+  <div class="wrap sub-nav-inner">
+    <span class="sub-nav-label"><?= e(App\Nav::title('breaking')) ?></span>
+    <?= App\NavView::inline('breaking', $navCtx, 'sub-nav-list') ?>
+  </div>
+</nav>
 <?php endif; ?>
 
 <!-- ====================  LEADERBOARD AD  ==================== -->

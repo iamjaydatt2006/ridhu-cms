@@ -93,10 +93,22 @@ has to press Save draft to keep their work.
   It never changes the story: publishing, scheduling, notifications, sitemaps and caches only follow an explicit Save,
   Update, Publish or Schedule. A published story keeps its public version until Update ("not on the site until you
   press Update" in the status). Preview shows the working version in a new tab.
-* **New stories.** The first autosave gets a draft key from the server (`?draft=KEY` in the address, so a reload or a
-  later visit continues it). Every new story has its own copy; repeated autosaves update it (`UNIQUE user_id +
-  draft_key`), and no story row exists until Save. **Add New** lists your unsaved new stories. Save turns the copy into
-  the story and moves its checkpoints there.
+* **New stories.** The Add New page issues a draft key for the person (random part plus an HMAC, so the server knows it
+  issued it); the first autosave, also one sent while the tab is hidden or closed, and the Save button all use that
+  key, and the first confirmed autosave puts it in the address (`?draft=KEY`, so a reload or a later visit continues
+  it). Every new story has exactly one copy (`UNIQUE user_id + draft_key`), and no story row exists until Save. Save
+  (also Submit, Publish, Schedule) turns the copy into the story and moves its checkpoints there.
+* **Closed keys.** When a new story's copy is saved or discarded its key is recorded in `article_draft_closed`. An
+  autosave that arrives afterwards with that key (or with a key the server never issued) is refused with `410 gone`
+  and writes nothing, so a saved or discarded story can never come back as an "unsaved new story". A tab still open on
+  such a story stops autosaving and says so; *Retry now* starts a new copy on purpose, *Save draft* keeps the page.
+* **Unsaved new stories (Add New).** A one-line panel, shown only when there is something to recover, collapsed by
+  default; it opens to the list with *Continue*, *History* and *Discard* per story and *Discard all* (with 2 or more).
+  Both ask first and delete the copy and its autosave checkpoints for good (`POST drafts_discard`); saved, submitted
+  and published stories are never touched, and only the signed-in person's own copies can be listed or discarded.
+  Copies with nothing typed are not listed (removed after 24 hours). A copy left behind by earlier versions whose
+  headline became one of the person's stories after the copy was started is moved into that story's history
+  (*revisions.php*, "Left over after the story was saved") instead of being listed.
 * **When.** 1.5 s after the last keystroke (at most 10 s of typing without a save), 0.3 s after a choice (checkbox,
   select, picker), on leaving a field or a section, when the tab is hidden or closed (`keepalive`), and every 10 s
   whatever the server has not confirmed. One request at a time per tab, at least a second apart.
@@ -176,4 +188,5 @@ email for assignments, mentions, submissions, change requests and deadlines.
 All InnoDB with foreign keys (story rows cascade; people keep history with `SET NULL`) and indexes on the story and
 person columns. Created by `App\Collab\Schema::ensure()` (migration `collab_v1`, nothing dropped); existing stories are
 credited to their author. Autosave v2 (`collab_autosave_v1`, `Schema::ensureAutosave()`) only adds columns to
-`article_drafts`, a unique key and the checkpoint table; older new-story copies get a draft key.
+`article_drafts`, a unique key and the checkpoint table; older new-story copies get a draft key. Migration
+`202611300001_draft_closed_keys` adds `article_draft_closed` (closed draft keys of new stories, kept 90 days).
