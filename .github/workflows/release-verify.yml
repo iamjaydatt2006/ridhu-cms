@@ -72,7 +72,8 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
           sudo apt-get update -qq
           sudo apt-get install -y -qq apache2 php8.3-fpm php8.3-cli php8.3-mysql php8.3-mbstring php8.3-xml php8.3-gd php8.3-curl php8.3-zip php8.3-intl > /dev/null
-          sudo update-alternatives --set php /usr/bin/php8.3
+          sudo update-alternatives --set php /usr/bin/php8.3 2>/dev/null || true   # the CLI the shipped tools run with
+          php -v | head -1
           sudo a2enmod -q rewrite headers expires proxy_fcgi setenvif > /dev/null
           sudo a2enconf -q php8.3-fpm > /dev/null
           sudo rm -rf /var/www/ridhu && sudo mkdir -p /var/www/ridhu
