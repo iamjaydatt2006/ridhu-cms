@@ -280,7 +280,7 @@ DROP TABLE IF EXISTS `settings`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `settings` (
   `setting_key` varchar(80) NOT NULL,
-  `setting_value` text DEFAULT NULL,
+  `setting_value` mediumtext DEFAULT NULL,
   PRIMARY KEY (`setting_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;

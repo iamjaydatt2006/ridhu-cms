@@ -341,8 +341,22 @@ final class HostingCheck
             $hsts = isset($home['headers']['strict-transport-security']);
             $c[] = ['HSTS header', $hsts ? self::PASS : self::INFO, $hsts ? 'Sent' : 'Not sent on this answer', ''];
         }
+        // cron.php refuses a request without its token before the application starts (no database), so a CMS answer
+        // here is always 403. Anything else came from in front of the CMS (web server limits, CDN, firewall): one retry
+        // after a pause, then the answer is reported with who sent it.
         $cr = Http::get($base . '/cron.php', 'GET', 10, ['verify_tls' => false]);
-        $c[] = ['Web cron without token', $cr !== null && $cr['code'] === 403 ? self::PASS : ($cr === null ? self::INFO : self::FAIL), 'cron.php without the secret answered HTTP ' . ($cr['code'] ?? 0), ''];
+        if ($cr !== null && $cr['code'] !== 403) {
+            usleep(1500000);
+            $cr = Http::get($base . '/cron.php', 'GET', 10, ['verify_tls' => false]) ?? $cr;
+        }
+        $byCms = $cr !== null && isset($cr['headers']['x-ridhu-cron']);
+        $server = $cr !== null ? trim((string) ($cr['headers']['server'] ?? '')) : '';
+        $c[] = ['Web cron without token', $cr !== null && $cr['code'] === 403 ? self::PASS : ($cr === null ? self::INFO : self::FAIL),
+            $cr === null ? 'cron.php did not answer: ' . Http::lastError()
+                : 'cron.php without the secret answered HTTP ' . $cr['code'] . ($cr['code'] === 403 ? ' (refused, as it should be)'
+                    : ($byCms ? ' from Ridhu CMS' : ', and the answer did not come from Ridhu CMS but from ' . ($server !== '' ? '“' . mb_substr($server, 0, 40) . '”' : 'the web server or a proxy in front of it'))),
+            $cr === null || $cr['code'] === 403 ? '' : ($byCms ? 'Upload cron.php from this version again.'
+                : 'Your host or CDN answered for the CMS (often a limit on requests the server makes to itself, or a firewall rule). Cron jobs that call cron.php with the token are affected the same way: prefer the command-line cron job (below), or allow the server\'s own address in the firewall / CDN.')];
         $out = ['at' => date('c'), 'loopback' => true, 'checks' => $c];
         Settings::set('hosting_http_checks', (string) json_encode($out, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         return $out;

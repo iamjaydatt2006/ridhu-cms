@@ -200,11 +200,17 @@ final class ErrorPages
     {
         $msg = $e instanceof \Throwable ? get_class($e) . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine()
                                         : (string) ($e['message'] ?? '') . ' @ ' . ($e['file'] ?? '') . ':' . ($e['line'] ?? '');
-        error_log('[TOP] ' . $msg);
+        $rec = ['ref' => ''];
+        try {
+            $rec = AppErrors::record($e);
+        } catch (\Throwable) {
+        }
+        error_log('[TOP] ' . ($rec['ref'] !== '' ? '[ref ' . $rec['ref'] . '] ' : '') . AppErrors::redact($msg));
         try {
             self::log(500);
         } catch (\Throwable) {
         }
+        $admin = AppErrors::viewerIsAdmin();
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
@@ -213,13 +219,48 @@ final class ErrorPages
             header('Content-Type: text/html; charset=utf-8');
             header('Cache-Control: no-store');
             header('X-Robots-Tag: noindex, nofollow');
+            if ($rec['ref'] !== '') {
+                header('X-Error-Ref: ' . $rec['ref']);
+            }
         }
         if (self::wantsJson()) {
-            echo '{"ok":false,"error":{"code":500,"message":"Something went wrong. Please try again."}}';
+            echo json_encode(['ok' => false, 'error' => ['code' => 500, 'ref' => $rec['ref'],
+                'message' => 'Something went wrong. Please try again.' . ($rec['ref'] !== '' ? ' Error reference: ' . $rec['ref'] . '.' : ''),
+            ] + ($admin && $rec['ref'] !== '' ? ['detail' => $rec['class'] . ': ' . $rec['message'] . ' (' . $rec['where'] . ')'] : [])]);
+            return;
+        }
+        if ($admin && $rec['ref'] !== '') {
+            echo self::adminFatal($rec);
             return;
         }
         $f = self::staticFile(500);
-        echo is_file($f) ? (string) file_get_contents($f) : self::standalone(500, ['nodb' => true]);
+        $page = is_file($f) ? (string) file_get_contents($f) : self::standalone(500, ['nodb' => true]);
+        if ($rec['ref'] !== '' && str_contains($page, '</main>')) {     // a reference to quote when reporting the problem
+            $page = str_replace('</main>', '<p style="margin-top:24px;font-size:14px;color:#636363">Error reference: <code>' . $rec['ref'] . '</code></p></main>', $page);
+        }
+        echo $page;
+    }
+
+    /** The 500 page for a signed-in administrator: what failed and where, and where to read the full record. */
+    private static function adminFatal(array $r): string
+    {
+        $h = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $base = '';
+        try {
+            $base = rtrim(base_url(), '/');
+        } catch (\Throwable) {
+        }
+        return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
+            . '<title>500 · Error ' . $h($r['ref']) . '</title><style>body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111;background:#fff}'
+            . 'main{max-width:900px;margin:48px auto;padding:0 20px}h1{font-size:24px;margin:0 0 4px}code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}'
+            . 'pre{background:#f5f5f5;border:1px solid #ddd;padding:12px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}.m{color:#555}a{color:#1a3e8c}'
+            . '.k{display:inline-block;border:1px solid #111;padding:6px 14px;text-decoration:none;color:#111;margin:8px 8px 0 0}</style></head><body><main>'
+            . '<h1>This page stopped with an error</h1><p class="m">Only administrators see these details. Reference <code>' . $h($r['ref']) . '</code> · ' . $h((string) $r['at']) . ' · PHP ' . $h((string) $r['php']) . ' · CMS ' . $h((string) $r['cms']) . '</p>'
+            . '<pre>' . $h($r['class'] . ': ' . $r['message']) . "\n" . 'at ' . $h($r['where']) . '</pre>'
+            . ($r['trace'] !== [] ? '<details><summary>Call stack (' . count($r['trace']) . ' frames)</summary><pre>' . $h(implode("\n", $r['trace'])) . '</pre></details>' : '')
+            . '<p>The request did not finish. The record is kept in <strong>System → Error Pages → Application errors</strong>; quote the reference when you report it.</p>'
+            . '<a class="k" href="' . $h($base) . '/admin/error-pages.php?tab=app&amp;ref=' . $h($r['ref']) . '">Application errors</a><a class="k" href="' . $h($base) . '/admin/">Dashboard</a>'
+            . '</main></body></html>';
     }
 
     /* ===================== request checks (run from bootstrap) ===================== */

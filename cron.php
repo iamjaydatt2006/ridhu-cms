@@ -15,12 +15,10 @@ declare(strict_types=1);
  * 403. A wrong token answers 403 and is logged. Runs at most once every 30 seconds; a run that is still working is
  * never overlapped (the same lock as the command-line cron).
  */
-define('NO_SESSION', true);
-require __DIR__ . '/includes/bootstrap.php';
-
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex, nofollow');
 header('Content-Type: application/json; charset=utf-8');
+header('X-Ridhu-Cron: 1');                     // tells Admin → Hosting & Server that the CMS (not the web server or CDN) answered
 
 $out = static function (int $code, array $body): never {
     http_response_code($code);
@@ -31,8 +29,18 @@ if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'POST', 'HEAD'], true
     header('Allow: GET, POST');
     $out(405, ['ok' => false, 'error' => 'method not allowed']);
 }
-$expected = (string) (App\Settings::raw('cron_token') ?? '');
 $given = (string) ($_SERVER['HTTP_X_CRON_TOKEN'] ?? ($_POST['token'] ?? ($_GET['token'] ?? '')));
+// No token, or one that cannot be a token: refused before the application starts. An unauthenticated request never
+// opens a database connection or runs the upgrade steps, so it always answers 403, even while the database is down or a
+// restore holds the site in maintenance (which answer 503 for everyone else).
+if (!preg_match('/^[a-f0-9]{48}$/', $given)) {
+    $out(403, ['ok' => false, 'error' => $given === '' ? 'token required' : 'wrong token']);
+}
+
+define('NO_SESSION', true);
+require __DIR__ . '/includes/bootstrap.php';
+
+$expected = (string) (App\Settings::raw('cron_token') ?? '');
 if (!preg_match('/^[a-f0-9]{48}$/', $expected)) {
     $out(403, ['ok' => false, 'error' => 'The web cron is not set up. An administrator can turn it on in Admin → Hosting & Server.']);
 }

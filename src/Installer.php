@@ -513,10 +513,31 @@ final class Installer
     /** Take a database-wide lock so two requests (tabs, double clicks, retries) never run the same stage together. */
     private function dbLock(PDO $pdo, array $db): bool
     {
+        $name = 'ridhu-install:' . substr(md5((string) $db['name']), 0, 16);
         try {
-            return (int) $pdo->query("SELECT GET_LOCK('ridhu-install:" . substr(md5((string) $db['name']), 0, 16) . "', 0)")->fetchColumn() === 1;
+            // a short wait: the lock of the previous stage is released explicitly (runStage), but a server can take a
+            // moment to free the lock of a connection that just closed
+            $ok = (int) $pdo->query("SELECT GET_LOCK('" . $name . "', 3)")->fetchColumn() === 1;
         } catch (Throwable) {
             return true;                                          // a server without GET_LOCK: the file lock of install.php still applies
+        }
+        if ($ok) {
+            $this->lock = [$pdo, $name];
+        }
+        return $ok;
+    }
+
+    /** @var array{0:PDO,1:string}|null the stage's database lock, released when the stage ends */
+    private ?array $lock = null;
+
+    private function dbUnlock(): void
+    {
+        if ($this->lock !== null) {
+            try {
+                $this->lock[0]->query("SELECT RELEASE_LOCK('" . $this->lock[1] . "')")->fetchColumn();
+            } catch (Throwable) {
+            }
+            $this->lock = null;
         }
     }
 
@@ -550,6 +571,8 @@ final class Installer
             error_log('[install] ' . $stage . ': ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . basename($e->getFile()) . ':' . $e->getLine());
             return self::fail('unexpected', 'An unexpected error stopped the step “' . self::STAGES[$stage] . '” (' . (new \ReflectionClass($e))->getShortName() . '). The server error log has the details.',
                 'Retrying this step is safe: finished steps are not repeated.', false, true);
+        } finally {
+            $this->dbUnlock();
         }
     }
 

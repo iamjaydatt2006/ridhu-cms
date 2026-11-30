@@ -471,6 +471,16 @@ input.switch:checked::before, input[role="switch"]:checked::before { left: auto;
 .tp-menu > li > a.active::after, .tp-more.has-active > .tp-more-btn::after { content: ""; position: absolute; left: var(--sp-3); right: var(--sp-3); bottom: calc(-1 * var(--bw-2)); height: var(--bw-3); background: var(--brand); }
 .tp-menu > li:first-child > a.active::after { left: 0; }
 .tp-menu .cr { width: 10px; height: 10px; }
+/* A bar item with sub-items: its link, then a caret button that opens the drop-down (hover still opens it with a mouse).
+   The link keeps its padding on the left only, so label and caret read as one item. */
+.tp-menu > li.has-sub > a { padding-right: var(--sp-1); }
+.mi-tg { display: flex; align-items: center; padding: 0 var(--sp-3) 0 var(--sp-1); border: 0; background: none; color: var(--menu-fg, var(--ink-2)); cursor: pointer; }
+.mi-tg .cr { transition: transform var(--dur-fast, 0.15s) ease; }
+.mi-tg:hover, .mi-tg[aria-expanded="true"] { color: var(--ink); }
+.mi-tg[aria-expanded="true"] .cr { transform: rotate(180deg); }
+.tp-menu > li.has-sub.open > .drop { display: block; }
+.tp-more .mi-tg { display: none; }          /* inside "More" the sub-items are listed under their parent */
+@media (prefers-reduced-motion: reduce) { .mi-tg .cr { transition: none; } }
 /* dropdowns: sub-sections and "More" */
 .tp-menu .drop { position: absolute; top: 100%; left: 0; z-index: 70; display: none; min-width: 208px; margin-top: var(--bw-2); padding: var(--sp-2) 0; background: var(--bg); border: var(--bw) solid var(--line-2); }
 .tp-menu li:hover > .drop, .tp-menu li:focus-within > .drop { display: block; }
@@ -574,6 +584,13 @@ i.nav-ic, i.ft-ic { display: inline-flex; align-items: center; justify-content: 
 .widget-title { margin-bottom: var(--sp-3); padding-bottom: var(--sp-2); border-bottom: var(--bw) solid var(--ink); font-size: var(--fs-h5); font-weight: var(--fw-bold); line-height: var(--lh-tight); letter-spacing: var(--ls-snug); }
 .timeline li { display: grid; gap: var(--sp-1); padding-block: var(--sp-3); border-bottom: var(--bw) solid var(--line); }
 .timeline li:first-child { padding-top: 0; }
+/* The last item of a list ends the list: no separator below it (the next section brings its own spacing / rule).
+   One rule for every single-column story list, so a new list cannot forget it. */
+:is(.timeline, .rank-list, .dyn-rank, .dyn-list, .sec-list, .lb-related, .err-list, .tg-rank) > li:last-child,
+.dyn-grid > .dyn-card:last-child, .author-row:last-child { padding-bottom: 0; border-bottom: 0; }
+/* lists that end with hidden items (the home band's spares): the last item that is shown ends the list */
+:is(.timeline, .rank-list, .dyn-list) > li:not([hidden]):not(:has(~ li:not([hidden]))),
+.hm-left > .brief:not([hidden]):not(:has(~ .brief:not([hidden]))) { padding-bottom: 0; border-bottom: 0; }
 .timeline time { font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--faint); }
 .timeline a { font-size: var(--fs-md); font-weight: var(--fw-medium); line-height: var(--lh-snug); }
 
@@ -1470,6 +1487,7 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
   .tp-menu { overflow-x: auto; scrollbar-width: none; }
   .tp-menu::-webkit-scrollbar { display: none; }
   .tp-menu .drop { display: none !important; }      /* phones: sections scroll sideways, no flyouts */
+  .mi-tg { display: none; }                          /* the section drawer shows the sub-sections on phones */
   .tp-menu > li > a { padding: 0 var(--sp-3); }
   .tp-nav-arrow { position: absolute; top: 0; bottom: 0; z-index: 2; display: none; place-items: center; width: var(--ctl-h-sm); padding: 0; border: 0; background: var(--bg); color: var(--ink); }
   .tp-nav-arrow.show { display: grid; }
@@ -1501,6 +1519,7 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
   .grid3 .tile + .tile .meta { grid-area: m; }
   .grid3--text { margin-top: 0; padding-top: 0; border-top: 0; }
   .grid3--text li { padding-block: var(--sp-3); border-bottom: var(--bw) solid var(--line); }
+  .grid3--text li:last-child { padding-bottom: 0; border-bottom: 0; }
   .vs-rail { grid-auto-columns: 132px; }
 
   .cf-row { grid-template-columns: 1fr; }

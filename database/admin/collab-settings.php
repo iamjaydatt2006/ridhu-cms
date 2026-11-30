@@ -33,7 +33,7 @@ require __DIR__ . '/includes/head.php';
 ?>
 <div class="page-head"><div><h1>Newsroom Collaboration</h1><p>Bylines, approvals and notifications for multi-author stories.</p></div></div>
 <?php if ($flash !== null): ?><div class="alert alert-success" role="status"><?= e((string) $flash) ?></div><?php endif; ?>
-<form method="post" class="panel" style="max-width:860px">
+<form method="post" class="panel panel-narrow">
   <?= csrf_field() ?>
   <div class="panel-body">
     <fieldset class="field cs-list"><legend class="f-label-above">Roles shown to readers as authors</legend>

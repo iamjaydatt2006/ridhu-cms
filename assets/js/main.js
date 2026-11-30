@@ -292,6 +292,36 @@
     }, 5000);
   });
 
+  /* ---- Main menu: sub-menus open with their caret button (click, tap, Enter / Space), close with Escape or a click
+     elsewhere; one open at a time. Hover keeps opening them with a mouse (site.css). ---- */
+  (function(){
+    var btns = [].slice.call(document.querySelectorAll('.tp-menu .mi-tg'));
+    if (!btns.length) return;
+    function close(except){
+      btns.forEach(function(b){ if (b !== except && b.getAttribute('aria-expanded') === 'true') { b.setAttribute('aria-expanded', 'false'); b.parentNode.classList.remove('open'); } });
+    }
+    btns.forEach(function(b){
+      b.addEventListener('click', function(e){
+        e.stopPropagation();
+        var open = b.getAttribute('aria-expanded') !== 'true';
+        close(b);
+        b.setAttribute('aria-expanded', open ? 'true' : 'false');
+        b.parentNode.classList.toggle('open', open);
+        if (open) {                            // a drop-down that would run past the window's right edge opens to the left
+          var d = b.parentNode.querySelector(':scope > .drop');
+          if (d) { d.style.left = ''; d.style.right = ''; if (d.getBoundingClientRect().right > document.documentElement.clientWidth - 8) { d.style.left = 'auto'; d.style.right = '0'; } }
+        }
+      });
+      b.parentNode.addEventListener('keydown', function(e){
+        if (e.key === 'Escape' && b.getAttribute('aria-expanded') === 'true') { close(); b.focus(); }
+      });
+      b.parentNode.addEventListener('focusout', function(e){
+        if (!b.parentNode.contains(e.relatedTarget)) { b.setAttribute('aria-expanded', 'false'); b.parentNode.classList.remove('open'); }
+      });
+    });
+    document.addEventListener('click', function(){ close(); });
+  })();
+
   /* ---- Main menu: items that don't fit in the bar (or beyond the menu's "visible items", data-max) move into "More" ---- */
   [].slice.call(document.querySelectorAll('ul.tp-menu[data-fit]')).forEach(function fitMenu(ul){
     var more = ul.querySelector(':scope > .tp-more'), drop = more && more.querySelector(':scope > .drop');
@@ -470,6 +500,49 @@
       wrap.hidden = true;
       if (next) { next.setAttribute('tabindex', '-1'); next.focus({ preventScroll: true }); }
     });
+  })();
+
+  /* ----------  Home top band: side columns as long as the centre  ----------
+     The server fills the left and right columns to about the centre's height from estimates, and adds a few more
+     stories hidden (data-spare). Once the fonts are in, each side column that stands beside the centre shows spares,
+     one at a time, while it stays shorter than the centre; a spare that would make it longer stays hidden. A story
+     that already appears elsewhere on the page is never shown twice. Stacked layouts (phones) keep the spares hidden. */
+  (function () {
+    const band = $('.hm-top');
+    const centre = band && $('.hm-centre', band);
+    if (!centre || !$('[data-spare]', band)) return;
+    const contentBottom = (col) => {
+      const kids = $$(':scope > *', col).filter((k) => !k.hidden && k.offsetParent !== null);
+      let b = col.getBoundingClientRect().top;
+      kids.forEach((k) => { b = Math.max(b, k.getBoundingClientRect().bottom); });
+      // the last visible list item, inside a widget, is the real end of a column
+      const items = $$('[data-spare], li, article', col).filter((k) => !k.hidden && k.offsetParent !== null);
+      if (items.length) b = Math.max(...items.map((k) => k.getBoundingClientRect().bottom));
+      return b;
+    };
+    const hrefOf = (el) => { const a = $('h3 a, a:not(.kicker)', el); return a ? a.getAttribute('href') : ''; };
+    const balance = () => {
+      const spares = $$('[data-spare]', band);
+      spares.forEach((s) => { s.hidden = true; });
+      const centreTop = centre.getBoundingClientRect().top;
+      const target = contentBottom(centre);
+      ['.hm-right', '.hm-left'].forEach((sel) => {
+        const col = $(sel, band);
+        if (!col || Math.abs(col.getBoundingClientRect().top - centreTop) > 4) return;   // not beside the centre
+        for (const s of $$('[data-spare]', col)) {
+          const href = hrefOf(s);
+          const shown = href !== '' && $$('a[href="' + CSS.escape(href) + '"]').some((a) => !a.closest('[data-spare]') && a.offsetParent !== null);
+          if (shown) continue;
+          s.hidden = false;
+          if (contentBottom(col) > target + 2) { s.hidden = true; break; }
+        }
+      });
+    };
+    let t = 0;
+    const later = () => { clearTimeout(t); t = setTimeout(balance, 120); };
+    (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(balance);
+    window.addEventListener('load', balance);
+    window.addEventListener('resize', later);
   })();
 
 })();

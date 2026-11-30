@@ -33,6 +33,9 @@ final class NavView
 
     // ------------------------------------------------------------------ locations
 
+    /** Unique ids of the bar's drop-downs on this page (several bars and device variants can be on one page). */
+    private static int $seq = 0;
+
     public static function bar(string $location, array $ctx): string
     {
         $h = '';
@@ -46,7 +49,12 @@ final class NavView
                 $kids = self::kids($it);
                 $h .= '<li class="mi' . ($kids !== [] ? ' has-sub' : '') . self::cls($it) . '">' . self::a($it, $ctx, self::active($it, $ctx), '', false, true);
                 if ($kids !== []) {
-                    $h .= self::drop($kids, $ctx);
+                    // An item with sub-items gets its drop-down indicator from the data, never from the label: the link
+                    // still opens its page, the button beside it opens the sub-menu (touch screens, keyboard, screen readers).
+                    $dropId = 'mi-drop-' . (++self::$seq);
+                    $h .= '<button type="button" class="mi-tg" aria-expanded="false" aria-controls="' . $dropId . '">' . icon('chevron-down', 'cr')
+                        . '<span class="sr-only">' . e($it['label']) . ': show the sub-menu</span></button>'
+                        . self::drop($kids, $ctx, $dropId);
                 }
                 $h .= '</li>';
             }
@@ -165,9 +173,9 @@ final class NavView
     }
 
     /** A drop-down level of the bar: plain links, and a nested drop-down for items with children. */
-    private static function drop(array $items, array $ctx): string
+    private static function drop(array $items, array $ctx, string $id = ''): string
     {
-        $h = '<div class="drop sub">';
+        $h = '<div class="drop sub"' . ($id !== '' ? ' id="' . $id . '"' : '') . '>';
         foreach ($items as $c) {
             $kids = self::kids($c);
             if ($kids === []) {

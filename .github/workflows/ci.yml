@@ -280,6 +280,8 @@ jobs:
         run: cd /tmp/site && php tools/db-integration-test.php --yes
       - name: Site end to end (stories, categories, tags, authors, uploads, sitemaps, routing, permissions)
         run: cd /tmp/site && php tools/site-test.php --yes --any-db --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!'
+      - name: Operational regressions (web cron answers, application error records, large settings, menu indicators, home band)
+        run: cd /tmp/site && php tools/ops-test.php --yes --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!'
       - name: Editor and visitor flow over HTTP (publish through the editor, upload an image, public pages, private files)
         run: php tools/package-smoke-test.php http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!' --tag=matrix
       - name: Installer recovery scenarios (config failure, resume, repair, fresh installation, concurrency)
@@ -687,7 +689,7 @@ jobs:
           for f in index.php install.php .htaccess admin/login.php admin/includes/.htaccess database/install.sql src/Cms.php src/Upgrade.php \
                    includes/bootstrap.php lib/vendor/autoload.php assets/vendor/jodit/LICENSE.txt assets/vendor/codemirror6/LICENSE tools/cron.php tools/backup.php config/config.sample.php \
                    storage/.htaccess assets/uploads/.htaccess sw.js README.md CHANGELOG.md INSTALL.md HOSTINGER_INSTALLATION.md HOSTING_REQUIREMENTS.md BACKUPS.md DATABASE_COMPATIBILITY.md release.json src/Update/Updater.php admin/updates.php \
-                   database/migrations/202611250001_baseline.php; do
+                   database/migrations/202611250001_baseline.php database/migrations/202612040001_settings_mediumtext.php src/AppErrors.php; do
             grep -qx "$f" /tmp/files.txt || { echo "::error::missing from the package: $f"; exit 1; }
           done
           bad=$(grep -E '^(config/config(\.local)?\.php|config/install\.lock|\.git/|\.github/|\.env|docs/|reference/|tools/a11y/|tools/amp/|tools/editor-build/|router\.php|dist/)|\.(sql\.gz|bak|pem|key|log)$|node_modules/' /tmp/files.txt | grep -vE '^database/(install|demo/demo)\.sql$' || true)
@@ -937,8 +939,14 @@ jobs:
           assets=("$zip" "$zip.sha256" dist/release.json)
           [ -f "$zip.sig" ] && assets+=("$zip.sig")
           # the release notes: this version's CHANGELOG.md section
-          awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on {print}' CHANGELOG.md > /tmp/notes.md
-          [ -s /tmp/notes.md ] || echo "Ridhu CMS $v" > /tmp/notes.md
+          awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on {print}' CHANGELOG.md > /tmp/notes-full.md
+          [ -s /tmp/notes-full.md ] || echo "Ridhu CMS $v" > /tmp/notes-full.md
+          # Installed sites keep a copy of the release list (every release's notes) in their database: the notes on
+          # GitHub stay short, the full text is in CHANGELOG.md (in the package and linked here).
+          php -r '$t = (string) file_get_contents("/tmp/notes-full.md"); $max = 5000;
+            if (mb_strlen($t) > $max) { $c = mb_substr($t, 0, $max); $p = mb_strrpos($c, "\n\n"); $t = rtrim($p !== false && $p > $max / 2 ? mb_substr($c, 0, $p) : $c) . "\n\n…"; }
+            echo $t, "\n\nFull release notes: https://github.com/", getenv("GITHUB_REPOSITORY"), "/blob/", getenv("TAG"), "/CHANGELOG.md\n";' > /tmp/notes.md
+          wc -c /tmp/notes-full.md /tmp/notes.md
           if gh release view "$TAG" > /dev/null 2>&1; then
             have=$(gh release view "$TAG" --json assets --jq '.assets[].name')
             for a in "${assets[@]}"; do

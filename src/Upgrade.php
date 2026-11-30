@@ -78,6 +78,15 @@ final class Upgrade
                 return;
             }
             self::$failures = 0;
+            // New code on disk (a ZIP extracted over the site, FTP, cPanel deployment): PHP's opcode cache may still
+            // hold some of the old files for a few seconds or, on hosts that do not check timestamps, until a
+            // restart, so old and new classes would mix (HTTP 500 such as "Call to undefined method"). Clear it once
+            // per new code signature; the in-app updater already does this itself.
+            if (Settings::raw('opcache_reset_signature') !== $sig && Hosting::canCall('opcache_reset') && function_exists('opcache_get_status')
+                && is_array($st = @opcache_get_status(false)) && !empty($st['opcache_enabled'])) {
+                @opcache_reset();
+                Settings::set('opcache_reset_signature', $sig);
+            }
             self::steps();
             try {
                 self::$migrations = Migrations::run();            // database/migrations/*.php, after the flag-guarded baseline

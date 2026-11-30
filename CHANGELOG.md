@@ -4,6 +4,59 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-01
+
+Fixes for problems seen on a live site (theridhutimes.com), and better diagnostics.
+
+**Upgrading from 1.5.0 or older: read this first.** Since 1.5.0 was published, the update check of installed sites can
+fail with "Data too long for column 'setting_value'": the list of releases the check keeps grew past the 64 KB the
+settings column held. The release notes on GitHub have been shortened so the check of 1.5.0 and older works again; if
+*Admin → System → Updates → Check now* still reports an error, install 1.6.0 by hand (back up, extract the ZIP over the
+site, keep `config/`, `storage/` and `assets/uploads/`). From 1.6.0 on the column holds 16 MB and the copy is bounded.
+
+### Fixed
+- **Update check and one-click updates failed** ("Data too long for column 'setting_value'", HTTP 500 from *Check now*,
+  failing cron runs): `settings.setting_value` is MEDIUMTEXT (migration `202612040001_settings_mediumtext`, widening
+  only), the cached release list keeps at most 6,000 characters of notes per release, and a failure to cache it no
+  longer stops the check. Release notes published by CI are at most 5,000 characters with a link to CHANGELOG.md.
+- **Web cron**: `cron.php` without its token answers **403 before the application starts** (no database connection,
+  no upgrade steps), so a missing token can never produce a 503 or load the database. With the token, a database
+  outage still answers 503 (correct for a server error). *Admin → Hosting & Server → Web cron without token* now
+  retries once and says who answered: the CMS (it marks its answers with `X-Ridhu-Cron`), or the web server / CDN
+  in front of it (for example a host limit on requests a server sends to itself) with what to do.
+- **Home page, empty area under the right-hand column** ("Just In"): the columns were filled from height estimates,
+  which can be off by one item with real fonts. A few more stories that no section of the page uses are sent hidden;
+  the browser shows them one at a time while the column is shorter than the centre. No story is shown twice; without
+  JavaScript the page is as before.
+- **Separator under the last item of a list** ("Just In", Most Read, rank lists, archive lists, related lists,
+  author pages): one rule removes the bottom border of the last shown item of every single-column story list.
+- **Main menu**: items with sub-items (for example *Cities*) now show a drop-down indicator; items without sub-items
+  show none. The indicator is a button (click, tap, Enter / Space; Escape and a click elsewhere close it;
+  `aria-expanded`, `aria-controls`), the link still opens the section page, and it follows the menu's data in
+  *Admin → Navigation*. Phones keep the section drawer.
+- **Admin, Site Settings used about half of a wide screen**: the page had a fixed 920 px width. The settings grid now
+  takes as many columns as fit (4 on a 1920 px screen, 2 on a tablet, 1 on a phone). Single-column forms share one
+  readable width (`.panel-narrow`) instead of 720–920 px caps written into each page; help pages a reading width.
+- **Update confirmation dialog**: padded, its body scrolls on short screens, the buttons stay visible (phones in
+  landscape included).
+- Manual upgrades (ZIP extracted over the site): the opcode cache is cleared once when new code is detected, so old
+  and new files cannot be mixed for the first requests ("Call to undefined method" right after an upgrade).
+- Article Experience: key points stored in an unexpected shape no longer raise a PHP warning in the editor.
+
+### Added
+- **Application errors** (*Admin → System → Error Pages → Application errors*): every uncaught exception or fatal
+  error gets a reference code. Visitors see only the code on the 500 page; a signed-in administrator sees the error,
+  the file and line and the call stack on the error page itself. Records are in `storage/logs/app-errors.log`
+  (never served over the web; passwords, tokens and the database password are redacted; query values are not kept).
+- `tools/ops-test.php` (CI, every database of the matrix): web cron answers, error records and redaction, large
+  settings, release-notes size, menu indicators, the home band's spares and duplicates.
+
+### Known limitations
+- The HTTP 500 reported on `admin/article-edit.php?id=154` could not be reproduced: every article of a copy of a real
+  database, every status, type and role, broken or missing related data (drafts, revisions, credits, extras, live
+  blogs), 128 MB memory, MySQL 8.4 and MariaDB 10.11, and an upgrade from 1.4.3 all open the editor. With 1.6.0 the
+  next occurrence shows its cause and a reference to an administrator.
+
 ## [1.5.0] - 2026-11-30
 
 A feature release: MySQL and MariaDB portability, a recoverable installer, hosting compatibility work for Hostinger

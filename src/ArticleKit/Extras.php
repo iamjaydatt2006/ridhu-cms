@@ -31,7 +31,7 @@ final class Extras
         $take = json_decode((string) ($r['takeaways'] ?? ''), true);
         return [
             'settings' => is_array($settings) ? array_filter($settings, static fn ($v, $k) => isset(Config::FEATURES[$k]) && in_array($v, ['on', 'off'], true), ARRAY_FILTER_USE_BOTH) : [],
-            'takeaways' => is_array($take) ? array_values(array_filter(array_map('strval', $take), static fn ($t) => trim($t) !== '')) : [],
+            'takeaways' => is_array($take) ? array_values(array_filter(array_map(static fn ($t): string => is_scalar($t) ? (string) $t : '', $take), static fn ($t) => trim($t) !== '')) : [],
             'takeaways_reviewed' => $r === null || (int) $r['takeaways_reviewed'] === 1,
             'audio_url' => (string) ($r['audio_url'] ?? ''),
             'ads_off' => array_values(array_intersect(Config::AD_PLACEMENTS, explode(',', (string) ($r['ads_off_placements'] ?? '')))),

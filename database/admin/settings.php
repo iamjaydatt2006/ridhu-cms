@@ -464,7 +464,7 @@ $groupIntro = [
     'SEO & Structured Data'    => 'Hostname, HTTPS, sitemaps and indexing are on the <a href="seo.php?tab=canonical">SEO</a> pages.',
 ];   // trusted HTML (written here, never from input)
 ?>
-<form method="post" enctype="multipart/form-data" autocomplete="off" novalidate class="set-form" style="max-width:920px" data-postal="<?= e((string) json_encode(App\Organization::postalHints(), JSON_UNESCAPED_UNICODE)) ?>">
+<form method="post" enctype="multipart/form-data" autocomplete="off" novalidate class="set-form" data-postal="<?= e((string) json_encode(App\Organization::postalHints(), JSON_UNESCAPED_UNICODE)) ?>">
   <?= csrf_field() ?>
   <nav class="set-toc" aria-label="Settings sections"><?php foreach (array_keys($fields) as $g): ?><a href="#<?= e(slugify($g)) ?>-settings"><?= e($g) ?></a><?php endforeach; ?></nav>
   <?php foreach ($fields as $group => $keys): ?>

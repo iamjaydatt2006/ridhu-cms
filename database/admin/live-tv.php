@@ -77,7 +77,7 @@ require __DIR__ . '/includes/head.php';
 <div class="alert alert-info">Not connected — couldn't resolve this channel. Check the Channel value and the API key below. If the key is restricted in Google Cloud, allow &ldquo;YouTube Data API v3&rdquo; (no HTTP-referrer restriction).</div>
 <?php endif; ?>
 
-<form method="post" autocomplete="off" style="max-width:720px">
+<form method="post" autocomplete="off" class="panel-narrow">
   <?= csrf_field() ?>
   <div class="panel">
     <div class="panel-head"><h2 class="panel-title">YouTube channel</h2></div>

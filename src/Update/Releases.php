@@ -54,16 +54,38 @@ final class Releases
         if (!is_array($raw) || !array_is_list($raw)) {
             return ['ok' => false, 'releases' => [], 'error' => 'GitHub sent an unexpected answer.', 'rate_reset' => 0, 'cached' => false];
         }
-        // keep only the fields used (the full answer can be large)
+        // keep only the fields used, and a bounded size: the copy is stored as a setting, and release notes grow
         $slim = array_map(static fn (array $x): array => [
-            'tag_name' => (string) ($x['tag_name'] ?? ''), 'name' => (string) ($x['name'] ?? ''), 'body' => mb_substr((string) ($x['body'] ?? ''), 0, 60000),
+            'tag_name' => (string) ($x['tag_name'] ?? ''), 'name' => (string) ($x['name'] ?? ''), 'body' => self::notes((string) ($x['body'] ?? ''), (string) ($x['html_url'] ?? '')),
             'draft' => (bool) ($x['draft'] ?? false), 'prerelease' => (bool) ($x['prerelease'] ?? false), 'published_at' => (string) ($x['published_at'] ?? ''),
             'html_url' => (string) ($x['html_url'] ?? ''),
             'assets' => array_map(static fn (array $a): array => ['name' => (string) ($a['name'] ?? ''), 'size' => (int) ($a['size'] ?? 0), 'url' => (string) ($a['browser_download_url'] ?? '')],
                 array_values(array_filter((array) ($x['assets'] ?? []), 'is_array'))),
         ], array_values(array_filter($raw, 'is_array')));
-        Settings::set(self::CACHE_KEY, (string) json_encode(['etag' => (string) ($r['headers']['etag'] ?? ''), 'fetched_at' => time(), 'raw' => $slim], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        try {
+            Settings::set(self::CACHE_KEY, (string) json_encode(['etag' => (string) ($r['headers']['etag'] ?? ''), 'fetched_at' => time(), 'raw' => $slim], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        } catch (\Throwable $e) {
+            // the copy only saves a download next time (ETag): a full or old column must never stop the check itself
+            error_log('[updates] release list not cached: ' . $e->getMessage());
+        }
         return ['ok' => true, 'releases' => self::normalise($slim), 'error' => '', 'rate_reset' => 0, 'cached' => false];
+    }
+
+    /** Most characters of release notes kept per release (the release page has them all). */
+    public const NOTES_MAX = 6000;
+
+    /** Release notes, cut at a paragraph boundary with a link to the full text when they are long. */
+    public static function notes(string $body, string $url): string
+    {
+        if (mb_strlen($body) <= self::NOTES_MAX) {
+            return $body;
+        }
+        $cut = mb_substr($body, 0, self::NOTES_MAX);
+        $p = mb_strrpos($cut, "\n\n");
+        if ($p !== false && $p > self::NOTES_MAX / 2) {
+            $cut = mb_substr($cut, 0, $p);
+        }
+        return rtrim($cut) . "\n\n… The full release notes: " . ($url !== '' ? $url : 'see the release page on GitHub') . "\n";
     }
 
     /**

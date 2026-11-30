@@ -9,7 +9,8 @@
  *
  * INPUTS (index.php, App\Layout\Picker): $lead (article|null), $rows, $left, $justIn (articles, each shown once on the
  * page; the side columns hold about as much as the centre, not a fixed number), $ad (box advertisement HTML or '').
- * A column with nothing to show is left out and the others take its room.
+ * A column with nothing to show is left out and the others take its room. $justInSpare / $leftSpare: a few more stories,
+ * hidden, that assets/js/main.js shows only while the column is shorter than the centre (the estimate's remainder).
  */
 if (empty($lead)) {
     return;
@@ -18,6 +19,8 @@ $rows   = array_values($rows ?? []);
 $left   = array_values($left ?? []);
 $justIn = array_values($justIn ?? []);
 $ad     = (string) ($ad ?? '');
+$justInSpare = $justIn !== [] ? array_values($justInSpare ?? []) : [];   // shown by assets/js/main.js only while they fit
+$leftSpare   = $left !== [] ? array_values($leftSpare ?? []) : [];
 $mods   = ($left === [] ? ' hm-top--no-left' : '') . ($justIn === [] && $ad === '' ? ' hm-top--no-right' : '');
 ?>
 <section class="hm-top<?= $mods ?>" aria-label="Top stories">
@@ -55,6 +58,12 @@ $mods   = ($left === [] ? ' hm-top--no-left' : '') . ($justIn === [] && $ad === 
       <?php if ($i === 0): ?><a class="brief-img media-frame" href="<?= e(article_url($a['slug'])) ?>" tabindex="-1" aria-hidden="true"><img loading="lazy" src="<?= e(article_image($a, '360/220')) ?>"<?= img_srcset($a, '(max-width:760px) 100vw, 220px') ?> alt="<?= e(card_image_alt($a)) ?>" width="360" height="220"></a><?php endif; ?>
     </article>
 <?php endforeach; ?>
+<?php foreach ($leftSpare as $a): ?>
+    <article class="brief" data-spare hidden>
+      <a class="kicker" href="<?= e(category_url($a['category_slug'])) ?>"><?= e($a['category_name']) ?></a>
+      <h3 class="brief-title"><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a></h3>
+    </article>
+<?php endforeach; ?>
   </div>
 <?php endif; ?>
 
@@ -69,6 +78,9 @@ $mods   = ($left === [] ? ' hm-top--no-left' : '') . ($justIn === [] && $ad === 
       <ol class="timeline">
 <?php foreach ($justIn as $a): ?>
         <li><time datetime="<?= e(date('c', (int) strtotime((string) $a['published_at']))) ?>"><?= e(time_ago($a['published_at'])) ?></time><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a></li>
+<?php endforeach; ?>
+<?php foreach ($justInSpare as $a): ?>
+        <li data-spare hidden><time datetime="<?= e(date('c', (int) strtotime((string) $a['published_at']))) ?>"><?= e(time_ago($a['published_at'])) ?></time><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a></li>
 <?php endforeach; ?>
       </ol>
     </section>

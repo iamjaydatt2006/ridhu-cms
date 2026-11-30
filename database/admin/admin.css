@@ -56,6 +56,9 @@
   --icon:16px;
   --dlg-w:560px; --dlg-w-sm:420px; --dlg-w-lg:760px;
   --form-col:220px;       /* narrowest column of a .form-grid before it wraps */
+  --field-col:300px;      /* narrowest column of a settings grid (.set-grid) */
+  --narrow-max:960px;     /* single-column forms (one field per row): wider inputs only get harder to read */
+  --prose-max:78ch;       /* help pages and long explanations */
 
   /* stacking order: one scale for every layer (lowest to highest) */
   --z-raised:5; --z-sticky:20; --z-topbar:30; --z-dropdown:40; --z-menu:50; --z-drawer:60; --z-fullscreen:1000; --z-overlay:1100; --z-toast:1200;
@@ -353,6 +356,8 @@ input:-webkit-autofill,textarea:-webkit-autofill,select:-webkit-autofill{-webkit
 
 /* ---- panels (bordered sections) ---- */
 .panel{min-width:0;background:var(--white);border:1px solid var(--line)}
+.panel-narrow{width:100%;max-width:var(--narrow-max)}
+.panel-prose{width:100%;max-width:var(--prose-max)}
 .panel-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);flex-wrap:wrap;min-height:48px;padding:var(--sp-3) var(--sp-4);border-bottom:1px solid var(--line)}
 .panel-title,.panel-head h3,.panel-head strong{font-size:var(--fs-base);font-weight:var(--fw-sb);line-height:var(--lh-tight);letter-spacing:0}
 .panel-title > :is(.fa-solid,.fa-regular):first-child{margin-right:var(--sp-2);color:var(--muted)}   /* a panel title's leading icon: the same space everywhere */
@@ -1035,7 +1040,9 @@ tr.is-current td{background:var(--fill)}
 .f-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-2)}
 
 /* ---- settings ---- */
-.set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-4) var(--sp-6);align-items:start;padding:var(--sp-4)}
+/* Settings fields: as many columns of at least --field-col as the width allows (2 on a laptop, 3 or 4 on a wide screen, 1 on
+   a phone); long fields (.set-full: text areas, images, colour rows) span the row. */
+.set-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--field-col)),1fr));gap:var(--sp-4) var(--sp-6);align-items:start;padding:var(--sp-4)}
 .panel-body.set-grid{padding:var(--sp-4)}
 .panel-body .set-grid:not(.panel-body){padding:0}   /* inside a padded panel body: no second padding (the grid lines up with the fields around it) */
 .set-grid > *{min-width:0}
@@ -1520,6 +1527,9 @@ html[data-width="fixed"]{--content-max:1280px}
 .se-rep{margin:0 0 8px;border:1px solid var(--line)}.se-rep summary{padding:8px 12px;cursor:pointer;font-weight:600}
 .se-rep-t{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}.se-rep-t th,.se-rep-t td{padding:6px 12px;border-top:1px solid var(--line);text-align:left;vertical-align:top}
 .se-rep-t td:first-child{white-space:nowrap}.se-rep-sum{margin:0 0 12px}
+/* phones: each check is a block (name, result, details) instead of three columns that cannot fit */
+@media (max-width:575px){.se-rep-t thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.se-rep-t,.se-rep-t tbody,.se-rep-t tr,.se-rep-t td{display:block;width:100%}
+  .se-rep-t tr{padding:var(--sp-2) 0;border-top:1px solid var(--line)}.se-rep-t td{padding:2px 0;border:0;overflow-wrap:anywhere}.se-rep-t td:first-child{white-space:normal;font-weight:var(--fw-sb)}}
 .ws-kpis{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:16px}
 .ws-kpi{padding:14px 16px}.ws-kpi-n{font-size:26px;font-weight:800;line-height:1.1}.ws-kpi-l{font-size:var(--fs-sm);color:var(--muted)}
 
@@ -1947,6 +1957,13 @@ a.db-stat:hover{background:var(--fill)}
 .bk-dlg-wide{width:var(--dlg-w-lg)}
 .bk-dlg-box{display:flex;flex-direction:column;gap:var(--sp-4);padding:var(--sp-5)}
 .bk-dlg-h{margin:0;font-size:var(--fs-lg);font-weight:var(--fw-sb);overflow-wrap:anywhere}
+/* A dialog form with a heading, a body that scrolls on short or narrow screens, and an action bar that stays visible
+   (the update confirmation). Uses the dialog's own height limit (dialog rules at the top). */
+.bk-dlg-form{display:flex;flex-direction:column;gap:var(--sp-4);max-height:inherit;padding:var(--sp-5)}
+.bk-dlg-form > h2{margin:0;font-size:var(--fs-lg);font-weight:var(--fw-sb);overflow-wrap:anywhere}
+.bk-dlg-body{display:flex;flex-direction:column;gap:var(--sp-3);min-height:0;overflow:auto;overflow-wrap:anywhere}
+.bk-dlg-form > .bk-dlg-act{position:sticky;bottom:calc(-1 * var(--sp-5));margin:0 calc(-1 * var(--sp-5)) calc(-1 * var(--sp-5));padding:var(--sp-3) var(--sp-5);background:var(--white);border-top:1px solid var(--line)}
+@media (max-width:480px){.bk-dlg-form{padding:var(--sp-4)}.bk-dlg-form > .bk-dlg-act{bottom:calc(-1 * var(--sp-4));margin:0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4));padding:var(--sp-3) var(--sp-4)}.bk-dlg-act .btn{flex:1 1 auto}}
 .bk-dlg-err{margin:0;font-size:var(--fs-sm);color:var(--danger)}
 .bk-dlg-err:empty{display:none}
 /* Backup & Restore v2: contents, schedule, drop zone, upload figures, verification checks */

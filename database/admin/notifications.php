@@ -71,7 +71,7 @@ require __DIR__ . '/includes/head.php';
   </div>
 </div>
 <?php else: ?>
-<form method="post" class="panel" style="max-width:860px">
+<form method="post" class="panel panel-narrow">
   <?= csrf_field() ?><input type="hidden" name="action" value="prefs">
   <div class="panel-body tbl-wrap">
     <table class="nt-prefs">
@@ -89,7 +89,7 @@ require __DIR__ . '/includes/head.php';
     <button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save preferences</button>
   </div>
 </form>
-<section class="panel" style="max-width:860px;margin-top:var(--sp-5)" aria-labelledby="pushH">
+<section class="panel panel-narrow" style="margin-top:var(--sp-5)" aria-labelledby="pushH">
   <div class="panel-body">
     <h2 class="panel-title" id="pushH"><i class="fa-solid fa-bell" aria-hidden="true"></i>Browser push on this device</h2>
     <?php if (!$pushReady || $vapid === ''): ?>

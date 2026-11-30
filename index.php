@@ -70,7 +70,7 @@ $latestAll = $home['latestAll'];
    order; side-by-side columns get about the same height of content instead of a fixed number of stories. ---------- */
 $pick = new App\Layout\Picker();
 $lead = $featured[0] ?? ($latestAll[0] ?? null);
-$top  = ['lead' => $lead, 'rows' => [], 'left' => [], 'justIn' => [], 'ad' => ''];
+$top  = ['lead' => $lead, 'rows' => [], 'left' => [], 'justIn' => [], 'ad' => '', 'justInSpare' => [], 'leftSpare' => []];
 if ($lead !== null && App\Appearance::on('ap_home_top')) {
     $pick->mark([$lead]);
     $avail = count($pick->available($latestAll));
@@ -117,6 +117,18 @@ foreach ($mainSecs as $i => $grp) {
 $sideWidgets = App\Appearance::on('ap_home_sidebar')
     ? App\Layout\Widgets::build($pick, $mainH - count($sideAds) * App\Layout\Fit::AD_BOX)
     : [];
+
+/* Spares for the top band's side columns: the estimates above are within about one item, the real heights depend on
+   the fonts and the browser. Stories that no section of the page uses go to each side column hidden; assets/js/main.js
+   shows them, one by one, only while that column is shorter than the centre. Chosen last, so they never take a story
+   from a section below and never repeat one. "Just In" stays in time order: only stories older than its last line. */
+if ($top['justIn'] !== [] || $top['left'] !== []) {
+    $rest = $pick->available($latestAll);
+    $lastJust = $top['justIn'] !== [] ? (int) strtotime((string) end($top['justIn'])['published_at']) : 0;
+    $older = array_values(array_filter($rest, static fn (array $a): bool => (int) strtotime((string) $a['published_at']) <= $lastJust));
+    $top['justInSpare'] = $top['justIn'] !== [] ? $pick->take($older, 4) : [];
+    $top['leftSpare'] = $top['left'] !== [] ? $pick->take($rest, 3) : [];
+}
 
 /** Render a home partial with an isolated variable scope. */
 function home_part(string $name, array $vars = []): void

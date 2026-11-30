@@ -972,7 +972,7 @@ $siteUrl  = rtrim(App\Seo::origin(), '/') . (($form['type'] ?? '') === 'live_blo
   </div>
 </form>
 <?php if ($editing && $form['type'] === 'live_blog' && App\Auth::can('live')): require_once __DIR__ . '/includes/live-ui.php'; ?>
-<section class="panel" id="sec-quick" aria-labelledby="lq-h" style="margin-top:16px;max-width:860px">
+<section class="panel panel-narrow" id="sec-quick" aria-labelledby="lq-h" style="margin-top:16px">
   <div class="panel-head"><h2 class="panel-title" id="lq-h"><i class="fa-solid fa-bolt" aria-hidden="true"></i>Quick update</h2>
     <a class="btn sm ghost" style="margin-left:auto" href="live-updates.php?id=<?= (int) $id ?>"><i class="fa-solid fa-list" aria-hidden="true"></i>All updates (<span data-lu-published><?= App\LiveBlogs::countPublished((int) $id) ?></span> published)</a></div>
   <div class="panel-body"><?= lu_quick_form((int) $id, $live, App\Auth::can('live_publish')) ?></div>

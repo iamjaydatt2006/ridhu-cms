@@ -103,7 +103,7 @@ $ampPill = static function (array $s): string {
 </nav>
 
 <?php if ($tab === 'settings'): $st = WebStories::settings(); ?>
-<form method="post" class="panel" style="max-width:760px">
+<form method="post" class="panel panel-narrow">
   <?= csrf_field() ?><input type="hidden" name="op" value="settings">
   <div class="panel-head"><h2 class="panel-title">Story settings</h2></div>
   <div class="panel-body form-stack">

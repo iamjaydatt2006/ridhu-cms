@@ -34,7 +34,7 @@ require __DIR__ . '/includes/head.php';
   <a class="btn ghost" href="live-tv.php"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i>Back to Live TV</a>
 </div>
 
-<div class="panel" style="max-width:820px">
+<div class="panel panel-prose">
   <div class="panel-head"><h2 class="panel-title">वीडियो ट्यूटोरियल / Video tutorials</h2></div>
   <div class="panel-body pad" style="display:flex;gap:12px;flex-wrap:wrap">
     <a class="btn" href="<?= e($videoSearchHi) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-circle-play" aria-hidden="true"></i>हिंदी वीडियो देखें</a>
@@ -43,7 +43,7 @@ require __DIR__ . '/includes/head.php';
   </div>
 </div>
 
-<div class="panel" style="max-width:820px">
+<div class="panel panel-prose">
   <div class="panel-head"><h2 class="panel-title">Step-by-step</h2></div>
   <div class="panel-body pad" style="display:flex;flex-direction:column;gap:20px">
     <?php foreach ($steps as $i => [$hi, $en, $body]): ?>
@@ -58,7 +58,7 @@ require __DIR__ . '/includes/head.php';
   </div>
 </div>
 
-<div class="panel" style="max-width:820px">
+<div class="panel panel-prose">
   <div class="panel-head"><h2 class="panel-title">ध्यान दें / Tips</h2></div>
   <div class="panel-body pad" style="line-height:1.7;font-size:var(--fs-md)">
     <ul style="margin:0;padding-left:20px">
@@ -70,7 +70,7 @@ require __DIR__ . '/includes/head.php';
   </div>
 </div>
 
-<div class="panel" id="live-id" style="max-width:820px;scroll-margin-top:90px">
+<div class="panel panel-prose" id="live-id" style="scroll-margin-top:90px">
   <div class="panel-head"><h2 class="panel-title">Live video ID कैसे मिलेगा? <span style="font-weight:400;color:var(--muted)">· Going live on the Live TV page</span></h2></div>
   <div class="panel-body pad" style="display:flex;flex-direction:column;gap:20px">
     <p style="margin:0;font-size:var(--fs-md);line-height:1.7">

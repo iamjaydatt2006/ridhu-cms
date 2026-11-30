@@ -12,7 +12,7 @@ use App\Media;
 
 Auth::requireRole('admin');
 
-$tab  = in_array($_GET['tab'] ?? '', ['pages', 'options', 'log', 'checks'], true) ? (string) $_GET['tab'] : 'pages';
+$tab  = in_array($_GET['tab'] ?? '', ['pages', 'options', 'log', 'app', 'checks'], true) ? (string) $_GET['tab'] : 'pages';
 $back = static fn (string $t, array $q = []): string => base_url('admin/error-pages.php?' . http_build_query(['tab' => $t] + $q));
 $cfg  = ErrorPages::config();
 
@@ -87,6 +87,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $ids = array_values(array_filter(array_map('intval', (array) ($_POST['ids'] ?? []))));
             $msg = $ids === [] ? 'Select entries first.' : Database::execute('DELETE FROM error_log_entries WHERE id IN (' . implode(',', $ids) . ')') . ' entries removed.';
             break;
+        case 'clear_app_errors':
+            App\AppErrors::clear();
+            $msg = 'Application error records removed.';
+            break;
         case 'run_checks':
             $r = ErrorChecks::run(rtrim(base_url(), '/'));
             $msg = $r['pass'] . ' passed, ' . $r['fail'] . ' failed, ' . $r['skip'] . ' not tested.';
@@ -103,7 +107,7 @@ unset($_SESSION['_admin_flash']);
 $adminTitle  = 'Error Pages';
 $adminActive = 'error-pages';
 require __DIR__ . '/includes/head.php';
-$tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'fa-sliders'], 'log' => ['Error log', 'fa-list'], 'checks' => ['Status checks', 'fa-list-check']];
+$tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'fa-sliders'], 'log' => ['Error log', 'fa-list'], 'app' => ['Application errors', 'fa-bug'], 'checks' => ['Status checks', 'fa-list-check']];
 ?>
 <div class="page-head">
   <div><h1>Error Pages</h1><p>What visitors see when a page cannot be shown, and a log of those errors.</p></div>
@@ -153,7 +157,7 @@ $tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'f
   <button class="btn sm danger" type="submit" data-confirm="Restore the default text on every error page?"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Restore all defaults</button></form>
 
 <?php elseif ($tab === 'options'): ?>
-<form method="post" class="panel" style="max-width:820px">
+<form method="post" class="panel panel-narrow">
   <?= csrf_field() ?><input type="hidden" name="action" value="save_options"><input type="hidden" name="tab" value="options">
   <div class="panel-head"><h2 class="panel-title">What error pages show</h2></div>
   <div class="panel-body form-stack">
@@ -177,7 +181,7 @@ $tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'f
     <button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save options</button>
   </div>
 </form>
-<div class="panel" style="max-width:820px;margin-top:16px">
+<div class="panel panel-narrow" style=";margin-top:16px">
   <div class="panel-head"><h2 class="panel-title">Fallback pages for the web server</h2></div>
   <div class="panel-body">
     <p>500, 502, 503 and 504 errors can happen before this application runs (PHP stopped, database down, proxy or CDN timeout). For those, the web server shows plain files from <code>/errors/</code>. Apache uses them through <code>.htaccess</code>; for nginx or a CDN, see <code>docs/ERRORS.md</code>.</p>
@@ -241,6 +245,32 @@ $tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'f
       </tbody></table></div>
   </form>
   <?= admin_pager_bar($pg, 'error-pages.php', 'entries', [25, 50, 100]) ?>
+</div>
+
+<?php elseif ($tab === 'app'):
+    $appErr = App\AppErrors::recent(200);
+    $want = strtoupper(preg_replace('/[^A-Fa-f0-9]/', '', (string) ($_GET['ref'] ?? '')) ?? '');
+?>
+<div class="panel" id="app-errors">
+  <div class="panel-head"><h2 class="panel-title">Application errors</h2>
+    <?php if ($appErr !== []): ?><form method="post" style="margin-left:auto"><?= csrf_field() ?><input type="hidden" name="tab" value="app"><button class="btn sm danger" name="action" value="clear_app_errors" type="submit" data-confirm="Remove every application error record?">Clear records</button></form><?php endif; ?></div>
+  <div class="panel-body">
+    <p class="hint">When a page stops with an error (HTTP 500), the reason is recorded here with a reference code. Visitors see only the code; signed-in administrators see the reason on the error page itself. The records are in <code>storage/logs/app-errors.log</code>, which the web server never serves. No passwords or query values are stored.</p>
+    <form method="get" class="cm-adm-filter" role="search" aria-label="Find an error by its reference"><input type="hidden" name="tab" value="app">
+      <label class="f-label">Reference<input name="ref" value="<?= e($want) ?>" maxlength="8" autocapitalize="characters" spellcheck="false"></label><button class="btn sm" type="submit">Find</button></form>
+    <?php if ($appErr === []): ?><p class="muted">No application errors recorded.</p><?php else: ?>
+    <div class="tbl-wrap"><table class="tbl-cards">
+      <caption class="sr-only">Recorded application errors, newest first</caption>
+      <thead><tr><th scope="col">Reference</th><th scope="col">When</th><th scope="col">Request</th><th scope="col">Error</th><th scope="col">Where</th></tr></thead>
+      <tbody><?php foreach ($appErr as $r): if ($want !== '' && $r['ref'] !== $want) { continue; } ?>
+        <tr><td><code><?= e((string) $r['ref']) ?></code></td><td class="cm-adm-small"><?= e(fmt_date((string) $r['at'], 'M j, g:i:s A')) ?></td>
+          <td style="max-width:260px;overflow-wrap:anywhere"><code><?= e((string) $r['method'] . ' ' . $r['path']) ?></code><?php if (!empty($r['query_keys'])): ?> <span class="cm-adm-small">?<?= e(implode('&', array_map('strval', $r['query_keys']))) ?></span><?php endif; ?></td>
+          <td style="max-width:420px;overflow-wrap:anywhere"><strong><?= e((string) $r['class']) ?></strong>: <?= e((string) $r['message']) ?>
+            <?php if (!empty($r['trace'])): ?><details><summary>Call stack</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"><?= e(implode("\n", array_map('strval', $r['trace']))) ?></pre></details><?php endif; ?></td>
+          <td class="cm-adm-small" style="overflow-wrap:anywhere"><code><?= e((string) $r['where']) ?></code><br>PHP <?= e((string) $r['php']) ?> · CMS <?= e((string) $r['cms']) ?></td></tr>
+      <?php endforeach; ?></tbody></table></div>
+    <?php endif; ?>
+  </div>
 </div>
 
 <?php else: $last = json_decode((string) (App\Settings::raw('error_checks_last') ?? ''), true); ?>
