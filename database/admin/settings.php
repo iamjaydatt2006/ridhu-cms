@@ -467,11 +467,12 @@ $groupIntro = [
 <form method="post" enctype="multipart/form-data" autocomplete="off" novalidate class="set-form" data-postal="<?= e((string) json_encode(App\Organization::postalHints(), JSON_UNESCAPED_UNICODE)) ?>">
   <?= csrf_field() ?>
   <nav class="set-toc" aria-label="Settings sections"><?php foreach (array_keys($fields) as $g): ?><a href="#<?= e(slugify($g)) ?>-settings"><?= e($g) ?></a><?php endforeach; ?></nav>
-  <?php foreach ($fields as $group => $keys): ?>
+  <?php $pairedGroups = ['Organization Address']; foreach ($fields as $group => $keys): ?>
   <div class="panel" style="margin-bottom:20px" id="<?= e(slugify($group)) ?>-settings">
     <div class="panel-head"><h2 class="panel-title"><?= e($group) ?></h2><?php if ($group === 'Tracking & Analytics'): ?> <a href="integrations.php" style="margin-left:auto;font-size:var(--fs-sm);font-weight:600;color:var(--brand)">Analytics, AdSense, Tag Manager and verification: Integrations &amp; Monetization</a><?php endif; ?></div>
     <?php if (isset($groupIntro[$group])): ?><p class="hint set-intro"><?= $groupIntro[$group] ?></p><?php endif; ?>
-    <div class="panel-body set-grid">
+    <?php /* groups whose fields belong together in pairs (city and state, PIN code and country) keep two columns */ ?>
+    <div class="panel-body set-grid<?= in_array($group, $pairedGroups, true) ? ' set-grid--pairs' : '' ?>">
       <?php foreach ($keys as $key => [$label, $type]): $val = (string) (\App\Settings::raw($key) ?? ''); $bDef = brand($key);
         $hint = (string) ($fields[$group][$key][2] ?? ''); $at = (array) ($fields[$group][$key][3] ?? []);
         $fErr = (string) ($fieldErrors[$key] ?? ''); if ($fErr !== '' && array_key_exists($key, $oldInput)) { $val = (string) $oldInput[$key]; }

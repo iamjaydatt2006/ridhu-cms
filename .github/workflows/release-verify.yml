@@ -82,7 +82,9 @@ jobs:
           for f in .git .github router.php config/config.php config/install.lock tools/install-test.php; do
             [ ! -e "/var/www/ridhu/$f" ] || { echo "::error::the package contains $f"; exit 1; }
           done
-          [ -f /var/www/ridhu/install.php ] && [ -f /var/www/ridhu/lib/vendor/autoload.php ] && [ -f /var/www/ridhu/admin/login.php ] || { echo "::error::the package is incomplete"; exit 1; }
+          for f in install.php lib/vendor/autoload.php admin/login.php; do
+            if [ ! -f "/var/www/ridhu/$f" ]; then echo "::error::the package is incomplete: $f"; exit 1; fi
+          done
           sudo chown -R www-data:www-data /var/www/ridhu
           sudo tee /etc/apache2/sites-available/ridhu.conf > /dev/null <<'VHOST'
           Listen 8080

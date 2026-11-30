@@ -943,6 +943,7 @@ jobs:
           [ -s /tmp/notes-full.md ] || echo "Ridhu CMS $v" > /tmp/notes-full.md
           # Installed sites keep a copy of the release list (every release's notes) in their database: the notes on
           # GitHub stay short, the full text is in CHANGELOG.md (in the package and linked here).
+          # shellcheck disable=SC2016  # PHP code in single quotes (its $ variables are PHP's)
           php -r '$t = (string) file_get_contents("/tmp/notes-full.md"); $max = 5000;
             if (mb_strlen($t) > $max) { $c = mb_substr($t, 0, $max); $p = mb_strrpos($c, "\n\n"); $t = rtrim($p !== false && $p > $max / 2 ? mb_substr($c, 0, $p) : $c) . "\n\n…"; }
             echo $t, "\n\nFull release notes: https://github.com/", getenv("GITHUB_REPOSITORY"), "/blob/", getenv("TAG"), "/CHANGELOG.md\n";' > /tmp/notes.md
