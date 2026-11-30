@@ -897,7 +897,9 @@ jobs:
           cd /tmp/old
           PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8097 router.php > /tmp/upgrade-php.log 2>&1 &
           for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8097/install.php && break; sleep 1; done
-          php "$GITHUB_WORKSPACE/tools/install-test.php" http://127.0.0.1:8097 --root=/tmp/old --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci \
+          # the installer test of THAT release (the wizard changed since; the current test describes the new one)
+          curl -fsSL -o /tmp/install-test-prev.php "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$prev/tools/install-test.php"
+          php /tmp/install-test-prev.php http://127.0.0.1:8097 --root=/tmp/old --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci \
             --db-name=ridhu_upgrade --site-name='Upgrade Test' --admin=owner --admin-pass='Upgrade-Install-1!' --demo
       - name: Replace the files with this package and check everything survived
         if: steps.prev.outputs.skip != '1'

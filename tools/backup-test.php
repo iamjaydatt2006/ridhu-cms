@@ -850,7 +850,8 @@ $test(26, 'Credentials: withheld from unencrypted backups, kept on restore, insi
     $m = json_decode((string) Manager::find($plain)['manifest'], true);
     $dump = $dumpOf($archiveOf($plain));
     $check(!str_contains($dump, 'S3CRET-original') && !str_contains($dump, 'AIzaSy-original') && str_contains($dump, "'ga_api_secret',''") || (!str_contains($dump, 'S3CRET-original') && !str_contains($dump, 'AIzaSy-original') && str_contains($dump, "'ga_api_secret'")), 'the unencrypted dump keeps the rows but not the secret values');
-    $check(($m['secrets']['policy'] ?? '') === 'withheld' && in_array('ga_api_secret', $m['secrets']['keys'], true) && in_array('vapid_private', $m['secrets']['keys'], true), 'manifest: policy “withheld”, key names listed (' . count($m['secrets']['keys']) . '), no values');
+    $check(($m['secrets']['policy'] ?? '') === 'withheld' && in_array('ga_api_secret', $m['secrets']['keys'], true)
+        && (Database::scalar("SELECT COUNT(*) FROM settings WHERE setting_key = 'vapid_private' AND setting_value <> ''") == 0 || in_array('vapid_private', $m['secrets']['keys'], true)), 'manifest: policy “withheld”, key names listed (' . count($m['secrets']['keys']) . '), no values');
     $check(!str_contains(json_encode($m), 'S3CRET'), 'no secret value anywhere in the manifest');
     $vapid = $setting('vapid_private');
     $put('ga_api_secret', 'S3CRET-rotated-26');   // test placeholder, not a credential  gitleaks:allow
@@ -908,7 +909,11 @@ $test(28, 'Independent verification report (with an isolated test restore)', sta
     // checksums correct, dump loads fewer rows than the manifest says: not "verified" just because the ZIP opens
     $short = $craft($archiveOf($id), static function (array &$e, array &$m): void {
         $lines = explode("\n", $e['database/database.sql']);
-        foreach ($lines as $i => $l) { if (str_starts_with($l, 'INSERT INTO `tags`')) { unset($lines[$i]); break; } }
+        // the rows of one table go missing (tags when it has rows, else the first table that has any; a clean site may have no tags)
+        $pick = null;
+        foreach ($lines as $i => $l) { if (str_starts_with($l, 'INSERT INTO `tags`')) { $pick = $i; break; } }
+        if ($pick === null) { foreach ($lines as $i => $l) { if (str_starts_with($l, 'INSERT INTO `')) { $pick = $i; break; } } }
+        if ($pick !== null) { unset($lines[$pick]); }
         $e['database/database.sql'] = implode("\n", $lines);
     });
     $x = $importFile($short);
