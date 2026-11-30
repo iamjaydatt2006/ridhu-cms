@@ -978,4 +978,5 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease,isLatest,url
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease,url
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$TAG" ] || { echo "::error::$TAG is not the latest release"; exit 1; }
