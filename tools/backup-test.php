@@ -295,6 +295,15 @@ $apiPost = static function (array $data) use ($http, $jar, &$csrf): array {
 echo 'Backup & Restore tests in ' . APP_ROOT . " (database $dbName" . ($haveHttp ? ", HTTP $base" : ', no HTTP') . ")\n";
 echo 'libzip ' . ZipArchive::LIBZIP_VERSION . ', ' . DatabaseDump::server()['engine'] . ' ' . DatabaseDump::server()['version'] . ', PHP ' . PHP_VERSION . "\n";
 if (Lock::state() !== null) { echo "A lock is present; recovering first.\n"; Restore::recover(); Manager::recoverStale(); }
+// Background media work queued earlier (image sizes after an upload) runs at the end of page requests and would change
+// media_jobs while a test compares "the site before" with "the site after": finish the queue first. Jobs that cannot
+// run here (a retry delay, a missing file) are closed so they cannot become due in the middle of a comparison.
+for ($i = 0; $i < 30 && (int) Database::scalar("SELECT COUNT(*) FROM media_jobs WHERE status IN ('pending', 'processing')") > 0; $i++) {
+    Database::execute("UPDATE media_jobs SET available_at = NOW() WHERE status = 'pending'");
+    App\MediaJobs::run(50, 20.0);
+}
+$open = Database::execute("UPDATE media_jobs SET status = 'failed', error = 'closed by backup-test before its comparisons' WHERE status IN ('pending', 'processing')");
+echo 'media job queue drained' . ($open > 0 ? " ($open could not run here and were closed)" : '') . "\n";
 @mkdir(APP_ROOT . '/storage/media-trash', 0755, true);
 file_put_contents(APP_ROOT . '/storage/media-trash/trash-seed.bin', random_bytes(256));
 $B1 = 0;

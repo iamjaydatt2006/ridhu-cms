@@ -106,7 +106,7 @@ p{overflow-wrap:break-word}
 p + p{margin-top:var(--sp-3)}
 small{font-size:var(--fs-xs)}
 strong,b{font-weight:var(--fw-sb)}
-code,kbd{font-family:var(--mono);font-size:.9em;background:var(--fill);border:1px solid var(--line);padding:0 var(--sp-1);overflow-wrap:anywhere}
+code,kbd{font-family:var(--mono);font-size:max(.9em,12px);background:var(--fill);border:1px solid var(--line);padding:0 var(--sp-1);overflow-wrap:anywhere}
 pre{font-family:var(--mono);font-size:var(--fs-sm);background:var(--fill);border:1px solid var(--line);padding:var(--sp-3);overflow-x:auto}
 hr{border:0;border-top:1px solid var(--line);margin:var(--sp-4) 0}
 time{font-variant-numeric:tabular-nums}
