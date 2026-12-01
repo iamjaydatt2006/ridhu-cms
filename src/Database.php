@@ -156,7 +156,8 @@ final class Database
             $t0 = microtime(true);
             DbStats::$attempts++;
             try {
-                $pdo = new PDO($dsn, $cfg['user'] ?? '', $cfg['pass'] ?? '', [
+                $pdo = new DbConnection($dsn, $cfg['user'] ?? '', $cfg['pass'] ?? '', [
+                    PDO::ATTR_STATEMENT_CLASS    => [DbStatement::class],        // every write reports itself (page cache invalidation)
                     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
                     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                     PDO::ATTR_EMULATE_PREPARES   => false,
@@ -442,26 +443,45 @@ final class Database
      */
     public static function execute(string $sql, array $params = [], bool $idempotent = false): int
     {
-        $n = self::run($sql, $params, $idempotent)->rowCount();
-        self::afterWrite($sql);
-        return $n;
+        return self::run($sql, $params, $idempotent)->rowCount();   // the statement reports the write itself (DbStatement)
     }
 
-    /** Tables whose content shows on public pages: a change to one of them drops the cached pages (PageCache). */
-    private const PAGE_TABLES = ['articles', 'categories', 'tags', 'pages', 'advertisements', 'team_members', 'tv_schedule', 'web_stories', 'nav_items', 'nav_menus',
-        'nav_locations', 'nav_assignments', 'live_blogs', 'live_updates', 'breaking_items', 'integration_snippets', 'media_galleries', 'media_gallery_items', 'users', 'article_category', 'article_tag'];
+    /**
+     * Tables no reader ever sees: logs, queues, statistics, sessions of the editors, notifications, private messages,
+     * the system's own bookkeeping. A write to any OTHER table makes every cached page stale (PageCache::flush), so a
+     * table added later is safe by default. `settings` is here because Settings::set decides itself (its own bookkeeping
+     * keys change every minute); comment counts drop only their story (Comments::syncCount).
+     */
+    private const INVISIBLE_TABLES = ['settings', 'error_log_entries', 'login_attempts', 'jobs', 'job_attempts', 'cron_ticks', 'service_circuits', 'schema_migrations',
+        'seo_log', 'seo_reports', 'media_log', 'media_jobs', 'media_usage', 'bulk_jobs', 'bulk_job_items', 'cms_updates', 'backups', 'backup_restores', 'password_resets',
+        'article_presence', 'article_drafts', 'article_draft_checkpoints', 'article_draft_closed', 'page_autosaves', 'article_notifications', 'collab_notification_prefs',
+        'push_deliveries', 'push_notifications', 'push_subscriptions', 'push_groups', 'push_group_members', 'push_templates', 'staff_push_subscriptions',
+        'integration_log', 'comment_log', 'comment_reports', 'comment_likes', 'contact_messages', 'contact_message_replies', 'newsletter_subscribers',
+        'article_activity_logs', 'article_revisions', 'article_revision_fields', 'robots_history', 'article_assignments', 'article_comments', 'article_comment_replies'];
     /** Columns that only count: a reader's view or like changes no page worth rebuilding. */
     private const COUNTERS = ['views', 'likes', 'shares', 'comment_count', 'last_login', 'push_sent_at'];
 
-    /** Forget remembered reads after a write, and drop cached pages when the write changes what readers see. */
-    private static function afterWrite(string $sql): void
+    /** Forget remembered reads after a write, and drop cached pages when the write changes what readers see. Called for every statement. */
+    public static function afterWrite(string $sql): void
     {
+        if (preg_match('/^\s*(SELECT|SHOW|SET|DESCRIBE|EXPLAIN|START|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|DO|CREATE)\b/i', $sql)) {
+            return;                                       // reads, session settings, transaction control, CREATE TABLE IF NOT EXISTS
+        }
         self::$memo = [];
-        if (!preg_match('/^\s*(?:INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+`?([a-z0-9_]+)`?/i', $sql, $m)) {
+        if (preg_match('/^\s*(RENAME|DROP|TRUNCATE|ALTER|LOAD\s+DATA)\b/i', $sql)) {
+            if (class_exists(PageCache::class)) {
+                PageCache::flush();                       // a restore swapping tables, a migration: everything may have changed
+            }
+            return;
+        }
+        if (!preg_match('/^\s*(?:INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+IGNORE)?|DELETE\s+FROM)\s+`?([a-z0-9_]+)`?/i', $sql, $m)) {
+            if (class_exists(PageCache::class)) {
+                PageCache::flush();                       // a write this parser does not understand (multi-table UPDATE, DELETE t FROM …): be safe
+            }
             return;
         }
         $table = strtolower($m[1]);
-        if (!in_array($table, self::PAGE_TABLES, true) || !class_exists(PageCache::class)) {
+        if (in_array($table, self::INVISIBLE_TABLES, true) || str_starts_with($table, 'rt_') || !class_exists(PageCache::class)) {
             return;
         }
         if (stripos($sql, 'UPDATE') === 0 || preg_match('/^\s*UPDATE\b/i', $sql)) {

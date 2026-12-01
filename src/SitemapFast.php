@@ -20,7 +20,7 @@ final class SitemapFast
     public static function serve(): void
     {
         try {
-            if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
+            if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true) || is_file(dirname(__DIR__) . '/storage/backups/lock.json')) {
                 return;
             }
             $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);

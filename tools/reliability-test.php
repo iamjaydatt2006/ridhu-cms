@@ -801,6 +801,31 @@ if ($aid > 0) {
 }
 PageCache::forgetPaths(['/category/rt-test']);
 $check(!is_file($f), 'one page can be dropped alone (a comment on a story)');
+$gen = static function (): int { PageCache::reset(); return PageCache::status()['generation']; };
+$ga = $gen();
+$st = Database::pdo()->prepare("UPDATE categories SET name = name WHERE id = :i"); $st->execute([':i' => (int) Database::scalar('SELECT id FROM categories ORDER BY id LIMIT 1')]);
+$gb = $gen();
+Database::pdo()->exec("UPDATE tags SET name = name WHERE id = 0");
+$gc = $gen();
+Database::execute("INSERT INTO login_attempts (ip, identifier, created_at) VALUES ('203.0.113.9', 'rt', NOW())");
+Database::execute("DELETE FROM login_attempts WHERE identifier = 'rt' AND ip = '203.0.113.9'");
+$gd = $gen();
+$check($gb === $ga + 1 && $gc === $gb + 1, 'writes through the raw connection (a module\'s own prepared statement or exec) drop cached pages too', "$ga $gb $gc");
+$check($gd === $gc, 'writes to tables no reader sees (sign-in attempts, logs, queues) do not');
+if (Database::select("SHOW TABLES LIKE 'article_extras'") !== []) {
+    Database::execute('UPDATE article_extras SET article_id = article_id WHERE article_id = 0');
+    $check($gen() === $gd + 1, 'a table that is not listed anywhere (article_extras: story overrides) drops cached pages by default');
+}
+$lockF = APP_ROOT . '/storage/backups/lock.json';
+if (!is_file($lockF)) {
+    file_put_contents($lockF, '{"kind":"test"}');
+    $_SERVER['REQUEST_URI'] = '/category/rt-test';
+    $sv = new ReflectionProperty(PageCache::class, 'state');
+    PageCache::reset(); PageCache::$cli = true; PageCache::serve();
+    $check(PageCache::$state === 'maintenance' && !PageCache::capturing(), 'while a restore or an update holds the site, the page cache neither answers nor stores');
+    @unlink($lockF);
+    while (ob_get_level() > 1) { ob_end_clean(); }
+}
 // unwritable folder: no exception, nothing stored, the page is simply rendered
 if (function_exists('posix_geteuid') && posix_geteuid() !== 0) {
     $req2 = $m('/category/rt-readonly');

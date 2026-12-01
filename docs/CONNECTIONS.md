@@ -23,10 +23,13 @@ from the file for the next readers, **before the database is configured**: a cac
 Cached: the home page, stories, categories, tags, authors, web stories, live blogs, static pages, `robots.txt`, feeds.
 Not cached: search, admin, API, forms, previews, any request with other query parameters, any signed-in visitor, any
 visitor with a flash message, a like or a comment cookie. Time to live per type (home 60 s, story 5 min, category and
-tag 2 min, live blog 20 s, static pages 15 min). The cache is dropped when content changes: stories (any write to
-`articles` except view/like/comment counters), categories, tags, pages, menus, advertisements, authors, Live TV, web
-stories, live blogs, galleries, visible settings, cache entries (`Cache::forget`), an upgrade; a comment drops just its
-story. A page that expired is rebuilt by one request while the others get the previous copy.
+tag 2 min, live blog 20 s, static pages 15 min). The cache is dropped when content changes. Every
+statement that changes data, whether it goes through `App\Database` or through the raw connection a module uses for its
+own transactions, reports itself (`DbConnection`, `DbStatement`); a write to any table drops the cached pages unless the
+table is on a short list of tables no reader sees (logs, queues, statistics, drafts, notifications, private messages) or
+the write only changes counters (views, likes, comment counts). A table added later is therefore safe by default. Table
+swaps (a restore) and migrations drop everything; settings decide themselves (the system's own bookkeeping keys do not
+count); a comment drops just its story. While a restore or an update holds the site, the cache neither answers nor stores. A page that expired is rebuilt by one request while the others get the previous copy.
 - **Per-visitor values.** The CSRF token is the only per-visitor value in these pages. It is a placeholder in the stored file and
   each visitor receives their own token (tested: two visitors, two tokens; the cached token works for its visitor and for
   nobody else).

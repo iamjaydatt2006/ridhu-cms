@@ -160,6 +160,10 @@ final class PageCache
             if ($req === null) {
                 return;
             }
+            if (is_file(dirname(__DIR__) . '/storage/backups/lock.json')) {
+                self::$state = 'maintenance';
+                return;                                   // a restore or an update holds the site: bootstrap decides (503 or recovery)
+            }
             self::$req = $req;
             if (!self::visitorIsNeutral($req)) {
                 self::$req = null;
@@ -290,7 +294,7 @@ final class PageCache
     {
         try {
             $req = self::$req ?? self::match();
-            if ($req === null || !self::visitorIsNeutral($req)) {
+            if ($req === null || is_file(dirname(__DIR__) . '/storage/backups/lock.json') || !self::visitorIsNeutral($req)) {
                 return;
             }
             $page = self::read($req['key']);
