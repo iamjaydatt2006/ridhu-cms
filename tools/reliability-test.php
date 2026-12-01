@@ -801,6 +801,15 @@ if ($aid > 0) {
 }
 PageCache::forgetPaths(['/category/rt-test']);
 $check(!is_file($f), 'one page can be dropped alone (a comment on a story)');
+$wr->invoke(null, $req['key'], $body, ['Content-Type: text/html'], 200, 120, 0);
+@touch($f . '.rebuild');                         // another request "is rebuilding" it
+PageCache::flush();                              // and the content changed (the page was deleted)
+$_SERVER['REQUEST_URI'] = '/category/rt-test'; PageCache::reset(); PageCache::$cli = true;
+PageCache::serve();
+$check(PageCache::$state === 'miss', 'after a content change an old copy is never handed out, even while another request rebuilds it (a deleted page answers 410, not its old text)', PageCache::$state);
+while (ob_get_level() > 1) { ob_end_clean(); }
+PageCache::reset(); PageCache::$cli = true;
+@unlink($f . '.rebuild'); PageCache::forgetPaths(['/category/rt-test']);
 $gen = static function (): int { PageCache::reset(); return PageCache::status()['generation']; };
 $ga = $gen();
 $st = Database::pdo()->prepare("UPDATE categories SET name = name WHERE id = :i"); $st->execute([':i' => (int) Database::scalar('SELECT id FROM categories ORDER BY id LIMIT 1')]);
@@ -812,6 +821,13 @@ Database::execute("DELETE FROM login_attempts WHERE identifier = 'rt' AND ip = '
 $gd = $gen();
 $check($gb === $ga + 1 && $gc === $gb + 1, 'writes through the raw connection (a module\'s own prepared statement or exec) drop cached pages too', "$ga $gb $gc");
 $check($gd === $gc, 'writes to tables no reader sees (sign-in attempts, logs, queues) do not');
+Database::execute("INSERT INTO settings (setting_key, setting_value) VALUES ('rt_direct', '1') ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+$ge = $gen();
+App\Settings::set('cron_rt_bookkeeping', 'x');
+$gf = $gen();
+$check($ge === $gd + 1 && $gf === $ge, 'a setting written directly to the table drops cached pages; the system\'s own bookkeeping through Settings::set does not', "$gd $ge $gf");
+Database::execute("DELETE FROM settings WHERE setting_key IN ('rt_direct', 'cron_rt_bookkeeping')");
+$gd = $gen();
 if (Database::select("SHOW TABLES LIKE 'article_extras'") !== []) {
     Database::execute('UPDATE article_extras SET article_id = article_id WHERE article_id = 0');
     $check($gen() === $gd + 1, 'a table that is not listed anywhere (article_extras: story overrides) drops cached pages by default');

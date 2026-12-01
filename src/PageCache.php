@@ -174,7 +174,9 @@ final class PageCache
             $gen = self::generation();
             if ($page !== null) {
                 $fresh = $page['gen'] === $gen && $page['exp'] > time();
-                if (!$fresh && !self::claimRebuild($req['key'])) {
+                // Only a copy that merely EXPIRED may be given out while another request rebuilds it. A copy from before a
+                // content change (an older generation) is never served: the page may have been deleted, moved or edited.
+                if (!$fresh && $page['gen'] === $gen && !self::claimRebuild($req['key'])) {
                     $fresh = $page['stored'] > time() - self::cfg()['page_stale_seconds'] - $req['ttl'];   // someone is rebuilding: use the previous copy
                 }
                 if ($fresh) {
@@ -391,6 +393,8 @@ final class PageCache
                 if (!headers_sent()) {
                     header('X-Ridhu-Cache: MISS');
                 }
+            } else {
+                @unlink(self::file(self::$req['key']) . '.rebuild');   // the address now redirects or is gone: nobody is rebuilding it
             }
         } catch (\Throwable) {
             // a page that cannot be stored is still delivered

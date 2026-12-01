@@ -449,10 +449,11 @@ final class Database
     /**
      * Tables no reader ever sees: logs, queues, statistics, sessions of the editors, notifications, private messages,
      * the system's own bookkeeping. A write to any OTHER table makes every cached page stale (PageCache::flush), so a
-     * table added later is safe by default. `settings` is here because Settings::set decides itself (its own bookkeeping
-     * keys change every minute); comment counts drop only their story (Comments::syncCount).
+     * table added later is safe by default. A write to `settings` counts like any other, except the system's own
+     * bookkeeping keys, which Settings::set writes inside Database::quietly(); comment counts drop only their story
+     * (Comments::syncCount).
      */
-    private const INVISIBLE_TABLES = ['settings', 'error_log_entries', 'login_attempts', 'jobs', 'job_attempts', 'cron_ticks', 'service_circuits', 'schema_migrations',
+    private const INVISIBLE_TABLES = ['error_log_entries', 'login_attempts', 'jobs', 'job_attempts', 'cron_ticks', 'service_circuits', 'schema_migrations',
         'seo_log', 'seo_reports', 'media_log', 'media_jobs', 'media_usage', 'bulk_jobs', 'bulk_job_items', 'cms_updates', 'backups', 'backup_restores', 'password_resets',
         'article_presence', 'article_drafts', 'article_draft_checkpoints', 'article_draft_closed', 'page_autosaves', 'article_notifications', 'collab_notification_prefs',
         'push_deliveries', 'push_notifications', 'push_subscriptions', 'push_groups', 'push_group_members', 'push_templates', 'staff_push_subscriptions',
@@ -461,6 +462,20 @@ final class Database
     /** Columns that only count: a reader's view or like changes no page worth rebuilding. */
     private const COUNTERS = ['views', 'likes', 'shares', 'comment_count', 'last_login', 'push_sent_at'];
 
+    private static bool $quiet = false;
+
+    /** Run $fn without dropping cached pages for its writes (remembered reads are still forgotten). For writes no reader sees. */
+    public static function quietly(callable $fn): mixed
+    {
+        $was = self::$quiet;
+        self::$quiet = true;
+        try {
+            return $fn();
+        } finally {
+            self::$quiet = $was;
+        }
+    }
+
     /** Forget remembered reads after a write, and drop cached pages when the write changes what readers see. Called for every statement. */
     public static function afterWrite(string $sql): void
     {
@@ -468,6 +483,9 @@ final class Database
             return;                                       // reads, session settings, transaction control, CREATE TABLE IF NOT EXISTS
         }
         self::$memo = [];
+        if (self::$quiet) {
+            return;
+        }
         if (preg_match('/^\s*(RENAME|DROP|TRUNCATE|ALTER|LOAD\s+DATA)\b/i', $sql)) {
             if (class_exists(PageCache::class)) {
                 PageCache::flush();                       // a restore swapping tables, a migration: everything may have changed
