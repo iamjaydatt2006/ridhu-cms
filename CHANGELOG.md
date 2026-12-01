@@ -4,12 +4,25 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-Reliability release: see `docs/RELIABILITY.md` for the findings, the settings and how to operate it.
+## [1.7.0] - 2026-12-01
 
-**Upgrading.** Two migrations run on the first request: three new tables (job queue, cron tick log, service circuit
-breakers) and two indexes on `articles`. Nothing existing is changed or removed.
+Reliability release: see `docs/RELIABILITY.md` for the findings, settings and operation, and `docs/PRODUCTION-READINESS.md`
+for what was verified and what was not.
+
+**Upgrading.** From 1.6.x: *Admin → System → Updates → Update now*, or extract the ZIP over the site (keep `config/`,
+`storage/` and `assets/uploads/`). Four migrations run on the first request after the update: four new tables (job queue,
+job attempts, cron tick log, service circuit breakers), two indexes on `articles` (building them reads the table once:
+seconds for tens of thousands of stories) and four columns on `error_log_entries`. All are additive and safe to run twice;
+nothing existing is changed, converted or removed, and no setting needs changing. Back up first (*Backup & Restore*); the
+update installer does this itself. To go back, restore the previous release's files: the old code ignores the new tables
+and columns. Behind a proxy or CDN, add its address ranges to `app.trusted_proxies` in `config/config.php` (the
+*Reliability & Jobs* page tells you when this is needed).
 
 ### Fixed
+- **A PNG, JPEG or WebP whose metadata mentions `<svg>` was treated as an SVG** (the first kilobyte was searched for the
+  text before the file signature was checked). The file signature now decides; real SVGs (with or without XML
+  declaration, comments, doctype or byte-order mark) are still recognised.
+- The SEO Audit page no longer raises PHP warnings when the saved crawl record is incomplete.
 - **Cron could load the site until it answered 503, and could miss ticks.** The daily site crawl requested up to 5,000
   pages with no pause, and a crawl that was killed was started again every minute. It is now paced (250 ms), limited to
   2,000 pages, stops when the site stops answering, runs from the command line only, and its attempt is recorded first.
@@ -40,6 +53,8 @@ breakers) and two indexes on `articles`. Nothing existing is changed or removed.
   "Remove entries older than N days" and "Clear log" delete in batches.
 
 ### Added
+- *Hosting & Server* reports the database limits that matter to the connection layer (`wait_timeout`,
+  `max_allowed_packet`, connection limit, storage engine).
 - **Admin → System → Reliability & Jobs**: component health (PHP, database, queries, cron, jobs, publishing, media storage,
   SMTP, cache, updates, sign-in), the cron tick history with missed and aborted ticks, the job list with retry and
   cancel, paused external services, and 24-hour counts of 500/503 responses, database failures, slow requests and failed
@@ -50,6 +65,15 @@ breakers) and two indexes on `articles`. Nothing existing is changed or removed.
 - Structured application events with references, severities, categories and a request id (`X-Request-Id`), secret
   redaction and log rotation; slow requests are logged (`app.slow_request_ms`).
 - `tools/reliability-test.php` (113 checks), run in CI on every database of the matrix.
+
+### Known limitations
+- The CMS has **no social-network publishing**: no Instagram, Facebook, X, Threads or YouTube connector, OAuth flow or token
+  store. The job queue and the verify-before-repost publishing contract (`App\Jobs\Social`) are in place and tested with a
+  fake platform; a connector for a real platform still has to be written with that platform's credentials.
+- Web-server and host-level answers (entry-process or CPU limits, Hostinger's bot protection returning 403) happen before
+  the CMS runs and cannot be logged or prevented by it.
+- Verified on MySQL 8.0 / 8.4 and MariaDB 10.6 / 10.11 / 11.4 / 11.8 in CI. Behaviour on the production host itself is not
+  something CI can show: see *Hosting & Server* after the update.
 
 ## [1.6.1] - 2026-12-01
 

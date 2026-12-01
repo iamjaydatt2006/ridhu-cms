@@ -50,7 +50,3 @@ open that page on the live site and keep the report.
 | 21 | Article ⇄ cache, sitemap, feed synchronisation | VERIFIED PASS (partial) | Cache invalidation on change and sitemap/feed rebuild are tested; an outbox for social distribution does not apply (no social connectors). |
 | 22 | Static analysis (PHPStan), PHP lint, JS syntax | VERIFIED PASS (CI) | PHPStan level 0, PHP 8.1 to 8.5 lint, JavaScript syntax, gitleaks, CodeQL. |
 | 23 | GitHub Actions on this work | VERIFIED PASS | First run failed on two defects of mine (a PHP warning on a partial crawl record, and a changed `config.sample.php` that the upgrade check forbids); both fixed, second run green. |
-
-## Security note
-
-A `sudo` password appeared in the instructions. It was not used and nothing here needs it. Treat it as exposed and change it.
