@@ -219,5 +219,128 @@ $r = $http('GET', $base . '/storage/logs/security-events.json');
 $r2 = $http('GET', $base . '/storage/logs/app-errors.log');
 $check(in_array($r['code'], [403, 404], true) && in_array($r2['code'], [403, 404], true) && !str_contains($r['body'], '"families"'), 'the security and application logs are not served over the web');
 App\Security\Probes::clear(); @unlink($jarP);
+
+$section('HTTP: page cache, connections per request, database refusing connections');
+$hdr = static fn (array $r, string $name): string => preg_match('/^' . preg_quote($name, '/') . ':\s*(.*)$/mi', $r['headers'], $m) ? trim($m[1]) : '';
+$story = Database::selectOne("SELECT id, slug, title FROM articles WHERE status = 'published' AND published_at <= NOW() AND type = 'article' ORDER BY id LIMIT 1");
+$sUrl = $base . '/article/' . $story['slug'];
+$human = 'Mozilla/5.0 (X11; Linux x86_64) CacheTest';
+App\PageCache::flush();
+$jarA = sys_get_temp_dir() . '/rt-jar-' . getmypid() . '-ca'; $jarB = sys_get_temp_dir() . '/rt-jar-' . getmypid() . '-cb'; @unlink($jarA); @unlink($jarB);
+$r1 = $http('GET', $sUrl, ['jar' => $jarA, 'ua' => $human]);
+$r2 = $http('GET', $sUrl, ['jar' => $jarA, 'ua' => $human]);
+$check($r1['code'] === 200 && $hdr($r1, 'X-Ridhu-Cache') === 'MISS' && $r2['code'] === 200 && $hdr($r2, 'X-Ridhu-Cache') === 'HIT', 'a story page: first request renders and stores it (MISS), the second is answered from the cache (HIT)', $hdr($r1, 'X-Ridhu-Cache') . ' / ' . $hdr($r2, 'X-Ridhu-Cache'));
+$tok = static fn (string $html): string => preg_match('#<meta name="csrf-token" content="([a-f0-9]{64})">#', $html, $m) ? $m[1] : '';
+$rb = $http('GET', $sUrl, ['jar' => $jarB, 'ua' => $human]);
+$check($hdr($rb, 'X-Ridhu-Cache') === 'HIT' && $tok($r2['body']) !== '' && $tok($rb['body']) !== '' && $tok($r2['body']) !== $tok($rb['body']) && !str_contains($rb['body'], 'RIDHU-CSRF-PLACEHOLDER'), 'two visitors get the same cached page with their OWN form tokens (no placeholder, no shared token)');
+$check($tok($r1['body']) === $tok($r2['body']), 'a visitor keeps the same token on the missed and the cached view of the page');
+$strip = static fn (string $html): string => preg_replace(['#content="[a-f0-9]{64}"#', '#value="[a-f0-9]{64}"#', '#data-csrf="[a-f0-9]{64}"#'], '', $html);
+$check($strip($r1['body']) === $strip($r2['body']), 'the cached page is byte for byte the rendered page (apart from the visitor\'s token)');
+$ok = $http('POST', $base . '/newsletter.php', ['jar' => $jarB, 'ua' => $human, 'post' => http_build_query(['_csrf' => $tok($rb['body']), 'email' => 'not-an-email'])]);
+$bad = $http('POST', $base . '/newsletter.php', ['jar' => $jarB, 'ua' => $human, 'post' => http_build_query(['_csrf' => $tok($r2['body']), 'email' => 'not-an-email'])]);
+$check(in_array($ok['code'], [302, 303], true) && $bad['code'] === 419, 'the token in a cached page works for its visitor and not for anyone else (CSRF protection intact)', $ok['code'] . ' / ' . $bad['code']);
+$robot = $http('GET', $sUrl, ['ua' => 'Mozilla/5.0 (compatible; Googlebot/2.1)']);
+$check($robot['code'] === 200 && $hdr($robot, 'X-Ridhu-Cache') === 'HIT' && !preg_match('/^Set-Cookie:/mi', $robot['headers']) && !str_contains($robot['body'], 'RIDHU-CSRF'), 'a robot is answered from the cache without a session or cookie');
+foreach (['/' => 'home', '/category/' . (string) Database::scalar('SELECT slug FROM categories ORDER BY id LIMIT 1') => 'category', '/robots.txt' => 'robots'] as $path => $what) {
+    $http('GET', $base . $path, ['ua' => $human]);
+    $x = $http('GET', $base . $path, ['ua' => $human]);
+    $check($x['code'] === 200 && $hdr($x, 'X-Ridhu-Cache') === 'HIT', "$what is answered from the cache on the second request", $x['code'] . ' ' . $hdr($x, 'X-Ridhu-Cache'));
+}
+$ct = $http('GET', $base . '/robots.txt', ['ua' => $human]);
+$fresh = $http('GET', $base . '/robots.txt', ['ua' => $human, 'headers' => ['X-Test: ' . mt_rand()]]);
+$check(str_contains($hdr($ct, 'Content-Type'), 'text/plain') && str_contains($ct['body'], 'User-agent') && $ct['body'] === $fresh['body'], 'robots.txt keeps its type and its exact text from the cache');
+// the burst: many readers, almost no connections
+$before = App\DbStats::summary(1);
+$rs = $multi(array_map(static fn ($i) => ['GET', $sUrl, ['ua' => $human . $i]], range(1, 80)));
+usleep(300000);
+$after = App\DbStats::summary(1);
+$conn = $after['connections'] - $before['connections'];
+$hits = count(array_filter($rs, static fn ($x) => $hdr($x, 'X-Ridhu-Cache') === 'HIT'));
+$check($allOk($rs) && $hits === 80, '80 simultaneous readers of one story: all 200, all from the cache', "hits $hits");
+$check($conn <= 1, 'and they opened ' . $conn . ' database connections (a request that renders opens one; before the cache: 80)', "connections $conn");
+$check($after['requests'] - $before['requests'] >= 80, 'every request is counted in the statistics');
+// one connection per rendered page
+$p0 = App\DbStats::summary(1);
+App\PageCache::flush();
+$x = $http('GET', $sUrl, ['ua' => $human . 'x']);
+usleep(200000);
+$p1 = App\DbStats::summary(1);
+$check($hdr($x, 'X-Ridhu-Cache') === 'MISS' && $p1['connections'] - $p0['connections'] === 1, 'a page that has to be rendered opens exactly one connection', $hdr($x, 'X-Ridhu-Cache') . ' ' . ($p1['connections'] - $p0['connections']));
+// invalidation
+$new = $story['title'] . ' (cache test)';
+$http('GET', $sUrl, ['ua' => $human]);
+Database::execute('UPDATE articles SET title = :t WHERE id = :i', [':t' => $new, ':i' => $story['id']]);
+$after = $http('GET', $sUrl, ['ua' => $human]);
+$check(str_contains($after['body'], htmlspecialchars($new, ENT_QUOTES)) && $hdr($after, 'X-Ridhu-Cache') === 'MISS', 'editing a story shows on the page at once (the cache is dropped, then rebuilt)');
+Database::execute('UPDATE articles SET title = :t WHERE id = :i', [':t' => $story['title'], ':i' => $story['id']]);
+$back = $http('GET', $sUrl, ['ua' => $human]);
+$check(!str_contains($back['body'], '(cache test)'), 'and the change back shows too');
+// who is not served from the cache
+$adm = $http('GET', $base . '/', ['jar' => $jar, 'ua' => $human]);
+$check($adm['code'] === 200 && $hdr($adm, 'X-Ridhu-Cache') !== 'HIT', 'a signed-in administrator never gets a cached page');
+$srch = $http('GET', $base . '/search?q=story', ['ua' => $human]);
+$check($srch['code'] === 200 && $hdr($srch, 'X-Ridhu-Cache') === '', 'search results are not cached');
+$prev = $http('GET', $sUrl . '?preview=1', ['ua' => $human]);
+$check($hdr($prev, 'X-Ridhu-Cache') === '', 'a request with other parameters is not cached');
+// the sitemap
+$s1 = $http('GET', $base . '/sitemap.xml', ['ua' => $human]);
+App\DbStats::summary(1);
+$sm0 = App\DbStats::summary(1);
+$s2 = $http('GET', $base . '/sitemap.xml', ['ua' => $human]);
+$rs = $multi(array_fill(0, 30, ['GET', $base . '/sitemap.xml']));
+usleep(300000);
+$sm1 = App\DbStats::summary(1);
+$check($s1['code'] === 200 && $s2['code'] === 200 && $hdr($s2, 'X-Ridhu-Cache') === 'SITEMAP' && str_contains($s2['body'], '<sitemapindex'), 'the sitemap index is answered from its file (SITEMAP) with valid XML');
+$check($allOk($rs) && $sm1['connections'] === $sm0['connections'], '32 sitemap requests opened no database connection', (string) ($sm1['connections'] - $sm0['connections']));
+$etag = $hdr($s2, 'ETag');
+$c304 = $http('GET', $base . '/sitemap.xml', ['headers' => ['If-None-Match: ' . $etag]]);
+$check($c304['code'] === 304 && $etag !== '', 'a conditional request gets 304');
+$post = $http('GET', $base . '/post-sitemap-1.xml');
+$check($post['code'] === 200 && str_contains($post['body'], '<urlset'), 'a section sitemap is valid XML');
+preg_match_all('#<loc>([^<]+)</loc>#', $post['body'], $locs);
+$check(count($locs[1]) === count(array_unique($locs[1])), 'no URL is listed twice in the story sitemap', count($locs[1]) . ' urls');
+App\SitemapStore::dirtyAll();
+$s3 = $http('GET', $base . '/sitemap.xml');
+$s4 = $http('GET', $base . '/sitemap.xml');
+$check($s3['code'] === 200 && $hdr($s3, 'X-Ridhu-Cache') !== 'SITEMAP' && str_contains($s3['body'], '<sitemapindex') && $hdr($s4, 'X-Ridhu-Cache') === 'SITEMAP', 'after a content change the sitemap is regenerated once, then served from the file again');
+$check($http('GET', $base . '/sitemap.php')['code'] === 301, 'sitemap.php itself still redirects to the public URL');
+// the database refuses connections
+$cfgFile = APP_ROOT . '/config/config.local.php';
+$cool = APP_ROOT . '/storage/cache/db-cooldown.json';
+if (!is_file($cfgFile)) {
+    $http('GET', $sUrl, ['ua' => $human]); $http('GET', $base . '/', ['ua' => $human]);
+    App\PageCache::expireAll();
+    $cfgAll = require APP_ROOT . '/config/config.php';
+    $cfgAll['db']['port'] = 1;                         // nothing listens: connections are refused, like the plan's limit
+    file_put_contents($cfgFile, '<?php return ' . var_export($cfgAll, true) . ';');
+    @unlink($cool);
+    try {
+        $a0 = App\DbStats::summary(1);
+        $st = $http('GET', $sUrl, ['ua' => $human . 'down']);
+        $check($st['code'] === 200 && $hdr($st, 'X-Ridhu-Cache') === 'STALE' && str_contains($st['body'], htmlspecialchars((string) $story['title'], ENT_QUOTES)), 'database refusing connections: an expired cached page is still shown (STALE), not a 503', $st['code'] . ' ' . $hdr($st, 'X-Ridhu-Cache'));
+        $res = [];
+        for ($i = 0; $i < 10; $i++) { $res[] = $http('GET', $base . '/author/no-such-author-' . $i, ['ua' => $human]); }
+        $codes = array_unique(array_column($res, 'code'));
+        $check($codes === [503], 'a page that is not cached answers 503 (not 500, not a blank page)', implode(',', $codes));
+        $check(preg_match('/^Retry-After: \d+/mi', $res[0]['headers']) === 1 && (int) $hdr($res[0], 'Retry-After') >= 5 && str_contains($res[0]['body'], 'Error reference') && !str_contains($res[0]['body'], 'SQLSTATE') && !str_contains($res[0]['body'], APP_ROOT), '503 has Retry-After, a reference and no SQL, credentials or file paths');
+        $a1 = App\DbStats::summary(1);
+        $tries = $a1['attempts'] - $a0['attempts'];
+        $check($tries <= 9, '10 requests during the outage made ' . $tries . ' connection attempts, not 30: the cooldown stops a burst from hammering the database', (string) $tries);
+        $check(is_file($cool), 'the cooldown is recorded');
+        $pr = $http('GET', $base . '/wp-admin/install.php');
+        $check($pr['code'] === 404, 'probes are still answered without the database');
+        $login = $http('POST', $base . '/admin/login.php', ['post' => 'identifier=x&password=y&_csrf=z']);
+        $check($login['code'] === 503 && !str_contains($login['body'], 'incorrect'), 'sign-in during the outage says unavailable, never "incorrect password"');
+    } finally {
+        @unlink($cfgFile);
+        @unlink($cool);
+    }
+    $rec = $http('GET', $base . '/author/', ['ua' => $human]);
+    $check($rec['code'] === 200, 'the site is back as soon as the database accepts connections again (cooldown removed)', (string) $rec['code']);
+} else {
+    echo "  skip database-outage checks: config/config.local.php exists\n";
+}
+foreach ([$jarA, $jarB] as $j) { @unlink($j); }
+App\PageCache::flush();
 $ipClear();
 foreach ([$jar, $jar2, $jar3] as $j) { @unlink($j); }

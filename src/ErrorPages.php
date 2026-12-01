@@ -176,7 +176,7 @@ final class ErrorPages
     }
 
     /** The database is unreachable: answer 503 without touching it. */
-    public static function unavailable(string $ref = ''): never
+    public static function unavailable(string $ref = '', int $retryAfter = 120): never
     {
         while (ob_get_level() > 0) {
             ob_end_clean();
@@ -184,7 +184,7 @@ final class ErrorPages
         if (!headers_sent()) {
             http_response_code(503);
             header('Content-Type: text/html; charset=utf-8');
-            header('Retry-After: 120');
+            header('Retry-After: ' . max(1, $retryAfter));
             header('Cache-Control: no-store');
             header('X-Robots-Tag: noindex, nofollow');
             header('X-Request-Id: ' . AppErrors::requestId());

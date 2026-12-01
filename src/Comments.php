@@ -1070,5 +1070,10 @@ final class Comments
             return;
         }
         Database::execute('UPDATE articles SET comment_count = :n WHERE id = :id', [':n' => self::countApproved($articleId), ':id' => $articleId]);
+        // only this story's cached page shows the new comment count and list
+        $slug = (string) Database::scalar('SELECT slug FROM articles WHERE id = :id', [':id' => $articleId]);
+        if ($slug !== '') {
+            PageCache::forgetPaths(['/article/' . $slug, '/live/' . $slug]);
+        }
     }
 }

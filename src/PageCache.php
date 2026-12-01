@@ -1,0 +1,583 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App;
+
+/**
+ * Cache of whole public pages, in files (storage/cache/pages). Works without any extension, Redis or Memcached.
+ *
+ * Why it exists. Hostinger allows 20 NEW database connections per second for the whole plan, and every PHP request
+ * that renders a page opens one. A search-engine crawler or a social-media link preview can send dozens of requests a
+ * second, and the pages they ask for are the same for everybody. A page that is answered from this cache needs no
+ * database connection at all: includes/bootstrap.php asks for it before the database is configured. A burst of
+ * readers then costs one connection per page per few minutes instead of one per request.
+ *
+ * What is cached: GET and HEAD requests for the pages in RULES, answered 200 with HTML or XML, for a visitor who is
+ * not signed in and has nothing personal in the session (no flash message, no preview, no like on this story). The
+ * cache key is the path and the query (only ?page= is allowed): never the cookie, the host or a header of the visitor.
+ *
+ * Per-visitor values. The only per-visitor value in these pages is the CSRF token in forms and the meta tag. While a
+ * page is rendered, csrf_token() returns a placeholder; the visitor gets the page with their own token put in its place
+ * (a new session is started when needed), and the file keeps the placeholder. No token ever reaches another visitor.
+ *
+ * Freshness. Each file has a time to live (RULES), and every content change moves the "generation" (flush()), which
+ * makes every file stale at once without deleting anything: Cache::forgetHome() does it for story changes, Settings and
+ * the database layer for categories, tags, pages, menus, advertisements and the other content tables (Database::PAGE_TABLES),
+ * Comments::syncCount() drops just the one story. An expired or old-generation file is rebuilt by ONE request (a marker
+ * file); the others are given the previous copy for up to `cache.page_stale_seconds` (default 60) meanwhile.
+ *
+ * When the database refuses connections, serveStale() answers with the last copy of the page, whatever its age
+ * (up to `cache.page_emergency_seconds`, default 6 hours): readers see the page, not a 503.
+ *
+ * Safety. Keys are SHA-1 hashes (no path traversal); files are named *.page, are never executed, are written to a
+ * temporary file and renamed (a reader never sees half a page), carry a checksum (a damaged file is a miss and is
+ * removed), and live in storage/cache which the web server denies. A directory that cannot be written turns the cache
+ * off for that request: pages are simply rendered. Nothing here throws into a request.
+ *
+ * Settings (config/config.php, array `cache`): pages (true), page_ttl (null: per page type), page_stale_seconds (60),
+ * page_emergency_seconds (21600).
+ *
+ * Standalone: loaded by includes/bootstrap.php before the autoloader, the helpers' session and the database.
+ */
+final class PageCache
+{
+    /** csrf_token() returns this while a page is being captured; the real token replaces it in what the visitor receives. */
+    public const PLACEHOLDER = 'RIDHU-CSRF-PLACEHOLDER-0f3a9c1e7b';
+
+    /** path pattern => [time to live in seconds, needs the session (for the token)] */
+    private const RULES = [
+        '#^/$#'                                            => [60, true],
+        '#^/article/[A-Za-z0-9][A-Za-z0-9_-]*$#'           => [300, true],
+        '#^/live/[A-Za-z0-9][A-Za-z0-9_-]*$#'              => [20, true],
+        '#^/live/$#'                                       => [30, true],
+        '#^/category/[A-Za-z0-9][A-Za-z0-9_-]*$#'          => [120, true],
+        '#^/tag/[A-Za-z0-9][A-Za-z0-9_-]*$#'               => [120, true],
+        '#^/(article|category|tag)/$#'                     => [300, true],
+        '#^/author/$#'                                     => [300, true],
+        '#^/author/[A-Za-z0-9][A-Za-z0-9_.-]*/?$#'         => [180, true],
+        '#^/web-stories/([A-Za-z0-9][A-Za-z0-9_-]*/?)?$#'  => [300, true],
+        '#^/web-stories/(category|tag)/[A-Za-z0-9][A-Za-z0-9_-]*/?$#' => [300, true],
+        '#^/page/[A-Za-z0-9][A-Za-z0-9_-]*$#'              => [600, true],
+        '#^/gallery/[A-Za-z0-9][A-Za-z0-9_-]*$#'           => [600, true],
+        '#^/(about-us|privacy-policy|terms-of-use|cookie-policy|disclaimer|advertise)\.php$#' => [900, true],
+        '#^/robots\.txt$#'                                 => [300, false],
+        '#^/(feed|rss)(/rss)?(\.xml)?/?$#'                 => [120, false],
+        '#^/(feed/)?atom\.xml$#'                           => [120, false],
+        '#^/feed(/feed)?\.json$#'                          => [120, false],
+    ];
+
+    /** @var array{key:string,ttl:int,session:bool,path:string}|null the request being served or captured */
+    private static ?array $req = null;
+    private static bool $capturing = false;
+    private static string $token = '';
+    private static ?array $cfg = null;
+    public static string $state = '-';
+    /** Tests only: let match() work on the command line. */
+    public static bool $cli = false;
+
+    // ------------------------------------------------------------------ the request
+
+    /** Whether this request may be answered from or stored in the cache. @return array{key:string,ttl:int,session:bool,path:string}|null */
+    public static function match(): ?array
+    {
+        if ((PHP_SAPI === 'cli' && !self::$cli) || !self::cfg()['pages'] || !in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
+            return null;
+        }
+        $uri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+        $path = (string) parse_url($uri, PHP_URL_PATH);
+        $query = (string) parse_url($uri, PHP_URL_QUERY);
+        if ($path === '' || strlen($uri) > 300) {
+            return null;
+        }
+        if ($query !== '') {
+            parse_str($query, $q);
+            if (array_keys($q) !== ['page'] || !is_string($q['page']) || !preg_match('/^[1-9][0-9]{0,3}$/', $q['page'])) {
+                return null;                              // any other parameter (search, preview, sort, tracking …): not cached
+            }
+        }
+        foreach (self::RULES as $re => [$ttl, $session]) {
+            if (preg_match($re, $path) === 1) {
+                $host = self::host();
+                if ($host === null) {
+                    return null;
+                }
+                $ttl = self::cfg()['page_ttl'] ?? $ttl;
+                // path and query first (so one story can be dropped for every host), then the host and scheme the page was asked
+                // for: an address the site would redirect (another host, http instead of https) renders, redirects, and is never stored
+                return ['key' => sha1($path . '|' . ($query === '' ? '' : 'page=' . $q['page'])) . '-' . substr(sha1($host . '|' . (self::https() ? 's' : 'p')), 0, 8),
+                    'ttl' => (int) $ttl, 'session' => $session, 'path' => $path];
+            }
+        }
+        return null;
+    }
+
+    private static function https(): bool
+    {
+        return function_exists('is_https_request') ? is_https_request() : (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    }
+
+    /**
+     * The Host header is chosen by the client, so it cannot name a cache entry freely (a flood of made-up host names would
+     * fill the disk). Only the site's own host is accepted: app.base_url when it is configured, else the first host that was
+     * ever served (kept in pages/host), each with and without "www.".
+     */
+    private static function host(): ?string
+    {
+        $h = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+        $h = preg_replace('/:\d+$/', '', $h) ?? '';
+        if ($h === '' || !preg_match('/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/', $h)) {
+            return null;
+        }
+        $bare = preg_replace('/^www\./', '', $h) ?? $h;
+        if (in_array($h, ['localhost', '127.0.0.1'], true)) {
+            return $h;                                    // development and test copies: a fixed, tiny set of names
+        }
+        $base = (string) ($GLOBALS['app_config']['app']['base_url'] ?? '');
+        $own = $base !== '' ? strtolower((string) parse_url($base, PHP_URL_HOST)) : '';
+        if ($own === '') {
+            $f = self::dir() . '/host';
+            $own = is_file($f) ? trim((string) @file_get_contents($f)) : '';
+            if ($own === '') {
+                if (!is_dir(self::dir())) {
+                    @mkdir(self::dir(), 0750, true);
+                }
+                @file_put_contents($f, $bare, LOCK_EX);
+                $own = $bare;
+            }
+        }
+        return $bare === preg_replace('/^www\./', '', $own) ? $bare : null;
+    }
+
+    /**
+     * Called by bootstrap before the database is configured. Answers from the cache and ends the request, or (a miss)
+     * arranges for the page that is about to be rendered to be stored, and returns.
+     */
+    public static function serve(): void
+    {
+        try {
+            $req = self::match();
+            if ($req === null) {
+                return;
+            }
+            if (is_file(dirname(__DIR__) . '/storage/backups/lock.json')) {
+                self::$state = 'maintenance';
+                return;                                   // a restore or an update holds the site: bootstrap decides (503 or recovery)
+            }
+            self::$req = $req;
+            if (!self::visitorIsNeutral($req)) {
+                self::$req = null;
+                self::$state = 'bypass';
+                return;
+            }
+            $page = self::read($req['key']);
+            $gen = self::generation();
+            if ($page !== null) {
+                $fresh = $page['gen'] === $gen && $page['exp'] > time();
+                // Only a copy that merely EXPIRED may be given out while another request rebuilds it. A copy from before a
+                // content change (an older generation) is never served: the page may have been deleted, moved or edited.
+                if (!$fresh && $page['gen'] === $gen && !self::claimRebuild($req['key'])) {
+                    $fresh = $page['stored'] > time() - self::cfg()['page_stale_seconds'] - $req['ttl'];   // someone is rebuilding: use the previous copy
+                }
+                if ($fresh) {
+                    self::send($page, $req, 'HIT');
+                }
+            }
+            self::$state = 'miss';
+            DbStats::$cache = 'miss';
+            self::$capturing = true;
+            ob_start([self::class, 'capture']);
+        } catch (\Throwable) {
+            self::$capturing = false;
+        }
+    }
+
+    /** True for a visitor whose page is the same as everybody's: nobody signed in, no flash message, no preview, no like on this story. */
+    private static function visitorIsNeutral(array $req): bool
+    {
+        if (!$req['session']) {
+            return true;
+        }
+        if (function_exists('ridhu_boot_session')) {
+            ridhu_boot_session();
+        }
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            return true;                                  // a robot: no session, nothing personal
+        }
+        foreach (['auth_user_id', '_nl_flash', '_comment_flash', '_preview', '_page_preview', '_admin_flash', '_contact_flash'] as $k) {
+            if (!empty($_SESSION[$k])) {
+                return false;
+            }
+        }
+        if (!empty($_SESSION['liked'])) {
+            return false;                                 // like buttons show this reader's likes
+        }
+        // a guest who commented has a cookie that makes the comment list personal (their own waiting comments, edit buttons)
+        return !(isset($_COOKIE['btn_cid']) && (str_starts_with($req['path'], '/article/') || str_starts_with($req['path'], '/live/')));
+    }
+
+    /** @return array{gen:int,exp:int,stored:int,status:int,headers:list<string>,article:int,body:string}|null */
+    private static function read(string $key): ?array
+    {
+        $f = self::file($key);
+        $raw = is_file($f) ? @file_get_contents($f) : false;
+        if ($raw === false || $raw === '') {
+            return null;
+        }
+        $nl = strpos($raw, "\n");
+        $meta = $nl === false ? null : json_decode(substr($raw, 0, $nl), true);
+        $body = $nl === false ? '' : substr($raw, $nl + 1);
+        if (!is_array($meta) || !isset($meta['crc'], $meta['len'], $meta['exp'], $meta['gen']) || strlen($body) !== (int) $meta['len'] || crc32($body) !== (int) $meta['crc']) {
+            @unlink($f);                                  // damaged or cut off: a miss, and gone
+            return null;
+        }
+        return ['gen' => (int) $meta['gen'], 'exp' => (int) $meta['exp'], 'stored' => (int) ($meta['stored'] ?? 0), 'status' => (int) ($meta['status'] ?? 200),
+            'headers' => array_values(array_filter((array) ($meta['headers'] ?? []), 'is_string')), 'article' => (int) ($meta['article'] ?? 0), 'body' => $body];
+    }
+
+    /** Send a stored page and end the request. */
+    private static function send(array $page, array $req, string $label): never
+    {
+        if ($req['session'] && function_exists('ridhu_boot_session')) {
+            ridhu_boot_session();
+        }
+        $token = '';
+        if (str_contains($page['body'], self::PLACEHOLDER)) {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                if (empty($_SESSION['_csrf'])) {
+                    $_SESSION['_csrf'] = bin2hex(random_bytes(32));
+                }
+                $token = (string) $_SESSION['_csrf'];
+            } else {
+                $token = bin2hex(random_bytes(32));       // a robot never submits the form
+            }
+        }
+        if (!headers_sent()) {
+            http_response_code($page['status']);
+            foreach ($page['headers'] as $h) {
+                header($h, true);
+            }
+            header('X-Request-Id: ' . AppErrors::requestId());
+            header('X-Ridhu-Cache: ' . $label);
+        }
+        if ($page['article'] > 0 && $label === 'HIT') {
+            self::countView($page['article']);
+        }
+        DbStats::$outcome = $label === 'HIT' ? 'hit' : 'stale';
+        DbStats::$cache = $label === 'HIT' ? 'hit' : 'stale';
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+            echo $token === '' ? $page['body'] : str_replace(self::PLACEHOLDER, $token, $page['body']);
+        }
+        exit;
+    }
+
+    /** A story read from the cache is still a reading: counted in a file, added to the database by cron (ViewBuffer). */
+    private static function countView(int $articleId): void
+    {
+        if (function_exists('is_crawler_request') ? is_crawler_request() : false) {
+            return;
+        }
+        $seen = (array) ($_SESSION['_viewed'] ?? []);
+        if (session_status() === PHP_SESSION_ACTIVE && !in_array($articleId, $seen, true)) {
+            $seen[] = $articleId;
+            $_SESSION['_viewed'] = array_slice($seen, -200);
+            ViewBuffer::add($articleId);
+        }
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION['_cmt_t'] ??= time();               // the comment form's "shown at" time (anti-spam), set when the form was rendered
+        }
+    }
+
+    /**
+     * The database refused the connection: answer with the last copy of this page (any age within the emergency window)
+     * instead of a 503. Ends the request when there is one.
+     */
+    public static function serveStale(): void
+    {
+        try {
+            $req = self::$req ?? self::match();
+            if ($req === null || is_file(dirname(__DIR__) . '/storage/backups/lock.json') || !self::visitorIsNeutral($req)) {
+                return;
+            }
+            $page = self::read($req['key']);
+            if ($page !== null && $page['stored'] > time() - (int) self::cfg()['page_emergency_seconds']) {
+                while (ob_get_level() > 0) {
+                    ob_end_clean();
+                }
+                self::send($page, $req, 'STALE');
+            }
+        } catch (\Throwable) {
+        }
+    }
+
+    // ------------------------------------------------------------------ capture
+
+    /** True while the page being rendered is stored afterwards. */
+    public static function capturing(): bool
+    {
+        return self::$capturing;
+    }
+
+    /** The visitor's token for the page being captured: the placeholder goes into the page, the real value is remembered. */
+    public static function token(string $real): string
+    {
+        self::$token = $real;
+        return self::PLACEHOLDER;
+    }
+
+    /** Mark the page being rendered as the page of a story (views are counted when it is served from the cache). */
+    public static function story(int $articleId): void
+    {
+        $GLOBALS['__pagecache_article'] = $articleId;
+    }
+
+    private static string $acc = '';
+
+    /**
+     * ob_start callback: store the finished page when it qualifies, and hand the visitor their copy. Only a page that ran
+     * to its end is stored: a buffer that is discarded (ob_end_clean after an error, a redirect, a 503) is never kept, and
+     * a page flushed in several parts is put together first.
+     */
+    public static function capture(string $buffer, int $phase = PHP_OUTPUT_HANDLER_FINAL): string
+    {
+        $out = self::$token !== '' ? str_replace(self::PLACEHOLDER, self::$token, $buffer) : $buffer;
+        try {
+            if (!self::$capturing || self::$req === null) {
+                return $out;
+            }
+            if ($phase & PHP_OUTPUT_HANDLER_CLEAN) {
+                self::$acc = '';
+                if ($phase & PHP_OUTPUT_HANDLER_FINAL) {
+                    self::$capturing = false;              // the buffer was thrown away at the end of the request
+                }
+                return $out;
+            }
+            self::$acc .= $buffer;
+            if (!($phase & PHP_OUTPUT_HANDLER_FINAL)) {
+                return $out;                               // part of a page that is flushed in pieces
+            }
+            $buffer = self::$acc;
+            self::$acc = '';
+            $fatal = error_get_last();
+            if ($fatal !== null && in_array($fatal['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
+                self::$capturing = false;
+                return $out;
+            }
+            self::$capturing = false;
+            $status = (int) http_response_code();
+            $headers = headers_list();
+            $type = '';
+            $keep = [];
+            $skip = ['set-cookie', 'date', 'content-length', 'x-request-id', 'x-ridhu-cache', 'location', 'connection', 'expires', 'cache-control', 'pragma', 'transfer-encoding', 'last-modified', 'etag'];
+            foreach ($headers as $h) {
+                $name = strtolower(trim((string) strstr($h, ':', true)));
+                if ($name === 'content-type') {
+                    $type = strtolower($h);
+                }
+                if ($name === 'x-ridhu-nocache') {
+                    return $out;                          // a page that says it must not be cached
+                }
+                if (!in_array($name, $skip, true)) {
+                    $keep[] = $h;
+                }
+            }
+            if ($type === '') {
+                $type = 'content-type: ' . strtolower((string) ini_get('default_mimetype'));   // pages that never call header('Content-Type') get PHP's default (text/html)
+                $keep[] = 'Content-Type: ' . ((string) ini_get('default_mimetype') ?: 'text/html') . '; charset=' . ((string) ini_get('default_charset') ?: 'UTF-8');
+            }
+            $ok = $status === 200 && strlen($buffer) > 10 && (str_contains($type, 'text/html') || str_contains($type, 'xml') || str_contains($type, 'text/plain') || str_contains($type, 'json'))
+                && empty($GLOBALS['apPreview']) && !self::sessionIsPersonal();
+            if ($ok) {
+                $article = (int) ($GLOBALS['__pagecache_article'] ?? 0);
+                self::write(self::$req['key'], $buffer, $keep, $status, self::$req['ttl'], $article);
+                if (!headers_sent()) {
+                    header('X-Ridhu-Cache: MISS');
+                }
+            } else {
+                @unlink(self::file(self::$req['key']) . '.rebuild');   // the address now redirects or is gone: nobody is rebuilding it
+            }
+        } catch (\Throwable) {
+            // a page that cannot be stored is still delivered
+        }
+        return $out;
+    }
+
+    /** The page was rendered for a visitor with personal state: never store it. */
+    private static function sessionIsPersonal(): bool
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            return false;
+        }
+        foreach (['auth_user_id', '_preview', '_page_preview'] as $k) {
+            if (!empty($_SESSION[$k])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function write(string $key, string $body, array $headers, int $status, int $ttl, int $article): void
+    {
+        $f = self::file($key);
+        $dir = dirname($f);
+        if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
+            return;
+        }
+        $meta = json_encode(['gen' => self::generation(), 'exp' => time() + max(1, $ttl), 'stored' => time(), 'status' => $status, 'headers' => $headers,
+            'article' => $article, 'len' => strlen($body), 'crc' => crc32($body)], JSON_UNESCAPED_SLASHES);
+        $tmp = $dir . '/.tmp-' . bin2hex(random_bytes(6));
+        if (@file_put_contents($tmp, $meta . "\n" . $body, LOCK_EX) === false) {
+            @unlink($tmp);
+            return;
+        }
+        @chmod($tmp, 0640);
+        if (!@rename($tmp, $f)) {
+            @unlink($tmp);
+        }
+        @unlink($f . '.rebuild');
+    }
+
+    /** One request at a time rebuilds an expired page: true when this request won (the marker is a file younger than 30 s). */
+    private static function claimRebuild(string $key): bool
+    {
+        $m = self::file($key) . '.rebuild';
+        $age = is_file($m) ? time() - (int) @filemtime($m) : 999;
+        if ($age < 30) {
+            return false;
+        }
+        @mkdir(dirname($m), 0750, true);
+        @touch($m);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ invalidation and upkeep
+
+    /** Every cached page becomes stale (and is rebuilt on its next request). One small write; nothing is deleted. */
+    public static function flush(): void
+    {
+        try {
+            $dir = self::dir();
+            if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
+                return;
+            }
+            @file_put_contents($dir . '/generation', (string) (self::generation() + 1), LOCK_EX);
+            self::$gen = null;
+        } catch (\Throwable) {
+        }
+    }
+
+    /** Only these pages: a comment was added or approved on a story. */
+    public static function forgetPaths(array $paths): void
+    {
+        foreach ($paths as $p) {
+            $h = sha1((string) $p . '|');
+            foreach (glob(self::dir() . '/' . substr($h, 0, 2) . '/' . $h . '-*.page') ?: [] as $f) {
+                @unlink($f);
+            }
+        }
+    }
+
+    /** Make every page past its time to live (tests; the emergency copy stays usable). */
+    public static function expireAll(): void
+    {
+        foreach (glob(self::dir() . '/*/*.page') ?: [] as $f) {
+            $raw = (string) @file_get_contents($f);
+            $nl = strpos($raw, "\n");
+            $meta = $nl === false ? null : json_decode(substr($raw, 0, $nl), true);
+            if (is_array($meta)) {
+                $meta['exp'] = time() - 10;
+                @file_put_contents($f, json_encode($meta, JSON_UNESCAPED_SLASHES) . substr($raw, $nl), LOCK_EX);
+            }
+        }
+    }
+
+    /** Delete files older than the emergency window and rebuild markers that were left behind. @return int files removed */
+    public static function prune(): int
+    {
+        $n = 0;
+        $old = time() - (int) self::cfg()['page_emergency_seconds'] - 3600;
+        foreach (glob(self::dir() . '/*/*') ?: [] as $f) {
+            if (is_file($f) && (int) @filemtime($f) < (str_ends_with($f, '.rebuild') || str_contains(basename($f), '.tmp-') ? time() - 600 : $old) && @unlink($f)) {
+                $n++;
+            }
+        }
+        return $n;
+    }
+
+    /** @return array{writable:bool,files:int,bytes:int,generation:int,enabled:bool} */
+    public static function status(): array
+    {
+        $files = glob(self::dir() . '/*/*.page') ?: [];
+        $bytes = 0;
+        foreach ($files as $f) {
+            $bytes += (int) @filesize($f);
+        }
+        return ['writable' => is_dir(self::dir()) ? is_writable(self::dir()) : is_writable(dirname(self::dir())), 'files' => count($files), 'bytes' => $bytes,
+            'generation' => self::generation(), 'enabled' => (bool) self::cfg()['pages']];
+    }
+
+    // ------------------------------------------------------------------ internals
+
+    private static ?int $gen = null;
+
+    /** The current generation (it moves on every content or settings change). */
+    public static function currentGeneration(): int
+    {
+        return self::generation();
+    }
+
+    private static function generation(): int
+    {
+        return self::$gen ??= (int) @file_get_contents(self::dir() . '/generation');
+    }
+
+    public static function dir(): string
+    {
+        return dirname(__DIR__) . '/storage/cache/pages';
+    }
+
+    private static function file(string $key): string
+    {
+        $key = preg_replace('/[^a-f0-9-]/', '', $key) ?? '';
+        return self::dir() . '/' . substr($key, 0, 2) . '/' . $key . '.page';
+    }
+
+    /** @return array{pages:bool,page_ttl:?int,page_stale_seconds:int,page_emergency_seconds:int} */
+    public static function cfg(): array
+    {
+        if (self::$cfg === null) {
+            $c = $GLOBALS['app_config']['cache'] ?? null;
+            if (!is_array($c)) {
+                $c = [];
+                $root = dirname(__DIR__) . '/config/';
+                foreach (['config.local.php', 'config.php'] as $f) {
+                    if (is_file($root . $f)) {
+                        try {
+                            $all = require $root . $f;
+                            $c = is_array($all) ? (array) ($all['cache'] ?? []) : [];
+                        } catch (\Throwable) {
+                        }
+                        break;
+                    }
+                }
+            }
+            self::$cfg = [
+                'pages' => (bool) ($c['pages'] ?? true),
+                'page_ttl' => isset($c['page_ttl']) ? max(1, (int) $c['page_ttl']) : null,
+                'page_stale_seconds' => max(0, (int) ($c['page_stale_seconds'] ?? 60)),
+                'page_emergency_seconds' => max(60, (int) ($c['page_emergency_seconds'] ?? 21600)),
+            ];
+        }
+        return self::$cfg;
+    }
+
+    /** Tests: forget the loaded settings and the generation. */
+    public static function reset(): void
+    {
+        self::$cfg = null;
+        self::$gen = null;
+        self::$req = null;
+        self::$capturing = false;
+        self::$token = '';
+    }
+}

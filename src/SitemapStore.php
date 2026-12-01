@@ -181,7 +181,7 @@ final class SitemapStore
                     }
                     clearstatcache(true, $path);
                     $ms = (int) round((microtime(true) - $t0) * 1000);
-                    self::record($name, ['urls' => $count, 'bytes' => (int) filesize($path), 'generated' => time(), 'started' => $t0, 'ms' => $ms]);
+                    self::record($name, ['urls' => $count, 'bytes' => (int) filesize($path), 'generated' => time(), 'started' => $t0, 'ms' => $ms, 'max_age' => SeoConfig::maxAge()]);
                     if ($attempt > 1) {
                         SeoLog::add('warning', 'generate', "$name generated on the second attempt", ['error' => $last?->getMessage()]);
                     }

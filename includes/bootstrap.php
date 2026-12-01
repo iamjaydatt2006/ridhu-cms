@@ -120,13 +120,99 @@ if (!$debug) {
 /* ---- 4. Helpers --------------------------------------------------------- */
 require APP_ROOT . '/includes/helpers.php';
 
+/**
+ * Start the hardened session (idempotent). Called from the page cache before the database is opened (the session needs no
+ * database) and from step 6 below for everything else.
+ */
+function ridhu_boot_session(): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+    $config = $GLOBALS['app_config'];
+    // Search-engine and monitoring robots (and the site's own crawler) get no session on public pages: they never keep the
+    // cookie, so each of their requests would create a session file on disk, send Set-Cookie and mark the page uncacheable.
+    // Thousands of those files per day cost shared-hosting inode and I/O quota. Admin pages and POSTs always get a session.
+    $wantsSession = !defined('NO_SESSION');
+    if ($wantsSession && PHP_SAPI !== 'cli' && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true) && !isset($_COOKIE['topsid'])
+        && !preg_match('#/admin(/|$)#', (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH))
+        && is_crawler_request()) {
+        $wantsSession = false;
+        $_SESSION = [];
+    }
+    if (session_status() !== PHP_SESSION_ACTIVE && $wantsSession) {   // the app API (api/index.php) is stateless
+        // behind a TLS-terminating proxy (Cloudflare, a load balancer) the origin sees plain HTTP: the forwarded scheme
+        // still marks the cookie Secure (trusting it can only make the cookie stricter)
+        $https = is_https_request();
+        ini_set('session.use_strict_mode', '1');      // never adopt a session id the server did not create (fixation)
+        ini_set('session.use_only_cookies', '1');
+        ini_set('session.use_trans_sid', '0');
+        // Sessions are stored where PHP is configured to keep them (hPanel / cPanel manage that). When that folder is
+        // missing or not writable (some shared hosts, open_basedir), use storage/sessions inside the site instead of
+        // failing every sign-in. The folder is denied to the web like the rest of storage/.
+        if (session_module_name() === 'files') {
+            $sp = (string) session_save_path();
+            $spDir = $sp === '' ? sys_get_temp_dir() : (str_contains($sp, ';') ? substr($sp, strrpos($sp, ';') + 1) : $sp);
+            if (!@is_dir($spDir) || !@is_writable($spDir)) {
+                $own = APP_ROOT . '/storage/sessions';
+                if (!is_dir($own)) {
+                    @mkdir($own, 0700, true);
+                    @file_put_contents($own . '/.htaccess', "<IfModule mod_authz_core.c>\n  Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n  Order allow,deny\n  Deny from all\n</IfModule>\n");
+                }
+                if (is_dir($own) && is_writable($own)) {
+                    session_save_path($own);
+                }
+            }
+        }
+    
+        // The server forgets an idle session after session.gc_maxlifetime: PHP's default of 24 minutes ends the session of an
+        // editor who writes a long story without saving. app.session_idle_seconds (default 8 hours) replaces it.
+        $idle = max(1440, (int) ($config['app']['session_idle_seconds'] ?? 28800));
+        if ((int) ini_get('session.gc_maxlifetime') < $idle) {
+            ini_set('session.gc_maxlifetime', (string) $idle);
+        }
+        session_set_cookie_params([
+            'lifetime' => 0,
+            'path'     => '/',
+            'httponly' => true,
+            'secure'   => $https,
+            'samesite' => 'Lax',
+        ]);
+        session_name('topsid');
+        session_start();
+    }
+}
+
+
 /* ---- 4b. Temporarily blocked probe sources (before the database is opened) ---- */
 if (PHP_SAPI !== 'cli') {
     App\Security\Probes::enforce();
 }
 
+/* ---- 4c. Answer from the page cache, or limit a burst, before any database connection ---- */
+App\DbStats::register();
+if (PHP_SAPI !== 'cli') {
+    App\SitemapFast::serve();                     // a fresh sitemap file ends the request here
+    App\PageCache::serve();                       // a cached page ends the request here: no connection to the database
+    $rlPath = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+    if (in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true) && !preg_match('#^/(admin|api)(/|$)|^/cron\.php$#', $rlPath)) {
+        App\Security\RateLimit::guard('page', App\Security\RateLimit::cfg()['page_rate']);
+        if (preg_match('#^/search(\.php)?/?$#', $rlPath) && isset($_GET['q'])) {
+            App\Security\RateLimit::guard('search', App\Security\RateLimit::cfg()['search_rate']);   // a search is the most expensive public request
+        }
+    }
+}
+
 /* ---- 5. Database -------------------------------------------------------- */
-App\Database::connect($config['db']);
+// Web requests open the connection when the first statement needs it (a request that needs none opens none); the command
+// line opens it now, so a tool fails at once when the database is unreachable.
+if (PHP_SAPI === 'cli') {
+    App\Database::connect($config['db']);
+} else {
+    App\Database::configure($config['db']);
+}
 /* Backup & Restore maintenance window: while a restore swaps the database and files (or a crashed restore still has
    to be rolled back) the site answers 503. Only the backup page, its API and the restore's own check get through. */
 if (is_file(APP_ROOT . '/storage/backups/lock.json') && App\Backup\Lock::maintenance()) {
@@ -167,57 +253,7 @@ if (!App\Backup\Lock::maintenance()) {        // never write to the database whi
 App\SeoConfig::enforce();   // optional 301 to the canonical host / https (Admin → SEO → Canonical URL settings)
 
 /* ---- 6. Hardened session ------------------------------------------------ */
-// Search-engine and monitoring robots (and the site's own crawler) get no session on public pages: they never keep the
-// cookie, so each of their requests would create a session file on disk, send Set-Cookie and mark the page uncacheable.
-// Thousands of those files per day cost shared-hosting inode and I/O quota. Admin pages and POSTs always get a session.
-$wantsSession = !defined('NO_SESSION');
-if ($wantsSession && PHP_SAPI !== 'cli' && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true) && !isset($_COOKIE['topsid'])
-    && !preg_match('#/admin(/|$)#', (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH))
-    && is_crawler_request()) {
-    $wantsSession = false;
-    $_SESSION = [];
-}
-if (session_status() !== PHP_SESSION_ACTIVE && $wantsSession) {   // the app API (api/index.php) is stateless
-    // behind a TLS-terminating proxy (Cloudflare, a load balancer) the origin sees plain HTTP: the forwarded scheme
-    // still marks the cookie Secure (trusting it can only make the cookie stricter)
-    $https = is_https_request();
-    ini_set('session.use_strict_mode', '1');      // never adopt a session id the server did not create (fixation)
-    ini_set('session.use_only_cookies', '1');
-    ini_set('session.use_trans_sid', '0');
-    // Sessions are stored where PHP is configured to keep them (hPanel / cPanel manage that). When that folder is
-    // missing or not writable (some shared hosts, open_basedir), use storage/sessions inside the site instead of
-    // failing every sign-in. The folder is denied to the web like the rest of storage/.
-    if (session_module_name() === 'files') {
-        $sp = (string) session_save_path();
-        $spDir = $sp === '' ? sys_get_temp_dir() : (str_contains($sp, ';') ? substr($sp, strrpos($sp, ';') + 1) : $sp);
-        if (!@is_dir($spDir) || !@is_writable($spDir)) {
-            $own = APP_ROOT . '/storage/sessions';
-            if (!is_dir($own)) {
-                @mkdir($own, 0700, true);
-                @file_put_contents($own . '/.htaccess', "<IfModule mod_authz_core.c>\n  Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n  Order allow,deny\n  Deny from all\n</IfModule>\n");
-            }
-            if (is_dir($own) && is_writable($own)) {
-                session_save_path($own);
-            }
-        }
-    }
-
-    // The server forgets an idle session after session.gc_maxlifetime: PHP's default of 24 minutes ends the session of an
-    // editor who writes a long story without saving. app.session_idle_seconds (default 8 hours) replaces it.
-    $idle = max(1440, (int) ($config['app']['session_idle_seconds'] ?? 28800));
-    if ((int) ini_get('session.gc_maxlifetime') < $idle) {
-        ini_set('session.gc_maxlifetime', (string) $idle);
-    }
-    session_set_cookie_params([
-        'lifetime' => 0,
-        'path'     => '/',
-        'httponly' => true,
-        'secure'   => $https,
-        'samesite' => 'Lax',
-    ]);
-    session_name('topsid');
-    session_start();
-}
+ridhu_boot_session();
 
 /* ---- 6b. Requests the site can never serve (unknown method, huge URL, bad encoding, oversized POST) ---- */
 if (PHP_SAPI !== 'cli') {

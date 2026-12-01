@@ -295,6 +295,7 @@ final class Pages
                 Database::execute('DELETE FROM redirects WHERE from_path = :p', [':p' => $path]);   // and no redirect hides it
             }
             $pdo->commit();
+            PageCache::flush();
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) { $pdo->rollBack(); }
             error_log('[Pages] save failed: ' . $e->getMessage());
@@ -366,6 +367,7 @@ final class Pages
                 Gone::add(self::path($p), 'page deleted');                // it was public: answer 410 from now on
             }
             $pdo->commit();
+            PageCache::flush();
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) { $pdo->rollBack(); }
             error_log('[Pages] delete failed: ' . $e->getMessage());

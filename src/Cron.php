@@ -172,6 +172,14 @@ final class Cron
                 }
             });
 
+            // Readings counted while pages came from the page cache are added to the stories' view counts
+            $step('view counts', static function () use ($log): void {
+                $n = ViewBuffer::flush();
+                if ($n > 0) {
+                    $log('view counts: ' . $n . ' reading(s) added');
+                }
+            });
+
             // Media library: background jobs (optimise, sizes, conversions, usage scans)
             $step('media jobs', static function () use ($left, $log): void {
                 $ran = MediaJobs::run(40, min(30.0, max(5.0, $left() / 3)));
@@ -278,6 +286,14 @@ final class Cron
                 $log('automatic update installed: ' . $up['installed']);
             } elseif (!$up['checked'] && $up['error'] !== '') {
                 $log('automatic update failed: ' . $up['error']);
+            }
+        });
+
+        $step('cache files', static function () use ($log): void {
+            $a = PageCache::prune();
+            $b = Security\RateLimit::prune();
+            if ($a + $b > 0) {
+                $log('cache files removed: ' . $a . ' page(s), ' . $b . ' limiter counter(s)');
             }
         });
 

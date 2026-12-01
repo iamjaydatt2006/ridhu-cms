@@ -759,6 +759,10 @@ function csrf_token(): string
     if (empty($_SESSION['_csrf'])) {
         $_SESSION['_csrf'] = bin2hex(random_bytes(32));
     }
+    // A page that is being stored in the page cache gets a placeholder; each visitor receives their own token in its place.
+    if (class_exists(App\PageCache::class, false) && App\PageCache::capturing()) {
+        return App\PageCache::token((string) $_SESSION['_csrf']);
+    }
     return $_SESSION['_csrf'];
 }
 

@@ -4,6 +4,44 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-01
+
+Fewer database connections: see `docs/CONNECTIONS.md` for the findings, the settings, deployment and rollback. No database
+migration in this release.
+
+**Upgrading.** From 1.7.x: *Admin → System → Updates → Update now*, or extract the ZIP over the site (keep `config/`,
+`storage/` and `assets/uploads/`). Nothing has to be changed in the database or the configuration. Back up first.
+
+### Fixed
+- **HTTP 503 and `SQLSTATE[HY000] [2002] Operation not permitted` under Hostinger's limit of 20 new database connections per
+  second.** Every public page was rendered, with a database connection, for every request, so crawlers and link previews
+  (22 to 60 requests a second) used up the limit. Public pages are now cached as files and answered **before the database is
+  opened**: a cached page needs no connection. Search, admin, forms, signed-in visitors and previews are never cached.
+- After a refused connection every request retried three times, multiplying the attempts. Retries now back off with jitter,
+  and a cooldown (1 s doubling to 30 s) makes the following requests fail fast instead of trying again.
+- When the database refuses connections a visitor sees the last cached copy of the page (up to 6 hours old) instead of a 503;
+  an uncached page answers 503 with `Retry-After`, a reference and no SQL, credentials or file paths.
+- Sitemap requests started the application and opened a connection only to find the file on disk still good; a fresh
+  sitemap is now sent straight from its file (same URLs, headers, ETag and 304 answers).
+
+### Added
+- **Page cache** (`src/PageCache.php`) with automatic invalidation on every content change (stories, categories, tags, pages,
+  menus, advertisements, authors, settings, upgrades; a comment drops its story), a per-page rebuild lock with
+  stale-while-revalidate, per-visitor CSRF tokens put into cached pages, atomic checksummed files and a safe fallback
+  when the folder cannot be written. Views of cached pages are counted and added by cron.
+- The database layer opens its connection on the first statement, remembers identical `SELECT`s within a web request, and
+  records connection statistics.
+- Request limits per address without the database: 180 uncached pages and 20 searches a minute; search-engine crawlers
+  are recognised by reverse DNS confirmed by forward DNS, never by User-Agent.
+- *Reliability & Jobs → Database connections and page cache*: connections opened and the most in one second, refusals,
+  connection time, slow statements (text only), cache hit ratio, cooldown, last successful connection, recent connection errors.
+
+### Known limitations
+- Requests for pages that are not cached still cost one connection each; a spike of those can reach the plan's limit.
+- A cached page can be as old as its time to live (the home page 60 s) unless content changes; "time ago" labels are
+  rendered when the page is stored.
+- Verified on MySQL and MariaDB in CI; the effect on your hosting plan's connection count is REQUIRES PRODUCTION VERIFICATION.
+
 ## [1.7.0] - 2026-12-01
 
 Reliability release: see `docs/RELIABILITY.md` for the findings, settings and operation, and `docs/PRODUCTION-READINESS.md`

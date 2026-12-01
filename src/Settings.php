@@ -100,16 +100,29 @@ final class Settings
     public static function set(string $key, string $value): void
     {
         self::load(); // populate the full cache before mutating, else later get()s read a 1-key cache
-        Database::execute(
+        $write = static fn () => Database::execute(
             'INSERT INTO settings (setting_key, setting_value) VALUES (:k, :v)
              ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
             [':k' => $key, ':v' => $value],
             true   // an upsert of an absolute value: running it twice stores the same thing, so a lost connection may repeat it
         );
+        // the system's own bookkeeping (cron, updates, statistics) changes nothing readers see: cached pages stay
+        self::isBookkeeping($key) ? Database::quietly($write) : $write();
         self::$cache[$key] = $value;
         if (in_array($key, self::SEO_OUTPUT_KEYS, true) || (str_starts_with($key, 'seo_') && !in_array($key, ['seo_sitemap_generated', 'seo_validation', 'seo_cron_last', 'seo_crawl_last'], true) && !preg_match('/_v\d+$/', $key))) {
             SitemapStore::dirtyAll();   // the site URL, name, language or a sitemap/feed option changed
         }
+    }
+
+    /**
+     * Keys the system writes about itself (cron, updates, statistics, caches of its own). They change every minute and show
+     * on no public page, so saving them must not discard the cached pages.
+     */
+    private static function isBookkeeping(string $key): bool
+    {
+        return (bool) preg_match('/^(cron_|push_cron|push_cleanup|seo_(cron|crawl|validation|sitemap_generated)|update_|cms_|error_log_pruned|upgrade_|opcache_|integrity_|site_icon_v|health_'
+            . '|backup_before_update_tried$|backup_storage_warned$|sitemap_static_synced$|sitemap_diagnostics$|hosting_http_checks$|draft_key_secret$|push_event_secret$|vapid_private$|appearance_draft$|appearance_backup$)'
+            . '|_v\d+$|_last$|_at$|_waiting$/', $key);
     }
 
     /** Settings that appear in sitemaps and feeds. */
