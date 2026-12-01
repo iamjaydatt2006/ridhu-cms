@@ -698,6 +698,25 @@ try {
     $ids[] = $e['id'];
     $check($e['duplicate'] === false && $e['id'] !== $b['id'] && $e['url'] !== $b['url'], 'when a second copy is wanted it gets its own file name');
     foreach ([$a, $b, $c, $e] as $m) { $check(is_file(APP_ROOT . '/' . ltrim((string) $m['url'], '/')), 'file exists on disk: ' . basename((string) $m['url'])); }
+    // the featured-image flow: upload queues an optimisation job, the editor then optimises directly
+    $jpgF = $tmpDir . '/rt-up-' . bin2hex(random_bytes(4)) . '.jpg';
+    $im = imagecreatetruecolor(900, 600); imagefilledrectangle($im, 0, 0, 900, 600, imagecolorallocate($im, 30, 120, 200)); imagejpeg($im, $jpgF, 92); imagedestroy($im);
+    $fi = App\Media::storeFile($jpgF, 'featured.jpg', ['sync' => false]);
+    $ids[] = $fi['id'];
+    $st0 = (string) Database::scalar('SELECT optimize_status FROM media WHERE id = :i', [':i' => $fi['id']]);
+    if ($st0 === 'pending') {
+        Database::execute("UPDATE media SET optimize_status = 'processing', updated_at = NOW() WHERE id = :i", [':i' => $fi['id']]);
+        $busy = App\Media::process($fi['id']);
+        $check(!empty($busy['skipped']) && Database::scalar('SELECT optimize_status FROM media WHERE id = :i', [':i' => $fi['id']]) === 'processing', 'an image that another process is optimising right now is not optimised a second time', (string) ($busy['message'] ?? ''));
+        Database::execute("UPDATE media SET optimize_status = 'pending' WHERE id = :i", [':i' => $fi['id']]);
+        $direct = App\Media::process($fi['id']);
+        $check($direct['ok'] && Database::scalar('SELECT optimize_status FROM media WHERE id = :i', [':i' => $fi['id']]) === 'done', 'the editor\'s direct optimisation completes', (string) $direct['message']);
+        $runJobs = App\MediaJobs::run(5, 20.0);
+        $mine = array_values(array_filter($runJobs, static fn ($j) => (int) ($j['media_id'] ?? 0) === (int) $fi['id'] && ($j['type'] ?? '') === 'optimize'));
+        $check(Database::scalar('SELECT optimize_status FROM media WHERE id = :i', [':i' => $fi['id']]) === 'done', 'the job queued at upload does not optimise it again afterwards (the status stays "done"; 1.8.0 could leave it "processing")', json_encode($mine));
+    } else {
+        echo "  skip featured-image race: optimisation is not queued on this server ({$st0})\n";
+    }
 } catch (Throwable $ex) {
     $check(false, 'upload checks ran without an exception', get_class($ex) . ': ' . $ex->getMessage());
 } finally {
@@ -755,6 +774,7 @@ $att = 0; $ret = 0;
 foreach ($ps as $i => $p) { [$a1, $r1] = array_map('intval', explode(',', trim((string) stream_get_contents($pipes[$i][1])) . ',0')); $att += $a1; $ret += $r1; fclose($pipes[$i][1]); fclose($pipes[$i][2]); proc_close($p); }
 $check($att <= $N + 1 && $ret <= 1, "$N simultaneous web requests refused by the database made $att connection attempts in total (at most one retry for the whole site; 1.7.0 and 1.8.0 made up to " . ($N * 3) . ')', "attempts $att, retries $ret");
 $check(is_file(APP_ROOT . '/storage/cache/db-cooldown.json'), 'and a cooldown is running');
+file_put_contents(APP_ROOT . '/storage/cache/db-cooldown.json', json_encode(['until' => time() + 20, 'fails' => 1, 'since' => time()]));   // a cooldown running now
 $later = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($burst) . ' 0');
 $check(trim($later) === '0,0', 'a request that arrives during the cooldown makes no attempt at all (answered from the cache or with 503)', trim($later));
 @unlink(APP_ROOT . '/storage/cache/db-cooldown.json');

@@ -484,7 +484,14 @@ final class Media
             self::log($id, 'optimize', 'Optimisation failed: the file is missing on disk.', [], 'error');
             return ['ok' => false, 'message' => 'The file is missing on disk.'];
         }
-        $set(['optimize_status' => 'processing']);
+        // Claim the file: two optimisations of one image must never run at once (the featured-image upload optimises
+        // directly while its queued job may be picked up by a background run). One conditional UPDATE decides; a claim
+        // left by a process that died is taken over after 15 minutes.
+        $claimed = Database::execute("UPDATE media SET optimize_status = 'processing', updated_at = NOW()
+                                       WHERE id = :id AND (optimize_status <> 'processing' OR updated_at < NOW() - INTERVAL 15 MINUTE)", [':id' => $id]);
+        if ($claimed !== 1) {
+            return ['ok' => true, 'skipped' => true, 'message' => 'This image is already being optimised.'];
+        }
         $probe = ImageEngine::probe($src);
         if ($probe === null) {
             $set(['optimize_status' => 'failed', 'optimize_error' => 'The file could not be read as an image.']);
