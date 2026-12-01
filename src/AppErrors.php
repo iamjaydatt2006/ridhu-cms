@@ -62,9 +62,79 @@ final class AppErrors
             'path' => mb_substr((string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH) ?? ''), 0, 300),
             'query_keys' => array_slice(array_keys((array) $_GET), 0, 10),       // the names only: values can be secrets
             'user' => self::userId(),
+            'request_id' => self::requestId(),
+            'severity' => 'critical',
+            'category' => $e instanceof \PDOException ? 'database' : 'php',
+            'status' => 500,
             'php' => PHP_VERSION,
             'cms' => class_exists(Cms::class) ? Cms::VERSION : '',
         ];
+        self::write($rec);
+        return $rec;
+    }
+
+
+    /**
+     * An operational event that is not an exception: a failed database connection, a slow request, a job that ran
+     * out of retries, a failed login caused by the infrastructure. Same file, same rotation, same redaction as the
+     * errors, so Admin → System → Reliability reads one source. Never throws: logging cannot cause a failure.
+     *
+     * @param string $category database|php|auth|cron|job|api|smtp|upload|media|update|permission|cache|slow|http
+     * @param string $severity info|warning|error|critical
+     * @param array<string,scalar|array<mixed>|null> $context short facts (never secrets: values are redacted)
+     * @return array<string,mixed> the stored record (with its 'ref')
+     */
+    public static function event(string $category, string $severity, string $message, array $context = [], int $status = 0): array
+    {
+        $rec = ['ref' => '', 'at' => date('c')];
+        try {
+            $root = dirname(__DIR__);
+            $ctx = [];
+            foreach (array_slice($context, 0, 12, true) as $k => $v) {
+                if (preg_match('/token|secret|passw|pwd|authorization|api[_-]?key|cookie|credential/i', (string) $k)) {
+                    $ctx[(string) $k] = '[redacted]';              // a value stored under a secret-looking name never reaches the log
+                    continue;
+                }
+                $ctx[(string) $k] = is_scalar($v) || $v === null ? self::redact(mb_substr((string) $v, 0, 300)) : self::redact(mb_substr((string) json_encode($v, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), 0, 300));
+            }
+            $rec = [
+                'ref' => strtoupper(bin2hex(random_bytes(4))),
+                'at' => date('c'),
+                'class' => 'event:' . $category,
+                'message' => self::redact(mb_substr($message, 0, 1000)),
+                'where' => '',
+                'trace' => [],
+                'method' => substr(strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? (PHP_SAPI === 'cli' ? 'CLI' : 'GET'))), 0, 8),
+                'path' => mb_substr((string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH) ?? ''), 0, 300),
+                'request_id' => self::requestId(),
+                'severity' => in_array($severity, ['info', 'warning', 'error', 'critical'], true) ? $severity : 'error',
+                'category' => $category,
+                'status' => $status,
+                'context' => $ctx,
+                'php' => PHP_VERSION,
+                'cms' => class_exists(Cms::class) ? Cms::VERSION : '',
+            ];
+            unset($root);
+            self::write($rec);
+        } catch (\Throwable) {
+        }
+        return $rec;
+    }
+
+    /** One id per request (the X-Request-Id header, set in includes/bootstrap.php) so a log line, a page and a reported error refer to the same request. */
+    public static function requestId(): string
+    {
+        static $id = null;
+        if ($id === null) {
+            $in = (string) ($_SERVER['HTTP_X_REQUEST_ID'] ?? '');
+            $id = preg_match('/^[A-Za-z0-9._-]{8,64}$/', $in) === 1 ? $in : bin2hex(random_bytes(8));
+        }
+        return $id;
+    }
+
+    /** Append one JSON line; rotate at 1 MB keeping three old files. Failures are swallowed. @param array<string,mixed> $rec */
+    private static function write(array $rec): void
+    {
         try {
             $f = self::file();
             $dir = dirname($f);
@@ -72,20 +142,68 @@ final class AppErrors
                 @mkdir($dir, 0750, true);
             }
             if (is_file($f) && (int) @filesize($f) > self::MAX_BYTES) {
+                @unlink($f . '.3');
+                foreach ([2, 1] as $n) {
+                    if (is_file($f . '.' . $n)) {
+                        @rename($f . '.' . $n, $f . '.' . ($n + 1));
+                    }
+                }
                 @rename($f, $f . '.1');
             }
             @file_put_contents($f, json_encode($rec, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n", FILE_APPEND | LOCK_EX);
             @chmod($f, 0640);
         } catch (\Throwable) {
         }
-        return $rec;
+    }
+
+    /**
+     * Event counts since $since (unix time) by category and, for HTTP-related ones, status. Reads only the newest
+     * ~400 KB of the log, so it is cheap enough for the admin page (never run per public request).
+     *
+     * @return array{total:int,by_category:array<string,int>,by_status:array<int,int>,by_severity:array<string,int>,last:array<string,array<string,mixed>>}
+     */
+    public static function summary(int $since): array
+    {
+        $out = ['total' => 0, 'by_category' => [], 'by_status' => [], 'by_severity' => [], 'last' => []];
+        foreach ([self::file(), self::file() . '.1'] as $f) {
+            if (!is_file($f)) {
+                continue;
+            }
+            $size = (int) @filesize($f);
+            $fh = @fopen($f, 'rb');
+            if ($fh === false) {
+                continue;
+            }
+            $cut = max(0, $size - 400000);
+            fseek($fh, $cut);
+            if ($cut > 0) {
+                fgets($fh);                                  // drop the partial first line
+            }
+            while (($l = fgets($fh)) !== false) {
+                $r = json_decode($l, true);
+                if (!is_array($r) || !isset($r['at']) || strtotime((string) $r['at']) < $since) {
+                    continue;
+                }
+                $cat = (string) ($r['category'] ?? 'php');
+                $out['total']++;
+                $out['by_category'][$cat] = ($out['by_category'][$cat] ?? 0) + 1;
+                $sev = (string) ($r['severity'] ?? 'error');
+                $out['by_severity'][$sev] = ($out['by_severity'][$sev] ?? 0) + 1;
+                if (!empty($r['status'])) {
+                    $out['by_status'][(int) $r['status']] = ($out['by_status'][(int) $r['status']] ?? 0) + 1;
+                }
+                $out['last'][$cat] = $r;
+            }
+            fclose($fh);
+        }
+        return $out;
     }
 
     /** Newest first. @return list<array<string,mixed>> */
     public static function recent(int $limit = 100): array
     {
         $out = [];
-        foreach ([self::file(), self::file() . '.1'] as $f) {
+        foreach ([self::file(), self::file() . '.1', self::file() . '.2', self::file() . '.3'] as $f) {
             if (!is_file($f)) {
                 continue;
             }
@@ -116,7 +234,9 @@ final class AppErrors
     public static function clear(): void
     {
         @unlink(self::file());
-        @unlink(self::file() . '.1');
+        foreach ([1, 2, 3] as $n) {
+            @unlink(self::file() . '.' . $n);
+        }
     }
 
     /** The database password (and passwords in DSN-like text) never reach the log. */
@@ -126,7 +246,9 @@ final class AppErrors
         if (strlen($pass) >= 4) {
             $s = str_replace($pass, '[redacted]', $s);
         }
-        return (string) preg_replace('/(password|passwd|pwd|secret|token)(\s*[=:]\s*)(\S+)/i', '$1$2[redacted]', $s);
+        $s = (string) preg_replace('/(bearer|basic)(\s+)[A-Za-z0-9._~+\/=-]{8,}/i', '$1$2[redacted]', $s);
+        $s = (string) preg_replace('/(access_token|refresh_token|api[_-]?key|authorization|password|passwd|pwd|secret|token)("?\s*[=:]\s*"?)([^\s"&,]+)/i', '$1$2[redacted]', $s);
+        return $s;
     }
 
     private static function userId(): ?int

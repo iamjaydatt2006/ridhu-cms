@@ -107,6 +107,25 @@ final class HostingCheck
                 $n === 0 ? 'Every Ridhu CMS table and text column uses ' . $cr['collation']
                     : count($cr['tables']) . ' tables and ' . count($cr['columns']) . ' text columns use another collation: ' . implode(', ', $sample) . ($n > 8 ? ', …' : ''),
                 $n === 0 ? '' : 'Comparisons between two such columns can fail with “Illegal mix of collations”. Make a backup in Backup & Restore, then run php tools/db-collation.php (it lists what would change; --fix converts the tables after checking that backup).'];
+            // limits that decide how the connection layer behaves (read-only; some hosts deny SHOW VARIABLES: then the row says so)
+            try {
+                $v = [];
+                foreach (Database::select("SHOW VARIABLES WHERE Variable_name IN ('wait_timeout','max_allowed_packet','max_connections','max_user_connections','sql_mode','default_storage_engine')") as $x) {
+                    $v[(string) $x['Variable_name']] = (string) $x['Value'];
+                }
+                $packet = (int) ($v['max_allowed_packet'] ?? 0);
+                $wait = (int) ($v['wait_timeout'] ?? 0);
+                $conns = (int) (($v['max_user_connections'] ?? '0') ?: ($v['max_connections'] ?? 0));
+                $warn = [];
+                if ($packet > 0 && $packet < 4 * 1048576) { $warn[] = 'max_allowed_packet is ' . round($packet / 1048576, 1) . ' MB: a story, a setting or a backup row bigger than that fails to save'; }
+                if ($conns > 0 && $conns < 15) { $warn[] = 'only ' . $conns . ' simultaneous database connections: a traffic or crawler burst ends in HTTP 503'; }
+                $r[] = ['Database limits', $warn === [] ? self::PASS : self::WARN,
+                    'wait_timeout ' . ($wait ?: '?') . ' s (idle connections are tested and replaced automatically), max_allowed_packet ' . ($packet ? round($packet / 1048576, 1) . ' MB' : '?')
+                        . ', connections ' . ($conns ?: '?') . ', engine ' . ($v['default_storage_engine'] ?? '?') . ', this request replaced ' . Database::reconnects() . ' connection(s)',
+                    $warn === [] ? '' : implode('; ', $warn) . '. Ask the host to raise it, or reduce load (Admin → Reliability & Jobs).'];
+            } catch (\Throwable) {
+                $r[] = ['Database limits', self::INFO, 'The database user may not read server variables; the connection layer still tests idle connections and replaces dead ones.', ''];
+            }
             $r[] = ['Database time zone', self::INFO, 'PHP: ' . date_default_timezone_get() . ' · database session: ' . (string) Database::scalar('SELECT @@session.time_zone'), ''];
         } catch (\Throwable $e) {
             $r[] = ['Database server', self::FAIL, 'Not reachable: ' . mb_substr($e->getMessage(), 0, 120), 'Check the database details in config/config.php.'];

@@ -447,6 +447,7 @@ td:has(.t-title){min-width:260px;white-space:normal}
 .p-pub{color:var(--success);border-color:var(--success)}
 .p-draft{color:var(--muted);border-color:var(--line-2)}
 .p-pend{color:var(--warning);border-color:var(--warning)}
+.p-bad{color:var(--danger);border-color:var(--danger)}
 .p-ok{color:var(--brand);border-color:var(--brand)}
 .p-sched{color:var(--brand);border-color:var(--brand);border-style:dashed}
 .p-rej{color:var(--danger);border-color:var(--danger)}

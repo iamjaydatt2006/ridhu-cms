@@ -176,7 +176,7 @@ final class ErrorPages
     }
 
     /** The database is unreachable: answer 503 without touching it. */
-    public static function unavailable(): never
+    public static function unavailable(string $ref = ''): never
     {
         while (ob_get_level() > 0) {
             ob_end_clean();
@@ -187,10 +187,23 @@ final class ErrorPages
             header('Retry-After: 120');
             header('Cache-Control: no-store');
             header('X-Robots-Tag: noindex, nofollow');
+            header('X-Request-Id: ' . AppErrors::requestId());
+            if ($ref !== '') {
+                header('X-Error-Ref: ' . $ref);
+            }
         }
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+            if (self::wantsJson()) {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['ok' => false, 'error' => ['code' => 503, 'ref' => $ref, 'message' => 'The service is temporarily unavailable. Please try again in a moment.' . ($ref !== '' ? ' Error reference: ' . $ref . '.' : '')]]);
+                exit;
+            }
             $f = self::staticFile(503);
-            echo is_file($f) ? (string) file_get_contents($f) : self::standalone(503, ['nodb' => true]);
+            $page = is_file($f) ? (string) file_get_contents($f) : self::standalone(503, ['nodb' => true]);
+            if ($ref !== '' && str_contains($page, '</main>')) {
+                $page = str_replace('</main>', '<p style="margin-top:24px;font-size:14px;color:#636363">Error reference: <code>' . htmlspecialchars($ref, ENT_QUOTES) . '</code></p></main>', $page);
+            }
+            echo $page;
         }
         exit;
     }
@@ -323,10 +336,19 @@ final class ErrorPages
         return mb_substr($path . ($qs !== '' ? '?' . $qs : ''), 0, 500);
     }
 
+    /** Entries kept at most; the oldest go first (random probe URLs can otherwise add a row each). Setting: error_pages.max_entries. */
+    private const MAX_ENTRIES = 5000;
+
     public static function log(int $code): void
     {
         $c = self::config();
         if (!$c['log_enabled'] || ($code === 404 && !$c['log_404']) || PHP_SAPI === 'cli') {
+            return;
+        }
+        $rawPath = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+        // Not faults of this site: /.well-known/ resources nobody here serves (traffic-advice, assetlinks …) and the
+        // site's own crawler checking that a missing page answers 404 (SiteCrawler asks for /no-such-page-xxxxxx).
+        if (str_starts_with($rawPath, '/.well-known/') || (str_contains($rawPath, '/no-such-page-') && str_contains((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 'RidhuSiteCrawl'))) {
             return;
         }
         $url = self::redactUrl((string) ($_SERVER['REQUEST_URI'] ?? '/'));
@@ -337,23 +359,85 @@ final class ErrorPages
             $ref = $refHost . $ref;
         }
         $method = substr(strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')), 0, 8);
+        $cat = self::page($code)['category'];
+        $severity = $code >= 500 ? 'error' : (in_array($code, [401, 403, 429], true) ? 'warning' : 'info');
+        $ip = in_array($cat, ['auth', 'rate_limit'], true) ? mb_substr(client_ip(), 0, 45) : null;   // only for access errors
+        $p = [':c' => $code, ':m' => $method, ':u' => $url, ':h' => sha1($code . '|' . $method . '|' . $url), ':r' => mb_substr($ref, 0, 500), ':cat' => $cat];
         try {
-            Database::execute(
-                'INSERT INTO error_log_entries (code, method, url, url_hash, referrer, category, occurrences, first_seen, last_seen)
-                 VALUES (:c, :m, :u, :h, :r, :cat, 1, NOW(), NOW())
-                 ON DUPLICATE KEY UPDATE occurrences = occurrences + 1, last_seen = NOW(), referrer = COALESCE(NULLIF(VALUES(referrer), \'\'), referrer)',
-                [':c' => $code, ':m' => $method, ':u' => $url, ':h' => sha1($code . '|' . $method . '|' . $url), ':r' => mb_substr($ref, 0, 500), ':cat' => self::page($code)['category']]
+            $n = Database::execute(
+                'INSERT INTO error_log_entries (code, method, url, url_hash, referrer, category, severity, request_id, last_ip, last_agent, occurrences, first_seen, last_seen)
+                 VALUES (:c, :m, :u, :h, :r, :cat, :sev, :rid, :ip, :ua, 1, NOW(), NOW())
+                 ON DUPLICATE KEY UPDATE occurrences = occurrences + 1, last_seen = NOW(), request_id = VALUES(request_id), last_ip = COALESCE(VALUES(last_ip), last_ip), last_agent = COALESCE(VALUES(last_agent), last_agent),
+                        referrer = COALESCE(NULLIF(VALUES(referrer), \'\'), referrer)',
+                $p + [':sev' => $severity, ':rid' => AppErrors::requestId(), ':ip' => $ip, ':ua' => $ip !== null ? mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 120) : null],
+                true   // a counter that may be one too high after a lost connection is harmless; a lost entry is not
             );
-        } catch (\Throwable) {
-            // logging must never break the error page
+            if ($n === 1 && random_int(1, 40) === 1) {            // a new row: now and then make sure the table stays bounded
+                self::enforceLimit();
+            }
+        } catch (\Throwable $e) {
+            if (!($e instanceof \PDOException && (int) ($e->errorInfo[1] ?? 0) === 1054)) {
+                return;                                          // logging must never break the error page
+            }
+            try {                                                // the migration for the new columns has not run yet
+                Database::execute(
+                    'INSERT INTO error_log_entries (code, method, url, url_hash, referrer, category, occurrences, first_seen, last_seen)
+                     VALUES (:c, :m, :u, :h, :r, :cat, 1, NOW(), NOW())
+                     ON DUPLICATE KEY UPDATE occurrences = occurrences + 1, last_seen = NOW()',
+                    $p
+                );
+            } catch (\Throwable) {
+            }
         }
     }
 
-    /** Delete entries not seen within the retention window. Returns rows removed. */
+    /** Delete the oldest entries beyond the limit (in batches of 500, so no long table lock). */
+    public static function enforceLimit(): int
+    {
+        $max = max(500, (int) (self::config()['max_entries'] ?? self::MAX_ENTRIES));
+        $total = (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries');
+        $removed = 0;
+        while ($total - $removed > $max && $removed < 5000) {
+            $n = Database::execute('DELETE FROM error_log_entries ORDER BY last_seen ASC, id ASC LIMIT ' . min(500, $total - $removed - $max), [], true);
+            if ($n === 0) {
+                break;
+            }
+            $removed += $n;
+        }
+        return $removed;
+    }
+
+    /**
+     * Delete entries not seen within the retention window, in batches of 1,000 (a long DELETE on a big table would hold
+     * locks). Only error_log_entries is touched: never the activity log, the application errors or other tables.
+     * Returns rows removed.
+     */
     public static function prune(?int $days = null): int
     {
         $days = max(1, $days ?? (int) self::config()['retention_days']);
-        return Database::execute('DELETE FROM error_log_entries WHERE last_seen < (NOW() - INTERVAL ' . $days . ' DAY)');
+        $removed = 0;
+        for ($i = 0; $i < 200; $i++) {
+            $n = Database::execute('DELETE FROM error_log_entries WHERE last_seen < (NOW() - INTERVAL ' . $days . ' DAY) LIMIT 1000', [], true);
+            $removed += $n;
+            if ($n < 1000) {
+                break;
+            }
+        }
+        return $removed;
+    }
+
+    /** Empty the error log (batched). Returns rows removed. */
+    public static function clearLog(): int
+    {
+        $removed = 0;
+        for ($i = 0; $i < 500; $i++) {
+            $n = Database::execute('DELETE FROM error_log_entries LIMIT 1000', [], true);
+            $removed += $n;
+            if ($n < 1000) {
+                break;
+            }
+        }
+        return $removed;
     }
 
     /* ===================== rendering ===================== */

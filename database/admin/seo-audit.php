@@ -22,39 +22,59 @@ Auth::requirePermission('seo');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'crawl') {
     csrf_check();
     @set_time_limit(120);
+    // The crawl takes up to a minute. While this request keeps the session open, every other admin request of this
+    // browser (another tab, autosave, a page change) waits for it and holds a PHP worker while waiting. Release the
+    // session for the crawl and reopen it afterwards for the flash message.
+    session_release();
     $r = App\SiteCrawler::run(rtrim(base_url(), '/'), ['max' => 800, 'seconds' => 60, 'audit' => true]);
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        session_start();
+    }
     App\Settings::set('seo_crawl_last', (string) json_encode([
         'at' => date('c'), 'pages' => count($r['pages']), 'codes' => array_count_values($r['pages']), 'complete' => $r['complete'],
-        'seconds' => $r['seconds'], 'audited' => $r['audited'], 'assets' => $r['assets'], 'problems' => array_slice($r['problems'], 0, 300), 'problem_count' => count($r['problems']),
+        'seconds' => $r['seconds'], 'stopped' => $r['stopped'], 'audited' => $r['audited'], 'assets' => $r['assets'], 'problems' => array_slice($r['problems'], 0, 300), 'problem_count' => count($r['problems']),
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
     App\SeoLog::add(count($r['problems']) === 0 ? 'success' : 'warning', 'crawl', 'Site crawl: ' . count($r['pages']) . ' pages, ' . count($r['problems']) . ' problem(s)');
-    $_SESSION['_admin_flash'] = 'Crawl finished: ' . count($r['pages']) . ' pages in ' . $r['seconds'] . ' s, ' . count($r['problems']) . ' problem(s).' . ($r['complete'] ? '' : ' The time limit was reached before every page was visited; cron runs the full crawl daily.');
+    $_SESSION['_admin_flash'] = 'Crawl finished: ' . count($r['pages']) . ' pages in ' . $r['seconds'] . ' s, ' . count($r['problems']) . ' problem(s).' . ($r['complete'] ? '' : ($r['stopped'] !== '' ? ' The crawl stopped early: ' . $r['stopped'] . '.' : ' The time limit was reached before every page was visited; cron runs the full crawl daily.'));
     redirect(base_url('admin/seo-audit.php#crawl'));
 }
 $flash = $_SESSION['_admin_flash'] ?? null;
 unset($_SESSION['_admin_flash']);
 
-/* ---- content audit (database) */
-$rows = Database::select("SELECT a.*, c.name AS category_name FROM articles a LEFT JOIN categories c ON c.id = a.category_id
-                           WHERE a.status = 'published' AND a.published_at <= NOW() ORDER BY a.published_at DESC LIMIT 1000");
-$byArticle = [];
-$counts = ['error' => 0, 'warn' => 0, 'info' => 0];
-App\Media::prime(array_column($rows, 'featured_image'));   // the library's alt texts in one query, not one per article
-$dupIndex = App\Articles::duplicateIndex();                 // and the duplicate check
-foreach ($rows as $a) {
-    $f = array_values(array_filter(SeoAudit::article($a, (int) $a['id'], $dupIndex), static fn ($x) => $x['level'] !== 'ok'));
-    foreach ($f as $x) { $counts[$x['level']] = ($counts[$x['level']] ?? 0) + 1; }
-    if ($f !== []) { $byArticle[(int) $a['id']] = ['a' => $a, 'f' => $f]; }
-}
-$dupTitles = Database::select("SELECT title, COUNT(*) n, GROUP_CONCAT(id ORDER BY id) ids FROM articles WHERE status = 'published' GROUP BY title HAVING n > 1 ORDER BY n DESC LIMIT 50");
-$dupDescs = Database::select("SELECT COALESCE(NULLIF(meta_desc, ''), subtitle) d, COUNT(*) n, GROUP_CONCAT(id ORDER BY id) ids FROM articles
-                               WHERE status = 'published' AND COALESCE(NULLIF(meta_desc, ''), subtitle) IS NOT NULL GROUP BY d HAVING n > 1 ORDER BY n DESC LIMIT 50");
-$stat = Database::selectOne("SELECT COUNT(*) pub, SUM(robots = 'noindex') noindex, SUM(canonical_url IS NOT NULL AND canonical_url <> '') ext,
-                                    SUM((meta_desc IS NULL OR meta_desc = '') AND (subtitle IS NULL OR subtitle = '')) nodesc,
-                                    SUM(featured_image IS NULL OR featured_image = '') noimg, SUM(image_alt IS NULL OR image_alt = '') noalt,
-                                    SUM(modified_at < published_at) baddates, SUM(published_at > NOW()) future
-                               FROM articles WHERE status = 'published'") ?? [];
-$noAuthorPage = (int) Database::scalar("SELECT COUNT(DISTINCT a.author_id) FROM articles a JOIN users u ON u.id = a.author_id WHERE a.status = 'published' AND (u.username IS NULL OR u.username = '')");
+/* ---- content audit (database)
+   Audits the newest 1,000 published stories and counts the whole table: a few hundred milliseconds and, with full story
+   text loaded for every row, tens of megabytes. The result is the same for every administrator, so it is cached for five
+   minutes under a "home_data_" key (dropped whenever a story changes) with only the columns the page shows; concurrent
+   opens do not each recompute it (Cache::remember rebuilds once). */
+$audit = App\Cache::remember('home_data_seoaudit_v1', 300, static function (): array {
+    $rows = Database::select("SELECT a.*, c.name AS category_name FROM articles a LEFT JOIN categories c ON c.id = a.category_id
+                               WHERE a.status = 'published' AND a.published_at <= NOW() ORDER BY a.published_at DESC LIMIT 1000");
+    $byArticle = [];
+    $counts = ['error' => 0, 'warn' => 0, 'info' => 0];
+    App\Media::prime(array_column($rows, 'featured_image'));   // the library's alt texts in one query, not one per article
+    $dupIndex = App\Articles::duplicateIndex();                 // and the duplicate check
+    foreach ($rows as $a) {
+        $f = array_values(array_filter(SeoAudit::article($a, (int) $a['id'], $dupIndex), static fn ($x) => $x['level'] !== 'ok'));
+        foreach ($f as $x) { $counts[$x['level']] = ($counts[$x['level']] ?? 0) + 1; }
+        if ($f !== []) {
+            $byArticle[(int) $a['id']] = ['a' => ['slug' => $a['slug'], 'title' => $a['title'], 'category_name' => $a['category_name'], 'published_at' => $a['published_at']], 'f' => $f];
+        }
+    }
+    unset($rows);
+    return [
+        'byArticle' => $byArticle, 'counts' => $counts,
+        'dupTitles' => Database::select("SELECT title, COUNT(*) n, GROUP_CONCAT(id ORDER BY id) ids FROM articles WHERE status = 'published' GROUP BY title HAVING n > 1 ORDER BY n DESC LIMIT 50"),
+        'dupDescs' => Database::select("SELECT COALESCE(NULLIF(meta_desc, ''), subtitle) d, COUNT(*) n, GROUP_CONCAT(id ORDER BY id) ids FROM articles
+                                         WHERE status = 'published' AND COALESCE(NULLIF(meta_desc, ''), subtitle) IS NOT NULL GROUP BY d HAVING n > 1 ORDER BY n DESC LIMIT 50"),
+        'stat' => Database::selectOne("SELECT COUNT(*) pub, SUM(robots = 'noindex') noindex, SUM(canonical_url IS NOT NULL AND canonical_url <> '') ext,
+                                              SUM((meta_desc IS NULL OR meta_desc = '') AND (subtitle IS NULL OR subtitle = '')) nodesc,
+                                              SUM(featured_image IS NULL OR featured_image = '') noimg, SUM(image_alt IS NULL OR image_alt = '') noalt,
+                                              SUM(modified_at < published_at) baddates, SUM(published_at > NOW()) future
+                                         FROM articles WHERE status = 'published'") ?? [],
+        'noAuthorPage' => (int) Database::scalar("SELECT COUNT(DISTINCT a.author_id) FROM articles a JOIN users u ON u.id = a.author_id WHERE a.status = 'published' AND (u.username IS NULL OR u.username = '')"),
+    ];
+});
+['byArticle' => $byArticle, 'counts' => $counts, 'dupTitles' => $dupTitles, 'dupDescs' => $dupDescs, 'stat' => $stat, 'noAuthorPage' => $noAuthorPage] = $audit;
 
 /* ---- overview (files and stored checks) */
 $val = App\SeoValidator::last();
@@ -85,8 +105,8 @@ $card = static fn (string $label, string $value, string $state, string $href = '
   <?= $card('No meta description or summary', number_format((int) ($stat['nodesc'] ?? 0)), (int) ($stat['nodesc'] ?? 0) > 0 ? 'bad' : 'ok', '#sec-content', 'the opening text is used instead') ?>
   <?= $card('Duplicate titles', number_format(count($dupTitles)), $dupTitles ? 'bad' : 'ok', '#dups') ?>
   <?= $card('Lead images without alt text', number_format((int) ($stat['noalt'] ?? 0) - (int) ($stat['noimg'] ?? 0)), ((int) ($stat['noalt'] ?? 0) - (int) ($stat['noimg'] ?? 0)) > 0 ? 'bad' : 'ok', '#sec-content', (int) ($stat['noimg'] ?? 0) . ' articles have no lead image') ?>
-  <?= $card('Broken internal links', $crawl ? (string) count(array_filter((array) $crawl['problems'], static fn ($p) => str_starts_with((string) $p[0], 'status-'))) : '—', $crawl && array_filter((array) $crawl['problems'], static fn ($p) => str_starts_with((string) $p[0], 'status-')) ? 'bad' : 'ok', '#crawl', $crawl ? 'crawl of ' . fmt_date((string) $crawl['at'], 'j M, H:i') : 'run a crawl') ?>
-  <?= $card('Invalid structured data', $crawl ? (string) count(array_filter((array) $crawl['problems'], static fn ($p) => $p[0] === 'seo-error')) : '—', $crawl && array_filter((array) $crawl['problems'], static fn ($p) => $p[0] === 'seo-error') ? 'bad' : 'ok', '#crawl', 'metadata and JSON-LD errors') ?>
+  <?= $card('Broken internal links', $crawl ? (string) count(array_filter((array) ($crawl['problems'] ?? []), static fn ($p) => str_starts_with((string) $p[0], 'status-'))) : '—', $crawl && array_filter((array) ($crawl['problems'] ?? []), static fn ($p) => str_starts_with((string) $p[0], 'status-')) ? 'bad' : 'ok', '#crawl', $crawl ? 'crawl of ' . fmt_date((string) $crawl['at'], 'j M, H:i') : 'run a crawl') ?>
+  <?= $card('Invalid structured data', $crawl ? (string) count(array_filter((array) ($crawl['problems'] ?? []), static fn ($p) => $p[0] === 'seo-error')) : '—', $crawl && array_filter((array) ($crawl['problems'] ?? []), static fn ($p) => $p[0] === 'seo-error') ? 'bad' : 'ok', '#crawl', 'metadata and JSON-LD errors') ?>
   <?= $card('Sitemaps', $smFailed === [] ? 'OK' : count($smFailed) . ' failed', $smFailed === [] ? 'ok' : 'bad', 'seo.php?tab=sitemaps', $val ? 'validated ' . fmt_date((string) $val['at'], 'j M, H:i') : 'not validated yet') ?>
   <?= $card('Feeds', $feedErr === [] ? 'OK' : count($feedErr) . ' error(s)', $feedErr === [] ? 'ok' : 'bad', 'seo.php?tab=feeds') ?>
   <?= $card('robots.txt', $robots['errors'] === [] ? 'OK' : count($robots['errors']) . ' error(s)', $robots['errors'] === [] ? 'ok' : 'bad', 'seo.php?tab=robots', count($robots['warnings']) . ' warning(s)') ?>
@@ -122,7 +142,7 @@ $card = static fn (string $label, string $value, string $state, string $href = '
 
 <section class="panel" id="crawl" aria-labelledby="crH">
   <div class="panel-head"><h2 class="panel-title" id="crH">Crawl diagnostics</h2>
-    <span class="hint"><?= $crawl ? fmt_date((string) $crawl['at'], 'j M Y, H:i') . ' · ' . (int) $crawl['pages'] . ' pages · ' . (int) $crawl['audited'] . ' audited · ' . (int) $crawl['assets'] . ' files checked · ' . e((string) $crawl['seconds']) . ' s' . (empty($crawl['complete']) ? ' · stopped at the time limit' : '') : 'No crawl yet. Cron (tools/cron.php) runs one daily; or use “Run site crawl”.' ?></span></div>
+    <span class="hint"><?= $crawl ? fmt_date((string) $crawl['at'], 'j M Y, H:i') . ' · ' . (int) ($crawl['pages'] ?? 0) . ' pages · ' . (int) ($crawl['audited'] ?? 0) . ' audited · ' . (int) ($crawl['assets'] ?? 0) . ' files checked · ' . e((string) ($crawl['seconds'] ?? 0)) . ' s' . (empty($crawl['complete']) ? ' · stopped at the time limit' : '') : 'No crawl yet. Cron (tools/cron.php) runs one daily; or use “Run site crawl”.' ?></span></div>
   <?php if ($crawl && $crawlGroups === []): ?><div class="empty-s">No broken links, redirect chains, canonical mismatches or metadata errors found.</div>
   <?php elseif ($crawlGroups !== []): ?>
   <?php $labels = ['loop' => 'Redirect loops', 'redirect-chain' => 'Redirect chains', 'canonical-differs' => 'Canonical points elsewhere', 'seo-error' => 'Metadata / structured data errors', 'seo-warning' => 'Metadata warnings', 'duplicate-title' => 'Duplicate titles', 'duplicate-description' => 'Duplicate descriptions']; ?>

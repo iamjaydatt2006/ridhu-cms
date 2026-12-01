@@ -42,6 +42,19 @@ if (!is_file($localConfig) && !is_file($realConfig) && PHP_SAPI !== 'cli') {
 $config = is_file($localConfig) ? require $localConfig : (is_file($realConfig) ? require $realConfig : require $sampleConfig);
 $GLOBALS['app_config'] = $config;
 
+/* ---- 3. PSR-4 autoloader (App\ => src/) --------------------------------- */
+spl_autoload_register(static function (string $class): void {
+    $prefix = 'App\\';
+    if (!str_starts_with($class, $prefix)) {
+        return;
+    }
+    $relative = str_replace('\\', '/', substr($class, strlen($prefix)));
+    $file = APP_ROOT . '/src/' . $relative . '.php';
+    if (is_file($file)) {
+        require $file;
+    }
+});
+
 /* ---- 2. Error handling -------------------------------------------------- */
 // debug stays on only for local hosts, even if config leaves it true — never leak
 // stack traces / absolute paths to visitors in production.
@@ -59,6 +72,24 @@ error_reporting(E_ALL);
 ini_set('display_errors', $debug ? '1' : '0');
 ini_set('log_errors', '1');
 date_default_timezone_set((string) ($config['app']['timezone'] ?? 'UTC'));
+
+// One id per request, sent to the browser and written into every log line of this request, so a reported error, a
+// page and the log can be matched (class AppErrors is loaded below; the id is created on first use).
+$GLOBALS['request_started'] = microtime(true);
+if (PHP_SAPI !== 'cli' && !headers_sent()) {
+    header('X-Request-Id: ' . App\AppErrors::requestId());
+}
+// Slow requests are the early warning for worker exhaustion on shared hosting (every slow request holds one of the few
+// PHP workers). Written once per request, after the response, to the application log: app.slow_request_ms (default
+// 3000; 0 turns it off). Admin → System → Reliability counts them.
+if (PHP_SAPI !== 'cli' && ($slowMs = (int) ($config['app']['slow_request_ms'] ?? 3000)) > 0) {
+    register_shutdown_function(static function () use ($slowMs): void {
+        $ms = (int) round((microtime(true) - (float) ($GLOBALS['request_started'] ?? microtime(true))) * 1000);
+        if ($ms >= $slowMs && !defined('RIDHU_LONG_REQUEST')) {
+            App\AppErrors::event('slow', 'warning', 'Slow request: ' . $ms . ' ms', ['ms' => $ms, 'mem_mb' => round(memory_get_peak_usage(true) / 1048576, 1)]);
+        }
+    });
+}
 
 // In production (debug off), render a friendly 500 page instead of a raw stack trace.
 if (!$debug) {
@@ -86,21 +117,13 @@ if (!$debug) {
     });
 }
 
-/* ---- 3. PSR-4 autoloader (App\ => src/) --------------------------------- */
-spl_autoload_register(static function (string $class): void {
-    $prefix = 'App\\';
-    if (!str_starts_with($class, $prefix)) {
-        return;
-    }
-    $relative = str_replace('\\', '/', substr($class, strlen($prefix)));
-    $file = APP_ROOT . '/src/' . $relative . '.php';
-    if (is_file($file)) {
-        require $file;
-    }
-});
-
 /* ---- 4. Helpers --------------------------------------------------------- */
 require APP_ROOT . '/includes/helpers.php';
+
+/* ---- 4b. Temporarily blocked probe sources (before the database is opened) ---- */
+if (PHP_SAPI !== 'cli') {
+    App\Security\Probes::enforce();
+}
 
 /* ---- 5. Database -------------------------------------------------------- */
 App\Database::connect($config['db']);
@@ -128,13 +151,33 @@ if (is_file(APP_ROOT . '/storage/backups/lock.json') && App\Backup\Lock::mainten
     }
 }
 if (!App\Backup\Lock::maintenance()) {        // never write to the database while a restore swaps it
-    App\Upgrade::run();
-    App\Workflow::tick();   // publish scheduled stories that are due (at most once a minute)
+    // A failure here (a migration, a scheduled publication, a notification) is recorded and the page is served
+    // anyway: housekeeping must never take the website down.
+    try {
+        App\Upgrade::run();
+    } catch (Throwable $e) {
+        App\AppErrors::event('database', 'error', 'Upgrade step failed: ' . get_class($e) . ': ' . $e->getMessage(), ['at' => basename($e->getFile()) . ':' . $e->getLine()]);
+    }
+    try {
+        App\Workflow::tick();   // publish scheduled stories that are due (at most once a minute)
+    } catch (Throwable $e) {
+        App\AppErrors::event('cron', 'error', 'Request-driven scheduler failed: ' . get_class($e) . ': ' . $e->getMessage(), ['at' => basename($e->getFile()) . ':' . $e->getLine()]);
+    }
 }
 App\SeoConfig::enforce();   // optional 301 to the canonical host / https (Admin → SEO → Canonical URL settings)
 
 /* ---- 6. Hardened session ------------------------------------------------ */
-if (session_status() !== PHP_SESSION_ACTIVE && !defined('NO_SESSION')) {   // the app API (api/index.php) is stateless
+// Search-engine and monitoring robots (and the site's own crawler) get no session on public pages: they never keep the
+// cookie, so each of their requests would create a session file on disk, send Set-Cookie and mark the page uncacheable.
+// Thousands of those files per day cost shared-hosting inode and I/O quota. Admin pages and POSTs always get a session.
+$wantsSession = !defined('NO_SESSION');
+if ($wantsSession && PHP_SAPI !== 'cli' && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true) && !isset($_COOKIE['topsid'])
+    && !preg_match('#/admin(/|$)#', (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH))
+    && is_crawler_request()) {
+    $wantsSession = false;
+    $_SESSION = [];
+}
+if (session_status() !== PHP_SESSION_ACTIVE && $wantsSession) {   // the app API (api/index.php) is stateless
     // behind a TLS-terminating proxy (Cloudflare, a load balancer) the origin sees plain HTTP: the forwarded scheme
     // still marks the cookie Secure (trusting it can only make the cookie stricter)
     $https = is_https_request();
@@ -159,6 +202,12 @@ if (session_status() !== PHP_SESSION_ACTIVE && !defined('NO_SESSION')) {   // th
         }
     }
 
+    // The server forgets an idle session after session.gc_maxlifetime: PHP's default of 24 minutes ends the session of an
+    // editor who writes a long story without saving. app.session_idle_seconds (default 8 hours) replaces it.
+    $idle = max(1440, (int) ($config['app']['session_idle_seconds'] ?? 28800));
+    if ((int) ini_get('session.gc_maxlifetime') < $idle) {
+        ini_set('session.gc_maxlifetime', (string) $idle);
+    }
     session_set_cookie_params([
         'lifetime' => 0,
         'path'     => '/',

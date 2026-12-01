@@ -103,10 +103,11 @@ final class Settings
         Database::execute(
             'INSERT INTO settings (setting_key, setting_value) VALUES (:k, :v)
              ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
-            [':k' => $key, ':v' => $value]
+            [':k' => $key, ':v' => $value],
+            true   // an upsert of an absolute value: running it twice stores the same thing, so a lost connection may repeat it
         );
         self::$cache[$key] = $value;
-        if (in_array($key, self::SEO_OUTPUT_KEYS, true) || (str_starts_with($key, 'seo_') && !in_array($key, ['seo_sitemap_generated', 'seo_validation', 'seo_cron_last'], true) && !preg_match('/_v\d+$/', $key))) {
+        if (in_array($key, self::SEO_OUTPUT_KEYS, true) || (str_starts_with($key, 'seo_') && !in_array($key, ['seo_sitemap_generated', 'seo_validation', 'seo_cron_last', 'seo_crawl_last'], true) && !preg_match('/_v\d+$/', $key))) {
             SitemapStore::dirtyAll();   // the site URL, name, language or a sitemap/feed option changed
         }
     }

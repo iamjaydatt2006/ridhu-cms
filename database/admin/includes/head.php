@@ -97,6 +97,7 @@ $nav = [
         ['error-pages.php',         'error-pages',    'Error Pages',      'fa-triangle-exclamation', $isAdmin, 0],
         ['system.php?tab=cache',    'system-cache',   'Cache Management', 'fa-database',             $isAdmin, 0],
         ['system.php',              'system-health',  'System Health',    'fa-heart-pulse',          $isAdmin, 0],
+        ['reliability.php',         'reliability',    'Reliability & Jobs', 'fa-gauge-high',         $isAdmin, 0],
         ['hosting.php',             'hosting',        'Hosting & Server', 'fa-server',               $isAdmin, 0],
         ['backups.php',             'backups',        'Backup & Restore', 'fa-box-archive',          $isAdmin, 0],
         ['updates.php',             'updates',        'Updates',          'fa-arrows-rotate',        $isAdmin, $updatesN],

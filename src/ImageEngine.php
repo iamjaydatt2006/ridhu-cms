@@ -281,7 +281,13 @@ final class ImageEngine
         }
         $head = (string) file_get_contents($path, false, null, 0, 1024);
         $mime = function_exists('finfo_open') ? (string) finfo_file(finfo_open(FILEINFO_MIME_TYPE), $path) : '';
-        if (preg_match('/<svg[\s>]/i', $head) || $mime === 'image/svg+xml') {
+        // A raster file is recognised by its signature first. Scanning the first kilobyte for "<svg" alone mistook any
+        // PNG, JPEG or WebP whose metadata (XMP, a text chunk, an editor's comment) mentions an <svg> for a vector file.
+        $isRaster = str_starts_with($head, "\x89PNG\r\n\x1a\n") || str_starts_with($head, "\xFF\xD8\xFF") || str_starts_with($head, 'GIF8')
+            || (str_starts_with($head, 'RIFF') && substr($head, 8, 4) === 'WEBP') || in_array(substr($head, 4, 8), ['ftypavif', 'ftypavis'], true);
+        // An SVG is text: an optional BOM, XML declaration, comments and doctype, then the <svg> element.
+        $looksSvg = preg_match('/\A(?:\xEF\xBB\xBF)?\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--.*?-->\s*)*(?:<!DOCTYPE[^>]*(?:\[.*?\])?>\s*)?(?:<!--.*?-->\s*)*<svg[\s>]/is', $head) === 1;
+        if (!$isRaster && ($looksSvg || $mime === 'image/svg+xml')) {
             $dims = SvgSanitizer::dimensions((string) file_get_contents($path));
             return ['format' => 'svg', 'mime' => 'image/svg+xml', 'width' => $dims[0], 'height' => $dims[1], 'orientation' => 1,
                     'animated' => false, 'has_alpha' => true, 'color_profile' => null, 'exif' => []];
