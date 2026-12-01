@@ -22,6 +22,9 @@ and columns. Behind a proxy or CDN, add its address ranges to `app.trusted_proxi
 - **A PNG, JPEG or WebP whose metadata mentions `<svg>` was treated as an SVG** (the first kilobyte was searched for the
   text before the file signature was checked). The file signature now decides; real SVGs (with or without XML
   declaration, comments, doctype or byte-order mark) are still recognised.
+- **Updater: maintenance mode ended a few milliseconds after the update was reported as completed**, so a page reload at that
+  moment could meet the 503 page (CI caught it as an intermittent failure of the update test). Maintenance mode now ends and
+  the work folder is removed first; an update whose process stopped in the last moments is recognised as finished.
 - The SEO Audit page no longer raises PHP warnings when the saved crawl record is incomplete.
 - **Cron could load the site until it answered 503, and could miss ticks.** The daily site crawl requested up to 5,000
   pages with no pause, and a crawl that was killed was started again every minute. It is now paced (250 ms), limited to

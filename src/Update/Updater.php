@@ -386,13 +386,16 @@ final class Updater
             self::saveInstalled($to, $pkg['files']);
             self::journal('state', 'completed');
             $report['duration'] = (int) round(microtime(true) - self::$t0);
-            Database::execute("UPDATE cms_updates SET status = 'completed', stage = 'done', progress = 100, message = :m, report = :r, finished_at = NOW(), heartbeat_at = NOW() WHERE id = :id",
-                [':m' => 'Ridhu CMS has been successfully updated to ' . $to . '.', ':r' => json_encode($report, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ':id' => $id]);
             $st = Checker::status();
             $st['installed'] = $to;
             Settings::set(Checker::STATUS_KEY, (string) json_encode($st, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            // Maintenance mode ends and the work folder goes BEFORE the job is reported as completed. The other order let a
+            // browser (or a test) that saw "completed" and reloaded meet the 503 page for the last few milliseconds. If the
+            // process stops between these lines, the journal already says "completed" and recoverStale() finishes the record.
             Lock::release();
             Paths::rmTree(self::$work);
+            Database::execute("UPDATE cms_updates SET status = 'completed', stage = 'done', progress = 100, message = :m, report = :r, finished_at = NOW(), heartbeat_at = NOW() WHERE id = :id",
+                [':m' => 'Ridhu CMS has been successfully updated to ' . $to . '.', ':r' => json_encode($report, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ':id' => $id]);
             SeoLog::add('success', 'update', 'Ridhu CMS updated from ' . $report['from'] . ' to ' . $to . ' (update #' . $id . ', backup #' . $bid . ', ' . $report['duration'] . ' s)', ['by' => $u['initiated_by']]);
             return ['ok' => true, 'error' => ''];
         } catch (\Throwable $e) {
@@ -557,8 +560,13 @@ final class Updater
             return 1;
         }
         $n = 0;
-        foreach (Database::select("SELECT id FROM cms_updates WHERE status IN ('queued','running') AND COALESCE(heartbeat_at, created_at) < NOW() - INTERVAL 15 MINUTE") as $r) {
-            Database::execute("UPDATE cms_updates SET status = 'failed', stage = 'failed', error = 'The update was interrupted before it changed anything.', finished_at = NOW() WHERE id = :id", [':id' => $r['id']]);
+        foreach (Database::select("SELECT id, to_version FROM cms_updates WHERE status IN ('queued','running') AND COALESCE(heartbeat_at, created_at) < NOW() - INTERVAL 15 MINUTE") as $r) {
+            if ((string) (Settings::raw('cms_version_installed') ?? '') === (string) $r['to_version']) {
+                // the process stopped in the last moments of a finished update (after the new version was recorded and maintenance ended)
+                Database::execute("UPDATE cms_updates SET status = 'completed', stage = 'done', progress = 100, finished_at = COALESCE(finished_at, NOW()) WHERE id = :id", [':id' => (int) $r['id']]);
+            } else {
+                Database::execute("UPDATE cms_updates SET status = 'failed', stage = 'failed', error = 'The update was interrupted before it changed anything.', finished_at = NOW() WHERE id = :id", [':id' => $r['id']]);
+            }
             $w = APP_ROOT . '/storage/updates/work/' . (int) $r['id'];
             if (is_dir($w)) { Paths::rmTree($w); }
             $n++;
