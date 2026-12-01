@@ -213,6 +213,13 @@ a real server restart in CI), and 1.8.1 also releases the connection before the 
   by everybody behind it, and the request limits switch themselves off (they never block a shared address). It has no
   effect on database connections. Set the proxy's address ranges only from the host's or CDN's documentation.
 
+## Edits made outside the CMS
+
+A change written straight into the database (phpMyAdmin, an SQL import) does not pass through the CMS, so the page cache
+cannot know about it: the old page is shown until its time to live ends (at most 15 minutes, 60 s for the home page). Press
+**System → Cache Management → Clear page and data cache** after such an edit. In 1.8.0 that button did not clear the
+cached pages; it does from 1.8.1.
+
 ## New settings (all optional)
 
 | Key | Default | Meaning |

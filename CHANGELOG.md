@@ -26,6 +26,8 @@ connection lifecycle, retries before and after). No database migration.
 - `/favicon.ico`, `/ads.txt` and the live-blog refresh (every open live page, every 30 seconds) each opened a connection;
   they are now answered from the page cache, and a new live update still shows at once.
 - Errors raised by the database layer were counted as PHP errors.
+- *System → Cache Management → Clear page and data cache* did not clear the cached pages of 1.8.0; it does now. Use it after
+  editing the database outside the CMS (phpMyAdmin): such edits cannot reach the page cache by themselves.
 
 ### Added
 - Reliability & Jobs: this account's live sessions; attempts, successes, failures and retries counted separately (with the

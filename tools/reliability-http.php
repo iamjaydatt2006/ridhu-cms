@@ -317,6 +317,13 @@ $l3 = $http('GET', $lf);
 $check(!empty($up['ok']) && $hdr($l3, 'X-Ridhu-Cache') === 'MISS' && str_contains($l3['body'], 'RT cache update'), 'a new live update reaches the next refresh at once (the cache is dropped by the write)', $hdr($l3, 'X-Ridhu-Cache'));
 if ($madeLive) { Database::execute('DELETE FROM live_updates WHERE article_id = :a', [':a' => $lid]); Database::execute('DELETE FROM live_blogs WHERE article_id = :a', [':a' => $lid]); Database::execute('DELETE FROM articles WHERE id = :a', [':a' => $lid]); }
 else { Database::execute("DELETE FROM live_updates WHERE article_id = :a AND heading = 'RT cache update'", [':a' => $lid]); }
+// the administrator's "Clear page and data cache" empties the cached pages (after an edit made outside the CMS, e.g. phpMyAdmin)
+$http('GET', $sUrl, ['ua' => $human]);
+$pre = $http('GET', $sUrl, ['ua' => $human]);
+$sysPage = $http('GET', $base . '/admin/system.php?tab=cache', ['jar' => $jar]);
+$clr = $http('POST', $base . '/admin/system.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => $csrfOf($sysPage['body']), 'action' => 'clear_data'])]);
+$post = $http('GET', $sUrl, ['ua' => $human]);
+$check($hdr($pre, 'X-Ridhu-Cache') === 'HIT' && in_array($clr['code'], [302, 303], true) && $hdr($post, 'X-Ridhu-Cache') === 'MISS', 'System → Cache Management → "Clear page and data cache" empties the cached pages too', $hdr($pre, 'X-Ridhu-Cache') . ' ' . $clr['code'] . ' ' . $hdr($post, 'X-Ridhu-Cache'));
 // why the cache was emptied is recorded
 $fs = App\PageCache::flushSummary(1);
 $check(($fs['by_cause']['write:articles'] ?? 0) >= 1, 'every emptying of the cache is recorded with its cause (here: write:articles from the edit above)', implode(', ', array_keys($fs['by_cause'])));
