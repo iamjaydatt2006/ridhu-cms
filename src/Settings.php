@@ -110,6 +110,18 @@ final class Settings
         if (in_array($key, self::SEO_OUTPUT_KEYS, true) || (str_starts_with($key, 'seo_') && !in_array($key, ['seo_sitemap_generated', 'seo_validation', 'seo_cron_last', 'seo_crawl_last'], true) && !preg_match('/_v\d+$/', $key))) {
             SitemapStore::dirtyAll();   // the site URL, name, language or a sitemap/feed option changed
         }
+        if (!self::isBookkeeping($key)) {
+            PageCache::flush();         // a setting readers can see changed: cached pages are rebuilt on their next request
+        }
+    }
+
+    /**
+     * Keys the system writes about itself (cron, updates, statistics, caches of its own). They change every minute and show
+     * on no public page, so saving them must not discard the cached pages.
+     */
+    private static function isBookkeeping(string $key): bool
+    {
+        return (bool) preg_match('/^(cron_|push_cron|push_cleanup|seo_(cron|crawl|validation|sitemap_generated)|update_|cms_|error_log_pruned|upgrade_|opcache_|integrity_|site_icon_v|health_)|_v\d+$|_last$|_at$|_waiting$/', $key);
     }
 
     /** Settings that appear in sitemaps and feeds. */

@@ -704,6 +704,168 @@ try {
     foreach (glob($tmpDir . '/rt-up-*') ?: [] as $x) { @unlink($x); }
 }
 
+// ================================================================= 9c3. connection management, page cache, limits
+$section('Connections: one per request, bounded retries, request memory');
+$opened0 = Database::opened();
+for ($i = 0; $i < 40; $i++) { Database::scalar('SELECT ' . $i); }
+Database::selectOne('SELECT COUNT(*) c FROM settings');
+$check(Database::opened() === $opened0, '40 statements in one request use the one connection they started with', (string) (Database::opened() - $opened0));
+$child = APP_ROOT . '/storage/cache/rt-lazy.php';
+file_put_contents($child, '<?php define("APP_ROOT", ' . var_export(APP_ROOT, true) . '); spl_autoload_register(function ($c) { $f = APP_ROOT . "/src/" . str_replace(["App\\\\", "\\\\"], ["", "/"], $c) . ".php"; if (is_file($f)) require $f; });
+$c = file_exists(APP_ROOT . "/config/config.local.php") ? require APP_ROOT . "/config/config.local.php" : require APP_ROOT . "/config/config.php";
+App\Database::configure($c["db"]); echo App\Database::opened(), ",";
+for ($i = 0; $i < 12; $i++) { App\Database::scalar("SELECT 1"); } echo App\Database::opened();');
+$check(trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($child))) === '0,1', 'a web request declares the database and opens it on its first statement: 0 connections before, exactly 1 after 12 statements');
+@unlink($child);
+
+$cfgP = new ReflectionProperty(Database::class, 'cfg');
+$realP = new ReflectionProperty(Database::class, 'pdo');
+$good = $cfgP->getValue();
+$a0 = App\DbStats::$attempts;
+$cfgP->setValue(null, ['port' => 1, 'connect_attempts' => 3, 'connect_retry_ms' => 10] + $good);
+$realP->setValue(null, null);
+$t0 = microtime(true);
+try { Database::reconnect(); $r = 'connected'; } catch (PDOException $e) { $r = 'refused'; }
+$ms = (microtime(true) - $t0) * 1000;
+$check($r === 'refused' && App\DbStats::$attempts - $a0 === 3 && $ms < 3000, 'a refused connection is tried exactly connect_attempts times (3), with backoff, then gives up', (App\DbStats::$attempts - $a0) . ' attempts, ' . round($ms) . ' ms');
+$a1 = App\DbStats::$attempts;
+$cfgP->setValue(null, ['pass' => 'definitely-wrong-password', 'connect_attempts' => 3, 'connect_retry_ms' => 10] + $good);
+try { Database::reconnect(); $r = 'connected'; } catch (PDOException $e) { $r = 'refused'; }
+$check($r === 'refused' && App\DbStats::$attempts - $a1 === 1, 'a wrong password is not retried (one attempt)', (string) (App\DbStats::$attempts - $a1));
+$cfgP->setValue(null, $good);
+Database::reconnect();
+$check((int) Database::scalar('SELECT 5') === 5, 'and the connection is back afterwards');
+
+Database::memo(true);
+$q0 = App\DbStats::$queries;
+Database::scalar('SELECT COUNT(*) FROM categories'); Database::scalar('SELECT COUNT(*) FROM categories'); Database::scalar('SELECT COUNT(*) FROM categories');
+$check(App\DbStats::$queries - $q0 === 1, 'the same SELECT asked three times in a request is sent once', (string) (App\DbStats::$queries - $q0));
+Database::select('SELECT id FROM categories ORDER BY id LIMIT 2'); $q1 = App\DbStats::$queries; Database::select('SELECT id FROM categories ORDER BY id LIMIT 2');
+$check(App\DbStats::$queries === $q1, 'row lists are remembered too');
+Database::select('SELECT id FROM categories WHERE id > :a ORDER BY id LIMIT 2', [':a' => 0]); $q2 = App\DbStats::$queries; Database::select('SELECT id FROM categories WHERE id > :a ORDER BY id LIMIT 2', [':a' => 1]);
+$check(App\DbStats::$queries === $q2 + 1, 'a different value is a different question');
+Database::execute("INSERT INTO settings (setting_key, setting_value) VALUES ('rt_memo', 'a') ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)", [], true);
+$a = Database::scalar("SELECT setting_value FROM settings WHERE setting_key = 'rt_memo'");
+Database::execute("UPDATE settings SET setting_value = 'b' WHERE setting_key = 'rt_memo'");
+$b = Database::scalar("SELECT setting_value FROM settings WHERE setting_key = 'rt_memo'");
+$check($a === 'a' && $b === 'b', 'a write forgets the remembered reads: the next read sees the new value', "$a / $b");
+Database::scalar('SELECT SLEEP(0)'); $q3 = App\DbStats::$queries; Database::scalar('SELECT SLEEP(0)');
+$check(App\DbStats::$queries === $q3 + 1, 'statements that are not pure reads of data (SLEEP, RAND, locks) are never remembered');
+Database::pdo()->beginTransaction(); Database::scalar('SELECT COUNT(*) FROM tags'); $q4 = App\DbStats::$queries; Database::scalar('SELECT COUNT(*) FROM tags'); $in = App\DbStats::$queries === $q4 + 1; Database::pdo()->rollBack();
+$check($in, 'nothing is remembered inside a transaction');
+Database::execute("DELETE FROM settings WHERE setting_key = 'rt_memo'");
+Database::memo(false);
+
+$section('Page cache: storage, expiry, invalidation, damage, permissions, concurrency');
+use App\PageCache;
+PageCache::$cli = true; PageCache::reset();
+$_SERVER['REQUEST_METHOD'] = 'GET'; $_SERVER['HTTP_HOST'] = '127.0.0.1';
+$m = static function (string $uri) { $_SERVER['REQUEST_URI'] = $uri; PageCache::reset(); PageCache::$cli = true; return PageCache::match(); };
+$check($m('/') !== null && $m('/article/some-story-1795578028') !== null && $m('/category/india') !== null && $m('/tag/x') !== null && $m('/web-stories/') !== null && $m('/robots.txt') !== null, 'the public pages (home, story, category, tag, web stories, robots.txt) are cacheable');
+$check($m('/search?q=a') === null && $m('/admin/') === null && $m('/api/v1/x') === null && $m('/?utm_source=x') === null && $m('/article/x?preview=1') === null && $m('/contact-us.php') === null && $m('/newsletter.php') === null, 'search, admin, API, forms, previews and unknown parameters are never cached');
+$check($m('/category/india?page=2')['key'] !== $m('/category/india')['key'] && $m('/category/india?page=0') === null && $m('/category/india?page=2&x=1') === null, 'a page number is part of the key; other query strings are not allowed');
+$_SERVER['REQUEST_METHOD'] = 'POST';
+$check($m('/') === null, 'a POST is never cached');
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$req = $m('/category/rt-test');
+$wr = new ReflectionMethod(PageCache::class, 'write'); $rd = new ReflectionMethod(PageCache::class, 'read');
+$body = '<!doctype html><html><body>' . str_repeat('x', 400) . ' ' . PageCache::PLACEHOLDER . '</body></html>';
+$wr->invoke(null, $req['key'], $body, ['Content-Type: text/html; charset=utf-8'], 200, 120, 0);
+$page = $rd->invoke(null, $req['key']);
+$check($page !== null && $page['body'] === $body && $page['status'] === 200 && $page['exp'] > time() + 100, 'a stored page is read back byte for byte with its headers and expiry');
+$f = PageCache::dir() . '/' . substr($req['key'], 0, 2) . '/' . $req['key'] . '.page';
+$_SERVER['HTTP_HOST'] = '127.0.0.1';
+$check(is_file($f) && (fileperms($f) & 0007) === 0 && str_ends_with($f, '.page'), 'the file is not world-readable and is not executable code (.page)');
+file_put_contents($f, substr((string) file_get_contents($f), 0, -50));
+$check($rd->invoke(null, $req['key']) === null && !is_file($f), 'a damaged (cut off) file is a miss and is removed');
+$wr->invoke(null, $req['key'], $body, [], 200, 120, 0);
+file_put_contents($f, "not json\nbody");
+$check($rd->invoke(null, $req['key']) === null, 'garbage in the file is a miss, not an error');
+$wr->invoke(null, $req['key'], $body, [], 200, 120, 0);
+$g0 = PageCache::status()['generation']; PageCache::flush(); PageCache::reset(); $g1 = PageCache::status()['generation'];
+$check($g1 === $g0 + 1 && $rd->invoke(null, $req['key'])['gen'] === $g0, 'flush() moves the generation (every file becomes stale at once, nothing is deleted)');
+App\Settings::set('rt_visible_setting', 'x'); PageCache::reset(); $g2 = PageCache::status()['generation'];
+App\Settings::set('cron_last_rt', 'x'); App\Settings::set('seo_cron_last', date('c')); PageCache::reset(); $g3 = PageCache::status()['generation'];
+$check($g2 === $g1 + 1 && $g3 === $g2, 'saving a visible setting drops cached pages; the cron\'s own bookkeeping does not');
+Database::execute("DELETE FROM settings WHERE setting_key IN ('rt_visible_setting', 'cron_last_rt')");
+$aid = (int) Database::scalar("SELECT id FROM articles WHERE status = 'published' ORDER BY id LIMIT 1");
+if ($aid > 0) {
+    PageCache::reset(); $g4 = PageCache::status()['generation'];
+    Database::execute('UPDATE articles SET views = views + 1 WHERE id = :i', [':i' => $aid]);
+    PageCache::reset(); $g5 = PageCache::status()['generation'];
+    Database::execute('UPDATE articles SET views = views - 1 WHERE id = :i', [':i' => $aid]);
+    $title = (string) Database::scalar('SELECT title FROM articles WHERE id = :i', [':i' => $aid]);
+    Database::execute('UPDATE articles SET title = :t WHERE id = :i', [':t' => $title, ':i' => $aid]);
+    PageCache::reset(); $g6 = PageCache::status()['generation'];
+    $check($g5 === $g4 && $g6 === $g4 + 1, 'a reader\'s view count does not drop cached pages; an edit of a story does', "$g4 $g5 $g6");
+}
+PageCache::forgetPaths(['/category/rt-test']);
+$check(!is_file($f), 'one page can be dropped alone (a comment on a story)');
+// unwritable folder: no exception, nothing stored, the page is simply rendered
+if (function_exists('posix_geteuid') && posix_geteuid() !== 0) {
+    $req2 = $m('/category/rt-readonly');
+    $d2 = dirname(PageCache::dir() . '/' . substr($req2['key'], 0, 2) . '/x');
+    @mkdir($d2, 0750, true); chmod($d2, 0555);
+    try { $wr->invoke(null, $req2['key'], $body, [], 200, 60, 0); $ex = false; } catch (Throwable) { $ex = true; }
+    chmod($d2, 0750);
+    $check(!$ex && !is_file($d2 . '/' . $req2['key'] . '.page'), 'an unwritable cache folder is survived: no exception, nothing stored');
+} else {
+    echo "  skip an unwritable folder (running as root)\n";
+}
+// concurrent writers of one key leave one complete file
+$cw = APP_ROOT . '/storage/cache/rt-cw.php';
+file_put_contents($cw, '<?php define("APP_ROOT", ' . var_export(APP_ROOT, true) . '); spl_autoload_register(function ($c) { $f = APP_ROOT . "/src/" . str_replace(["App\\\\", "\\\\"], ["", "/"], $c) . ".php"; if (is_file($f)) require $f; });
+$w = new ReflectionMethod(App\PageCache::class, "write"); $key = $argv[1]; $id = $argv[2];
+for ($i = 0; $i < 30; $i++) { $w->invoke(null, $key, "<html>" . str_repeat("writer " . $id . " ", 3000) . "</html>", ["Content-Type: text/html"], 200, 60, 0); }');
+$ps = [];
+for ($i = 0; $i < 6; $i++) { $ps[] = proc_open([PHP_BINARY, $cw, $req['key'], (string) $i], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pp); }
+foreach ($ps as $p) { proc_close($p); }
+$pg = $rd->invoke(null, $req['key']);
+$check($pg !== null && preg_match('/^<html>(writer \d )+<\/html>$/', $pg['body']) === 1 && count(array_unique(array_filter(explode('writer ', $pg['body']), static fn ($x) => trim($x) !== '</html>' && $x !== '<html>'))) === 1, '6 processes writing one page 180 times leave one complete, undamaged page (never a mixture)');
+@unlink($cw);
+PageCache::forgetPaths(['/category/rt-test']);
+PageCache::$cli = false; PageCache::reset();
+
+$section('Views buffer, rate limits, crawler verification');
+if ($aid > 0) {
+    $v0 = (int) Database::scalar('SELECT views FROM articles WHERE id = :i', [':i' => $aid]);
+    App\ViewBuffer::flush();
+    $v0 = (int) Database::scalar('SELECT views FROM articles WHERE id = :i', [':i' => $aid]);
+    for ($i = 0; $i < 5; $i++) { App\ViewBuffer::add($aid); }
+    $added = App\ViewBuffer::flush();
+    $v1 = (int) Database::scalar('SELECT views FROM articles WHERE id = :i', [':i' => $aid]);
+    $check($added === 5 && $v1 === $v0 + 5 && App\ViewBuffer::flush() === 0, 'readings counted from the page cache are added to the story exactly once', "$v0 → $v1");
+    Database::execute('UPDATE articles SET views = :v WHERE id = :i', [':v' => $v0, ':i' => $aid]);
+}
+use App\Security\RateLimit; use App\Security\Crawlers;
+$ipx = '93.184.216.' . random_int(1, 250);
+$r = []; for ($i = 0; $i < 5; $i++) { $r[] = RateLimit::hit('rt', $ipx, 3, 60)['allowed']; }
+$check($r === [true, true, true, false, false], 'the 4th request in a window is over a limit of 3');
+$check(RateLimit::hit('rt', '93.184.217.' . random_int(1, 250), 3, 60)['allowed'] === true, 'another address has its own counter');
+$ipw = '93.184.218.' . random_int(1, 250); RateLimit::hit('rtw', $ipw, 1, 1); RateLimit::hit('rtw', $ipw, 1, 1); sleep(2);
+$check(RateLimit::hit('rtw', $ipw, 1, 1)['allowed'] === true, 'the counter starts again when the window is over');
+Crawlers::$reverse = static fn (string $ip): ?string => ['66.249.66.1' => 'crawl-66-249-66-1.googlebot.com', '1.2.3.4' => 'googlebot.com.evil.example', '5.6.7.8' => 'crawl.googlebot.com', '9.9.9.9' => null][$ip] ?? null;
+Crawlers::$forward = static fn (string $h): array => ['crawl-66-249-66-1.googlebot.com' => ['66.249.66.1'], 'crawl.googlebot.com' => ['10.0.0.1']][$h] ?? [];
+Database::scalar('SELECT 1'); App\Security\RateLimit::prune();
+foreach (glob(APP_ROOT . '/storage/cache/rl/crawler-*') ?: [] as $x) { @unlink($x); }
+$check(Crawlers::verified('66.249.66.1') === true, 'a real Googlebot address (reverse name in googlebot.com, forward lookup returns the same address) is verified');
+$check(Crawlers::verified('1.2.3.4') === false, 'a name that merely contains "googlebot.com" is not');
+$check(Crawlers::verified('5.6.7.8') === false, 'a name whose forward lookup returns another address is not (spoofed reverse record)');
+$check(Crawlers::verified('9.9.9.9') === false && Crawlers::verified('not an ip') === false, 'no reverse name, or no address at all: not verified');
+Crawlers::$reverse = static fn (string $ip): ?string => throw new RuntimeException('cached: no second lookup');
+$check(Crawlers::verified('66.249.66.1') === true, 'a verified address is remembered (no second DNS lookup)');
+Crawlers::$reverse = null; Crawlers::$forward = null;
+foreach (glob(APP_ROOT . '/storage/cache/rl/crawler-*') ?: [] as $x) { @unlink($x); }
+$gs = APP_ROOT . '/storage/cache/rt-guard.php';
+file_put_contents($gs, '<?php define("APP_ROOT", ' . var_export(APP_ROOT, true) . '); spl_autoload_register(function ($c) { $f = APP_ROOT . "/src/" . str_replace(["App\\\\", "\\\\"], ["", "/"], $c) . ".php"; if (is_file($f)) require $f; });
+$_SERVER["REMOTE_ADDR"] = $argv[1]; $_SERVER["REQUEST_METHOD"] = "GET"; App\Security\Crawlers::$reverse = fn ($ip) => null;
+for ($i = 1; $i <= 6; $i++) { App\Security\RateLimit::guard("rtguard", 4, 60); echo "ok$i "; }');
+$ipg = '93.184.219.' . random_int(1, 250);
+$out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($gs) . ' ' . $ipg);
+$check(str_contains($out, 'ok4') && !str_contains($out, 'ok5') && str_contains($out, 'Too many requests'), 'a request over the limit is answered 429 before the application starts; the four before it were served', trim($out));
+@unlink($gs);
+foreach (glob(APP_ROOT . '/storage/cache/rl/rtguard-*') ?: [] as $x) { @unlink($x); }
+
 // ================================================================= 9d. server restart (optional)
 if (isset($o['restart-cmd'])) {
     $section('Database server restart while the site and a worker are running');

@@ -97,6 +97,7 @@ final class Upgrade
                 self::$migrations = ['ok' => false, 'applied' => [], 'failed' => '(runner)', 'error' => $e->getMessage()];
                 self::failed('migrations', $e);
             }
+            PageCache::flush();                                   // pages cached by the previous code are not shown by the new one
             if (self::$failures === 0 && Settings::get('integrity_keys_2026_11') !== null) {
                 Settings::set('upgrade_signature', $sig);
             }

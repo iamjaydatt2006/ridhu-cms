@@ -53,6 +53,7 @@ if ($article === null) {
 }
 
 $articleId = (int) $article['id'];
+App\PageCache::story($articleId);   // views of this page are counted when it is answered from the page cache
 
 /* ---- Reader comments: handle submission (Post/Redirect/Get) ---- */
 $commentErrors = [];
