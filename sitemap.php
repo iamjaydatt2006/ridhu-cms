@@ -65,6 +65,24 @@ if ($path === null || !is_file($path)) {
     $plain(404, 'Sitemap not found');
 }
 
+// Which origin folder answers this scheme and host (the canonical origin comes from settings): App\SitemapFast uses it to
+// send the next requests straight from the file. Tied to the page-cache generation, which any settings change moves.
+try {
+    $mapFile = APP_ROOT . '/storage/cache/seo/hosts.json';
+    $mapKey = (is_https_request() ? 's' : 'p') . '|' . strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    $map = json_decode((string) @file_get_contents($mapFile), true);
+    $map = is_array($map) ? $map : [];
+    $want = ['dir' => basename(dirname($path)), 'gen' => App\PageCache::currentGeneration()];
+    if (($map[$mapKey] ?? null) !== $want && strlen($mapKey) < 200) {
+        $map = array_slice([$mapKey => $want] + $map, 0, 20, true);
+        $tmp = $mapFile . '.' . bin2hex(random_bytes(4));
+        if (@file_put_contents($tmp, (string) json_encode($map), LOCK_EX) !== false) {
+            @rename($tmp, $mapFile) || @unlink($tmp);
+        }
+    }
+} catch (Throwable) {
+}
+
 $mtime = (int) filemtime($path);
 $etag  = '"' . substr(sha1($name . $mtime . filesize($path)), 0, 16) . '"';
 header('Content-Type: application/xml; charset=UTF-8');

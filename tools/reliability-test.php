@@ -821,7 +821,8 @@ $ps = [];
 for ($i = 0; $i < 6; $i++) { $ps[] = proc_open([PHP_BINARY, $cw, $req['key'], (string) $i], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pp); }
 foreach ($ps as $p) { proc_close($p); }
 $pg = $rd->invoke(null, $req['key']);
-$check($pg !== null && preg_match('/^<html>(writer \d )+<\/html>$/', $pg['body']) === 1 && count(array_unique(array_filter(explode('writer ', $pg['body']), static fn ($x) => trim($x) !== '</html>' && $x !== '<html>'))) === 1, '6 processes writing one page 180 times leave one complete, undamaged page (never a mixture)');
+preg_match_all('/writer (\d) /', (string) ($pg['body'] ?? ''), $wm);
+$check($pg !== null && preg_match('/^<html>(writer \d )+<\/html>$/', $pg['body']) === 1 && count($wm[1]) === 3000 && count(array_unique($wm[1])) === 1, '6 processes writing one page 180 times leave one complete, undamaged page (never a mixture)', $pg === null ? 'no page' : count($wm[1]) . ' parts from writer(s) ' . implode(',', array_unique($wm[1])));
 @unlink($cw);
 PageCache::forgetPaths(['/category/rt-test']);
 PageCache::$cli = false; PageCache::reset();
@@ -859,9 +860,9 @@ foreach (glob(APP_ROOT . '/storage/cache/rl/crawler-*') ?: [] as $x) { @unlink($
 $gs = APP_ROOT . '/storage/cache/rt-guard.php';
 file_put_contents($gs, '<?php define("APP_ROOT", ' . var_export(APP_ROOT, true) . '); spl_autoload_register(function ($c) { $f = APP_ROOT . "/src/" . str_replace(["App\\\\", "\\\\"], ["", "/"], $c) . ".php"; if (is_file($f)) require $f; });
 $_SERVER["REMOTE_ADDR"] = $argv[1]; $_SERVER["REQUEST_METHOD"] = "GET"; App\Security\Crawlers::$reverse = fn ($ip) => null;
-for ($i = 1; $i <= 6; $i++) { App\Security\RateLimit::guard("rtguard", 4, 60); echo "ok$i "; }');
+for ($i = 1; $i <= 6; $i++) { App\Security\RateLimit::guard("rtguard", 4, 60); fwrite(STDERR, "ok$i "); }');
 $ipg = '93.184.219.' . random_int(1, 250);
-$out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($gs) . ' ' . $ipg);
+$out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($gs) . ' ' . $ipg . ' 2>&1');
 $check(str_contains($out, 'ok4') && !str_contains($out, 'ok5') && str_contains($out, 'Too many requests'), 'a request over the limit is answered 429 before the application starts; the four before it were served', trim($out));
 @unlink($gs);
 foreach (glob(APP_ROOT . '/storage/cache/rl/rtguard-*') ?: [] as $x) { @unlink($x); }

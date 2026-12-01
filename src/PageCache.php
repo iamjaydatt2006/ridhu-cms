@@ -375,6 +375,10 @@ final class PageCache
                     $keep[] = $h;
                 }
             }
+            if ($type === '') {
+                $type = 'content-type: ' . strtolower((string) ini_get('default_mimetype'));   // pages that never call header('Content-Type') get PHP's default (text/html)
+                $keep[] = 'Content-Type: ' . ((string) ini_get('default_mimetype') ?: 'text/html') . '; charset=' . ((string) ini_get('default_charset') ?: 'UTF-8');
+            }
             $ok = $status === 200 && strlen($buffer) > 10 && (str_contains($type, 'text/html') || str_contains($type, 'xml') || str_contains($type, 'text/plain') || str_contains($type, 'json'))
                 && empty($GLOBALS['apPreview']) && !self::sessionIsPersonal();
             if ($ok) {
@@ -507,6 +511,12 @@ final class PageCache
     // ------------------------------------------------------------------ internals
 
     private static ?int $gen = null;
+
+    /** The current generation (it moves on every content or settings change). */
+    public static function currentGeneration(): int
+    {
+        return self::generation();
+    }
 
     private static function generation(): int
     {

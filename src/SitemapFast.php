@@ -28,20 +28,24 @@ final class SitemapFast
                 return;
             }
             $name = $m[1];
-            $best = null;
-            foreach (glob(dirname(__DIR__) . '/storage/cache/seo/*/' . $name) ?: [] as $f) {
-                if ($best === null || filemtime($f) > filemtime($best)) {
-                    $best = $f;
-                }
+            // only the folder sitemap.php itself served for this scheme and host, under the current settings
+            $https = function_exists('is_https_request') ? is_https_request() : (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+            $map = json_decode((string) @file_get_contents(dirname(__DIR__) . '/storage/cache/seo/hosts.json'), true);
+            $entry = is_array($map) ? ($map[($https ? 's' : 'p') . '|' . strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''))] ?? null) : null;
+            if (!is_array($entry) || (int) ($entry['gen'] ?? -1) !== PageCache::currentGeneration() || !preg_match('/^[a-f0-9]{12}$/', (string) ($entry['dir'] ?? ''))) {
+                return;
             }
-            if ($best === null || (int) @filesize($best) === 0) {
+            $best = dirname(__DIR__) . '/storage/cache/seo/' . $entry['dir'] . '/' . $name;
+            if (!is_file($best) || (int) @filesize($best) === 0) {
                 return;
             }
             $mtime = (int) filemtime($best);
             $manifest = json_decode((string) @file_get_contents(dirname($best) . '/manifest.json'), true);
             $info = is_array($manifest) ? (array) ($manifest[$name] ?? []) : [];
-            $maxAge = (int) ($info['max_age'] ?? SitemapStore::MAX_AGE);
-            if (time() - $mtime > $maxAge || !isset($info['started'])) {
+            if (!isset($info['started'], $info['max_age'])) {
+                return;                                        // written by an older version: let sitemap.php decide once
+            }
+            if (time() - $mtime > (int) $info['max_age']) {
                 return;
             }
             $dirty = json_decode((string) @file_get_contents(dirname($best, 2) . '/dirty.json'), true);

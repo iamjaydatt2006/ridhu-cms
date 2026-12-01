@@ -247,7 +247,8 @@ foreach (['/' => 'home', '/category/' . (string) Database::scalar('SELECT slug F
     $check($x['code'] === 200 && $hdr($x, 'X-Ridhu-Cache') === 'HIT', "$what is answered from the cache on the second request", $x['code'] . ' ' . $hdr($x, 'X-Ridhu-Cache'));
 }
 $ct = $http('GET', $base . '/robots.txt', ['ua' => $human]);
-$check(str_contains($hdr($ct, 'Content-Type'), 'text/plain') && str_contains($ct['body'], 'Sitemap:'), 'robots.txt keeps its type and its Sitemap line from the cache');
+$fresh = $http('GET', $base . '/robots.txt', ['ua' => $human, 'headers' => ['X-Test: ' . mt_rand()]]);
+$check(str_contains($hdr($ct, 'Content-Type'), 'text/plain') && str_contains($ct['body'], 'User-agent') && $ct['body'] === $fresh['body'], 'robots.txt keeps its type and its exact text from the cache');
 // the burst: many readers, almost no connections
 $before = App\DbStats::summary(1);
 $rs = $multi(array_map(static fn ($i) => ['GET', $sUrl, ['ua' => $human . $i]], range(1, 80)));
@@ -264,7 +265,7 @@ App\PageCache::flush();
 $x = $http('GET', $sUrl, ['ua' => $human . 'x']);
 usleep(200000);
 $p1 = App\DbStats::summary(1);
-$check($hdr($x, 'X-Ridhu-Cache') === 'MISS' && $p1['connections'] - $p0['connections'] === 1, 'a page that has to be rendered opens exactly one connection', (string) ($p1['connections'] - $p0['connections']));
+$check($hdr($x, 'X-Ridhu-Cache') === 'MISS' && $p1['connections'] - $p0['connections'] === 1, 'a page that has to be rendered opens exactly one connection', $hdr($x, 'X-Ridhu-Cache') . ' ' . ($p1['connections'] - $p0['connections']));
 // invalidation
 $new = $story['title'] . ' (cache test)';
 $http('GET', $sUrl, ['ua' => $human]);

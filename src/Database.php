@@ -46,6 +46,9 @@ final class Database
         if (!$e instanceof PDOException) {
             return false;
         }
+        if ($e instanceof DatabaseCooldown) {
+            return true;
+        }
         $code = (int) ($e->errorInfo[1] ?? 0);
         if ($code === 0) {
             $code = (int) $e->getCode();          // connect failures carry the driver code in getCode()
@@ -68,7 +71,7 @@ final class Database
         try {
             return self::open();
         } catch (PDOException $last) {
-            DbStats::$outcome = $last->getCode() === 'COOLDOWN' ? 'cooldown' : 'dbdown';
+            DbStats::$outcome = $last instanceof DatabaseCooldown ? 'cooldown' : 'dbdown';
             // Never leak credentials/SQL to the visitor.
             $ref = '';
             try {
@@ -141,7 +144,7 @@ final class Database
         $web = PHP_SAPI !== 'cli' && !defined('RIDHU_LONG_REQUEST');
         $cool = $web ? self::cooldownState() : ['until' => 0, 'fails' => 0];
         if ($cool['until'] > time()) {
-            throw new PDOException('Connection cooldown: the database refused connections a moment ago', 'COOLDOWN');
+            throw new DatabaseCooldown('Connection cooldown: the database refused connections a moment ago; not tried again yet');
         }
         // A busy shared server answers "too many connections" or "Operation not permitted" (the plan's limit of new
         // connections per second) for a moment. The retries are bounded (db.connect_attempts, default 3), wait
