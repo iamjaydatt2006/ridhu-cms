@@ -216,11 +216,22 @@ final class Workflow
             );
             if ($n > 0) {
                 $done[] = $id;
-                SitemapStore::dirtyArticle($id);
-                self::log($id, 'auto_publish', 'scheduled', 'published', 'Published on schedule');
-                Collab\Hooks::workflow($id, 'auto_publish', 'scheduled', 'published');
-                IndexNow::notifyArticle($id);
-                WebPush::maybeNotifyArticle($id, 'schedule');
+                // The story is published (the UPDATE above); what follows are side effects. One of them failing (a
+                // notification service down, a full disk) is recorded and must neither stop the other side effects nor
+                // leave the remaining due stories unpublished until the next tick.
+                foreach ([
+                    'sitemap' => static fn () => SitemapStore::dirtyArticle($id),
+                    'log' => static fn () => self::log($id, 'auto_publish', 'scheduled', 'published', 'Published on schedule'),
+                    'newsroom' => static fn () => Collab\Hooks::workflow($id, 'auto_publish', 'scheduled', 'published'),
+                    'indexnow' => static fn () => IndexNow::notifyArticle($id),
+                    'push' => static fn () => WebPush::maybeNotifyArticle($id, 'schedule'),
+                ] as $what => $fn) {
+                    try {
+                        $fn();
+                    } catch (\Throwable $e) {
+                        AppErrors::event('cron', 'warning', 'Story #' . $id . ' is published, but its "' . $what . '" follow-up failed: ' . $e->getMessage(), ['story' => $id]);
+                    }
+                }
             }
         }
         if ($done !== []) {

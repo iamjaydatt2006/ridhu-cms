@@ -26,7 +26,7 @@ $blocked = preg_match('#^/(src|includes|database|config|vendor|node_modules|stor
     || preg_match('#^/assets/uploads/.*\.(php|phtml|php[0-9]|phps|pht|phar|cgi|pl|py|sh|shtml|asp|aspx|jsp)$#i', $canon)   // never run scripts from uploads (assets/uploads/.htaccess)
     || preg_match('#\.(sql|md|lock|dist|log|ini|sample|sh|bak|env)$#i', $canon)
     || preg_match('#^/(_diag\.php|ok\.txt|lcj|composer\.json|release\.json)$#i', $canon)      // local-only helper/debug files (same list as .htaccess)
-    || preg_match('#(^|/)\.[^/]+(/|$)#', $canon)              // any dotfile or dot folder (.htaccess, .env, .git/, .restore-*/ …)
+    || preg_match('#(^|/)\.(?!well-known(/|$))[^/]+(/|$)#', $canon)   // any dotfile or dot folder (.htaccess, .env, .git/, .restore-*/ …) except /.well-known/ (as .htaccess)
     || ($real !== false && $root !== false && !str_starts_with($real, $root)); // escaped docroot
 if ($blocked) {
     http_response_code(404);

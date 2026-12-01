@@ -1,0 +1,758 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Reliability integration tests, run against an INSTALLED disposable copy and its database (MySQL or MariaDB):
+ *
+ *   php tools/reliability-test.php --yes [--base=http://127.0.0.1:8000 --admin=admin --pass='…'] [--any-db]
+ *
+ * Without --base: the job queue, claims, missed ticks, retries, dead letters, idempotent publishing, circuit breaker,
+ * cache stampede, database reconnection and sign-in outcomes (everything that needs only PHP and the database).
+ * With --base (a running copy of this site, e.g. `php -S 127.0.0.1:8000 router.php`) and the admin's credentials:
+ * repeated and concurrent public requests, concurrent admin requests and tabs, sessions for robots, sign-in
+ * throttling, CSRF and expired-session messages, a media upload during concurrent requests, request ids.
+ *
+ * The database name must contain "test" (or pass --any-db). Rows it creates are removed. Exit 1 on any failure.
+ */
+if (PHP_SAPI !== 'cli') { exit(2); }
+$o = getopt('', ['yes', 'any-db', 'base::', 'admin::', 'pass::', 'worker::', 'n::', 'loop::', 'restart-cmd::']);
+if (!isset($o['yes'])) { fwrite(STDERR, "Run only in a disposable installed copy: php tools/reliability-test.php --yes [--base=URL --admin=USER --pass=PASSWORD]\n"); exit(2); }
+require dirname(__DIR__) . '/includes/bootstrap.php';
+
+use App\Cache;
+use App\Database;
+use App\Jobs\AuthException;
+use App\Jobs\Circuit;
+use App\Jobs\PermanentException;
+use App\Jobs\Queue;
+use App\Jobs\Registry;
+use App\Jobs\Social\Platform;
+use App\Jobs\Social\Platforms;
+use App\Jobs\Social\Publisher;
+use App\Jobs\Ticks;
+use App\Jobs\TransientException;
+use App\Jobs\UnknownOutcomeException;
+use App\Jobs\Worker;
+
+// ---------------------------------------------------------------- child mode: claim jobs in a loop (overlapping workers)
+if (isset($o['worker'])) {
+    $claimed = [];
+    $me = 'child-' . getmypid();
+    while (($j = Queue::claim($me, 1, ['test.noop'])) !== []) {
+        $claimed[] = (int) $j[0]['id'];
+        usleep(random_int(0, 3000));
+    }
+    echo json_encode($claimed);
+    exit;
+}
+
+// ---------------------------------------------------------------- child mode: keep working through a database restart
+if (isset($o['loop'])) {
+    $end = microtime(true) + (float) $o['loop'];
+    $r = ['ok' => 0, 'errors' => [], 'upserts_ok' => 0, 'enqueued' => 0, 'unknown' => 0, 'last_ok_at' => 0.0];
+    for ($i = 1; microtime(true) < $end; $i++) {
+        try {
+            App\Settings::set('rt_loop', (string) $i);                  // idempotent upsert
+            $r['upserts_ok']++;
+            Queue::enqueue('test.noop', ['i' => $i], ['idempotency_key' => 'rt:loop:' . $i]);   // INSERT with a unique key
+            $r['enqueued']++;
+            Database::scalar('SELECT COUNT(*) FROM jobs');
+            $r['ok']++;
+            $r['last_ok_at'] = microtime(true);
+        } catch (Throwable $e) {
+            $r['errors'][get_class($e)] = ($r['errors'][get_class($e)] ?? 0) + 1;
+            if ($e instanceof App\DatabaseOutcomeUnknown) { $r['unknown']++; }
+        }
+        usleep(80000);
+    }
+    echo json_encode($r);
+    exit(0);
+}
+
+$dbName = (string) config('db.name', '');
+if (!isset($o['any-db']) && stripos($dbName, 'test') === false && !preg_match('#(127\.0\.0\.1|localhost)#', (string) config('db.host', ''))) {
+    fwrite(STDERR, "Refusing to run: database \"$dbName\" does not look disposable (name it *test* or pass --any-db).\n"); exit(2);
+}
+App\Upgrade::run(true);
+
+$pass = 0; $fail = 0;
+$check = static function (bool $ok, string $what, string $detail = '') use (&$pass, &$fail): void {
+    $ok ? $pass++ : $fail++;
+    echo ($ok ? '  ok   ' : '  FAIL ') . $what . ($detail !== '' && (!$ok || getenv('VERBOSE')) ? "  [$detail]" : '') . "\n";
+};
+$section = static function (string $t): void { echo "\n== $t\n"; };
+$job = static fn (int $id): array => Queue::find($id) ?? [];
+$cleanup = static function (): void {
+    Database::execute("DELETE FROM jobs WHERE type LIKE 'test.%' OR type = 'social.publish' OR idempotency_key LIKE 'rt:%'");
+    Database::execute("DELETE FROM service_circuits WHERE service LIKE 'rt%'");
+};
+$cleanup();
+// the real tick log is not touched: tests that need ticks work on a snapshot
+Database::execute('CREATE TABLE IF NOT EXISTS cron_ticks_rt_backup LIKE cron_ticks');
+Database::execute('DELETE FROM cron_ticks_rt_backup');
+Database::execute('INSERT INTO cron_ticks_rt_backup SELECT * FROM cron_ticks');
+
+// ================================================================= 1. queue basics
+$section('Job queue: states, idempotency, scheduling');
+Registry::register('test.noop', static fn (array $j): array => ['result' => ['ran' => true]], ['service' => '']);
+$a = Queue::enqueue('test.noop', ['n' => 1], ['idempotency_key' => 'rt:one', 'article_id' => 7]);
+$b = Queue::enqueue('test.noop', ['n' => 1], ['idempotency_key' => 'rt:one', 'article_id' => 7]);
+$check($a['created'] && !$b['created'] && $a['id'] === $b['id'], 'the same idempotency key queues one job');
+$f = Queue::enqueue('test.noop', [], ['run_at' => time() + 3600, 'idempotency_key' => 'rt:future']);
+$check($f['status'] === 'scheduled' && $job($f['id'])['status'] === 'scheduled', 'a future job is "scheduled"');
+$check(Queue::claim('w', 5, ['test.noop'])[0]['id'] === $a['id'] && (int) $job($a['id'])['attempts'] === 1, 'a due job is claimed, a future one is not');
+$r = $job($a['id']);
+$check($r['status'] === 'processing' && $r['worker_id'] === 'w' && $r['started_at'] !== null && $r['lease_expires_at'] !== null, 'claim records worker, start time and lease');
+$check(Queue::complete($r, ['result' => ['ok' => 1]], 12) && $job($a['id'])['status'] === 'completed' && (int) $job($a['id'])['duration_ms'] === 12 && $job($a['id'])['completed_at'] !== null, 'completion records duration and time');
+$check(!Queue::complete($r, [], 1), 'a second completion by the same worker is refused');
+$check(Queue::cancel($f['id']) && $job($f['id'])['status'] === 'cancelled', 'a scheduled job can be cancelled');
+$check(!Queue::cancel($a['id']), 'a completed job cannot be cancelled');
+
+// ================================================================= 2. overlapping workers
+$section('Overlapping workers claim every job exactly once');
+$N = (int) ($o['n'] ?? 120);
+Database::execute("DELETE FROM jobs WHERE type = 'test.noop'");
+for ($i = 0; $i < $N; $i++) { Queue::enqueue('test.noop', ['i' => $i], ['idempotency_key' => 'rt:par:' . $i]); }
+$procs = [];
+for ($w = 0; $w < 6; $w++) {
+    $p = proc_open([PHP_BINARY, __FILE__, '--yes', '--any-db', '--worker=1'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, APP_ROOT);
+    $procs[] = [$p, $pipes];
+}
+$all = []; $per = [];
+foreach ($procs as [$p, $pipes]) {
+    $out = stream_get_contents($pipes[1]); fclose($pipes[1]); fclose($pipes[2]); proc_close($p);
+    $ids = json_decode($out, true) ?: [];
+    $per[] = count($ids);
+    $all = array_merge($all, $ids);
+}
+$check(count($all) === $N && count(array_unique($all)) === $N, "6 concurrent workers claimed $N jobs, none twice", 'claimed ' . count($all) . ', unique ' . count(array_unique($all)) . ', per worker ' . implode('/', $per));
+$check(count(array_filter($per)) >= 2, 'the work was actually shared between workers', implode('/', $per));
+$check((int) Database::scalar("SELECT COUNT(*) FROM jobs WHERE type = 'test.noop' AND status = 'processing' AND attempts <> 1") === 0, 'every claimed job has exactly one attempt');
+Database::execute("DELETE FROM jobs WHERE type = 'test.noop'");
+
+// ================================================================= 3. retries, backoff, dead letter, manual retry
+$section('Failure handling: backoff, permanent failures, dead letter, manual retry');
+$calls = 0;
+Registry::register('test.flaky', static function (array $j) use (&$calls): array {
+    $calls++;
+    if ($j['data']['mode'] === 'transient') { throw new TransientException('API answered 503', 'http_503'); }
+    if ($j['data']['mode'] === 'permanent') { throw new PermanentException('Caption rejected', 'rejected'); }
+    if ($j['data']['mode'] === 'auth') { throw new AuthException('Token expired'); }
+    if ($j['data']['mode'] === 'bug') { throw new \TypeError('programming error'); }
+    return ['result' => ['fine' => true]];
+}, ['max_attempts' => 3]);
+$t = Queue::enqueue('test.flaky', ['mode' => 'transient'], ['idempotency_key' => 'rt:t', 'max_attempts' => 3]);
+$p = Queue::enqueue('test.flaky', ['mode' => 'permanent'], ['idempotency_key' => 'rt:p']);
+$au = Queue::enqueue('test.flaky', ['mode' => 'auth'], ['idempotency_key' => 'rt:a']);
+$ok = Queue::enqueue('test.flaky', ['mode' => 'fine'], ['idempotency_key' => 'rt:ok']);
+$bug = Queue::enqueue('test.flaky', ['mode' => 'bug'], ['idempotency_key' => 'rt:bug']);
+$r = Worker::run(['types' => ['test.flaky'], 'max_jobs' => 10, 'seconds' => 20]);
+$check($job($ok['id'])['status'] === 'completed', 'one failing job does not stop the next one (isolation)', json_encode($r['results']));
+$check($job($t['id'])['status'] === 'retry_pending' && (int) $job($t['id'])['attempts'] === 1 && $job($t['id'])['last_error_code'] === 'http_503', 'a transient failure goes to retry_pending with its error code');
+$wait = strtotime((string) $job($t['id'])['available_at']) - time();
+$check($wait >= 40 && $wait <= 90, 'first retry is about 60 s away (exponential backoff base)', (string) $wait);
+$check($job($p['id'])['status'] === 'failed' && $job($p['id'])['last_error_code'] === 'rejected', 'a permanent failure is "failed", not retried');
+$check($job($au['id'])['status'] === 'failed' && $job($au['id'])['last_error_code'] === 'auth', 'an expired token is "failed" with code auth, distinct from network errors');
+$check($job($bug['id'])['status'] === 'retry_pending', 'an unexpected exception is retried, not lost');
+$check(Queue::backoff(1) < Queue::backoff(4) && Queue::backoff(20) <= (int) (Queue::$backoffCap * 1.2) + 1, 'backoff grows and is capped');
+for ($i = 2; $i <= 3; $i++) {
+    Database::execute("UPDATE jobs SET available_at = NOW() - INTERVAL 1 SECOND WHERE id = :id", [':id' => $t['id']]);
+    Worker::run(['types' => ['test.flaky'], 'max_jobs' => 1, 'seconds' => 20]);
+}
+$check($job($t['id'])['status'] === 'dead_letter' && (int) $job($t['id'])['attempts'] === 3, 'after the last allowed attempt the job is dead_letter (kept, with its payload)');
+$check(count(Database::select('SELECT id FROM job_attempts WHERE job_id = :j', [':j' => $t['id']])) === 3, 'every attempt is logged');
+Registry::register('test.flaky', static fn (array $j): array => ['result' => ['recovered' => true]], ['max_attempts' => 3]);
+$check(Queue::retry($t['id']) && $job($t['id'])['status'] === 'pending', 'a dead-letter job can be retried by hand');
+Worker::run(['types' => ['test.flaky'], 'max_jobs' => 5, 'seconds' => 20]);
+$check($job($t['id'])['status'] === 'completed', 'and completes once the cause is gone');
+$check(Queue::retry($p['id']) && Queue::retry($au['id']), 'failed (permanent / auth) jobs can be retried by hand');
+Database::execute("DELETE FROM jobs WHERE type = 'test.flaky'");
+
+// ================================================================= 4. dead worker, missed tick, overdue jobs
+$section('Missed ticks and lost workers');
+Registry::register('test.late', static fn (array $j): array => ['result' => []]);
+$late = Queue::enqueue('test.late', [], ['run_at' => time() - 1200, 'idempotency_key' => 'rt:late']);
+Database::execute("UPDATE jobs SET available_at = scheduled_at WHERE id = :i", [':i' => $late['id']]);
+$sched = $job($late['id'])['scheduled_at'];
+Database::execute('DELETE FROM cron_ticks');
+Database::execute("INSERT INTO cron_ticks (source, status, started_at, finished_at, seconds) VALUES ('cli', 'ok', NOW() - INTERVAL 20 MINUTE, NOW() - INTERVAL 20 MINUTE, 1)");
+$tick = Ticks::begin('cli');
+$check($tick['missed'] && str_contains($tick['reason'], 'min'), 'a 20-minute gap is recorded as a missed tick with a reason', $tick['reason']);
+$r = Worker::run(['types' => ['test.late'], 'reason' => $tick['reason']]);
+$j = $job($late['id']);
+$check($j['status'] === 'completed' && $r['overdue'] === 1, 'the overdue job runs at the next tick');
+$check($j['scheduled_at'] === $sched && $j['first_started_at'] !== null && strtotime((string) $j['first_started_at']) - strtotime((string) $j['scheduled_at']) >= 1100, 'its scheduled time is preserved and the late start is recorded');
+$check(str_contains((string) $j['missed_reason'], 'min'), 'the reason it was late is stored on the job', (string) $j['missed_reason']);
+Ticks::finish($tick['id'], 'ok', 0.1, 1, 0, 1);
+$tick2 = Ticks::begin('cli');
+$check(!$tick2['missed'], 'the next tick on time is not a missed tick');
+Ticks::finish($tick2['id'], 'ok', 0.1, 0, 0, 0);
+$tick3 = Ticks::begin('web');   // tick2 finished; simulate a crash: begin and never finish
+$tick4 = Ticks::begin('web');
+$check(Database::scalar('SELECT status FROM cron_ticks WHERE id = :i', [':i' => $tick3['id']]) === 'aborted', 'a tick that never finished is marked aborted by the next one');
+Ticks::finish($tick4['id'], 'ok', 0.1, 0, 0, 0);
+
+Registry::register('test.lost', static fn (array $j): array => ['result' => []]);
+$l = Queue::enqueue('test.lost', [], ['idempotency_key' => 'rt:lost']);
+Queue::claim('dead-worker', 1, ['test.lost']);
+Database::execute("UPDATE jobs SET lease_expires_at = NOW() - INTERVAL 5 MINUTE WHERE id = :i", [':i' => $l['id']]);
+$check(Queue::recoverStale() === 1 && $job($l['id'])['status'] === 'retry_pending' && (int) $job($l['id'])['verify_first'] === 1, 'a job left "processing" by a dead worker is recovered and flagged "verify first"');
+$check((int) $job($l['id'])['attempts'] === 1, 'the lost attempt still counts');
+Worker::run(['types' => ['test.lost']]);
+$check($job($l['id'])['status'] === 'completed', 'the recovered job then completes');
+// a worker that finishes after its lease was taken over must not overwrite the new owner's result
+$z = Queue::enqueue('test.lost', [], ['idempotency_key' => 'rt:zombie']);
+$old = Queue::claim('slow', 1, ['test.lost'])[0];
+Database::execute("UPDATE jobs SET lease_expires_at = NOW() - INTERVAL 1 MINUTE WHERE id = :i", [':i' => $z['id']]);
+Queue::recoverStale();
+$new = Queue::claim('fast', 1, ['test.lost'])[0];
+$check(!Queue::complete($old, [], 5), 'a worker whose lease was taken over cannot complete the job');
+$check(Queue::complete($new, [], 5) && $job($z['id'])['status'] === 'completed', 'the current owner can');
+
+// ================================================================= 5. publishing: idempotency, verification, tokens, limits, circuit breaker
+$section('Social publishing: no duplicates, verified results, token and rate-limit handling, circuit breaker');
+
+/** A fake platform that records the posts it "created". Behaviour is scripted per test. */
+final class FakePlatform implements Platform
+{
+    /** @var array<string,array{id:string,url:string}> posts by idempotency key */
+    public array $posts = [];
+    public int $publishCalls = 0;
+    public int $lookupCalls = 0;
+    /** @var list<string> actions for the next publish() calls: ok | timeout_after_create | timeout_before_create | 429 | 401 | 400 | 503 | no_id */
+    public array $script = [];
+    public bool $lookup = true;
+    public bool $idem = false;
+    public bool $lookupFails = false;
+    public function __construct(private string $n) {}
+    public function name(): string { return $this->n; }
+    public function supportsIdempotencyKey(): bool { return $this->idem; }
+    public function supportsLookup(): bool { return $this->lookup; }
+    public function checkAccount(array $payload): void { if (($payload['expired_token'] ?? false) === true) { throw new AuthException('OAuth token expired'); } }
+    public function findPost(string $key, array $payload): ?array { $this->lookupCalls++; if ($this->lookupFails) { throw new UnknownOutcomeException('lookup timed out'); } return $this->posts[$key] ?? null; }
+    public function publish(string $key, array $payload): array
+    {
+        $this->publishCalls++;
+        $act = array_shift($this->script) ?? 'ok';
+        if ($this->idem && isset($this->posts[$key])) { return $this->posts[$key]; }     // the platform deduplicates by key
+        switch ($act) {
+            case 'timeout_after_create': $this->posts[$key] = ['id' => 'p' . count($this->posts), 'url' => 'https://x.test/p']; throw new UnknownOutcomeException('timed out after the request was sent');
+            case 'timeout_before_create': throw new UnknownOutcomeException('timed out');
+            case '429': throw new TransientException('rate limited', 'rate_limited', 900);
+            case '401': throw new AuthException('invalid access token');
+            case '400': throw new PermanentException('content rejected', 'rejected');
+            case '503': throw new TransientException('service unavailable', 'http_503');
+            case 'no_id': return ['id' => ''];
+        }
+        $this->posts[$key] = ['id' => 'p' . count($this->posts), 'url' => 'https://x.test/p' . count($this->posts)];
+        return $this->posts[$key];
+    }
+}
+$mk = static function (string $name, bool $lookup = true, bool $idem = false): FakePlatform {
+    $p = new FakePlatform($name); $p->lookup = $lookup; $p->idem = $idem; Platforms::register($p); return $p;
+};
+$run = static function () { return Worker::run(['types' => ['social.publish'], 'max_jobs' => 5, 'seconds' => 20]); };
+$due = static function (int $id): void { Database::execute("UPDATE jobs SET available_at = NOW() - INTERVAL 1 SECOND WHERE id = :i", [':i' => $id]); };
+$img = APP_ROOT . '/storage/cache/rt-hero.jpg'; file_put_contents($img, 'jpegdata');
+$payload = ['caption' => 'Platform specific caption #1', 'link' => 'https://example.test/a', 'image' => 'storage/cache/rt-hero.jpg'];
+
+// A. timeout AFTER the platform created the post: the retry must look it up, not post again
+$px = $mk('rtx');
+$px->script = ['timeout_after_create'];
+$e1 = Publisher::enqueue(501, 'rtx', $payload);
+$e1b = Publisher::enqueue(501, 'rtx', $payload);
+$check($e1['created'] && !$e1b['created'], 'queuing the same article/platform twice creates one job');
+$run();
+$j = $job($e1['id']);
+$check($j['status'] === 'retry_pending' && (int) $j['verify_first'] === 1 && $j['last_error_code'] === 'unknown_outcome', 'a timeout leaves the outcome "unknown": retry pending, verify first');
+$check(strtotime((string) $j['available_at']) - time() >= 100, 'the verification waits at least two minutes (eventual consistency)');
+$check($j['external_id'] === null && $j['status'] !== 'completed', 'it is not marked published without confirmation');
+$due($e1['id']); $run();
+$j = $job($e1['id']);
+$check($j['status'] === 'completed' && $px->publishCalls === 1 && $px->lookupCalls === 1 && count($px->posts) === 1, 'the retry finds the existing post by lookup: one post, publish() called once', "publish {$px->publishCalls} lookup {$px->lookupCalls} posts " . count($px->posts));
+$check($j['external_id'] === 'p0' && $j['external_url'] === 'https://x.test/p' && (int) $j['article_id'] === 501, 'post id, URL and article relation are saved');
+$check(json_decode((string) $j['payload'], true)['caption'] === $payload['caption'], 'the platform-specific caption is preserved unchanged');
+
+// B. timeout BEFORE the platform created anything: lookup says "not there", so posting again is safe
+$py = $mk('rty');
+$py->script = ['timeout_before_create', 'ok'];
+$e2 = Publisher::enqueue(502, 'rty', $payload);
+$run(); $due($e2['id']); $run();
+$check($job($e2['id'])['status'] === 'completed' && $py->publishCalls === 2 && count($py->posts) === 1, 'when the lookup proves the post is absent, one retry posts it once');
+
+// C. platform that can neither be searched nor deduplicates: never guess
+$pz = $mk('rtz', false, false);
+$pz->script = ['timeout_after_create'];
+$e3 = Publisher::enqueue(503, 'rtz', $payload);
+$run(); $due($e3['id']); $run();
+$j = $job($e3['id']);
+$check($j['status'] === 'failed' && $j['last_error_code'] === 'manual_check' && $pz->publishCalls === 1, 'an unverifiable unknown outcome stops for a person instead of posting again', "calls {$pz->publishCalls} status {$j['status']}");
+
+// D. platform with idempotency keys but no lookup: resubmitting the same key is safe
+$pw = $mk('rtw', false, true);
+$pw->script = ['timeout_after_create'];
+$e4 = Publisher::enqueue(504, 'rtw', $payload);
+$run(); $due($e4['id']); $run();
+$check($job($e4['id'])['status'] === 'completed' && count($pw->posts) === 1, 'with a platform idempotency key the retry cannot duplicate the post');
+
+// E. lookup itself fails: still no resubmission
+$pv = $mk('rtv');
+$pv->script = ['timeout_after_create']; $pv->lookupFails = true;
+$e5 = Publisher::enqueue(505, 'rtv', $payload);
+$run(); $due($e5['id']); $run();
+$check($job($e5['id'])['status'] === 'retry_pending' && $pv->publishCalls === 1, 'if the lookup also fails the job waits; it does not post blindly');
+$pv->lookupFails = false; $due($e5['id']); $run();
+$check($job($e5['id'])['status'] === 'completed' && $pv->publishCalls === 1 && count($pv->posts) === 1, 'and completes by lookup once the platform answers');
+
+// F. token expiry, rate limit, rejected content, no id in the answer, missing image
+$pa = $mk('rta');
+$e6 = Publisher::enqueue(506, 'rta', $payload + ['expired_token' => true]);
+$run();
+$j = $job($e6['id']);
+$check($j['status'] === 'failed' && $j['last_error_code'] === 'auth' && $pa->publishCalls === 0, 'an expired token fails with code auth before anything is sent; assets are kept', $j['last_error_code'] ?? '');
+$check(json_decode((string) $j['payload'], true)['image'] === 'storage/cache/rt-hero.jpg', 'the prepared image reference survives the failure');
+$check(Database::scalar("SELECT state FROM service_circuits WHERE service = 'rta'") !== 'open', 'a token problem does not open the circuit (the service is fine)');
+$pa->script = ['429'];
+$e7 = Publisher::enqueue(507, 'rta', $payload);
+$run();
+$j = $job($e7['id']);
+$check($j['status'] === 'retry_pending' && $j['last_error_code'] === 'rate_limited' && strtotime((string) $j['available_at']) - time() >= 800, 'a rate limit waits for the Retry-After the platform sent');
+$check((int) $j['verify_first'] === 0, 'a definite refusal (429) does not require a lookup next time');
+$pa->script = ['400'];
+$e8 = Publisher::enqueue(508, 'rta', $payload);
+$run();
+$check($job($e8['id'])['status'] === 'failed' && $job($e8['id'])['last_error_code'] === 'rejected', 'rejected content is a permanent failure');
+$pa->script = ['no_id'];
+$e9 = Publisher::enqueue(509, 'rta', $payload);
+$run();
+$check($job($e9['id'])['status'] === 'retry_pending' && $job($e9['id'])['external_id'] === null, 'an answer without a post id is not a confirmation');
+$e10 = Publisher::enqueue(510, 'rta', ['image' => 'storage/cache/does-not-exist.jpg'] + $payload);
+$run();
+$check($job($e10['id'])['status'] === 'failed' && $job($e10['id'])['last_error_code'] === 'asset_missing', 'a missing image fails clearly, nothing is regenerated or posted');
+$e11 = Publisher::enqueue(511, 'nosuchplatform', $payload);
+$run();
+$check($job($e11['id'])['status'] === 'failed' && $job($e11['id'])['last_error_code'] === 'no_connector', 'a platform without a connector fails clearly and keeps the job');
+$check(Queue::retry($e11['id']) && $job($e11['id'])['status'] === 'pending', 'it can be retried after connecting the account');
+
+// G. circuit breaker: one platform down does not stop the others; no hammering
+$pd = $mk('rtd'); $pd->script = array_fill(0, 40, '503');
+$ph = $mk('rth');
+$ids = [];
+for ($i = 0; $i < 7; $i++) { $ids[] = Publisher::enqueue(600 + $i, 'rtd', $payload)['id']; }
+$good = Publisher::enqueue(650, 'rth', $payload);
+$run(); $run();
+$check($job($good['id'])['status'] === 'completed', 'while rtd fails, the other platform still publishes');
+$check(Database::scalar("SELECT state FROM service_circuits WHERE service = 'rtd'") === 'open', 'five failures in a row open the circuit of the failing service');
+$calls = $pd->publishCalls;
+$run();
+$check($pd->publishCalls === $calls, 'with the circuit open the service is not called again', "{$pd->publishCalls} vs $calls");
+$deferred = (int) Database::scalar("SELECT COUNT(*) FROM jobs WHERE service = 'rtd' AND last_error_code = 'deferred'");
+$check($deferred >= 1 && (int) Database::scalar("SELECT COUNT(*) FROM jobs WHERE service = 'rtd' AND attempts > 5") === 0, 'deferred jobs keep their attempt count', "deferred $deferred");
+Database::execute("UPDATE service_circuits SET open_until = NOW() - INTERVAL 1 SECOND WHERE service = 'rtd'");
+$pd->script = [];
+Database::execute("UPDATE jobs SET available_at = NOW() - INTERVAL 1 SECOND WHERE service = 'rtd'");
+$run();
+$check(Database::scalar("SELECT state FROM service_circuits WHERE service = 'rtd'") === 'closed', 'after the cool-down one probe goes through and a success closes the circuit');
+$run();
+$check((int) Database::scalar("SELECT COUNT(*) FROM jobs WHERE service = 'rtd' AND status = 'completed'") >= 2, 'the held-back jobs then run');
+@unlink($img);
+
+// ================================================================= 6. cron: overlap, steps, ticks
+$section('Cron: overlapping runs, tick log, isolation');
+Database::execute('DELETE FROM cron_ticks');
+$origCrawl = (string) (App\Settings::raw('seo_crawl_last') ?? '');
+$origAttempt = (string) (App\Settings::raw('cron_crawl_attempt') ?? '0');
+App\Settings::set('seo_crawl_last', (string) json_encode(['at' => date('c')]));   // no real site crawl inside these test runs
+$lockFile = APP_ROOT . '/storage/cache/cron.lock';
+$h = fopen($lockFile, 'c'); flock($h, LOCK_EX | LOCK_NB);
+$r = App\Cron::run([]);
+$check($r['locked'] === true && $r['ran'] === false, 'a second cron run while the first holds the lock does nothing');
+$check((int) Database::scalar("SELECT COUNT(*) FROM cron_ticks WHERE status = 'locked'") === 1, 'and the skipped tick is recorded');
+flock($h, LOCK_UN); fclose($h);
+$r = App\Cron::run([]);
+$check($r['ran'] === true && (int) Database::scalar("SELECT COUNT(*) FROM cron_ticks WHERE status IN ('ok','partial')") === 1, 'the next run works and is recorded');
+// heavy work does not hold up the next tick's fast phase
+$hh = fopen(APP_ROOT . '/storage/cache/cron-heavy.lock', 'c'); flock($hh, LOCK_EX | LOCK_NB);
+Queue::enqueue('test.noop', [], ['idempotency_key' => 'rt:during-heavy']);
+Registry::register('test.noop', static fn (array $j): array => ['result' => []]);
+$t0 = microtime(true);
+$r = App\Cron::run([]);
+$check($r['ran'] === true && Database::scalar("SELECT status FROM jobs WHERE idempotency_key = 'rt:during-heavy'") === 'completed', 'a long heavy run (backup, crawl) does not stop the next tick from running jobs');
+$check(in_array('heavy work (backups, updates, sitemaps, crawl) is still running from an earlier tick; skipped this time', $r['log'], true), 'the heavy phase is skipped, not queued behind it');
+flock($hh, LOCK_UN); fclose($hh);
+// a crash-looping heavy task is not retried every minute
+App\Settings::set('cron_crawl_attempt', (string) time());
+App\Settings::set('seo_crawl_last', (string) json_encode(['at' => date('c', time() - 3 * 86400)]));   // stale: a crawl is due
+$r = App\Cron::run([]);
+$check(!preg_grep('/site crawl/', $r['log']) && !in_array('site crawl', $r['skipped'], true), 'a crawl attempted minutes ago (and killed) is not started again every minute');
+App\Settings::set('seo_crawl_last', (string) json_encode(['at' => date('c')]));   // keep real crawls out of the rest of the run
+// a step that throws does not stop the others
+Registry::register('test.boom', static function (array $j): array { throw new \RuntimeException('boom'); });
+Queue::enqueue('test.boom', [], ['idempotency_key' => 'rt:boom']);
+$r = App\Cron::run([]);
+$check($r['ran'] === true && $job((int) Database::scalar("SELECT id FROM jobs WHERE idempotency_key = 'rt:boom'"))['status'] === 'retry_pending', 'a failing job inside a cron run leaves the run intact');
+
+// a story scheduled for a tick that never happened is published by the next one, and its time is kept
+$cat = (int) Database::scalar('SELECT id FROM categories ORDER BY id LIMIT 1');
+$usr = (int) Database::scalar("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+$slugS = 'rt-scheduled-' . bin2hex(random_bytes(3));
+Database::execute("INSERT INTO articles (title, slug, content, category_id, author_id, type, status, published_at, modified_at, created_at)
+                   VALUES ('Scheduled story', :s, '<p>x</p>', :c, :u, 'article', 'scheduled', NOW() - INTERVAL 25 MINUTE, NOW() - INTERVAL 1 HOUR, NOW() - INTERVAL 1 HOUR)", [':s' => $slugS, ':c' => $cat, ':u' => $usr]);
+$sid = Database::lastInsertId();
+$when = Database::scalar('SELECT published_at FROM articles WHERE id = :i', [':i' => $sid]);
+$r = App\Cron::run([]);
+$check(Database::scalar('SELECT status FROM articles WHERE id = :i', [':i' => $sid]) === 'published' && Database::scalar('SELECT published_at FROM articles WHERE id = :i', [':i' => $sid]) === $when, 'a story scheduled 25 minutes ago is published by the next run, with its scheduled time kept');
+Database::execute('DELETE FROM articles WHERE id = :i', [':i' => $sid]);
+App\Cache::forgetHome();
+
+// ================================================================= 7. database: transient errors, reconnect, sign-in outcomes
+$section('Database failure handling and sign-in outcomes');
+$check(Database::isTransient(new PDOException('SQLSTATE[HY000] [2002] Connection refused')) && Database::isTransient(new PDOException('MySQL server has gone away')), 'connection loss is classified as transient');
+$check(!Database::isTransient(new PDOException("SQLSTATE[HY000] [1045] Access denied for user 'x'")), 'a wrong password is not retried');
+$pdo = Database::pdo();
+$id = (int) $pdo->query('SELECT CONNECTION_ID()')->fetchColumn();
+$other = new PDO(sprintf('mysql:host=%s;port=%d;dbname=%s', config('db.host'), (int) config('db.port', 3306), config('db.name')), (string) config('db.user'), (string) config('db.pass'));
+try { $other->exec('KILL ' . $id); } catch (Throwable) { }
+usleep(200000);
+$v = null;
+try { $v = Database::scalar('SELECT 41 + 1'); } catch (Throwable $e) { $v = get_class($e); }
+$check((int) $v === 42, 'a read after the server dropped the connection reconnects and succeeds', (string) $v);
+
+// sign-in with the database failing: UNAVAILABLE, not INVALID, nothing counted
+$uid = (int) Database::scalar("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+$user = (string) Database::scalar('SELECT username FROM users WHERE id = :i', [':i' => $uid]);
+Database::execute("DELETE FROM login_attempts WHERE ip = :ip", [':ip' => client_ip()]);
+$_SESSION = [];
+$before = (int) Database::scalar('SELECT COUNT(*) FROM login_attempts');
+// the database cannot be reached at all: the server is down, so the connection cannot be replaced either
+$real = new ReflectionProperty(Database::class, 'pdo');
+$cfgP = new ReflectionProperty(Database::class, 'cfg');
+$goodCfg = $cfgP->getValue();
+$cfgP->setValue(null, ['port' => 1, 'connect_attempts' => 1] + $goodCfg);
+$real->setValue(null, null);
+$res = App\Auth::login($user, 'any password at all');
+$cfgP->setValue(null, $goodCfg);
+Database::reconnect();
+$check($res === App\Auth::UNAVAILABLE, 'a database error during sign-in is reported as "unavailable", not as a wrong password', $res);
+$check((int) Database::scalar('SELECT COUNT(*) FROM login_attempts') === $before, 'and is not counted as a failed attempt');
+$check(App\Auth::login($user, 'definitely wrong') === App\Auth::INVALID && (int) Database::scalar('SELECT COUNT(*) FROM login_attempts') === $before + 1, 'a real wrong password is counted');
+Database::execute("DELETE FROM login_attempts WHERE ip = :ip", [':ip' => client_ip()]);
+for ($i = 0; $i < 6; $i++) { App\Auth::login($user, 'wrong' . $i); }
+$check(App\Auth::login($user, 'wrong again') === App\Auth::THROTTLED, 'brute force is throttled after six failures');
+Database::execute("DELETE FROM login_attempts WHERE ip = :ip", [':ip' => client_ip()]);
+
+// ================================================================= 8. cache
+$section('Cache: stampede protection, stale serving, invalidation');
+@unlink(APP_ROOT . '/storage/cache/rt_stampede.cache');
+$counter = APP_ROOT . '/storage/cache/rt-counter.txt'; @unlink($counter);
+$self = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/reliability-test.php');
+$script = APP_ROOT . '/storage/cache/rt-stampede.php';
+file_put_contents($script, '<?php require ' . var_export(APP_ROOT . '/includes/bootstrap.php', true) . '; echo json_encode(App\Cache::remember("rt_stampede", 60, function () { file_put_contents(' . var_export($counter, true) . ', "x", FILE_APPEND); usleep(400000); return ["v" => 1]; }));');
+$ps = [];
+for ($i = 0; $i < 8; $i++) { $ps[] = proc_open([PHP_BINARY, $script], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pp, APP_ROOT); $ps[$i] = [$ps[$i], $pp]; }
+$outs = [];
+foreach ($ps as [$p, $pp]) { $outs[] = stream_get_contents($pp[1]); fclose($pp[1]); fclose($pp[2]); proc_close($p); }
+$check(strlen((string) @file_get_contents($counter)) === 1, '8 simultaneous requests for an expired entry rebuild it once', 'rebuilds: ' . strlen((string) @file_get_contents($counter)));
+$check(count(array_filter($outs, static fn ($x) => $x === '{"v":1}')) === 8, 'and every request gets the value');
+// stale-while-revalidate
+Cache::put('rt_stale', ['v' => 'old'], 1, 60);
+sleep(2);
+$lk = fopen(APP_ROOT . '/storage/cache/rt_stale.cache.lock', 'c'); flock($lk, LOCK_EX | LOCK_NB);
+$t0 = microtime(true);
+$got = Cache::remember('rt_stale', 1, static function (): array { usleep(500000); return ['v' => 'new']; });
+$check($got === ['v' => 'old'] && microtime(true) - $t0 < 0.3, 'while another request rebuilds, an expired entry is served instead of making everyone wait');
+flock($lk, LOCK_UN); fclose($lk);
+$got = Cache::remember('rt_stale', 5, static fn (): array => ['v' => 'new']);
+$check($got === ['v' => 'new'], 'once nobody rebuilds, the next request rebuilds');
+Cache::forget('rt_stale'); @unlink(APP_ROOT . '/storage/cache/rt_stale.cache.lock'); @unlink($script); @unlink($counter);
+// article change drops the homepage bundles, the category counts and the audit cache, and leaves unrelated entries alone
+Cache::put('home_data_rt', ['x' => 1], 300); Cache::put('home_data_catcount_1', 5, 300); Cache::put('rt_unrelated', ['x' => 1], 300);
+App\Cache::forgetHome();
+$check(Cache::get('home_data_rt') === null && Cache::get('home_data_catcount_1') === null, 'invalidation drops homepage data and category counts');
+$check(Cache::get('rt_unrelated') === ['x' => 1], 'and keeps unrelated entries');
+Cache::forget('rt_unrelated');
+$cid = (int) Database::scalar('SELECT id FROM categories ORDER BY id LIMIT 1');
+$c1 = App\Articles::countByCategory($cid);
+$direct = (int) Database::scalar("SELECT COUNT(*) FROM articles a WHERE a.status = 'published' AND a.published_at <= NOW() AND (a.category_id IN (SELECT id FROM categories WHERE id = :c OR parent_id = :cp) OR a.id IN (SELECT article_id FROM article_category WHERE category_id IN (SELECT id FROM categories WHERE id = :c2 OR parent_id = :c2p)))", [':c' => $cid, ':cp' => $cid, ':c2' => $cid, ':c2p' => $cid]);
+$check($c1 === $direct, 'the rewritten category count equals the original query', "$c1 vs $direct");
+
+// ================================================================= 9. errors
+$section('Error records');
+$ev = App\AppErrors::event('database', 'critical', 'probe password=hunter2 Authorization: Bearer abcdefghijklmnop', ['access_token' => 'tok_secret_123'], 503);
+$lines = file(App\AppErrors::file(), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+$raw = (string) end($lines);                      // the record just written
+$check($ev['ref'] !== '' && !str_contains($raw, 'hunter2') && !str_contains($raw, 'abcdefghijklmnop') && !str_contains($raw, 'tok_secret_123'), 'event records get a reference and never contain passwords or tokens');
+$check(str_contains($raw, (string) App\AppErrors::requestId()), 'every record carries the request id');
+$sum = App\AppErrors::summary(time() - 60);
+$check(($sum['by_status'][503] ?? 0) >= 1 && ($sum['by_category']['database'] ?? 0) >= 1, 'the health summary counts by status and category');
+$h = App\Health::report(true);
+$check(isset($h['components']['cron'], $h['components']['jobs'], $h['components']['database'], $h['components']['publishing']) && $h['overall'] !== '', 'the health report covers every component');
+
+// ================================================================= 9b. connection lifecycle (error 2006)
+$section('Connection lifecycle: idle timeout, lost connections, ambiguous writes');
+$dbcfg = new ReflectionProperty(Database::class, 'cfg');
+$dsnOf = static fn () => sprintf('mysql:host=%s;port=%d;dbname=%s', config('db.host'), (int) config('db.port', 3306), config('db.name'));
+$killer = static function (int $connId, float $afterSeconds) use ($dsnOf): void {
+    // a separate process that kills the given server connection after a delay (a restart, a wait_timeout, a network drop)
+    $code = 'usleep(' . (int) ($afterSeconds * 1e6) . '); $p = new PDO(' . var_export($dsnOf(), true) . ', ' . var_export((string) config('db.user'), true) . ', ' . var_export((string) config('db.pass'), true) . '); try { $p->exec("KILL ' . $connId . '"); } catch (Throwable $e) {}';
+    proc_open([PHP_BINARY, '-r', $code], [], $pp);
+};
+$kill = static function () use ($dsnOf): int {
+    $id = (int) Database::scalar('SELECT CONNECTION_ID()');
+    $p = new PDO($dsnOf(), (string) config('db.user'), (string) config('db.pass'));
+    try { $p->exec('KILL ' . $id); } catch (Throwable) { }
+    usleep(150000);
+    return $id;
+};
+
+// 1. the production incident: the connection idles longer than wait_timeout, then a write
+Database::pdo()->exec('SET SESSION wait_timeout = 2');
+sleep(3);
+$before = Database::reconnects();
+try { App\Settings::set('rt_idle', 'ok'); $r = 'ok'; } catch (Throwable $e) { $r = get_class($e) . ': ' . $e->getMessage(); }
+$check($r === 'ok' && Database::reconnects() === $before + 1, 'a write after the server closed an idle connection (the 2006 incident) succeeds on a fresh connection', $r);
+$check(Database::scalar("SELECT setting_value FROM settings WHERE setting_key = 'rt_idle'") === 'ok', 'and it was stored exactly once');
+Database::execute("DELETE FROM settings WHERE setting_key = 'rt_idle'");
+
+// 2. without the pre-flight test (pinging switched off): a lost connection found while PREPARING is safe for any statement
+$cfg = $dbcfg->getValue(); $dbcfg->setValue(null, $cfg + ['ping_after' => 9999] + [] );
+$cfg2 = $dbcfg->getValue(); $cfg2['ping_after'] = 9999; $dbcfg->setValue(null, $cfg2);
+Database::execute('CREATE TABLE IF NOT EXISTS rt_amb (id INT AUTO_INCREMENT PRIMARY KEY, k VARCHAR(20) NOT NULL, v INT NOT NULL DEFAULT 0, UNIQUE KEY uq_k (k)) ENGINE=InnoDB');
+Database::execute('DELETE FROM rt_amb');
+Database::scalar('SELECT 1');
+$kill();
+try { Database::execute("INSERT INTO rt_amb (k, v) VALUES ('prep', 1)"); $r = 'ok'; } catch (Throwable $e) { $r = get_class($e); }
+$check($r === 'ok' && (int) Database::scalar("SELECT COUNT(*) FROM rt_amb WHERE k = 'prep'") === 1, 'a plain INSERT whose connection was already dead when it was prepared is sent once, on a new connection', $r);
+
+// 3. a write that was SENT when the connection died is never repeated blindly
+$id = (int) Database::scalar('SELECT CONNECTION_ID()');
+$killer($id, 0.7);
+try { Database::execute("INSERT INTO rt_amb (k, v) SELECT 'amb', SLEEP(4)"); $r = 'completed'; } catch (Throwable $e) { $r = get_class($e); }
+$check($r === 'App\\DatabaseOutcomeUnknown', 'a write cut off while running reports "outcome unknown" instead of repeating', $r);
+$n = (int) Database::scalar("SELECT COUNT(*) FROM rt_amb WHERE k = 'amb'");
+$check($n <= 1, 'it was applied at most once (never duplicated)', "rows: $n");
+$check((int) Database::scalar('SELECT 42') === 42, 'and the next statement works on a replaced connection');
+// 4. the same, declared idempotent (an upsert of an absolute value): repeated, stored once
+Database::execute('DELETE FROM rt_amb');
+$id = (int) Database::scalar('SELECT CONNECTION_ID()');
+$killer($id, 0.7);
+try { Database::execute("INSERT INTO rt_amb (k, v) SELECT 'idem', SLEEP(3) + 5 ON DUPLICATE KEY UPDATE v = VALUES(v)", [], true); $r = 'ok'; } catch (Throwable $e) { $r = get_class($e); }
+$check($r === 'ok' && (int) Database::scalar("SELECT COUNT(*) FROM rt_amb WHERE k = 'idem'") === 1, 'an idempotent upsert cut off while running is repeated safely, one row', $r);
+// 5. reads are repeated
+$id = (int) Database::scalar('SELECT CONNECTION_ID()');
+$killer($id, 0.7);
+try { $v = Database::scalar('SELECT SLEEP(3) + 7'); } catch (Throwable $e) { $v = get_class($e); }
+$check((int) $v === 7 || (int) $v === 8, 'a read cut off while running is repeated on a new connection', (string) $v);
+$cfg2['ping_after'] = 3; $dbcfg->setValue(null, $cfg2);
+
+// 6. transactions
+Database::execute('DELETE FROM rt_amb');
+$runs = 0;
+$res = Database::transaction(static function (PDO $pdo) use (&$runs, $kill): string {
+    $runs++;
+    $pdo->exec("INSERT INTO rt_amb (k) VALUES ('tx1')");
+    if ($runs === 1) { $kill(); }                      // the connection dies inside the transaction: the server rolls it back
+    $pdo->exec("INSERT INTO rt_amb (k) VALUES ('tx2')");
+    return 'committed';
+});
+$check($res === 'committed' && $runs === 2 && (int) Database::scalar('SELECT COUNT(*) FROM rt_amb') === 2, 'a transaction that lost its connection before COMMIT is run again once: both rows, no duplicates', "runs $runs");
+Database::execute('DELETE FROM rt_amb');
+try {
+    Database::transaction(static function (PDO $pdo) use ($kill): void { $pdo->exec("INSERT INTO rt_amb (k) VALUES ('late')"); $kill(); });
+    $r = 'committed';
+} catch (Throwable $e) { $r = get_class($e); }
+$check($r === 'App\\DatabaseOutcomeUnknown' && (int) Database::scalar("SELECT COUNT(*) FROM rt_amb WHERE k = 'late'") <= 1, 'a connection lost at COMMIT is reported as unknown, never retried', $r);
+Database::execute('DELETE FROM rt_amb');
+try { Database::transaction(static function (PDO $pdo): void { $pdo->exec("INSERT INTO rt_amb (k) VALUES ('boom')"); throw new RuntimeException('app error'); }); } catch (RuntimeException) { }
+$check((int) Database::scalar("SELECT COUNT(*) FROM rt_amb WHERE k = 'boom'") === 0, 'an exception inside a transaction rolls it back');
+Database::execute('DROP TABLE IF EXISTS rt_amb');
+
+// 7. cron survives a lost connection inside a job and a connection that idled out during a long step
+Registry::register('test.killer', static function (array $j) use ($kill): array { $kill(); return ['result' => ['after_kill' => true]]; });
+Registry::register('test.slow', static function (array $j): array { sleep(3); return ['result' => []]; });
+$k1 = Queue::enqueue('test.killer', [], ['idempotency_key' => 'rt:killer']);
+$r0 = Database::reconnects();
+$r = Worker::run(['types' => ['test.killer'], 'seconds' => 20]);
+$check($job($k1['id'])['status'] === 'completed' && Database::reconnects() > $r0, 'a job whose connection died while it worked is still recorded as completed');
+$s1 = Queue::enqueue('test.slow', [], ['idempotency_key' => 'rt:slow']);
+Database::pdo()->exec('SET SESSION wait_timeout = 2');
+$r = Worker::run(['types' => ['test.slow'], 'seconds' => 20]);
+$check($job($s1['id'])['status'] === 'completed', 'a job that outlives the idle timeout is recorded as completed (the connection is tested before the result is written)');
+Database::pdo()->exec('SET SESSION wait_timeout = 28800');
+App\Settings::set('seo_crawl_last', (string) json_encode(['at' => date('c')]));
+Database::execute('DELETE FROM cron_ticks');
+Queue::enqueue('test.slow', [], ['idempotency_key' => 'rt:slow2']);
+Database::pdo()->exec('SET SESSION wait_timeout = 2');
+$r = App\Cron::run([]);
+$tk = Database::selectOne('SELECT status FROM cron_ticks ORDER BY id DESC LIMIT 1');
+$check($r['ran'] === true && in_array($tk['status'] ?? '', ['ok', 'partial'], true) && !preg_grep('/FAILED/', $r['log']), 'a whole cron run with a 2-second idle timeout and a 3-second job finishes cleanly and records its tick', implode(' | ', array_filter($r['log'], static fn ($l) => str_contains($l, 'FAILED'))));
+Database::pdo()->exec('SET SESSION wait_timeout = 28800');
+// the work is not done twice: a job that was killed after it started is recovered once
+$z = Queue::enqueue('test.killer', [], ['idempotency_key' => 'rt:once']);
+Worker::run(['types' => ['test.killer'], 'seconds' => 20]); Worker::run(['types' => ['test.killer'], 'seconds' => 20]);
+$check((int) $job($z['id'])['attempts'] === 1, 'a completed job is never run a second time');
+
+// ================================================================= 9c. probes, error log
+$section('Probes, blocking and the error log');
+use App\Security\Probes;
+$check(Probes::family('/wp-admin/install.php') === 'wordpress' && Probes::family('/xmlrpc.php') === 'wordpress' && Probes::family('/blog/wp-includes/js/x.js') === 'wordpress', 'WordPress paths are recognised');
+$check(Probes::family('/.env') === 'dotfiles' && Probes::family('/phpmyadmin/index.php') === 'admin-tools' && Probes::family('/db.sql') === 'dumps-backups', '.env, phpMyAdmin and database dumps are recognised');
+$check(Probes::family('/.well-known/security.txt') === null && Probes::family('/.well-known/acme-challenge/abc') === null && Probes::family('/.well-known/traffic-advice') === null, '/.well-known/ resources are never probes');
+$check(Probes::family('/article/some-story-1795578028') === null && Probes::family('/category/india') === null && Probes::family('/no-such-page-c4101b') === null && Probes::family('/search') === null, 'real and merely missing pages are not probes');
+$_SERVER['REMOTE_ADDR'] = '93.184.216.34'; unset($_SERVER['HTTP_X_FORWARDED_FOR'], $_SERVER['HTTP_CF_CONNECTING_IP']);
+Probes::clear();
+$rec = new ReflectionMethod(Probes::class, 'record');
+for ($i = 0; $i < 14; $i++) { $rec->invoke(null, 'wordpress', '/wp-login.php', 404); }
+$marker = fn () => glob(APP_ROOT . '/storage/cache/pb_*') ?: [];
+$check($marker() === [], '14 probes from one trusted public address: counted, not blocked');
+$rec->invoke(null, 'wordpress', '/wp-login.php', 404);
+$check(count($marker()) === 1 && (int) file_get_contents($marker()[0]) > time() + 800 && (int) file_get_contents($marker()[0]) <= time() + 900 + 5, 'the 15th starts a temporary block of 15 minutes');
+$sum = Probes::summary();
+$check($sum['blocked'] === 1 && $sum['families']['wordpress']['count'] === 15, 'the counters and the block are visible to the administrator');
+$script = APP_ROOT . '/storage/cache/rt-enforce.php';
+file_put_contents($script, '<?php $_SERVER["REMOTE_ADDR"]="93.184.216.34"; $_SERVER["REQUEST_METHOD"]="GET"; require ' . var_export(APP_ROOT . '/src/Security/Probes.php', true) . '; App\\Security\\Probes::enforce(); echo "NOT BLOCKED";');
+$out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script));
+$check(str_contains($out, 'Too many requests') && !str_contains($out, 'NOT BLOCKED'), 'a blocked address is refused before the application starts');
+file_put_contents($script, '<?php $_SERVER["REMOTE_ADDR"]="93.184.216.99"; $_SERVER["REQUEST_METHOD"]="GET"; require ' . var_export(APP_ROOT . '/src/Security/Probes.php', true) . '; App\\Security\\Probes::enforce(); echo "NOT BLOCKED";');
+$check(str_contains((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script)), 'NOT BLOCKED'), 'another address is not affected');
+Probes::unblock('93.184.216.34');
+$check($marker() === [], 'an administrator can lift a block');
+Probes::clear();
+$_SERVER['HTTP_CF_CONNECTING_IP'] = '93.184.216.34'; $_SERVER['REMOTE_ADDR'] = '172.71.1.1';
+$check(Probes::canBlock('93.184.216.34')['trusted'] === false, 'behind a proxy that is not in app.trusted_proxies nobody is blocked (the address would be the proxy\'s)');
+unset($_SERVER['HTTP_CF_CONNECTING_IP']); $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+$check(Probes::canBlock('127.0.0.1')['trusted'] === false && Probes::canBlock('10.0.0.5')['trusted'] === false, 'private and loopback addresses are never blocked');
+@unlink($script); Probes::clear();
+
+// error log: bounded, batched retention, nothing else touched
+Database::execute('DELETE FROM error_log_entries');
+for ($b = 0; $b < 3; $b++) {   // 3,000 old rows and 20 recent ones
+    Database::execute("INSERT INTO error_log_entries (code, method, url, url_hash, category, occurrences, first_seen, last_seen)
+                       SELECT 404, 'GET', CONCAT('/old-', :b, '-', n), SHA1(CONCAT('old', :b2, n)), 'not_found', 1, NOW() - INTERVAL 60 DAY, NOW() - INTERVAL 45 DAY
+                         FROM (SELECT a.N + b.N * 10 + c.N * 100 AS n FROM (SELECT 0 N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a,
+                                                                       (SELECT 0 N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b,
+                                                                       (SELECT 0 N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) c) t",
+        [':b' => $b, ':b2' => $b]);
+}
+for ($i = 0; $i < 20; $i++) { Database::execute("INSERT INTO error_log_entries (code, method, url, url_hash, category, occurrences, first_seen, last_seen) VALUES (500, 'GET', :u, :h, 'server', 1, NOW(), NOW() - INTERVAL :i MINUTE)", [':u' => "/recent-$i", ':h' => sha1("recent$i"), ':i' => $i]); }
+$activity = (int) Database::scalar('SELECT COUNT(*) FROM seo_log');
+$gone = (int) Database::scalar('SELECT COUNT(*) FROM gone_urls');
+$removed = App\ErrorPages::prune(30);
+$check($removed === 3000 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 20, 'retention removes exactly the old entries (3,000 in batches) and keeps the 20 recent ones', "removed $removed");
+$check((int) Database::scalar('SELECT COUNT(*) FROM seo_log') === $activity && (int) Database::scalar('SELECT COUNT(*) FROM gone_urls') === $gone, 'and touches no other table');
+$cfgEp = App\ErrorPages::config(); App\ErrorPages::save(['max_entries' => 500] + $cfgEp);
+for ($i = 0; $i < 600; $i++) { Database::execute("INSERT INTO error_log_entries (code, method, url, url_hash, category, occurrences, first_seen, last_seen) VALUES (404, 'GET', :u, :h, 'not_found', 1, NOW(), NOW() - INTERVAL :i SECOND)", [':u' => "/probe-$i", ':h' => sha1("probe$i"), ':i' => 1000 + $i]); }
+$rm = App\ErrorPages::enforceLimit();
+$check((int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 500 && (int) Database::scalar("SELECT COUNT(*) FROM error_log_entries WHERE url LIKE '/recent-%'") === 20, 'the table is capped, oldest entries first, the recent errors stay', "removed $rm");
+App\ErrorPages::save($cfgEp);
+$check(App\ErrorPages::clearLog() === 500 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 0, 'clearing the log empties it');
+
+// ================================================================= 9c2. uploads
+$section('Uploads: type detection and duplicate file names');
+$mkPng = static function (int $w, int $h, int $seed, bool $svgText = false): string {
+    $im = imagecreatetruecolor($w, $h); imagefilledrectangle($im, 0, 0, $w, $h, imagecolorallocate($im, $seed % 255, ($seed * 7) % 255, ($seed * 13) % 255));
+    ob_start(); imagepng($im); $png = ob_get_clean();
+    if (!$svgText) { return $png; }
+    $d = "XML:com.adobe.xmp\0\0\0\0\0" . '<x:xmpmeta><dc:source>logo.svg</dc:source><!-- exported from <svg viewBox="0 0 10 10"> --></x:xmpmeta>';
+    $chunk = pack('N', strlen($d)) . 'iTXt' . $d . pack('N', crc32('iTXt' . $d));
+    return substr($png, 0, 33) . $chunk . substr($png, 33);
+};
+$tmpDir = APP_ROOT . '/storage/cache';
+$put = static function (string $bytes) use ($tmpDir): string { $f = $tmpDir . '/rt-up-' . bin2hex(random_bytes(4)) . '.png'; file_put_contents($f, $bytes); return $f; };
+$rmMedia = static function (array $ids): void {
+    foreach ($ids as $id) {
+        $row = Database::selectOne('SELECT url FROM media WHERE id = :i', [':i' => $id]);
+        if ($row !== null) {
+            $stem = APP_ROOT . '/' . preg_replace('#\.[a-z0-9]+$#i', '', ltrim((string) $row['url'], '/'));
+            foreach (glob($stem . '*') ?: [] as $f) { @unlink($f); }
+        }
+        Database::execute('DELETE FROM media_metadata WHERE media_id = :i', [':i' => $id]);
+        Database::execute('DELETE FROM media WHERE id = :i OR parent_id = :p', [':i' => $id, ':p' => $id]);
+    }
+};
+$f1 = $put($mkPng(40, 30, 11, true));
+$check(App\ImageEngine::probe($f1)['format'] === 'png', 'a PNG whose metadata mentions "<svg" is a PNG, not an SVG');
+$f2 = $put($mkPng(40, 30, 12));
+$check(App\ImageEngine::probe($f2)['format'] === 'png', 'a plain PNG is a PNG');
+file_put_contents($f2, '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="5" height="5"/>');
+$check(App\ImageEngine::probe($f2)['format'] === 'svg', 'a real SVG is still an SVG');
+file_put_contents($f2, "<?php echo 1; ?>\n<svg xmlns='http://www.w3.org/2000/svg'/>");
+$check(App\ImageEngine::probe($f2) === null || App\ImageEngine::probe($f2)['format'] !== 'png', 'a PHP file with an <svg> tag after the code is not accepted as an image type it is not');
+@unlink($f2);
+$ids = [];
+try {
+    $a = App\Media::storeFile($f1, 'logo.png', ['keep_source' => true, 'sync' => false]);
+    $ids[] = $a['id'];
+    $check(!str_ends_with((string) $a['url'], '.svg') && $a['duplicate'] === false, 'the PNG with SVG text in its metadata is stored as an image, not as an SVG', (string) $a['url']);
+    $b = App\Media::storeFile($put($mkPng(41, 31, 21)), 'logo.png', ['sync' => false]);
+    $ids[] = $b['id'];
+    $c = App\Media::storeFile($put($mkPng(42, 32, 31)), 'logo.png', ['sync' => false]);
+    $ids[] = $c['id'];
+    $check($b['url'] !== $a['url'] && $c['url'] !== $b['url'] && $b['duplicate'] === false && $c['duplicate'] === false, 'three different pictures uploaded under the same file name get three different stored files (nothing overwritten)', "{$a['url']} {$b['url']} {$c['url']}");
+    $d = App\Media::storeFile($put($mkPng(41, 31, 21)), 'logo.png', ['sync' => false]);
+    $check($d['duplicate'] === true && $d['id'] === $b['id'] && str_contains($d['message'], 'already in the library'), 'the same picture uploaded again is recognised and the existing copy is used, with a plain message');
+    $e = App\Media::storeFile($put($mkPng(41, 31, 21)), 'logo.png', ['sync' => false, 'allow_duplicate' => true]);
+    $ids[] = $e['id'];
+    $check($e['duplicate'] === false && $e['id'] !== $b['id'] && $e['url'] !== $b['url'], 'when a second copy is wanted it gets its own file name');
+    foreach ([$a, $b, $c, $e] as $m) { $check(is_file(APP_ROOT . '/' . ltrim((string) $m['url'], '/')), 'file exists on disk: ' . basename((string) $m['url'])); }
+} catch (Throwable $ex) {
+    $check(false, 'upload checks ran without an exception', get_class($ex) . ': ' . $ex->getMessage());
+} finally {
+    $rmMedia($ids);
+    @unlink($f1);
+    foreach (glob($tmpDir . '/rt-up-*') ?: [] as $x) { @unlink($x); }
+}
+
+// ================================================================= 9d. server restart (optional)
+if (isset($o['restart-cmd'])) {
+    $section('Database server restart while the site and a worker are running');
+    Database::execute("DELETE FROM jobs WHERE idempotency_key LIKE 'rt:loop:%'");
+    $child = proc_open([PHP_BINARY, __FILE__, '--yes', '--any-db', '--loop=26'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $cp, APP_ROOT);
+    $codes = [];
+    $tStart = microtime(true);
+    sleep(4);
+    $rp = proc_open((string) $o['restart-cmd'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $rpp);
+    $restartDone = false; $up = 0.0;
+    while (microtime(true) - $tStart < 20) {
+        if (isset($o['base'])) {
+            $ch = curl_init(rtrim((string) $o['base'], '/') . '/'); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_USERAGENT => 'Mozilla/5.0 RestartTest']);
+            curl_exec($ch); $codes[] = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+        }
+        if (!$restartDone && !proc_get_status($rp)['running']) { $restartDone = true; $up = microtime(true); }
+        usleep(250000);
+    }
+    $out = stream_get_contents($cp[1]); fclose($cp[1]); fclose($cp[2]); $exit = proc_close($child);
+    foreach ($rpp as $x) { is_resource($x) && fclose($x); } proc_close($rp);
+    $res = json_decode($out, true) ?: [];
+    $check($exit === 0 && isset($res['ok']), 'the worker process survived a database restart (exit 0)', $out);
+    $check(($res['ok'] ?? 0) > 20 && ($res['last_ok_at'] ?? 0) > $up, 'and was working again after the server was back', json_encode($res));
+    $bad = array_diff(array_keys($res['errors'] ?? []), ['PDOException', 'App\\DatabaseOutcomeUnknown']);
+    $check($bad === [], 'every failure during the outage was a database exception, nothing else broke', implode(',', $bad));
+    $dupes = (int) Database::scalar("SELECT COUNT(*) FROM (SELECT idempotency_key FROM jobs WHERE idempotency_key LIKE 'rt:loop:%' GROUP BY idempotency_key HAVING COUNT(*) > 1) d");
+    $rows = (int) Database::scalar("SELECT COUNT(*) FROM jobs WHERE idempotency_key LIKE 'rt:loop:%'");
+    $check($dupes === 0 && $rows >= (int) ($res['enqueued'] ?? 0), 'no change was applied twice and none that was reported done is missing', "rows $rows, reported " . ($res['enqueued'] ?? 0) . ', unknown ' . ($res['unknown'] ?? 0));
+    if ($codes !== []) {
+        $odd = array_values(array_unique(array_diff($codes, [200, 503])));
+        $check($odd === [] && in_array(503, $codes, true) && end($codes) === 200, 'over HTTP the outage is a controlled 503 (never a 500 or a broken page) and the site is 200 again afterwards', implode(',', array_unique($codes)));
+    }
+    Database::execute("DELETE FROM jobs WHERE idempotency_key LIKE 'rt:loop:%'");
+    Database::execute("DELETE FROM settings WHERE setting_key = 'rt_loop'");
+}
+
+// ================================================================= 10. HTTP (optional)
+if (isset($o['base'])) {
+    $base = rtrim((string) $o['base'], '/');
+    require __DIR__ . '/reliability-http.php';
+}
+
+// ---------------------------------------------------------------- cleanup
+$cleanup();
+Database::execute("DELETE FROM jobs WHERE type LIKE 'test.%'");
+Database::execute('DELETE FROM cron_ticks');
+Database::execute('INSERT INTO cron_ticks SELECT * FROM cron_ticks_rt_backup');
+Database::execute('DROP TABLE IF EXISTS cron_ticks_rt_backup');
+App\Settings::set('seo_crawl_last', $origCrawl);
+App\Settings::set('cron_crawl_attempt', $origAttempt);
+echo "\n" . ($fail === 0 ? "ALL $pass CHECKS PASSED\n" : "$fail FAILED, $pass passed\n");
+exit($fail === 0 ? 0 : 1);

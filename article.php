@@ -107,8 +107,7 @@ if ($articleCategories === []) {
    admin previews. Avoids a DB write on every refresh/crawl and keeps crawlers
    from inflating the "Most Read" ranking. ---- */
 if (!$isPreview) {
-    $ua    = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
-    $isBot = $ua === '' || preg_match('/bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|feedfetcher|monitor|scan|curl|wget/i', $ua) === 1;
+    $isBot = is_crawler_request();
     $seen  = (array) ($_SESSION['_viewed'] ?? []);
     if (!$isBot && !in_array($articleId, $seen, true)) {
         Articles::incrementViews($articleId);

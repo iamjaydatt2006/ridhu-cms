@@ -1,0 +1,223 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Database;
+
+/**
+ * HTTP half of tools/reliability-test.php (included by it with $base, $o, $check, $section, $pass, $fail in scope).
+ * Needs a running copy of the site and an administrator account.
+ */
+$adminUser = (string) ($o['admin'] ?? 'admin');
+$adminPass = (string) ($o['pass'] ?? '');
+if ($adminPass === '') { fwrite(STDERR, "--pass is required with --base\n"); exit(2); }
+
+/** One request. @return array{code:int,headers:string,body:string,time:float} */
+$http = static function (string $method, string $url, array $opt = []): array {
+    $ch = curl_init($url);
+    $h = $opt['headers'] ?? [];
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 30,
+        CURLOPT_CUSTOMREQUEST => $method, CURLOPT_USERAGENT => $opt['ua'] ?? 'Mozilla/5.0 (X11; Linux) ReliabilityTest', CURLOPT_HTTPHEADER => $h]);
+    if (isset($opt['jar'])) { curl_setopt_array($ch, [CURLOPT_COOKIEJAR => $opt['jar'], CURLOPT_COOKIEFILE => $opt['jar']]); }
+    if (isset($opt['post'])) { curl_setopt($ch, CURLOPT_POSTFIELDS, $opt['post']); }
+    $raw = (string) curl_exec($ch);
+    $hs = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+    $r = ['code' => (int) curl_getinfo($ch, CURLINFO_HTTP_CODE), 'headers' => substr($raw, 0, $hs), 'body' => substr($raw, $hs), 'time' => (float) curl_getinfo($ch, CURLINFO_TOTAL_TIME)];
+    curl_close($ch);
+    return $r;
+};
+/** Many requests at once. @param list<array{0:string,1:string,2?:array}> $reqs @return list<array{code:int,headers:string,body:string,time:float}> */
+$multi = static function (array $reqs): array {
+    $mh = curl_multi_init(); $hs = [];
+    foreach ($reqs as $i => $r) {
+        $ch = curl_init($r[1]); $opt = $r[2] ?? [];
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 40, CURLOPT_CUSTOMREQUEST => $r[0],
+            CURLOPT_USERAGENT => $opt['ua'] ?? 'Mozilla/5.0 (X11; Linux) ReliabilityTest', CURLOPT_HTTPHEADER => $opt['headers'] ?? []]);
+        if (isset($opt['jar'])) { curl_setopt_array($ch, [CURLOPT_COOKIEJAR => $opt['jar'], CURLOPT_COOKIEFILE => $opt['jar']]); }
+        if (isset($opt['post'])) { curl_setopt($ch, CURLOPT_POSTFIELDS, $opt['post']); }
+        curl_multi_add_handle($mh, $ch); $hs[$i] = $ch;
+    }
+    do { curl_multi_exec($mh, $run); if ($run) { curl_multi_select($mh, 0.2); } } while ($run > 0);
+    $out = [];
+    foreach ($hs as $i => $ch) {
+        $raw = (string) curl_multi_getcontent($ch); $hl = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+        $out[$i] = ['code' => (int) curl_getinfo($ch, CURLINFO_HTTP_CODE), 'headers' => substr($raw, 0, $hl), 'body' => substr($raw, $hl), 'time' => (float) curl_getinfo($ch, CURLINFO_TOTAL_TIME)];
+        curl_multi_remove_handle($mh, $ch); curl_close($ch);
+    }
+    curl_multi_close($mh);
+    return $out;
+};
+$allOk = static fn (array $rs, int $code = 200): bool => count(array_filter($rs, static fn ($r) => $r['code'] !== $code)) === 0;
+$slug = (string) Database::scalar("SELECT slug FROM articles WHERE status = 'published' ORDER BY id LIMIT 1");
+$catSlug = (string) Database::scalar('SELECT slug FROM categories ORDER BY id LIMIT 1');
+$ipClear = static function (): void { Database::execute('DELETE FROM login_attempts'); };
+$ipClear();
+$msg = static function (string $html): string { return preg_match('#id="signin-error"[^>]*>.*?<p>(.*?)</p>#s', $html, $m) ? html_entity_decode(strip_tags($m[1])) : ''; };
+$csrfOf = static function (string $html): string { return preg_match('#name="_csrf" value="([a-f0-9]+)"#', $html, $m) ? $m[1] : ''; };
+$login = static function (string $jar, string $user, string $pw) use ($http, $csrfOf, $base): array {
+    $page = $http('GET', $base . '/admin/login.php', ['jar' => $jar]);
+    return $http('POST', $base . '/admin/login.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => $csrfOf($page['body']), 'identifier' => $user, 'password' => $pw])]);
+};
+
+$section('HTTP: public pages under repeated and concurrent requests');
+$times = []; $bad = 0;
+for ($i = 0; $i < 60; $i++) { $r = $http('GET', $base . '/'); $times[] = $r['time']; $bad += $r['code'] === 200 ? 0 : 1; }
+$check($bad === 0, '60 repeated homepage requests: all 200', "$bad failed");
+$check(max($times) < 3.0, 'none of them was slow', 'max ' . round(max($times), 2) . ' s');
+$r = $http('GET', $base . '/article/' . $slug);
+$check($r['code'] === 200 && $http('GET', $base . '/article/' . $slug)['code'] === 200, 'repeated article requests: 200');
+$reqs = [];
+for ($i = 0; $i < 48; $i++) { $reqs[] = ['GET', $base . [ '/', '/article/' . $slug, '/category/' . $catSlug, '/search?q=story'][$i % 4]]; }
+$rs = $multi($reqs);
+$check($allOk($rs), '48 concurrent public requests (home, article, category, search): all 200', implode(',', array_unique(array_column($rs, 'code'))));
+$rs = $multi(array_fill(0, 24, ['GET', $base . '/sitemap.xml']));
+$check($allOk($rs), '24 concurrent sitemap requests: all 200');
+$rs = $multi(array_fill(0, 16, ['GET', $base . '/feed.php']));
+$check($allOk($rs), '16 concurrent feed requests: all 200');
+$r = $http('GET', $base . '/', ['ua' => 'Mozilla/5.0 (compatible; Googlebot/2.1)']);
+$check(!preg_match('/^Set-Cookie:/mi', $r['headers']), 'a search-engine robot gets no session cookie (no session file per robot request)');
+$r = $http('GET', $base . '/');
+$check(preg_match('/^Set-Cookie: topsid=/mi', $r['headers']) === 1, 'a browser still gets its session');
+$r = $http('GET', $base . '/', ['headers' => ['X-Request-Id: abcdef1234567890']]);
+$check(preg_match('/^X-Request-Id: abcdef1234567890/mi', $r['headers']) === 1, 'the request id is returned (and an incoming one is kept)');
+$r = $http('GET', $base . '/no-such-page-' . bin2hex(random_bytes(3)));
+$check($r['code'] === 404, 'an unknown page answers 404, not 500');
+
+$section('HTTP: sign-in outcomes');
+$jar = sys_get_temp_dir() . '/rt-jar-' . getmypid() . '-a';
+@unlink($jar);
+$r = $login($jar, $adminUser, 'wrong-password-1');
+$check($r['code'] === 200 && str_contains($msg($r['body']), 'incorrect'), 'wrong password: "incorrect" message');
+$r = $http('POST', $base . '/admin/login.php', ['post' => http_build_query(['_csrf' => 'deadbeef', 'identifier' => $adminUser, 'password' => 'x'])]);
+$check(str_contains($msg($r['body']), 'session expired') && !str_contains($msg($r['body']), 'incorrect'), 'no session cookie: "session expired" message, not "wrong password"');
+$r = $http('POST', $base . '/admin/login.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => 'deadbeef', 'identifier' => $adminUser, 'password' => 'x'])]);
+$check(str_contains($msg($r['body']), 'form expired'), 'stale form token: "form expired" message');
+$ipClear();
+$r = $login($jar, $adminUser, $adminPass);
+$check($r['code'] === 302 && str_contains($r['headers'], 'index.php'), 'valid credentials sign in');
+$cnt = (int) Database::scalar('SELECT COUNT(*) FROM login_attempts');
+$check($cnt === 0, 'a successful sign-in leaves no failed-attempt counters behind');
+
+$section('HTTP: concurrent admin requests and several tabs');
+$pages = ['/admin/index.php', '/admin/articles.php', '/admin/media.php', '/admin/categories.php', '/admin/system.php', '/admin/reliability.php', '/admin/seo-audit.php', '/admin/settings.php'];
+$reqs = [];
+for ($i = 0; $i < 32; $i++) { $reqs[] = ['GET', $base . $pages[$i % count($pages)], ['jar' => $jar]]; }
+$rs = $multi($reqs);
+$check($allOk($rs), '32 concurrent admin requests in one session (8 pages x 4 tabs): all 200, none sent back to sign-in', implode(',', array_unique(array_column($rs, 'code'))));
+$jar2 = sys_get_temp_dir() . '/rt-jar-' . getmypid() . '-b';
+@unlink($jar2);
+$r = $login($jar2, $adminUser, $adminPass);
+$ra = $http('GET', $base . '/admin/index.php', ['jar' => $jar]);
+$rb = $http('GET', $base . '/admin/index.php', ['jar' => $jar2]);
+$check($r['code'] === 302 && $ra['code'] === 200 && $rb['code'] === 200, 'signing in again in another browser does not end the first session');
+$rep = $http('GET', $base . '/admin/reliability.php', ['jar' => $jar]);
+$check($rep['code'] === 200 && str_contains($rep['body'], 'Cron execution') && str_contains($rep['body'], 'Background jobs'), 'the Reliability page renders every component');
+$r = $http('POST', $base . '/admin/reliability.php', ['jar' => $jar, 'post' => 'action=live']);
+$check(in_array($r['code'], [419, 403], true), 'its actions need the CSRF token');
+
+$section('HTTP: media upload while the site is busy');
+$tok = preg_match('#name="admin-csrf" content="([a-f0-9]+)"#', $ra['body'], $m) ? $m[1] : '';
+$png = sys_get_temp_dir() . '/rt-upload-' . getmypid() . '.png';
+$im = imagecreatetruecolor(320, 200); imagefilledrectangle($im, 0, 0, 320, 200, imagecolorallocate($im, random_int(0, 255), random_int(0, 255), 200)); imagepng($im, $png); imagedestroy($im);
+$reqs = [['POST', $base . '/admin/media-upload.php', ['jar' => $jar, 'headers' => ['X-CSRF: ' . $tok], 'post' => ['file' => new CURLFile($png, 'image/png', 'reliability-' . bin2hex(random_bytes(3)) . '.png'), 'alt' => 'test']]]];
+for ($i = 0; $i < 12; $i++) { $reqs[] = ['GET', $base . ($i % 2 ? '/' : '/article/' . $slug)]; }
+$rs = $multi($reqs);
+$up = json_decode($rs[0]['body'], true);
+$check($rs[0]['code'] === 200 && !empty($up['url']), 'the upload succeeds while 12 public requests run', $rs[0]['body']);
+$check($allOk(array_slice($rs, 1)), 'and the public requests all succeed');
+if (!empty($up['url'])) {
+    $check($http('GET', $base . $up['url'])['code'] === 200, 'the uploaded file is served');
+    // the test's own upload (and only it) is removed again: the library row and the files it created
+    $row = Database::selectOne('SELECT id, url FROM media WHERE url = :u OR url = :u2', [':u' => $up['url'], ':u2' => ltrim((string) $up['url'], '/')]);
+    if ($row !== null && str_starts_with((string) ($rs[0]['body'] ?? ''), '{')) {
+        $stem = APP_ROOT . '/' . preg_replace('#\.[a-z0-9]+$#i', '', ltrim((string) parse_url((string) $row['url'], PHP_URL_PATH), '/'));
+        foreach (glob($stem . '*') ?: [] as $f) {
+            if (str_contains(basename($f), 'reliability-')) { @unlink($f); }        // converted copies and the fallback of this one upload
+        }
+        Database::execute('DELETE FROM media WHERE id = :i OR parent_id = :p', [':i' => $row['id'], ':p' => $row['id']]);
+    }
+}
+@unlink($png);
+
+$section('HTTP: sign-in throttling stays on');
+$ipClear();
+$jar3 = sys_get_temp_dir() . '/rt-jar-' . getmypid() . '-c'; @unlink($jar3);
+for ($i = 0; $i < 6; $i++) { $login($jar3, $adminUser, 'nope' . $i); }
+$r = $login($jar3, $adminUser, $adminPass);
+$check($r['code'] === 429 && str_contains($msg($r['body']), 'Too many'), 'after six failures even the right password is refused for a while (429, own message)');
+$check(preg_match('/^Retry-After: \d+/mi', $r['headers']) === 1, 'with a Retry-After');
+$ipClear();
+$r = $login($jar3, $adminUser, $adminPass);
+$check($r['code'] === 302, 'and works again when the window is over');
+
+
+$section('HTTP: probes, missing pages, redirects and the error log');
+Database::execute('DELETE FROM error_log_entries');
+App\Security\Probes::clear();
+$jarP = sys_get_temp_dir() . '/rt-jar-' . getmypid() . '-p'; @unlink($jarP);
+$r = $http('GET', $base . '/wp-admin/install.php?step=1', ['jar' => $jarP]);
+$check(in_array($r['code'], [403, 404], true) && strlen($r['body']) < 50 && !preg_match('/^Set-Cookie:/mi', $r['headers']), 'a WordPress installer probe gets a short 404 with no session and no page', $r['code'] . ' ' . strlen($r['body']) . ' bytes');
+$rs = $multi(array_map(static fn ($p) => ['GET', $base . $p], ['/wp-login.php', '/xmlrpc.php', '/.env', '/phpmyadmin/', '/backup.sql', '/wp-content/plugins/x/shell.php', '/.git/config', '/wp-admin/install.php', '/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php', '/administrator/index.php']));
+$check($allOk($rs, 404) || count(array_filter($rs, static fn ($x) => in_array($x['code'], [403, 404], true))) === count($rs), 'ten different probes at once: all 403/404, none a 500 or 200', implode(',', array_column($rs, 'code')));
+$check((int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 0, 'none of them created an error-log row or a database write');
+$sum = App\Security\Probes::summary();
+$check(($sum['families']['wordpress']['count'] ?? 0) >= 4 && ($sum['families']['dotfiles']['count'] ?? 0) >= 1, 'they are counted as security events, by kind');
+$t0 = microtime(true);
+$rs = $multi(array_fill(0, 40, ['GET', $base . '/wp-login.php']));
+$check($allOk($rs, 404) && microtime(true) - $t0 < 6, '40 simultaneous probes are answered quickly without loading the application', round(microtime(true) - $t0, 2) . ' s');
+$r = $http('GET', $base . '/.well-known/traffic-advice');
+$r2 = $http('GET', $base . '/.well-known/assetlinks.json');
+$check($r['code'] === 404 && $r2['code'] === 404 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 0, '/.well-known/traffic-advice and other unserved .well-known paths are a plain 404, not logged as errors');
+$wk = APP_ROOT . '/.well-known'; $madeWk = !is_dir($wk);
+if ($madeWk) { mkdir($wk, 0755); }
+file_put_contents($wk . '/security.txt', "Contact: mailto:security@example.test\n");
+$r = $http('GET', $base . '/.well-known/security.txt');
+$check($r['code'] === 200 && str_contains($r['body'], 'Contact:'), 'a real .well-known file (security.txt, ACME challenges) is still served');
+@unlink($wk . '/security.txt'); if ($madeWk) { @rmdir($wk); }
+$name = '/no-such-page-' . bin2hex(random_bytes(3));
+$r = $http('GET', $base . $name);
+$check($r['code'] === 404 && str_contains($r['body'], '<html') && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries WHERE url = :u', [':u' => $name]) === 1, 'a random missing URL: the themed 404 page and one aggregated log row');
+$r = $http('GET', $base . $name);
+$check((int) Database::scalar('SELECT occurrences FROM error_log_entries WHERE url = :u', [':u' => $name]) === 2 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries WHERE url = :u', [':u' => $name]) === 1, 'repeats are counted in the same row (first / last seen, occurrences)');
+$name2 = '/no-such-page-' . bin2hex(random_bytes(3));
+$r = $http('GET', $base . $name2, ['ua' => 'RidhuSiteCrawl/1.0']);
+$check($r['code'] === 404 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries WHERE url = :u', [':u' => $name2]) === 0, 'the site\'s own crawler checking that missing pages answer 404 does not fill the log');
+$r = $http('GET', $base . '/article/this-story-never-existed-1700000000');
+$check($r['code'] === 404 && $http('GET', $base . '/category/no-such-category-' . bin2hex(random_bytes(2)))['code'] === 404 && $http('GET', $base . '/tag/no-such-tag-' . bin2hex(random_bytes(2)))['code'] === 404, 'unknown articles, categories and tags answer 404 (never 200, never 500)');
+$row = Database::selectOne('SELECT code, severity, category, request_id FROM error_log_entries WHERE url = :u', [':u' => $name]);
+$check($row !== null && $row['severity'] === 'info' && $row['category'] === 'not_found' && preg_match('/^[a-f0-9]{16}$/', (string) $row['request_id']) === 1, 'the log row keeps severity, category and the request id');
+
+// a story whose address changed: the old address answers 301 to the new one, one hop
+$cat = (int) Database::scalar('SELECT id FROM categories ORDER BY id LIMIT 1'); $usr = (int) Database::scalar("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+$newSlug = 'rt-moved-' . bin2hex(random_bytes(3)) . '-1795578028'; $oldSlug = 'rt-moved-old-' . bin2hex(random_bytes(3)) . '-1795578028';
+Database::execute("INSERT INTO articles (title, slug, content, category_id, author_id, type, status, published_at, modified_at, created_at) VALUES ('Moved story', :s, '<p>x</p>', :c, :u, 'article', 'published', NOW() - INTERVAL 1 DAY, NOW() - INTERVAL 1 DAY, NOW() - INTERVAL 1 DAY)", [':s' => $newSlug, ':c' => $cat, ':u' => $usr]);
+$mid = Database::lastInsertId();
+Database::execute('INSERT INTO article_redirects (old_slug, article_id, created_at) VALUES (:o, :a, NOW())', [':o' => $oldSlug, ':a' => $mid]);
+$r = $http('GET', $base . '/article/' . $oldSlug);
+$check($r['code'] === 301 && str_contains($r['headers'], '/article/' . $newSlug), 'a changed story address redirects 301 to the current one');
+$check($http('GET', $base . '/article/' . $newSlug)['code'] === 200, 'and the current address answers 200');
+Database::execute('DELETE FROM article_redirects WHERE article_id = :a', [':a' => $mid]); Database::execute('DELETE FROM articles WHERE id = :a', [':a' => $mid]); App\Cache::forgetHome();
+
+// the log's retention and clear actions from the admin page
+$old = 0;
+for ($i = 0; $i < 30; $i++) { Database::execute("INSERT INTO error_log_entries (code, method, url, url_hash, category, occurrences, first_seen, last_seen) VALUES (404, 'GET', :u, :h, 'not_found', 1, NOW() - INTERVAL 90 DAY, NOW() - INTERVAL 60 DAY)", [':u' => "/rt-old-$i", ':h' => sha1("rtold$i")]); }
+$recent = (int) Database::scalar("SELECT COUNT(*) FROM error_log_entries WHERE last_seen > NOW() - INTERVAL 1 DAY");
+$pg = $http('GET', $base . '/admin/error-pages.php?tab=log', ['jar' => $jar]);
+$tok = $csrfOf($pg['body']);
+$check($pg['code'] === 200 && $tok !== '' && str_contains($pg['body'], 'data-confirm="Delete the whole error log?"'), 'the Error log tab loads and "Clear log" asks for confirmation');
+$r = $http('POST', $base . '/admin/error-pages.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => $tok, 'tab' => 'log', 'action' => 'prune'])]);
+$check(in_array($r['code'], [302, 303], true) && (int) Database::scalar("SELECT COUNT(*) FROM error_log_entries WHERE url LIKE '/rt-old-%'") === 0 && (int) Database::scalar("SELECT COUNT(*) FROM error_log_entries WHERE last_seen > NOW() - INTERVAL 1 DAY") === $recent, '"Remove entries older than 30 days" removes the old rows and keeps every recent one');
+$r = $http('POST', $base . '/admin/error-pages.php', ['jar' => $jar, 'post' => http_build_query(['tab' => 'log', 'action' => 'clear_log'])]);
+$check(in_array($r['code'], [419, 403], true) && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') > 0, 'clearing the log without the CSRF token does nothing');
+$r = $http('POST', $base . '/admin/error-pages.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => $tok, 'tab' => 'log', 'action' => 'clear_log'])]);
+$check((int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 0, '"Clear log" with the token empties the log');
+$r = $http('GET', $base . '/admin/error-pages.php?tab=security', ['jar' => $jar]);
+$check($r['code'] === 200 && str_contains($r['body'], 'Security events') && str_contains($r['body'], 'wordpress'), 'the Security events tab lists the probes by kind');
+$r = $http('GET', $base . '/admin/error-pages.php?tab=app', ['jar' => $jar]);
+$check($r['code'] === 200, 'Application errors still opens');
+$r = $http('GET', $base . '/storage/logs/security-events.json');
+$r2 = $http('GET', $base . '/storage/logs/app-errors.log');
+$check(in_array($r['code'], [403, 404], true) && in_array($r2['code'], [403, 404], true) && !str_contains($r['body'], '"families"'), 'the security and application logs are not served over the web');
+App\Security\Probes::clear(); @unlink($jarP);
+$ipClear();
+foreach ([$jar, $jar2, $jar3] as $j) { @unlink($j); }

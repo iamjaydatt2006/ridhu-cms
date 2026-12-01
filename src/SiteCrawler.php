@@ -14,8 +14,12 @@ namespace App;
 final class SiteCrawler
 {
     /**
-     * @param array{max?:int,seconds?:int,external?:bool,audit?:bool,host?:string} $o
-     * @return array{pages:array<string,int>,problems:list<array{0:string,1:string,2:string}>,assets:int,external:int,titles:array,descs:array,audited:int,seconds:float}
+     * Pacing and protection of the live site (every crawled page is a full PHP request on a shared host):
+     *   delay_ms   pause before each request (default 250 ms, so about 4 pages a second at most)
+     *   stop_after consecutive failed answers (no answer or 5xx) after which the crawl stops instead of adding load to a struggling site (default 5)
+     *
+     * @param array{max?:int,seconds?:int,external?:bool,audit?:bool,host?:string,delay_ms?:int,stop_after?:int} $o
+     * @return array{pages:array<string,int>,problems:list<array{0:string,1:string,2:string}>,assets:int,external:int,titles:array,descs:array,audited:int,seconds:float,complete:bool,stopped:string}
      */
     public static function run(string $base, array $o = []): array
     {
@@ -34,13 +38,29 @@ final class SiteCrawler
             }
             return $u;
         };
-        $get = static function (string $url, bool $body = true): array {
+        $delay = max(0, (int) ($o['delay_ms'] ?? 250)) * 1000;
+        $stopAfter = max(1, (int) ($o['stop_after'] ?? 5));
+        $failStreak = 0;
+        $stopped = '';
+        $get = static function (string $url, bool $body = true) use ($delay, $stopAfter, &$failStreak, &$stopped): array {
+            if ($stopped !== '') {
+                return [0, '', '', ''];
+            }
+            if ($delay > 0) {
+                usleep($delay);
+            }
             $ch = curl_init($url);
-            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 30, CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 30, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
                 CURLOPT_NOBODY => !$body, CURLOPT_USERAGENT => 'RidhuSiteCrawl/1.0', CURLOPT_ENCODING => '']);
             $html = (string) curl_exec($ch);
             $info = curl_getinfo($ch);
-            return [(int) $info['http_code'], (string) ($info['redirect_url'] ?? ''), $html, (string) ($info['content_type'] ?? '')];
+            curl_close($ch);
+            $code = (int) $info['http_code'];
+            $failStreak = ($code === 0 || $code >= 500) ? $failStreak + 1 : 0;
+            if ($failStreak >= $stopAfter) {
+                $stopped = $failStreak . ' requests in a row got no answer or a server error (last: ' . ($code ?: 'no response') . '); stopped to avoid loading a struggling site';
+            }
+            return [$code, (string) ($info['redirect_url'] ?? ''), $html, (string) ($info['content_type'] ?? '')];
         };
         $norm = static function (string $href, string $from) use ($base, $host, $local): ?string {
             $href = html_entity_decode(trim($href), ENT_QUOTES | ENT_HTML5);
@@ -77,7 +97,7 @@ final class SiteCrawler
         $seen = $pages = $assets = $from = $external = $titles = $descs = [];
         $problems = [];
         $audited = 0;
-        while ($queue !== [] && count($pages) < $max && ($limit === 0 || microtime(true) - $start < $limit)) {
+        while ($queue !== [] && $stopped === '' && count($pages) < $max && ($limit === 0 || microtime(true) - $start < $limit)) {
             $url = array_shift($queue);
             if (isset($seen[$url])) {
                 continue;
@@ -149,6 +169,9 @@ final class SiteCrawler
             }
         }
         foreach ($assets as $u => $refs) {
+            if ($stopped !== '' || ($limit !== 0 && microtime(true) - $start >= $limit)) {
+                break;
+            }
             [$code] = $get($u, false);
             if ($code !== 200) {
                 $problems[] = ['asset-' . $code, $u, 'used on ' . implode(', ', array_slice(array_keys($refs), 0, 3))];
@@ -178,6 +201,6 @@ final class SiteCrawler
             if (count($ps) > 1) { $problems[] = ['duplicate-description', implode(', ', array_slice($ps, 0, 3)), count($ps) . ' pages']; }
         }
         return ['pages' => $pages, 'problems' => $problems, 'assets' => count($assets), 'external' => count($external), 'titles' => count($titles),
-                'descs' => count($descs), 'audited' => $audited, 'seconds' => round(microtime(true) - $start, 1), 'complete' => $queue === []];
+                'descs' => count($descs), 'audited' => $audited, 'seconds' => round(microtime(true) - $start, 1), 'complete' => $queue === [] && $stopped === '', 'stopped' => $stopped];
     }
 }

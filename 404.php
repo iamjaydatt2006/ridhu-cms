@@ -3,7 +3,13 @@
 declare(strict_types=1);
 
 /** Not found (or gone). Pages that cannot find what was asked for require this file. */
+// Probes (WordPress installers, .env, phpMyAdmin …) and /.well-known/ paths nobody serves end here, cheaply, before the
+// application starts: no database connection, no themed page, no error-log row. See App\Security\Probes.
 if (!defined('APP_ROOT')) {
+    require __DIR__ . '/src/Security/Probes.php';
+    if ((int) http_response_code() !== 410) {
+        App\Security\Probes::handle(404);
+    }
     require __DIR__ . '/includes/bootstrap.php';
 }
 $code = http_response_code();

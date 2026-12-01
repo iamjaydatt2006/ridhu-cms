@@ -12,7 +12,7 @@ use App\Media;
 
 Auth::requireRole('admin');
 
-$tab  = in_array($_GET['tab'] ?? '', ['pages', 'options', 'log', 'app', 'checks'], true) ? (string) $_GET['tab'] : 'pages';
+$tab  = in_array($_GET['tab'] ?? '', ['pages', 'options', 'log', 'app', 'security', 'checks'], true) ? (string) $_GET['tab'] : 'pages';
 $back = static fn (string $t, array $q = []): string => base_url('admin/error-pages.php?' . http_build_query(['tab' => $t] + $q));
 $cfg  = ErrorPages::config();
 
@@ -81,11 +81,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg = ErrorPages::prune() . ' old log entries removed.';
             break;
         case 'clear_log':
-            $msg = Database::execute('DELETE FROM error_log_entries') . ' log entries removed.';
+            $msg = ErrorPages::clearLog() . ' log entries removed.';
             break;
         case 'delete_entries':
             $ids = array_values(array_filter(array_map('intval', (array) ($_POST['ids'] ?? []))));
             $msg = $ids === [] ? 'Select entries first.' : Database::execute('DELETE FROM error_log_entries WHERE id IN (' . implode(',', $ids) . ')') . ' entries removed.';
+            break;
+        case 'security_unblock':
+            $ip = (string) ($_POST['ip'] ?? '');
+            if (filter_var($ip, FILTER_VALIDATE_IP) !== false) {
+                App\Security\Probes::unblock($ip);
+                $msg = 'Address ' . $ip . ' can reach the site again.';
+            }
+            break;
+        case 'security_clear':
+            App\Security\Probes::clear();
+            $msg = 'Security event counters cleared and every temporary block lifted.';
             break;
         case 'clear_app_errors':
             App\AppErrors::clear();
@@ -107,7 +118,7 @@ unset($_SESSION['_admin_flash']);
 $adminTitle  = 'Error Pages';
 $adminActive = 'error-pages';
 require __DIR__ . '/includes/head.php';
-$tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'fa-sliders'], 'log' => ['Error log', 'fa-list'], 'app' => ['Application errors', 'fa-bug'], 'checks' => ['Status checks', 'fa-list-check']];
+$tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'fa-sliders'], 'log' => ['Error log', 'fa-list'], 'app' => ['Application errors', 'fa-bug'], 'security' => ['Security events', 'fa-shield-halved'], 'checks' => ['Status checks', 'fa-list-check']];
 ?>
 <div class="page-head">
   <div><h1>Error Pages</h1><p>What visitors see when a page cannot be shown, and a log of those errors.</p></div>
@@ -268,6 +279,34 @@ $tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'f
           <td style="max-width:420px;overflow-wrap:anywhere"><strong><?= e((string) $r['class']) ?></strong>: <?= e((string) $r['message']) ?>
             <?php if (!empty($r['trace'])): ?><details><summary>Call stack</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"><?= e(implode("\n", array_map('strval', $r['trace']))) ?></pre></details><?php endif; ?></td>
           <td class="cm-adm-small" style="overflow-wrap:anywhere"><code><?= e((string) $r['where']) ?></code><br>PHP <?= e((string) $r['php']) ?> · CMS <?= e((string) $r['cms']) ?></td></tr>
+      <?php endforeach; ?></tbody></table></div>
+    <?php endif; ?>
+  </div>
+</div>
+
+<?php elseif ($tab === 'security'): $sec = App\Security\Probes::summary(); $scfg = App\Security\Probes::cfg(); ?>
+<div class="panel" id="security-events">
+  <div class="panel-head"><h2 class="panel-title">Security events</h2>
+    <form method="post" style="margin-left:auto"><?= csrf_field() ?><input type="hidden" name="tab" value="security"><button class="btn sm danger" name="action" value="security_clear" type="submit" data-confirm="Clear the counters and lift every temporary block?">Clear</button></form></div>
+  <div class="panel-body">
+    <p class="hint">Requests for software this site does not run (WordPress installers, phpMyAdmin, shells, <code>.env</code> and backup files) are answered with a short 404 or 403 before the site starts: no database, no session, no entry in the error log. They are counted here. After <?= (int) $scfg['probe_threshold'] ?> of them from one address within <?= (int) $scfg['probe_window'] ?> seconds, that address is refused with HTTP 429 for <?= (int) round($scfg['probe_block_seconds'] / 60) ?> minutes (longer for repeats, at most <?= (int) round($scfg['probe_block_max'] / 60) ?> minutes, never permanent), but only when its address can be trusted: behind a proxy or CDN that is not listed in <code>app.trusted_proxies</code> nobody is blocked. Settings: <code>security</code> in config/config.php.</p>
+    <p><strong><?= number_format($sec['total_24h']) ?></strong> probe(s) today and yesterday · <strong><?= (int) $sec['blocked'] ?></strong> address(es) blocked now</p>
+    <?php if ($sec['families'] === []): ?><p class="muted">No probes recorded.</p><?php else: ?>
+    <div class="tbl-wrap"><table class="tbl-cards"><caption class="sr-only">Probes by kind</caption>
+      <thead><tr><th scope="col">Kind</th><th scope="col">Total</th><th scope="col">Answers</th><th scope="col">First seen</th><th scope="col">Last seen</th><th scope="col">Latest path</th></tr></thead>
+      <tbody><?php foreach ($sec['families'] as $name => $f): ?>
+        <tr><td><strong><?= e((string) $name) ?></strong></td><td><?= number_format((int) $f['count']) ?></td><td><?= e(implode(', ', array_map(static fn ($c, $n) => $c . ' × ' . $n, array_keys((array) ($f['codes'] ?? [])), (array) ($f['codes'] ?? [])))) ?></td>
+          <td class="cm-adm-small"><?= e(date('M j, g:i A', (int) ($f['first'] ?? 0))) ?></td><td class="cm-adm-small"><?= e(date('M j, g:i A', (int) ($f['last'] ?? 0))) ?></td><td><code><?= e((string) ($f['sample'] ?? '')) ?></code></td></tr>
+      <?php endforeach; ?></tbody></table></div>
+    <?php endif; ?>
+    <?php if ($sec['ips'] !== []): ?>
+    <h3>Addresses</h3>
+    <div class="tbl-wrap"><table class="tbl-cards"><caption class="sr-only">Addresses that sent probes</caption>
+      <thead><tr><th scope="col">Address</th><th scope="col">Probes</th><th scope="col">Last</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
+      <tbody><?php foreach ($sec['ips'] as $i): ?>
+        <tr><td><code><?= e((string) $i['ip']) ?></code></td><td><?= number_format((int) $i['count']) ?></td><td class="cm-adm-small"><?= e(date('M j, g:i A', (int) ($i['last'] ?? 0))) ?></td>
+          <td><?= !empty($i['blocked']) ? '<span class="pill p-rej">Blocked until ' . e(date('g:i A', (int) $i['blocked_until'])) . '</span>' : '<span class="pill">Counted</span>' ?></td>
+          <td><?php if (!empty($i['blocked'])): ?><form method="post"><?= csrf_field() ?><input type="hidden" name="tab" value="security"><input type="hidden" name="ip" value="<?= e((string) $i['ip']) ?>"><button class="btn sm ghost" name="action" value="security_unblock" type="submit">Unblock</button></form><?php endif; ?></td></tr>
       <?php endforeach; ?></tbody></table></div>
     <?php endif; ?>
   </div>

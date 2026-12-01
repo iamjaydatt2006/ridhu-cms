@@ -24,39 +24,84 @@ final class Auth
     /** @var array<string,mixed>|null */
     private static ?array $cachedUser = null;
 
-    public static function attempt(string $identifier, string $password): bool
+    public const OK = 'ok';
+    public const INVALID = 'invalid';
+    public const THROTTLED = 'throttled';
+    /** The database (or the server) could not answer: this says nothing about the password. */
+    public const UNAVAILABLE = 'unavailable';
+
+    /**
+     * Sign in and say exactly what happened: OK, INVALID (unknown account or wrong password), THROTTLED (too many
+     * failures from this address) or UNAVAILABLE (the database failed or timed out).
+     *
+     * Only a completed comparison against a found account (or the dummy hash of a missing one) counts as a failed
+     * attempt. A database error before that point is never recorded as a wrong password, so a busy or restarting
+     * server cannot lock an administrator out or make a correct password look wrong.
+     */
+    public static function login(string $identifier, string $password): string
     {
         $identifier = trim($identifier);
-        if (self::isLockedOut()) {
-            return false;
+        try {
+            if (self::isLockedOut()) {
+                return self::THROTTLED;
+            }
+            $user = Database::selectOne(
+                "SELECT * FROM users
+                  WHERE (username = :u OR email = :e) AND status = 'active'
+                  LIMIT 1",
+                [':u' => $identifier, ':e' => $identifier]
+            );
+        } catch (\Throwable $e) {
+            self::infrastructureFailure($e);
+            return self::UNAVAILABLE;
         }
-
-        $user = Database::selectOne(
-            "SELECT * FROM users
-              WHERE (username = :u OR email = :e) AND status = 'active'
-              LIMIT 1",
-            [':u' => $identifier, ':e' => $identifier]
-        );
 
         $valid = password_verify($password, $user !== null ? (string) $user['password_hash'] : self::DUMMY_HASH);
         if ($user === null || !$valid) {
-            self::recordFailure($identifier);
-            return false;
+            try {
+                self::recordFailure($identifier);
+            } catch (\Throwable $e) {
+                self::infrastructureFailure($e);          // the password was wrong; failing to count it changes nothing for the user
+            }
+            return self::INVALID;
         }
 
-        if (password_needs_rehash((string) $user['password_hash'], PASSWORD_BCRYPT)) {
-            Database::execute(
-                'UPDATE users SET password_hash = :h WHERE id = :id',
-                [':h' => password_hash($password, PASSWORD_BCRYPT), ':id' => $user['id']]
-            );
+        try {
+            if (password_needs_rehash((string) $user['password_hash'], PASSWORD_BCRYPT)) {
+                Database::execute(
+                    'UPDATE users SET password_hash = :h WHERE id = :id',
+                    [':h' => password_hash($password, PASSWORD_BCRYPT), ':id' => $user['id']]
+                );
+            }
+        } catch (\Throwable $e) {
+            self::infrastructureFailure($e);              // the rehash is an upgrade of the stored hash; sign-in does not depend on it
         }
-
-        self::clearFailures($identifier);
+        try {
+            self::clearFailures($identifier);
+        } catch (\Throwable $e) {
+            self::infrastructureFailure($e);
+        }
         session_regenerate_id(true);
         $_SESSION[self::SESSION_KEY] = (int) $user['id'];
-        Database::execute('UPDATE users SET last_login = NOW() WHERE id = :id', [':id' => $user['id']]);
+        try {
+            Database::execute('UPDATE users SET last_login = NOW() WHERE id = :id', [':id' => $user['id']]);
+        } catch (\Throwable $e) {
+            self::infrastructureFailure($e);              // the timestamp is informational
+        }
+        return self::OK;
+    }
 
-        return true;
+    /** Boolean form of login() for callers that do not need the reason. */
+    public static function attempt(string $identifier, string $password): bool
+    {
+        return self::login($identifier, $password) === self::OK;
+    }
+
+    /** @return string error reference of the logged event */
+    private static function infrastructureFailure(\Throwable $e): string
+    {
+        return (string) (AppErrors::event('auth', 'error', 'Sign-in could not reach the database: ' . get_class($e) . ': ' . $e->getMessage(),
+            ['transient' => Database::isTransient($e) ? 'yes' : 'no'], 503)['ref'] ?? '');
     }
 
     /** Too many failed sign-ins from this IP address (the sign-in page says so instead of "incorrect password"). */

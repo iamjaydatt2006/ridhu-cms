@@ -19,6 +19,28 @@ function e(mixed $value): string
  * the proxy reports (CF-Connecting-IP, else the last untrusted address in X-Forwarded-For). Headers from anyone
  * else are ignored, so a visitor cannot choose their own address.
  */
+/**
+ * True for search-engine, social-preview and monitoring robots, command-line HTTP clients and requests without a
+ * User-Agent (used to skip sessions and view counting; nothing is hidden from them).
+ */
+function is_crawler_request(): bool
+{
+    $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+    return $ua === '' || preg_match('/bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|feedfetcher|monitor|scan|curl|wget|python-requests|go-http-client|headlesschrome|lighthouse|uptime|pingdom/i', $ua) === 1;
+}
+
+/**
+ * Release the session lock for the rest of the request. Call it in read-only endpoints (status polling, progress
+ * checks, heavy exports) right after the sign-in and CSRF checks: while a PHP session is open, every other request of
+ * the same browser waits for this one, and on shared hosting those waiting requests each occupy a PHP worker.
+ */
+function session_release(): void
+{
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_write_close();
+    }
+}
+
 function client_ip(): string
 {
     $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '');

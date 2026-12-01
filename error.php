@@ -8,6 +8,8 @@ declare(strict_types=1);
  * so nobody can make the site serve or log a fake 500.
  * Admins can preview any template with ?preview=CODE (noindex, not logged).
  */
+require __DIR__ . '/src/Security/Probes.php';
+App\Security\Probes::handle((int) ($_SERVER['REDIRECT_STATUS'] ?? 404));   // probes: a short answer before the application starts
 require __DIR__ . '/includes/bootstrap.php';
 
 use App\ErrorPages;

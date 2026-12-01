@@ -4,6 +4,53 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+Reliability release: see `docs/RELIABILITY.md` for the findings, the settings and how to operate it.
+
+**Upgrading.** Two migrations run on the first request: three new tables (job queue, cron tick log, service circuit
+breakers) and two indexes on `articles`. Nothing existing is changed or removed.
+
+### Fixed
+- **Cron could load the site until it answered 503, and could miss ticks.** The daily site crawl requested up to 5,000
+  pages with no pause, and a crawl that was killed was started again every minute. It is now paced (250 ms), limited to
+  2,000 pages, stops when the site stops answering, runs from the command line only, and its attempt is recorded first.
+  Slow work (backups, updates, sitemaps, crawl) has its own lock, so it no longer makes the next tick do nothing. Every
+  cron step is isolated; one failing step or notification no longer stops the others.
+- **A busy database turned into a visible 503 with no trace.** Connections time out after 5 s, retry up to three times for
+  "too many connections" and similar errors, and a failed connection is recorded with a reference shown on the 503 page.
+- **Sign-in:** a database error is no longer reported (or counted) as a wrong password; an expired session and an old
+  form have their own messages.
+- Robots no longer create a session file and cookie on every public request; sessions last 8 hours idle instead of 24
+  minutes (`app.session_idle_seconds`).
+- Saving the crawl result no longer marks every sitemap for a rebuild.
+- Category pages, the authors list and the SEO Audit page no longer scan the whole story table or load every story's text
+  on each view (new indexes, cached counts, cached audit).
+- An expired cache entry is rebuilt by one request while the others are served the previous value.
+
+- **MySQL error 2006 "server has gone away" in cron** (reference 9E218658): a run that was busy for longer than the
+  server's `wait_timeout` (the site crawl, validation, an HTTP call) found its connection closed at its next write. The
+  connection is now tested before use after it has been idle, and replaced when dead; reads are repeated after a loss,
+  writes only when they are idempotent, any other write that may have been applied is never repeated
+  (`DatabaseOutcomeUnknown`). Cron tests the connection before every step.
+- Probes for software the site does not run (`/wp-admin/install.php`, `.env`, phpMyAdmin, dumps) cost a PHP start, a
+  database connection, a themed page and a log row each. They now get a short 404 before the application starts, are
+  counted in *Error Pages → Security events*, and an address that sends 15 of them in 10 minutes is refused for 15
+  minutes (never behind an untrusted proxy, never permanently).
+- The error log no longer fills with `/no-such-page-xxxxxx` (the site's own crawler checking 404s) or `/.well-known/` paths;
+  it is capped at 5,000 rows, keeps severity and request id (and, for 401/403/429, address and browser name), and
+  "Remove entries older than N days" and "Clear log" delete in batches.
+
+### Added
+- **Admin → System → Reliability & Jobs**: component health (PHP, database, queries, cron, jobs, publishing, media storage,
+  SMTP, cache, updates, sign-in), the cron tick history with missed and aborted ticks, the job list with retry and
+  cancel, paused external services, and 24-hour counts of 500/503 responses, database failures, slow requests and failed
+  jobs.
+- A database-backed job queue (`App\Jobs`): atomic claims, leases, retries with exponential backoff, dead letters, manual
+  retry, missed-tick recovery, per-service circuit breakers, and a publishing job that verifies the result before it posts
+  again (the CMS ships no social-network connector; see `docs/RELIABILITY.md`).
+- Structured application events with references, severities, categories and a request id (`X-Request-Id`), secret
+  redaction and log rotation; slow requests are logged (`app.slow_request_ms`).
+- `tools/reliability-test.php` (113 checks), run in CI on every database of the matrix.
+
 ## [1.6.1] - 2026-12-01
 
 A bug-fix release for sites whose database server gives sessions a different collation than the client character set

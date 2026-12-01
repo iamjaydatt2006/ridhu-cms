@@ -44,19 +44,33 @@ final class Cache
             return null;
         }
         if ((int) $data['exp'] < time()) {
-            @unlink($file);
+            if ((int) ($data['stale'] ?? 0) < time()) {          // past the stale window too: remove it
+                @unlink($file);
+            }
             return null;
         }
         return $data['val'];
     }
 
-    public static function put(string $key, mixed $value, int $ttl): void
+    /** An expired value that is still inside its stale window (see remember()), or null. */
+    private static function stale(string $key): mixed
+    {
+        $raw = @file_get_contents(self::path($key));
+        $data = $raw === false ? null : @unserialize($raw, ['allowed_classes' => false]);
+        if (!is_array($data) || !isset($data['exp'], $data['val']) || (int) ($data['stale'] ?? 0) < time()) {
+            return null;
+        }
+        return $data['val'];
+    }
+
+    /** @param int $grace seconds after expiry during which the old value may still be served while one request rebuilds it */
+    public static function put(string $key, mixed $value, int $ttl, int $grace = 0): void
     {
         $dir = self::dir();
         if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
             return; // cache dir unavailable — skip silently
         }
-        $payload = serialize(['exp' => time() + max(1, $ttl), 'val' => $value]);
+        $payload = serialize(['exp' => time() + max(1, $ttl), 'stale' => time() + max(1, $ttl) + max(0, $grace), 'val' => $value]);
         // Write to a temp file then rename, so a concurrent reader never sees a
         // half-written cache file.
         $tmp = $dir . '/tmp_' . bin2hex(random_bytes(6));
@@ -91,16 +105,68 @@ final class Cache
             @unlink($file);
         }
         self::forget('nav_v2');   // menus link stories by id (App\Nav): their titles, addresses and status follow
+        self::forget('breaking_ticker_v3');   // the header ticker falls back to breaking stories
     }
 
-    public static function remember(string $key, int $ttl, callable $cb): mixed
+    /**
+     * The cached value, or $cb's result cached for $ttl seconds. Safe against a cache stampede: when the entry has
+     * expired, exactly one request rebuilds it (an exclusive lock on a sibling .lock file); the others receive the old
+     * value for up to $grace more seconds, or wait briefly for the new one when there is no old value. Without this,
+     * every request that arrives while an expensive page bundle is being rebuilt rebuilds it too, and on a host with
+     * few PHP workers that pile-up is how an expired cache entry turns into an HTTP 503. A lock that cannot be
+     * created never blocks anything: the callback just runs.
+     */
+    public static function remember(string $key, int $ttl, callable $cb, ?int $grace = null): mixed
     {
         $hit = self::get($key);
         if ($hit !== null) {
             return $hit;
         }
-        $val = $cb();
-        self::put($key, $val, $ttl);
-        return $val;
+        $grace = $grace ?? max(30, min(3600, $ttl * 5));
+        $dir = self::dir();
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+            return $cb();                                       // no cache directory: slow, never broken
+        }
+        $lockFile = self::path($key) . '.lock';
+        $lock = @fopen($lockFile, 'c');
+        if ($lock === false) {
+            return $cb();
+        }
+        try {
+            if (!flock($lock, LOCK_EX | LOCK_NB)) {
+                $old = self::stale($key);
+                if ($old !== null) {
+                    return $old;                                // someone else is rebuilding: serve the previous value
+                }
+                // nothing to serve: wait (at most 3 s) for the rebuild to finish, then take over if it did not
+                $until = microtime(true) + 3.0;
+                while (microtime(true) < $until) {
+                    usleep(50000);
+                    $hit = self::get($key);
+                    if ($hit !== null) {
+                        return $hit;
+                    }
+                    if (flock($lock, LOCK_EX | LOCK_NB)) {
+                        break;
+                    }
+                }
+                if (!is_resource($lock)) {
+                    return $cb();
+                }
+            }
+            $hit = self::get($key);                             // another request may have finished while we waited for the lock
+            if ($hit !== null) {
+                return $hit;
+            }
+            $val = $cb();
+            self::put($key, $val, $ttl, $grace);
+            return $val;
+        } finally {
+            if (is_resource($lock)) {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+                @unlink($lockFile);
+            }
+        }
     }
 }

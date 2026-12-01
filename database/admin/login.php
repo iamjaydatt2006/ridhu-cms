@@ -15,7 +15,7 @@ if (Auth::check()) {
 }
 
 /*
- * Sign-in. One message for an unknown account and a wrong password (Auth::attempt takes as long for both), so the
+ * Sign-in. One message for an unknown account and a wrong password (Auth::login takes as long for both), so the
  * page never tells whether a username or e-mail address exists. Too many failures from one IP address get their own
  * message: that says nothing about any account. An expired form token shows a message instead of a bare error page.
  */
@@ -29,18 +29,36 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     $notice = null;
 
     if (!csrf_verify($_POST['_csrf'] ?? null)) {
-        $error = 'The sign-in form expired. Please enter your details again.';
-    } elseif ($identifier === '' || $password === '') {
+        // Two different causes, two different messages: the browser sent no session at all (cookies blocked, or the
+        // session expired on the server) or it sent a form from an older visit.
+        $error = empty($_SESSION['_csrf']) || !isset($_COOKIE['topsid'])
+            ? 'Your session expired or this browser did not keep its session cookie. The form has been reloaded; enter your details again. If this keeps happening, allow cookies for this site.'
+            : 'The sign-in form expired (it was opened in another tab or is too old). Enter your details again.';
+            } elseif ($identifier === '' || $password === '') {
         $fieldErr['identifier'] = $identifier === '' ? 'Enter your username or e-mail address.' : null;
         $fieldErr['password'] = $password === '' ? 'Enter your password.' : null;
         $error = 'Enter your username or e-mail address and your password.';
-    } elseif (Auth::attempt($identifier, $password)) {
-        redirect(base_url('admin/index.php'));
-    } elseif (Auth::throttled()) {
-        $m = Auth::retryMinutes();
-        $error = 'Too many unsuccessful sign-in attempts from your network. Wait ' . $m . ' minute' . ($m === 1 ? '' : 's') . ', then try again.';
     } else {
-        $error = 'The username, e-mail address or password is incorrect.';
+        switch (Auth::login($identifier, $password)) {
+            case Auth::OK:
+                redirect(base_url('admin/index.php'));
+            case Auth::THROTTLED:
+                $m = Auth::retryMinutes();
+                $error = 'Too many unsuccessful sign-in attempts from your network. Wait ' . $m . ' minute' . ($m === 1 ? '' : 's') . ', then try again.';
+                http_response_code(429);
+                header('Retry-After: ' . ($m * 60));
+                break;
+            case Auth::UNAVAILABLE:
+                // Not a wrong password and not counted as one: the server could not check. Safe to press Sign in again.
+                $ref = (string) (App\AppErrors::event('auth', 'error', 'Sign-in answered "temporarily unavailable"', [], 503)['ref'] ?? '');
+                $error = 'The website could not check your details just now because the server is busy or restarting. Your password has not been counted as wrong. Wait a few seconds and press Sign in again.'
+                    . ($ref !== '' ? ' (Reference ' . $ref . ')' : '');
+                http_response_code(503);
+                header('Retry-After: 10');
+                break;
+            default:
+                $error = 'The username, e-mail address or password is incorrect.';
+        }
     }
 }
 

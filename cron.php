@@ -38,6 +38,7 @@ if (!preg_match('/^[a-f0-9]{48}$/', $given)) {
 }
 
 define('NO_SESSION', true);
+define('RIDHU_LONG_REQUEST', true);   // a web cron run is long by design: not a "slow request" warning
 require __DIR__ . '/includes/bootstrap.php';
 
 $expected = (string) (App\Settings::raw('cron_token') ?? '');
