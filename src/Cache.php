@@ -93,7 +93,7 @@ final class Cache
             @unlink($file);
         }
         if (!str_starts_with($key, 'health_')) {
-            PageCache::flush();       // whatever this entry fed (menus, ticker, snippets, widgets) is on cached pages too
+            PageCache::flush('cache:' . $key);       // whatever this entry fed (menus, ticker, snippets, widgets) is on cached pages too
         }
     }
 
@@ -107,7 +107,7 @@ final class Cache
         foreach (glob(self::dir() . '/home_data_*.cache') ?: [] as $file) {
             @unlink($file);
         }
-        PageCache::flush();       // every cached page: a story, a category or a block on it may have changed
+        PageCache::flush('content');       // every cached page: a story, a category or a block on it may have changed
         self::forget('nav_v2');   // menus link stories by id (App\Nav): their titles, addresses and status follow
         self::forget('breaking_ticker_v3');   // the header ticker falls back to breaking stories
     }

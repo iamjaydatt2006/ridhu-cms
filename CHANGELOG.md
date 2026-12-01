@@ -4,6 +4,40 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-02
+
+Connection saturation follow-up: see the 1.8.1 section of `docs/CONNECTIONS.md` (what the production figures mean, the
+connection lifecycle, retries before and after). No database migration.
+
+**Upgrading.** From 1.8.0: *Admin → System → Updates → Update now*, or extract the ZIP over the site (keep `config/`,
+`storage/` and `assets/uploads/`). Nothing to change in the database or the configuration. Back up first.
+
+### Fixed
+- **Misleading connection figure.** Health compared `Threads_connected` (every session of every account on the shared
+  database server) with `max_user_connections` (this account's limit) and could report "143 of 75 connections in use". It now
+  shows this account's open sessions against its limit, and the server-wide count separately.
+- **Retry amplification.** A refused connection was retried by every request (3 attempts each), and helpers that reconnect
+  could start further attempts. Now one request in the whole site retries (a file lock), everybody else gives up at once and
+  is answered from the page cache or with 503 and `Retry-After`, and every process has an attempt budget (2 per web request,
+  6 a minute per command-line process). A burst of 12 refused requests made 2 attempts in the test.
+- **Visitors from shared links missed the cache.** `?fbclid=`, `?utm_…`, `?gclid=` and similar click identifiers made every
+  visitor a cache miss and a database connection. They are removed before rendering; the page is cached under its clean address.
+- **Every hit of an old address with a redirect emptied the whole page cache** (its hit counter counted as a content change).
+- `/favicon.ico`, `/ads.txt` and the live-blog refresh (every open live page, every 30 seconds) each opened a connection;
+  they are now answered from the page cache, and a new live update still shows at once.
+- Errors raised by the database layer were counted as PHP errors.
+
+### Added
+- Reliability & Jobs: this account's live sessions; attempts, successes, failures and retries counted separately (with the
+  most per second); requests, cache answers, connections and failures by endpoint; statements per request; why and how often
+  the page cache was emptied; recorded errors grouped by cause with the CMS version that raised them.
+- The command-line cron closes its connection before the site crawl instead of letting it idle out.
+
+### Known limitations
+- Pages not yet cached and searches still cost one connection each; a spike of those can still reach the plan's limit of
+  20 new connections per second. Whether 1.8.x keeps production under it is REQUIRES PRODUCTION VERIFICATION: compare
+  "the most attempts in one second" in Reliability & Jobs with Hostinger's figures.
+
 ## [1.8.0] - 2026-12-01
 
 Fewer database connections: see `docs/CONNECTIONS.md` for the findings, the settings, deployment and rollback. No database

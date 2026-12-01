@@ -65,7 +65,24 @@ final class PageCache
         '#^/(feed|rss)(/rss)?(\.xml)?/?$#'                 => [120, false],
         '#^/(feed/)?atom\.xml$#'                           => [120, false],
         '#^/feed(/feed)?\.json$#'                          => [120, false],
+        '#^/ads\.txt$#'                                    => [600, false],
+        '#^/favicon\.ico$#'                                => [3600, false],
+        // live-blog refresh: every open live page asks every 30 s; readers converge on the same revision, so one answer
+        // serves them all. A new or edited update moves the generation (live_updates is a content table), so it shows at once.
+        '#^/live-feed\.php$#'                              => [10, false, ['id' => '/^[1-9][0-9]{0,9}$/', 'rev' => '/^[0-9]{1,10}$/', 'order' => '/^(newest|oldest)$/', 'offset' => '/^[0-9]{1,6}$/']],
     ];
+
+    /** Query parameters a page may have and still be cached (unless a rule lists its own). */
+    private const PAGE_QUERY = ['page' => '/^[1-9][0-9]{0,3}$/'];
+
+    /**
+     * Campaign and click identifiers that links from social networks, newsletters and ads append (?fbclid=…, ?utm_source=…).
+     * They never change what the server renders, but every value is different, so with them every visitor of a shared
+     * link was a cache miss and a database connection. They are removed from the request before the page is rendered
+     * (the browser keeps them in its address bar, so analytics in the page still sees them), and the page is cached
+     * under its clean address.
+     */
+    private const TRACKING = '/^(utm_[a-z0-9_]+|fbclid|gclid|gbraid|wbraid|dclid|msclkid|mc_cid|mc_eid|igshid|_ga|_gl|ref_src|twclid|ttclid|li_fat_id)$/i';
 
     /** @var array{key:string,ttl:int,session:bool,path:string}|null the request being served or captured */
     private static ?array $req = null;
@@ -90,26 +107,54 @@ final class PageCache
         if ($path === '' || strlen($uri) > 300) {
             return null;
         }
+        $q = [];
         if ($query !== '') {
             parse_str($query, $q);
-            if (array_keys($q) !== ['page'] || !is_string($q['page']) || !preg_match('/^[1-9][0-9]{0,3}$/', $q['page'])) {
-                return null;                              // any other parameter (search, preview, sort, tracking …): not cached
+        }
+        $tracking = [];
+        foreach ($q as $k => $v) {
+            if (preg_match(self::TRACKING, (string) $k) === 1) {
+                $tracking[] = $k;
+                unset($q[$k]);
             }
         }
-        foreach (self::RULES as $re => [$ttl, $session]) {
-            if (preg_match($re, $path) === 1) {
-                $host = self::host();
-                if ($host === null) {
-                    return null;
-                }
-                $ttl = self::cfg()['page_ttl'] ?? $ttl;
-                // path and query first (so one story can be dropped for every host), then the host and scheme the page was asked
-                // for: an address the site would redirect (another host, http instead of https) renders, redirects, and is never stored
-                return ['key' => sha1($path . '|' . ($query === '' ? '' : 'page=' . $q['page'])) . '-' . substr(sha1($host . '|' . (self::https() ? 's' : 'p')), 0, 8),
-                    'ttl' => (int) $ttl, 'session' => $session, 'path' => $path];
+        foreach (self::RULES as $re => $rule) {
+            if (preg_match($re, $path) !== 1) {
+                continue;
             }
+            [$ttl, $session] = $rule;
+            $allowed = $rule[2] ?? self::PAGE_QUERY;
+            foreach ($q as $k => $v) {
+                if (!isset($allowed[$k]) || !is_string($v) || preg_match($allowed[$k], $v) !== 1) {
+                    return null;                          // any other parameter (search, preview, sort …): not cached
+                }
+            }
+            $host = self::host();
+            if ($host === null) {
+                return null;
+            }
+            if ($tracking !== []) {
+                self::stripTracking($tracking, $q, $path);
+            }
+            ksort($q);
+            $ttl = self::cfg()['page_ttl'] ?? $ttl;
+            // path and query first (so one story can be dropped for every host), then the host and scheme the page was asked
+            // for: an address the site would redirect (another host, http instead of https) renders, redirects, and is never stored
+            return ['key' => sha1($path . '|' . http_build_query($q)) . '-' . substr(sha1($host . '|' . (self::https() ? 's' : 'p')), 0, 8),
+                'ttl' => (int) $ttl, 'session' => $session, 'path' => $path];
         }
         return null;
+    }
+
+    /** Render the page as if it had been asked for without the tracking parameters. @param list<string> $names */
+    private static function stripTracking(array $names, array $clean, string $path): void
+    {
+        foreach ($names as $n) {
+            unset($_GET[$n], $_REQUEST[$n]);
+        }
+        $qs = http_build_query($clean);
+        $_SERVER['QUERY_STRING'] = $qs;
+        $_SERVER['REQUEST_URI'] = $path . ($qs !== '' ? '?' . $qs : '');
     }
 
     private static function https(): bool
@@ -368,7 +413,10 @@ final class PageCache
             $headers = headers_list();
             $type = '';
             $keep = [];
-            $skip = ['set-cookie', 'date', 'content-length', 'x-request-id', 'x-ridhu-cache', 'location', 'connection', 'expires', 'cache-control', 'pragma', 'transfer-encoding', 'last-modified', 'etag'];
+            $skip = ['set-cookie', 'date', 'content-length', 'x-request-id', 'x-ridhu-cache', 'location', 'connection', 'expires', 'pragma', 'transfer-encoding', 'last-modified', 'etag'];
+            if (self::$req['session']) {
+                $skip[] = 'cache-control';                // HTML pages carry the session's "no-store"; an answer without a session keeps its own (feeds, robots.txt, the live refresh)
+            }
             foreach ($headers as $h) {
                 $name = strtolower(trim((string) strstr($h, ':', true)));
                 if ($name === 'content-type') {
@@ -385,7 +433,10 @@ final class PageCache
                 $type = 'content-type: ' . strtolower((string) ini_get('default_mimetype'));   // pages that never call header('Content-Type') get PHP's default (text/html)
                 $keep[] = 'Content-Type: ' . ((string) ini_get('default_mimetype') ?: 'text/html') . '; charset=' . ((string) ini_get('default_charset') ?: 'UTF-8');
             }
-            $ok = $status === 200 && strlen($buffer) > 10 && (str_contains($type, 'text/html') || str_contains($type, 'xml') || str_contains($type, 'text/plain') || str_contains($type, 'json'))
+            // HTML pages: only 200. Answers without a session (feeds, robots.txt, ads.txt, the live refresh): a 404 as well,
+            // so a missing ads.txt or feed is not a database connection for every crawler that asks (it is dropped with the
+            // rest of the cache when content changes).
+            $ok = ($status === 200 || ($status === 404 && !self::$req['session'])) && strlen($buffer) > 10 && (str_contains($type, 'text/html') || str_contains($type, 'xml') || str_contains($type, 'text/plain') || str_contains($type, 'json') || str_contains($type, 'image/'))
                 && empty($GLOBALS['apPreview']) && !self::sessionIsPersonal();
             if ($ok) {
                 $article = (int) ($GLOBALS['__pagecache_article'] ?? 0);
@@ -453,9 +504,10 @@ final class PageCache
     // ------------------------------------------------------------------ invalidation and upkeep
 
     /** Every cached page becomes stale (and is rebuilt on its next request). One small write; nothing is deleted. */
-    public static function flush(): void
+    public static function flush(string $cause = 'unspecified'): void
     {
         try {
+            self::logFlush($cause);
             $dir = self::dir();
             if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
                 return;
@@ -464,6 +516,44 @@ final class PageCache
             self::$gen = null;
         } catch (\Throwable) {
         }
+    }
+
+    /**
+     * Why the cache was emptied, one line per event (storage/logs/pagecache-flush.log, cut at 64 KB). If pages are
+     * flushed every few seconds, the hit ratio collapses and every reader opens a connection again: this log shows
+     * which write did it (table name, never values).
+     */
+    private static function logFlush(string $cause): void
+    {
+        $f = dirname(__DIR__) . '/storage/logs/pagecache-flush.log';
+        if (is_file($f) && (int) @filesize($f) > 65536) {
+            @rename($f, $f . '.1');
+        }
+        $cause = preg_replace('/[^a-z0-9_:.\- ]/i', '', mb_substr($cause, 0, 60)) ?? '';
+        $who = PHP_SAPI === 'cli' ? 'cli' : (DbStats::endpoint() . ' ' . (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        @file_put_contents($f, time() . '|' . $cause . '|' . $who . "\n", FILE_APPEND | LOCK_EX);
+    }
+
+    /** @return array{count:int,by_cause:array<string,int>,by_source:array<string,int>,last:int} invalidations in the last $hours hours */
+    public static function flushSummary(int $hours = 24): array
+    {
+        $out = ['count' => 0, 'by_cause' => [], 'by_source' => [], 'last' => 0];
+        $since = time() - $hours * 3600;
+        foreach ([dirname(__DIR__) . '/storage/logs/pagecache-flush.log.1', dirname(__DIR__) . '/storage/logs/pagecache-flush.log'] as $f) {
+            foreach (is_file($f) ? (array) @file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [] as $l) {
+                $p = explode('|', $l);
+                if (count($p) < 3 || (int) $p[0] < $since) {
+                    continue;
+                }
+                $out['count']++;
+                $out['by_cause'][$p[1]] = ($out['by_cause'][$p[1]] ?? 0) + 1;
+                $out['by_source'][$p[2]] = ($out['by_source'][$p[2]] ?? 0) + 1;
+                $out['last'] = max($out['last'], (int) $p[0]);
+            }
+        }
+        arsort($out['by_cause']);
+        arsort($out['by_source']);
+        return $out;
     }
 
     /** Only these pages: a comment was added or approved on a story. */

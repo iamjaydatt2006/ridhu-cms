@@ -92,35 +92,68 @@ $fmt = static fn (?string $t): string => $t ? e(date('j M, H:i:s', strtotime($t)
 <?php
 $ds = App\DbStats::summary(24);
 $pc = App\PageCache::status();
+$fl = App\PageCache::flushSummary(24);
 $last = App\DbStats::lastConnected();
 $cool = (array) json_decode((string) @file_get_contents(APP_ROOT . '/storage/cache/db-cooldown.json'), true);
 $dbErrors = array_values(array_filter(App\AppErrors::recent(200), static fn (array $r): bool => ($r['category'] ?? '') === 'database'));
 $slowQ = App\DbStats::slowQueries(10);
+$groups = App\AppErrors::groups(24);
 $ratio = $ds['hit_ratio'];
+$sessions = null;
+try {
+    $sessions = App\Database::selectOne("SELECT COUNT(*) total, SUM(COMMAND <> 'Sleep') busy FROM information_schema.PROCESSLIST WHERE USER = SUBSTRING_INDEX(CURRENT_USER(), '@', 1)");
+    $uLimit = (int) (App\Database::selectOne("SHOW VARIABLES WHERE Variable_name = 'max_user_connections'")['Value'] ?? 0);
+    $srv = App\Database::selectOne("SHOW STATUS WHERE Variable_name = 'Threads_connected'");
+} catch (Throwable) {
+    $uLimit = 0;
+    $srv = null;
+}
+$n = static fn (int $v): string => number_format($v);
 ?>
 <section class="panel" aria-labelledby="dbH">
-  <div class="panel-head"><h2 class="panel-title" id="dbH">Database connections and page cache (last 24 hours)</h2></div>
+  <div class="panel-head"><h2 class="panel-title" id="dbH">Database connections and page cache</h2></div>
   <div class="panel-body">
-    <p class="hint">Hostinger allows 20 new database connections per second for the whole plan. A request answered from the page cache opens none. These numbers come from small log files, not from the database, so this section opens no extra connection.</p>
-    <p>Requests counted: <b><?= number_format($ds['requests']) ?></b> · connections opened: <b><?= number_format($ds['connections']) ?></b> (average <?= (int) $ds['avg_connect_ms'] ?> ms, most in one second: <b><?= (int) $ds['max_per_second'] ?></b>) ·
-      connection attempts: <?= number_format($ds['attempts']) ?> · refused: <b><?= number_format($ds['failures']) ?></b> ·
-      last successful connection: <b><?= $last > 0 ? e(date('j M, H:i:s', $last)) : 'not recorded yet' ?></b></p>
-    <p>Answered without the database (page cache or sitemap file): <b><?= number_format((int) ($ds['outcomes']['hit'] ?? 0)) ?></b> · served an older copy during a refusal: <b><?= number_format((int) ($ds['outcomes']['stale'] ?? 0)) ?></b> ·
-      503 because the database was unreachable: <b><?= number_format((int) ($ds['outcomes']['dbdown'] ?? 0) + (int) ($ds['outcomes']['cooldown'] ?? 0)) ?></b> · limited (429): <?= number_format((int) ($ds['outcomes']['limited'] ?? 0)) ?>
-      · page cache hit ratio: <b><?= $ratio === null ? 'n/a' : e((string) round($ratio * 100)) . ' %' ?></b> (<?= number_format($ds['cache_hits']) ?> hits, <?= number_format($ds['cache_misses']) ?> misses)</p>
-    <p>Statements: <?= number_format($ds['queries']) ?> (average <?= e((string) $ds['avg_query_ms']) ?> ms), slow (over <?= (int) (config('db.slow_ms', 300)) ?> ms): <b><?= (int) $ds['slow'] ?></b> ·
-      reads answered from this request's memory: counted per request, not stored.</p>
-    <p>Page cache: <?= $pc['enabled'] ? 'on' : '<b>off</b>' ?>, folder <?= $pc['writable'] ? 'writable' : '<b>NOT writable (pages are rendered every time)</b>' ?>, <?= number_format($pc['files']) ?> page(s), <?= e(App\Media::humanBytes((int) $pc['bytes'])) ?>, generation <?= (int) $pc['generation'] ?>.
-      Connection cooldown: <?= (int) ($cool['until'] ?? 0) > time() ? '<b>active for ' . ((int) $cool['until'] - time()) . ' s</b> (the database refused connections ' . (int) $cool['fails'] . ' time(s) in a row)' : 'not active' ?>.</p>
+    <p class="hint">Hostinger allows 20 <em>new</em> database connections per second for the whole plan. The counts below come from small log files written by this site's own PHP requests (one line per request), not from the database, so this section adds no connection beyond the one this page already has. They count requests, attempts and connections <em>made</em>; how many sessions are open <em>right now</em> is the separate live reading at the top.</p>
+    <h3>Right now (live, read from the database server)</h3>
+    <p>This account's open sessions: <b><?= $sessions !== null ? $n((int) $sessions['total']) : 'not readable' ?></b><?= $sessions !== null ? ' (' . $n((int) $sessions['busy']) . ' working, the rest idle; this page is one of them)' : '' ?><?= $uLimit > 0 ? ' · this account\'s limit reported by the server: ' . $n($uLimit) : '' ?>.
+      <?php if ($srv !== null): ?>Whole database server, every account that shares it: <?= $n((int) $srv['Value']) ?> session(s); on shared hosting most belong to other customers and say nothing about this site.<?php endif; ?></p>
+    <h3>Last 24 hours (this site's PHP requests)</h3>
+    <div class="tbl-wrap"><table class="tbl-cards" data-nosort><caption class="sr-only">Connection statistics</caption><tbody>
+      <tr><th scope="row">Requests counted</th><td><?= $n($ds['requests']) ?></td></tr>
+      <tr><th scope="row">Answered without the database (page cache, sitemap file)</th><td><?= $n((int) ($ds['outcomes']['hit'] ?? 0)) ?> · page cache hit ratio <b><?= $ratio === null ? 'n/a' : e((string) round($ratio * 100)) . ' %' ?></b> (<?= $n($ds['cache_hits']) ?> hits, <?= $n($ds['cache_misses']) ?> misses)</td></tr>
+      <tr><th scope="row">Connection attempts (new connections asked for)</th><td><?= $n($ds['attempts']) ?> · the most in one second: <b><?= $n($ds['max_attempts_per_second']) ?></b></td></tr>
+      <tr><th scope="row">Successful connections (PDO opened)</th><td><?= $n($ds['connections']) ?> · the most in one second: <b><?= $n($ds['max_per_second']) ?></b> · average time <?= (int) $ds['avg_connect_ms'] ?> ms · last success <?= $last > 0 ? e(date('j M, H:i:s', $last)) : 'not recorded yet' ?></td></tr>
+      <tr><th scope="row">Failed attempts (refused, timed out)</th><td><b><?= $n($ds['failures']) ?></b>, of which retries: <?= $n($ds['retries']) ?></td></tr>
+      <tr><th scope="row">Older copy served while the database refused</th><td><?= $n((int) ($ds['outcomes']['stale'] ?? 0)) ?></td></tr>
+      <tr><th scope="row">503 because the database could not be reached</th><td><?= $n((int) ($ds['outcomes']['dbdown'] ?? 0)) ?> after trying, <?= $n((int) ($ds['outcomes']['cooldown'] ?? 0)) ?> without trying (cooldown)</td></tr>
+      <tr><th scope="row">Limited (429)</th><td><?= $n((int) ($ds['outcomes']['limited'] ?? 0)) ?></td></tr>
+      <tr><th scope="row">Statements</th><td><?= $n($ds['queries']) ?> (average <?= e((string) $ds['avg_query_ms']) ?> ms, the most in one request <?= $n($ds['max_queries_per_request']) ?>) · slow (over <?= (int) config('db.slow_ms', 300) ?> ms): <b><?= (int) $ds['slow'] ?></b></td></tr>
+      <tr><th scope="row">Page cache</th><td><?= $pc['enabled'] ? 'on' : '<b>off</b>' ?>, folder <?= $pc['writable'] ? 'writable' : '<b>NOT writable (pages are rendered every time)</b>' ?>, <?= $n($pc['files']) ?> page(s), <?= e(App\Media::humanBytes((int) $pc['bytes'])) ?> · emptied <b><?= $n($fl['count']) ?></b> time(s)<?= $fl['by_cause'] !== [] ? ' (' . e(implode(', ', array_map(static fn ($k, $v) => $k . ' × ' . $v, array_keys(array_slice($fl['by_cause'], 0, 6, true)), array_slice($fl['by_cause'], 0, 6, true)))) . ')' : '' ?></td></tr>
+      <tr><th scope="row">Connection cooldown</th><td><?= (int) ($cool['until'] ?? 0) > time() ? '<b>active for ' . ((int) $cool['until'] - time()) . ' s</b> (' . (int) $cool['fails'] . ' refusal(s) in a row)' : 'not active' ?></td></tr>
+    </tbody></table></div>
+    <?php if ($fl['count'] > 200): ?><div class="alert alert-info"><span>The page cache was emptied <?= $n($fl['count']) ?> times in 24 hours. Every time, the next reader of each page opens a database connection again. The causes above name the table that was written; a write on every request (a counter, a log) that is not recognised as such is a defect worth reporting.</span></div><?php endif; ?>
+    <?php if ($ds['by_endpoint'] !== []): ?>
+    <h3>By kind of request</h3>
+    <div class="tbl-wrap"><table class="tbl-cards" data-nosort><caption class="sr-only">Requests, connections and failures by endpoint</caption><thead><tr><th scope="col">Endpoint</th><th scope="col">Requests</th><th scope="col">Without the database</th><th scope="col">Connections</th><th scope="col">Failed attempts</th><th scope="col">Statements</th></tr></thead><tbody>
+      <?php foreach (array_slice($ds['by_endpoint'], 0, 14, true) as $ep => $v): ?><tr><td><?= e($ep) ?></td><td><?= $n($v['requests']) ?></td><td><?= $n($v['hits']) ?></td><td><?= $n($v['connections']) ?></td><td><?= $n($v['failures']) ?></td><td><?= $n($v['queries']) ?></td></tr><?php endforeach; ?>
+    </tbody></table></div>
+    <?php endif; ?>
     <?php if ($ds['per_hour'] !== []): ?>
+    <h3>Per hour</h3>
     <div class="tbl-wrap"><table class="tbl-cards" data-nosort><caption class="sr-only">Requests and new connections per hour</caption><thead><tr><th scope="col">Hour</th><th scope="col">Requests</th><th scope="col">New connections</th></tr></thead><tbody>
-      <?php foreach (array_slice($ds['per_hour'], -12, null, true) as $h => $v): ?><tr><td><?= e($h) ?></td><td><?= number_format($v['requests']) ?></td><td><?= number_format($v['connections']) ?></td></tr><?php endforeach; ?>
+      <?php foreach (array_slice($ds['per_hour'], -12, null, true) as $h => $v): ?><tr><td><?= e($h) ?></td><td><?= $n($v['requests']) ?></td><td><?= $n($v['connections']) ?></td></tr><?php endforeach; ?>
+    </tbody></table></div>
+    <?php endif; ?>
+    <?php if ($groups !== []): ?>
+    <h3>Recorded errors in 24 hours, grouped</h3>
+    <div class="tbl-wrap"><table class="tbl-cards" data-nosort><thead><tr><th scope="col">Times</th><th scope="col">Category</th><th scope="col">What</th><th scope="col">Where</th><th scope="col">Last</th><th scope="col">Ref</th></tr></thead><tbody>
+      <?php foreach ($groups as $g): ?><tr><td><b><?= $n($g['count']) ?></b></td><td><?= e($g['category']) ?></td><td><?= e($g['class']) ?>: <?= e($g['message']) ?></td><td><code><?= e($g['where']) ?></code></td><td><?= $fmt($g['last']) ?></td><td><code><?= e($g['ref']) ?></code></td></tr><?php endforeach; ?>
     </tbody></table></div>
     <?php endif; ?>
     <?php if ($dbErrors !== []): ?>
     <h3>Recent connection and database errors</h3>
     <div class="tbl-wrap"><table class="tbl-cards" data-nosort><thead><tr><th scope="col">Time</th><th scope="col">Ref</th><th scope="col">What</th></tr></thead><tbody>
-      <?php foreach (array_slice($dbErrors, 0, 8) as $r): ?><tr><td><?= $fmt((string) $r['at']) ?></td><td><code><?= e((string) $r['ref']) ?></code></td><td><?= e(mb_substr((string) $r['message'], 0, 200)) ?></td></tr><?php endforeach; ?>
+      <?php foreach (array_slice($dbErrors, 0, 8) as $r): ?><tr><td><?= $fmt((string) $r['at']) ?></td><td><code><?= e((string) $r['ref']) ?></code></td><td><?= e(mb_substr((string) $r['message'], 0, 200)) ?> <small class="hint">CMS <?= e((string) ($r['cms'] ?? '')) ?></small></td></tr><?php endforeach; ?>
     </tbody></table></div>
     <?php endif; ?>
     <?php if ($slowQ !== []): ?>

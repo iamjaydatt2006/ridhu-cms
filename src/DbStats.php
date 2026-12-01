@@ -10,7 +10,10 @@ namespace App;
  *
  * Each request appends ONE short line to storage/logs/dbstats-YYYYMMDDHH.log when it ends:
  *
- *   unix_time | outcome | connections_opened | connect_attempts | connect_failures | connect_ms | queries | query_ms | slow_queries | cache
+ *   unix_time | outcome | connections_opened | connect_attempts | connect_failures | connect_ms | queries | query_ms | slow_queries | cache | retries | endpoint
+ *
+ * These are counts of THIS site's PHP requests: attempts made, connections that succeeded, attempts refused. They are
+ * not the number of sessions open on the database server at a moment (that is read live by the Health check).
  *
  * outcome: ok (rendered), hit (answered from the page cache, no database), stale (page cache while the database was
  * refusing connections), dbdown (503 because the database could not be reached), cooldown (503 without trying: the
@@ -31,6 +34,7 @@ final class DbStats
     public static int $queries = 0;
     public static float $queryMs = 0.0;
     public static int $slow = 0;
+    public static int $retries = 0;
     /** @var string request outcome, see the class comment */
     public static string $outcome = 'ok';
     public static string $cache = '-';
@@ -61,7 +65,7 @@ final class DbStats
             $f = $dir . '/dbstats-' . date('YmdH') . '.log';
             $new = !is_file($f);
             $line = time() . '|' . self::$outcome . '|' . self::$opened . '|' . self::$attempts . '|' . self::$failures . '|' . (int) round(self::$connectMs)
-                . '|' . self::$queries . '|' . (int) round(self::$queryMs) . '|' . self::$slow . '|' . self::$cache . "\n";
+                . '|' . self::$queries . '|' . (int) round(self::$queryMs) . '|' . self::$slow . '|' . self::$cache . '|' . self::$retries . '|' . self::endpoint() . "\n";
             @file_put_contents($f, $line, FILE_APPEND | LOCK_EX);
             if ($new) {
                 self::prune();
@@ -69,6 +73,25 @@ final class DbStats
         } catch (\Throwable) {
             // statistics must never fail a request
         }
+    }
+
+    /** A short, bounded name for the kind of request (never the full address): home, article, tag, sitemap, admin … */
+    public static function endpoint(): string
+    {
+        if (PHP_SAPI === 'cli') {
+            return 'cli';
+        }
+        $p = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+        if ($p === '/' || $p === '') {
+            return 'home';
+        }
+        if (preg_match('#sitemap[^/]*\.xml$|^/sitemap#', $p)) {
+            return 'sitemap';
+        }
+        if (preg_match('#^/(article|category|tag|author|live|web-stories|web-story|search|page|gallery|feed|rss|admin|api|cron|comment-action|live-feed|like|share|newsletter|contact-us|robots|ads|favicon)\b#', $p, $m)) {
+            return $m[1];
+        }
+        return 'other';
     }
 
     /** Remember that a statement was slow (SQL text only, never values). */
@@ -100,16 +123,18 @@ final class DbStats
 
     /**
      * Totals over the last $hours hours.
-     * @return array{requests:int,outcomes:array<string,int>,connections:int,attempts:int,failures:int,avg_connect_ms:int,queries:int,avg_query_ms:float,slow:int,cache_hits:int,cache_misses:int,hit_ratio:?float,per_hour:array<string,array{requests:int,connections:int}>,max_per_second:int}
+     * @return array{requests:int,outcomes:array<string,int>,connections:int,attempts:int,failures:int,retries:int,max_attempts_per_second:int,by_endpoint:array<string,array<string,int>>,max_queries_per_request:int,avg_connect_ms:int,queries:int,avg_query_ms:float,slow:int,cache_hits:int,cache_misses:int,hit_ratio:?float,per_hour:array<string,array{requests:int,connections:int}>,max_per_second:int}
      */
     public static function summary(int $hours = 24): array
     {
-        $out = ['requests' => 0, 'outcomes' => [], 'connections' => 0, 'attempts' => 0, 'failures' => 0, 'avg_connect_ms' => 0, 'queries' => 0, 'avg_query_ms' => 0.0,
-            'slow' => 0, 'cache_hits' => 0, 'cache_misses' => 0, 'hit_ratio' => null, 'per_hour' => [], 'max_per_second' => 0];
+        $out = ['requests' => 0, 'outcomes' => [], 'connections' => 0, 'attempts' => 0, 'failures' => 0, 'retries' => 0, 'avg_connect_ms' => 0, 'queries' => 0, 'avg_query_ms' => 0.0,
+            'slow' => 0, 'cache_hits' => 0, 'cache_misses' => 0, 'hit_ratio' => null, 'per_hour' => [], 'max_per_second' => 0, 'max_attempts_per_second' => 0,
+            'by_endpoint' => [], 'max_queries_per_request' => 0];
         $since = time() - max(1, $hours) * 3600;
         $connMs = 0;
         $queryMs = 0;
         $perSecond = [];
+        $attPerSecond = [];
         $files = glob(self::dir() . '/dbstats-*.log') ?: [];
         sort($files);
         foreach (array_slice($files, -max(1, $hours) - 1) as $f) {
@@ -142,6 +167,19 @@ final class DbStats
                 if ((int) $p[2] > 0) {
                     $perSecond[(int) $p[0]] = ($perSecond[(int) $p[0]] ?? 0) + (int) $p[2];
                 }
+                if ((int) $p[3] > 0) {
+                    $attPerSecond[(int) $p[0]] = ($attPerSecond[(int) $p[0]] ?? 0) + (int) $p[3];
+                }
+                $out['retries'] += (int) ($p[10] ?? 0);
+                $ep = preg_match('/^[a-z-]{1,20}$/', (string) ($p[11] ?? '')) ? (string) $p[11] : 'unknown';
+                $e = $out['by_endpoint'][$ep] ?? ['requests' => 0, 'connections' => 0, 'failures' => 0, 'hits' => 0, 'queries' => 0];
+                $e['requests']++;
+                $e['connections'] += (int) $p[2];
+                $e['failures'] += (int) $p[4];
+                $e['queries'] += (int) $p[6];
+                $e['hits'] += in_array($p[1], ['hit', 'stale'], true) ? 1 : 0;
+                $out['by_endpoint'][$ep] = $e;
+                $out['max_queries_per_request'] = max($out['max_queries_per_request'], (int) $p[6]);
             }
             fclose($fh);
         }
@@ -150,6 +188,8 @@ final class DbStats
         $tot = $out['cache_hits'] + $out['cache_misses'];
         $out['hit_ratio'] = $tot > 0 ? round($out['cache_hits'] / $tot, 3) : null;
         $out['max_per_second'] = $perSecond === [] ? 0 : max($perSecond);
+        $out['max_attempts_per_second'] = $attPerSecond === [] ? 0 : max($attPerSecond);
+        uasort($out['by_endpoint'], static fn (array $a, array $b): int => $b['requests'] <=> $a['requests']);
         ksort($out['per_hour']);
         return $out;
     }

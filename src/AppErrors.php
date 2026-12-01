@@ -64,7 +64,7 @@ final class AppErrors
             'user' => self::userId(),
             'request_id' => self::requestId(),
             'severity' => 'critical',
-            'category' => $e instanceof \PDOException ? 'database' : 'php',
+            'category' => self::categoryOf($e, $msg, $file),
             'status' => 500,
             'php' => PHP_VERSION,
             'cms' => class_exists(Cms::class) ? Cms::VERSION : '',
@@ -197,6 +197,42 @@ final class AppErrors
             fclose($fh);
         }
         return $out;
+    }
+
+    /** database for anything raised by or about the database layer (PDO, the connection manager, SQLSTATE text), else php. */
+    private static function categoryOf(\Throwable|array $e, string $msg, string $file): string
+    {
+        if ($e instanceof \PDOException || str_contains($msg, 'SQLSTATE[') || preg_match('#/src/(Database|DbConnection|DbStatement)\.php$#', $file) === 1
+            || str_contains($msg, 'Database not initialised') || str_contains($msg, 'server has gone away')) {
+            return 'database';
+        }
+        return 'php';
+    }
+
+    /**
+     * The recorded errors of the last $hours hours grouped by what they are (category, class, file and line, the first
+     * words of the message without numbers), most frequent first: 247 records are usually a handful of causes.
+     * @return list<array{count:int,category:string,class:string,where:string,message:string,first:string,last:string,ref:string}>
+     */
+    public static function groups(int $hours = 24, int $limit = 15): array
+    {
+        $since = time() - $hours * 3600;
+        $g = [];
+        foreach (self::recent(3000) as $r) {
+            if (strtotime((string) ($r['at'] ?? '')) < $since) {
+                continue;
+            }
+            $sig = (string) ($r['category'] ?? 'php') . '|' . (string) $r['class'] . '|' . (string) $r['where'] . '|'
+                . mb_substr((string) preg_replace('/\d+/', 'N', (string) $r['message']), 0, 80);
+            if (!isset($g[$sig])) {
+                $g[$sig] = ['count' => 0, 'category' => (string) ($r['category'] ?? 'php'), 'class' => (string) $r['class'], 'where' => (string) $r['where'],
+                    'message' => mb_substr((string) $r['message'], 0, 200), 'first' => (string) $r['at'], 'last' => (string) $r['at'], 'ref' => (string) $r['ref']];
+            }
+            $g[$sig]['count']++;
+            $g[$sig]['first'] = (string) $r['at'];       // recent() is newest first
+        }
+        usort($g, static fn (array $a, array $b): int => $b['count'] <=> $a['count']);
+        return array_slice($g, 0, $limit);
     }
 
     /** Newest first. @return list<array<string,mixed>> */

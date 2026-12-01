@@ -385,6 +385,7 @@ final class Cron
                 $skipped[] = 'site crawl (needs PHP cURL)';
             } else {
                 Settings::set('cron_crawl_attempt', (string) time());
+                Database::release();                     // minutes of HTTP requests follow: free the session instead of letting it idle out
                 $cr = SiteCrawler::run(Seo::origin(), ['max' => 2000, 'audit' => true, 'delay_ms' => 250, 'seconds' => $budget === 0 ? 900 : (int) max(60, $left() - 30)]);
                 Settings::set('seo_crawl_last', (string) json_encode(['at' => date('c'), 'pages' => count($cr['pages']), 'codes' => array_count_values($cr['pages']), 'complete' => $cr['complete'], 'stopped' => $cr['stopped'],
                     'seconds' => $cr['seconds'], 'audited' => $cr['audited'], 'assets' => $cr['assets'], 'problems' => array_slice($cr['problems'], 0, 300), 'problem_count' => count($cr['problems'])], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));

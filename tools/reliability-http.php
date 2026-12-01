@@ -275,6 +275,56 @@ $check(str_contains($after['body'], htmlspecialchars($new, ENT_QUOTES)) && $hdr(
 Database::execute('UPDATE articles SET title = :t WHERE id = :i', [':t' => $story['title'], ':i' => $story['id']]);
 $back = $http('GET', $sUrl, ['ua' => $human]);
 $check(!str_contains($back['body'], '(cache test)'), 'and the change back shows too');
+// links from social networks and newsletters: ?fbclid=…, ?utm_…
+$http('GET', $sUrl, ['ua' => $human]);
+$fb = $http('GET', $sUrl . '?fbclid=IwAR' . bin2hex(random_bytes(8)) . '&utm_source=facebook', ['ua' => $human]);
+$check($fb['code'] === 200 && $hdr($fb, 'X-Ridhu-Cache') === 'HIT' && !str_contains($fb['body'], 'fbclid') && !str_contains($fb['body'], 'utm_source'), 'a visitor from a shared link (?fbclid=…&utm_source=…) gets the cached page, and the click identifier is in no cached page', $hdr($fb, 'X-Ridhu-Cache'));
+$catSlug2 = (string) Database::scalar('SELECT slug FROM categories ORDER BY id LIMIT 1');
+$http('GET', $base . '/category/' . $catSlug2, ['ua' => $human]);
+$cu = $http('GET', $base . '/category/' . $catSlug2 . '?utm_campaign=x&utm_medium=email', ['ua' => $human]);
+$check($hdr($cu, 'X-Ridhu-Cache') === 'HIT', 'a newsletter link to a category (?utm_campaign=…) is answered from the cache too', $cu['code'] . ' ' . $hdr($cu, 'X-Ridhu-Cache'));
+$odd = $http('GET', $sUrl . '?fbclid=1&sort=old', ['ua' => $human]);
+$check($hdr($odd, 'X-Ridhu-Cache') === '', 'any other parameter still bypasses the cache');
+// small files every crawler and browser asks for
+$f1 = $http('GET', $base . '/favicon.ico'); $f2 = $http('GET', $base . '/favicon.ico');
+$check($f2['code'] === $f1['code'] && ($f1['code'] !== 200 || ($hdr($f2, 'X-Ridhu-Cache') === 'HIT' && $f2['body'] === $f1['body'] && str_contains($hdr($f2, 'Content-Type'), 'image/'))), '/favicon.ico is answered from the cache on the second request, same bytes and type', $f1['code'] . ' ' . $hdr($f2, 'X-Ridhu-Cache'));
+$a1 = $http('GET', $base . '/ads.txt'); $a2 = $http('GET', $base . '/ads.txt');
+$check($a2['code'] === $a1['code'] && $hdr($a2, 'X-Ridhu-Cache') === 'HIT' && $a2['body'] === $a1['body'], '/ads.txt (also when it answers 404) is answered from the cache on the second request', $a1['code'] . ' ' . $hdr($a2, 'X-Ridhu-Cache'));
+// a redirect hit is counted without emptying the cache
+Database::execute("INSERT INTO redirects (from_path, to_url, code, is_active, hits, created_at) VALUES ('/rt-old-address', '/', 301, 1, 0, NOW())");
+App\PageCache::reset(); $gr0 = App\PageCache::currentGeneration();
+$rr1 = $http('GET', $base . '/rt-old-address'); $rr2 = $http('GET', $base . '/rt-old-address');
+App\PageCache::reset(); $gr1 = App\PageCache::currentGeneration();
+$check($rr1['code'] === 301 && $rr2['code'] === 301 && (int) Database::scalar("SELECT hits FROM redirects WHERE from_path = '/rt-old-address'") === 2, 'an old address still redirects and its hits are counted');
+$check($gr1 === $gr0, 'counting a redirect hit no longer empties the whole page cache (1.8.0 did, on every hit of an old address)', "$gr0 → $gr1");
+Database::execute("DELETE FROM redirects WHERE from_path = '/rt-old-address'");
+// the live-blog refresh that every open live page sends every 30 seconds
+$lid = (int) Database::scalar("SELECT id FROM articles WHERE type = 'live_blog' AND status = 'published' AND published_at <= NOW() ORDER BY id DESC LIMIT 1");
+$madeLive = false;
+if ($lid === 0) {
+    $catL = (int) Database::scalar('SELECT id FROM categories ORDER BY id LIMIT 1'); $usrL = (int) Database::scalar("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+    Database::execute("INSERT INTO articles (title, slug, content, category_id, author_id, type, status, published_at, modified_at, created_at) VALUES ('RT live', :s, '<p>x</p>', :c, :u, 'live_blog', 'published', NOW() - INTERVAL 1 HOUR, NOW(), NOW())", [':s' => 'rt-live-' . bin2hex(random_bytes(3)), ':c' => $catL, ':u' => $usrL]);
+    $lid = Database::lastInsertId(); $madeLive = true;
+    App\LiveBlogs::saveMeta($lid, ['state' => 'live', 'coverage_start' => date('Y-m-d\TH:i', time() - 3600), 'coverage_end_expected' => date('Y-m-d\TH:i', time() + 3600), 'location' => 'Delhi']);
+}
+$rev = (int) App\LiveBlogs::changes($lid, 0)['rev'];
+$lf = $base . '/live-feed.php?id=' . $lid . '&rev=' . $rev;
+$l1 = $http('GET', $lf); $l2 = $http('GET', $lf);
+$check($l1['code'] === 200 && $hdr($l2, 'X-Ridhu-Cache') === 'HIT' && $l2['body'] === $l1['body'] && str_contains($hdr($l2, 'Content-Type'), 'json'), 'the live-blog refresh is answered from the cache for every reader on the same revision', $l1['code'] . ' ' . $hdr($l2, 'X-Ridhu-Cache'));
+$usrL = (int) Database::scalar("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+$up = App\LiveBlogs::saveUpdate($lid, 0, ['heading' => 'RT cache update', 'body' => '<p>New fact for the cache test.</p>', 'type' => 'latest'], 'publish', $usrL, true);
+$l3 = $http('GET', $lf);
+$check(!empty($up['ok']) && $hdr($l3, 'X-Ridhu-Cache') === 'MISS' && str_contains($l3['body'], 'RT cache update'), 'a new live update reaches the next refresh at once (the cache is dropped by the write)', $hdr($l3, 'X-Ridhu-Cache'));
+if ($madeLive) { Database::execute('DELETE FROM live_updates WHERE article_id = :a', [':a' => $lid]); Database::execute('DELETE FROM live_blogs WHERE article_id = :a', [':a' => $lid]); Database::execute('DELETE FROM articles WHERE id = :a', [':a' => $lid]); }
+else { Database::execute("DELETE FROM live_updates WHERE article_id = :a AND heading = 'RT cache update'", [':a' => $lid]); }
+// why the cache was emptied is recorded
+$fs = App\PageCache::flushSummary(1);
+$check(($fs['by_cause']['write:articles'] ?? 0) >= 1, 'every emptying of the cache is recorded with its cause (here: write:articles from the edit above)', implode(', ', array_keys($fs['by_cause'])));
+$relp = $http('GET', $base . '/admin/reliability.php', ['jar' => $jar]);
+$check($relp['code'] === 200 && str_contains($relp['body'], "This account's open sessions:") && str_contains($relp['body'], 'Whole database server, every account') && str_contains($relp['body'], 'Failed attempts'), 'the diagnostics show this account\'s sessions separately from the whole server, and attempts, successes and failures separately');
+$hr = App\Health::report(true)['components']['database']['detail'] ?? '';
+$check(str_contains($hr, 'this account: ') && !preg_match('/\d+ of \d+ connections in use/', $hr), 'Health no longer compares the server-wide session count with this account\'s limit', $hr);
+
 // who is not served from the cache
 $adm = $http('GET', $base . '/', ['jar' => $jar, 'ua' => $human]);
 $check($adm['code'] === 200 && $hdr($adm, 'X-Ridhu-Cache') !== 'HIT', 'a signed-in administrator never gets a cached page');
