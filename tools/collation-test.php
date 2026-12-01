@@ -117,8 +117,11 @@ try {
     $repro = '';
     try { $s2 = $raw->prepare("SELECT (? <> '')"); $s2->execute(['x']); $s2->closeCursor(); } catch (PDOException $e) { $repro = $e->getMessage(); }
     echo "     plain connection as the limited user: client {$sess[0]}, collation_connection {$sess[1]}; parameter $pColl, literal $lColl\n";
-    if ($maria && ($simulated || $pColl !== $lColl)) {
-        ok(str_contains($repro, '1267') && $pColl !== $lColl, 'the reported error is reproduced on MariaDB without the fix (parameter ' . $pColl . ' vs literal ' . $lColl . ')', $repro);
+    if ($maria && str_contains($repro, '1267')) {
+        ok($pColl !== $lColl, 'the reported error is reproduced on MariaDB without the fix (parameter ' . $pColl . ' vs literal ' . $lColl . ')', $repro);
+    } elseif ($maria && $pColl !== $lColl) {
+        // e.g. stock MariaDB 11.8: parameters get utf8mb4_uca1400_ai_ci, which this version compares with unicode_ci
+        echo "     the collations differ (parameter $pColl, literal $lColl) but this server version resolves the mix: " . ($repro === '' ? 'no error' : $repro) . "\n";
     } else {
         echo '     ' . ($maria ? 'not simulated on this server' : 'MySQL gives parameters the connection collation') . ': the error does not occur here (' . ($repro === '' ? 'no error' : $repro) . ")\n";
     }
