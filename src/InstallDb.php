@@ -570,10 +570,12 @@ final class InstallDb
     private function openUnbuffered(array $db): PDO
     {
         $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', trim((string) $db['host'], '[]'), (int) $db['port'], $db['name']);
-        return new PDO($dsn, (string) $db['user'], (string) $db['pass'], [
+        $pdo = new PDO($dsn, (string) $db['user'], (string) $db['pass'], [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_TIMEOUT => 8,
             PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false,
         ]);
+        $pdo->exec('SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci');   // literals and parameters: the tables' collation (see App\Database)
+        return $pdo;
     }
 }

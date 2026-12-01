@@ -17,6 +17,9 @@ use RuntimeException;
  */
 final class Database
 {
+    /** The collation of every CMS table (database/install.sql, migrations, CREATE TABLE in src/) and of the session. */
+    public const COLLATION = 'utf8mb4_unicode_ci';
+
     private static ?PDO $pdo = null;
     private static array $cfg = [];
 
@@ -43,6 +46,12 @@ final class Database
                 PDO::ATTR_EMULATE_PREPARES   => false,
                 PDO::ATTR_STRINGIFY_FETCHES  => false,
             ]);
+            // One collation for everything the session sends: string literals and bound parameters get the collation
+            // of the CMS tables (utf8mb4_unicode_ci). The charset in the DSN is not enough: servers configured with
+            // skip-character-set-client-handshake and collation-server=utf8mb4_unicode_ci (common on shared hosting)
+            // give literals utf8mb4_unicode_ci but MariaDB gives bound parameters utf8mb4_general_ci, and comparing a
+            // parameter with a literal then fails with error 1267 "Illegal mix of collations". SET NAMES sets both.
+            self::$pdo->exec('SET NAMES utf8mb4 COLLATE ' . self::COLLATION);
             // Align MySQL's session timezone with PHP's so NOW() == date() (scheduled
             // publishing & "last 7 days" windows) regardless of the DB server's system zone.
             self::$pdo->exec("SET time_zone = '" . (new \DateTime('now'))->format('P') . "'");

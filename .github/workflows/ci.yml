@@ -280,6 +280,8 @@ jobs:
         run: cd /tmp/site && php tools/db-integration-test.php --yes
       - name: Site end to end (stories, categories, tags, authors, uploads, sitemaps, routing, permissions)
         run: cd /tmp/site && php tools/site-test.php --yes --any-db --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!'
+      - name: Collations (error 1267) - shared-host session and legacy table collations, duplicate detection, the editor, db-collation.php
+        run: cd /tmp/site && php tools/collation-test.php --yes --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!' --root-user=root --root-pass=ci
       - name: Operational regressions (web cron answers, application error records, large settings, menu indicators, home band)
         run: cd /tmp/site && php tools/ops-test.php --yes --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!'
       - name: Editor and visitor flow over HTTP (publish through the editor, upload an image, public pages, private files)
@@ -687,7 +689,7 @@ jobs:
           unzip -Z1 "$zip" | sort > /tmp/files.txt
           echo "$(wc -l < /tmp/files.txt) files"
           for f in index.php install.php .htaccess admin/login.php admin/includes/.htaccess database/install.sql src/Cms.php src/Upgrade.php \
-                   includes/bootstrap.php lib/vendor/autoload.php assets/vendor/jodit/LICENSE.txt assets/vendor/codemirror6/LICENSE tools/cron.php tools/backup.php config/config.sample.php \
+                   includes/bootstrap.php lib/vendor/autoload.php assets/vendor/jodit/LICENSE.txt assets/vendor/codemirror6/LICENSE tools/cron.php tools/backup.php tools/db-collation.php config/config.sample.php \
                    storage/.htaccess assets/uploads/.htaccess sw.js README.md CHANGELOG.md INSTALL.md HOSTINGER_INSTALLATION.md HOSTING_REQUIREMENTS.md BACKUPS.md DATABASE_COMPATIBILITY.md release.json src/Update/Updater.php admin/updates.php \
                    database/migrations/202611250001_baseline.php database/migrations/202612040001_settings_mediumtext.php src/AppErrors.php; do
             grep -qx "$f" /tmp/files.txt || { echo "::error::missing from the package: $f"; exit 1; }

@@ -51,6 +51,31 @@ Where the two servers differ in what they write, `App\DbCompat` converts, with a
 This conversion is also applied by **Admin → Backup & Restore** when a backup made on one kind of server is restored on
 the other.
 
+## Session collation and mixed collations (error 1267)
+
+Every connection the CMS opens runs `SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci` (`App\Database::COLLATION`), so
+string literals and bound parameters always carry the collation of the CMS tables. Without it, a server configured
+with `collation-server=utf8mb4_unicode_ci` and `skip-character-set-client-handshake` (common on shared hosting) gives
+the session `collation_connection = utf8mb4_unicode_ci` while the client character set keeps `utf8mb4_general_ci`;
+MariaDB then hands parameters one collation and literals the other, and comparing them fails with
+“Illegal mix of collations … for operation '<>'” (error 1267). MySQL gives parameters the connection collation and is
+not affected. Queries also avoid comparing a parameter with a literal in SQL.
+
+A column compared with a parameter or a literal is always safe: the column's collation wins. A comparison between two
+*columns* of different collations is not (a `JOIN` or `IN (subquery)` on text). Tables made by the CMS all use
+`utf8mb4_unicode_ci`; tables created by hand or imported without their `COLLATE` clauses take the server default.
+*Admin → Hosting & Server* lists such tables and columns, and:
+
+```
+php tools/db-collation.php                     # report, changes nothing
+php tools/db-collation.php --fix --backup=ID   # convert them, after checking backup #ID (completed, verified, < 24 h)
+```
+
+`--fix` runs one `ALTER TABLE … CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci` per listed Ridhu CMS
+table (rows, indexes, unique and foreign keys and column types are kept; InnoDB applies it completely or not at all).
+A table where a unique key would collide under the new collation is left unchanged and named. To undo, restore the
+backup (database only). Other applications' tables are never touched.
+
 ## Moving a database between servers
 
 `tools/db-migrate.php` (command line; for a host without SSH use Admin → Backup & Restore, which carries the same

@@ -168,6 +168,41 @@ final class DbCompat
         return (string) preg_replace('/[ \t]{2,}/', ' ', $out);
     }
 
+    /**
+     * Character sets and collations of the connection, the database, and the tables and text columns of $tables
+     * (Ridhu CMS tables), compared with the CMS's collation. Read-only.
+     *
+     * Mixed collations matter where two of them meet in one comparison: a column against a column of another
+     * collation (JOIN, IN (subquery)), or a bound parameter against a string literal when the session hands them
+     * different collations. A column against a parameter or literal is always safe (the column's collation wins).
+     *
+     * @param list<string> $tables
+     * @return array{collation:string,connection:array<string,string>,database:string,param_probe:string,tables:list<array{0:string,1:string}>,columns:list<array{0:string,1:string,2:string}>,ok:bool}
+     */
+    public static function collationReport(PDO $pdo, array $tables, string $want = 'utf8mb4_unicode_ci'): array
+    {
+        $v = $pdo->query('SELECT @@character_set_client, @@character_set_connection, @@collation_connection, @@character_set_results, @@collation_database')->fetch(PDO::FETCH_NUM);
+        $probe = 'ok';
+        try {
+            $st = $pdo->prepare("SELECT (? <> '')");
+            $st->execute(['x']);
+            $st->closeCursor();
+        } catch (Throwable $e) {
+            $probe = mb_substr($e->getMessage(), 0, 200);
+        }
+        $in = $tables === [] ? "''" : implode(',', array_map([$pdo, 'quote'], $tables));
+        $tbl = array_map(static fn (array $r): array => [(string) $r[0], (string) $r[1]], $pdo->query(
+            "SELECT TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'
+              AND TABLE_NAME IN ($in) AND TABLE_COLLATION <> " . $pdo->quote($want) . ' ORDER BY TABLE_NAME')->fetchAll(PDO::FETCH_NUM));
+        $col = array_map(static fn (array $r): array => [(string) $r[0], (string) $r[1], (string) $r[2]], $pdo->query(
+            "SELECT TABLE_NAME, COLUMN_NAME, COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ($in)
+              AND COLLATION_NAME IS NOT NULL AND COLLATION_NAME NOT IN (" . $pdo->quote($want) . ", 'utf8mb4_bin') ORDER BY TABLE_NAME, ORDINAL_POSITION")->fetchAll(PDO::FETCH_NUM));
+        return ['collation' => $want,
+            'connection' => ['client' => (string) $v[0], 'connection' => (string) $v[1], 'collation' => (string) $v[2], 'results' => (string) $v[3]],
+            'database' => (string) $v[4], 'param_probe' => $probe, 'tables' => $tbl, 'columns' => $col,
+            'ok' => $probe === 'ok' && (string) $v[2] === $want && $tbl === [] && $col === []];
+    }
+
     /** Session settings that make a copy exact: UTC (TIMESTAMP columns), zero values kept, truncation is an error. */
     public static function prepareSession(PDO $pdo): void
     {

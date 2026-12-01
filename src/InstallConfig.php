@@ -181,8 +181,10 @@ final class InstallConfig
     public static function connect(array $cfg): PDO
     {
         $c = $cfg['db'];
-        return new PDO(sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', trim((string) $c['host'], '[]'), (int) ($c['port'] ?? 3306), (string) $c['name']),
+        $pdo = new PDO(sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', trim((string) $c['host'], '[]'), (int) ($c['port'] ?? 3306), (string) $c['name']),
             (string) $c['user'], (string) ($c['pass'] ?? ''), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 8]);
+        $pdo->exec('SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci');   // literals and parameters: the tables' collation (see App\Database)
+        return $pdo;
     }
 
     /**

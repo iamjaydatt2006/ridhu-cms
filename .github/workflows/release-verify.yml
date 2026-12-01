@@ -102,7 +102,7 @@ jobs:
           echo 'disable_functions = link,symlink' | sudo tee /etc/php/8.3/fpm/conf.d/99-shared-host.ini > /dev/null   # as on Hostinger
           sudo systemctl restart php8.3-fpm apache2
           curl -s -o /dev/null -w 'install.php: %{http_code}\n' http://127.0.0.1:8080/install.php
-      - name: A database user with access to one database only, and a long random password (as a host gives you)
+      - name: A database user with access to one database only, a long random password and a shared-host session collation
         run: |
           set -euo pipefail
           pw="Rv-$(openssl rand -hex 18)"
@@ -114,6 +114,9 @@ jobs:
             echo "server: ", $p->query("SELECT VERSION()")->fetchColumn(), "\n";
             $p->exec("CREATE USER \"ridhu_app\"@\"%\" IDENTIFIED BY " . $p->quote($argv[1]));
             $p->exec("GRANT ALL PRIVILEGES ON `ridhu_release`.* TO \"ridhu_app\"@\"%\"");
+            // sessions as on shared hosts: collation_connection differs from the client charset default (on MariaDB
+            // bound parameters then get utf8mb4_general_ci, literals utf8mb4_unicode_ci; applies to non-SUPER users)
+            $p->exec("SET GLOBAL init_connect = \"SET collation_connection = utf8mb4_unicode_ci\"");
           ' "$pw"
       - name: Fresh installation through install.php (requirements, database, administrator, configuration, lock)
         run: |

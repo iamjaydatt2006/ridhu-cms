@@ -4,6 +4,46 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-01
+
+A bug-fix release for sites whose database server gives sessions a different collation than the client character set
+(seen on Hostinger with MariaDB 11.8). No setting changes, no migration.
+
+**Upgrading.** From 1.6.0: *Admin → System → Updates → Update now*, or extract the ZIP over the site (keep `config/`,
+`storage/` and `assets/uploads/`). Nothing has to be done in the database.
+
+### Fixed
+- **Article editor: HTTP 500 “Illegal mix of collations (utf8mb4_general_ci,COERCIBLE) and (utf8mb4_unicode_ci,
+  COERCIBLE) for operation '<>'”** (error 1267) on every existing story. Servers configured with
+  `collation-server=utf8mb4_unicode_ci` and `skip-character-set-client-handshake` (common on shared hosting) give a
+  session `collation_connection = utf8mb4_unicode_ci` while its client character set keeps the default
+  `utf8mb4_general_ci`. MariaDB then gives string literals the first and bound parameters the second, so comparing the
+  two fails. The duplicate check of the SEO audit compared parameters with `''` (`:h <> ''`).
+  - Every connection of the CMS (site, installer, backups, migration tool) now sets
+    `SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci`, the collation of every CMS table, after connecting.
+  - The duplicate query no longer compares parameters in SQL: the text-hash and description conditions are added
+    only when there is something to compare. Matching is unchanged (the columns' case- and accent-insensitive
+    collation); a match that differs only in accents or case is named as such.
+  - The media job queue had the same pattern (`IF(:s2 = 'failed', …)`) and failed for every background image job on
+    those servers.
+- The article editor no longer depends on the SEO checks: if they fail, the error is recorded with a reference
+  (*Error Pages → Application errors*), the SEO panel says so, and the story still opens, saves and publishes. The
+  duplicate check before saving a new story no longer blocks the save when it cannot run.
+
+### Added
+- *Admin → Hosting & Server*: **Database connection collation** (the session's character sets and collation, and a
+  live parameter-vs-literal comparison) and **Table and column collations** (Ridhu CMS tables or text columns that use
+  another collation, which can fail in comparisons between columns).
+- `tools/db-collation.php`: reports those tables and columns; `--fix --backup=ID` converts them to
+  `utf8mb4_unicode_ci` only after checking that backup #ID is a completed, verified database backup of the last 24
+  hours. One `ALTER TABLE … CONVERT TO` per table keeps rows, indexes, unique and foreign keys; a table that cannot be
+  converted (a unique key that would collide) is left unchanged and named. Undo: restore that backup.
+- `tools/collation-test.php` in the CI database matrix (MySQL 8.0 / 8.4, MariaDB 10.6 / 10.11 / 11.4 / 11.8): a
+  database user without SUPER, a shared-host session collation (`init_connect`), legacy `utf8mb4_general_ci` tables;
+  reproduces the error first on MariaDB, then checks the session, duplicate detection in ten cases, the SEO audit,
+  the media queue, the editor over HTTP for existing and new stories, the failure isolation and `db-collation.php`.
+  The published-package verification also installs and edits with that session collation.
+
 ## [1.6.0] - 2026-12-01
 
 Fixes for problems seen on a live site (theridhutimes.com), and better diagnostics.

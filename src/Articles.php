@@ -559,21 +559,47 @@ final class Articles
     {
         $out  = [];
         $hash = trim(Seo::plain($contentHtml)) !== '' ? Seo::contentHash($contentHtml) : '';
-        $rows = $index !== null ? self::duplicatesIn($index, $title, $hash, $exceptId, $metaDesc) : Database::select(
-            "SELECT id, title, slug, status, meta_desc, content_hash FROM articles
-              WHERE id <> :ex AND status <> 'trash'
-                AND (LOWER(TRIM(title)) = LOWER(TRIM(:t)) OR (:h <> '' AND content_hash = :h2) OR (:d <> '' AND meta_desc = :d2))
-              ORDER BY id DESC LIMIT 10",
-            [':ex' => $exceptId, ':t' => $title, ':h' => $hash, ':h2' => $hash, ':d' => $metaDesc, ':d2' => $metaDesc]
-        );
+        if ($index !== null) {
+            $rows = self::duplicatesIn($index, $title, $hash, $exceptId, $metaDesc);
+        } else {
+            // Every comparison has a column on one side, so the column's collation decides it (case- and accent-
+            // insensitive, utf8mb4_unicode_ci); whether the text hash and description take part is decided here, not
+            // by comparing two parameters in SQL (a parameter and a string literal can carry different collations).
+            $or = ['LOWER(TRIM(title)) = LOWER(TRIM(:t))'];
+            $p = [':ex' => $exceptId, ':t' => $title];
+            if ($hash !== '') { $or[] = 'content_hash = :h'; $p[':h'] = $hash; }
+            if ($metaDesc !== '') { $or[] = 'meta_desc = :d'; $p[':d'] = $metaDesc; }
+            $rows = Database::select(
+                "SELECT id, title, slug, status, meta_desc, content_hash FROM articles
+                  WHERE id <> :ex AND status <> 'trash' AND (" . implode(' OR ', $or) . ")
+                  ORDER BY id DESC LIMIT 10",
+                $p
+            );
+        }
         foreach ($rows as $r) {
             $why = [];
             if (mb_strtolower(trim((string) $r['title'])) === mb_strtolower(trim($title))) { $why[] = 'same headline'; }
             if ($hash !== '' && $r['content_hash'] === $hash) { $why[] = 'same article text'; }
             if ($metaDesc !== '' && $r['meta_desc'] === $metaDesc) { $why[] = 'same meta description'; }
+            if ($why === []) {
+                // matched by the database's comparison, which also ignores accents and letter case ("Café" = "cafe")
+                $why[] = trim($metaDesc) !== '' && self::fold((string) $r['meta_desc']) === self::fold($metaDesc) && self::fold((string) $r['title']) !== self::fold($title)
+                    ? 'same meta description (ignoring case and accents)' : 'same headline (ignoring case and accents)';
+            }
             $out[] = ['id' => (int) $r['id'], 'title' => (string) $r['title'], 'slug' => (string) $r['slug'], 'status' => (string) $r['status'], 'reason' => implode(', ', $why)];
         }
         return $out;
+    }
+
+    /** Text without case and accents, close to utf8mb4_unicode_ci (only to name the reason; the database decides the match). */
+    private static function fold(string $v): string
+    {
+        $v = mb_strtolower(trim($v));
+        if (class_exists(\Normalizer::class)) {
+            $n = \Normalizer::normalize($v, \Normalizer::FORM_D);
+            $v = is_string($n) ? (string) preg_replace('/\p{Mn}+/u', '', $n) : $v;
+        }
+        return $v;
     }
 
     /** The comparison key of the duplicate check (the columns' collation: case-insensitive, trailing spaces ignored). */

@@ -246,7 +246,15 @@ if ($editing && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST
     $form['schema_type'] = isset(App\Articles::SCHEMA_TYPES[(string) ($_POST['schema_type'] ?? '')]) ? (string) $_POST['schema_type'] : 'NewsArticle';
     // A second story with the same headline or text is usually a double submission — ask first.
     if (!$editing && $errors === [] && empty($_POST['confirm_duplicate'])) {
-        foreach (Articles::duplicates((string) $form['title'], (string) $form['content']) as $dup) {
+        try {
+            $dupCheck = Articles::duplicates((string) $form['title'], (string) $form['content']);
+        } catch (Throwable $e) {
+            // the check is a safeguard against double submissions: when it cannot run, the story is still saved
+            $ref = App\AppErrors::record($e)['ref'];
+            error_log('[duplicates] check before saving a new story failed [ref ' . $ref . ']: ' . App\AppErrors::redact($e->getMessage()));
+            $dupCheck = [];
+        }
+        foreach ($dupCheck as $dup) {
             if ($dup['reason'] !== 'same meta description') {
                 $errors[] = 'This looks like a duplicate of “' . $dup['title'] . '” (#' . $dup['id'] . ', ' . $dup['status'] . ': ' . $dup['reason'] . '). Tick “This is a separate story” to save it anyway.';
                 $askDuplicate = true;
@@ -509,7 +517,18 @@ $staffById = array_column($staff, null, 'id');
 $adminTitle  = $form['type'] === 'live_blog' ? ($editing ? 'Edit Live Blog' : 'Create Live Blog') : ($editing ? 'Edit Article' : 'Add New Article');
 $adminActive = $form['type'] === 'live_blog' ? ($editing ? 'live-all' : 'live-new') : ($editing ? 'articles' : 'new');
 $adminRichText = true;
-$seoAudit = ($editing || ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') ? App\SeoAudit::article($form, $editing ? $id : 0) : [];
+// The SEO checks support the editor; they never stop it. A failure is recorded (Error Pages → Application errors, with
+// its reference) and shown in the SEO panel; the story still opens, saves and publishes.
+$seoAudit = [];
+if ($editing || ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    try {
+        $seoAudit = App\SeoAudit::article($form, $editing ? $id : 0);
+    } catch (Throwable $e) {
+        $ref = App\AppErrors::record($e)['ref'];
+        error_log('[seo-audit] article ' . ($editing ? $id : 0) . ' [ref ' . $ref . '] ' . get_class($e) . ': ' . App\AppErrors::redact($e->getMessage()));
+        $seoAudit = [['level' => 'warn', 'field' => '', 'msg' => 'The SEO checks could not run this time (error reference ' . $ref . '). The story can still be edited, saved and published; the details are in System → Error Pages → Application errors.']];
+    }
+}
 $seoHost  = (string) parse_url(App\Seo::origin(), PHP_URL_HOST);
 $seoUrl   = $form['slug'] !== '' ? App\Seo::canonical(article_url((string) $form['slug'])) : App\Seo::origin() . '/article/…';
 require __DIR__ . '/includes/head.php';

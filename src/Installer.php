@@ -331,11 +331,13 @@ final class Installer
         if ($useDatabase) {
             $dsn .= ';dbname=' . $db['name'];
         }
-        return new PDO($dsn, (string) $db['user'], (string) $db['pass'], [
+        $pdo = new PDO($dsn, (string) $db['user'], (string) $db['pass'], [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_TIMEOUT => 8,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         ]);
+        $pdo->exec('SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci');   // literals and parameters: the tables' collation (see App\Database)
+        return $pdo;
     }
 
     /** Tables install.sql replaces (DROP TABLE IF EXISTS + CREATE). @return list<string> */

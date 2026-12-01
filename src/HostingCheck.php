@@ -93,6 +93,20 @@ final class HostingCheck
             $cs = (string) Database::scalar("SELECT DEFAULT_CHARACTER_SET_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()");
             $r[] = ['Database character set', $cs === 'utf8mb4' ? self::PASS : self::WARN, $cs !== '' ? $cs : 'unknown',
                 $cs === 'utf8mb4' ? '' : 'New tables use utf8mb4 anyway; the database default can be changed in phpMyAdmin → Operations → Collation (utf8mb4_unicode_ci).'];
+            // collations: the session, and the CMS tables / columns that differ from utf8mb4_unicode_ci
+            $cr = DbCompat::collationReport(Database::pdo(), \App\Backup\Catalog::tables(), Database::COLLATION);
+            $conn = $cr['connection'];
+            $r[] = ['Database connection collation', $cr['param_probe'] === 'ok' && $conn['collation'] === $cr['collation'] ? self::PASS : self::FAIL,
+                'client ' . $conn['client'] . ', connection ' . $conn['collation'] . ', results ' . $conn['results'] . ' · database default ' . $cr['database']
+                    . ($cr['param_probe'] === 'ok' ? ' · parameters and literals compare without errors' : ' · comparing a parameter with a literal fails: ' . $cr['param_probe']),
+                $cr['param_probe'] === 'ok' ? '' : 'Upload src/Database.php of this version again (it sets the session collation after connecting).'];
+            $n = count($cr['tables']) + count($cr['columns']);
+            $sample = array_slice(array_merge(array_map(static fn (array $t): string => $t[0] . ' (' . $t[1] . ')', $cr['tables']),
+                array_map(static fn (array $c): string => $c[0] . '.' . $c[1] . ' (' . $c[2] . ')', $cr['columns'])), 0, 8);
+            $r[] = ['Table and column collations', $n === 0 ? self::PASS : self::WARN,
+                $n === 0 ? 'Every Ridhu CMS table and text column uses ' . $cr['collation']
+                    : count($cr['tables']) . ' tables and ' . count($cr['columns']) . ' text columns use another collation: ' . implode(', ', $sample) . ($n > 8 ? ', …' : ''),
+                $n === 0 ? '' : 'Comparisons between two such columns can fail with “Illegal mix of collations”. Make a backup in Backup & Restore, then run php tools/db-collation.php (it lists what would change; --fix converts the tables after checking that backup).'];
             $r[] = ['Database time zone', self::INFO, 'PHP: ' . date_default_timezone_get() . ' · database session: ' . (string) Database::scalar('SELECT @@session.time_zone'), ''];
         } catch (\Throwable $e) {
             $r[] = ['Database server', self::FAIL, 'Not reachable: ' . mb_substr($e->getMessage(), 0, 120), 'Check the database details in config/config.php.'];

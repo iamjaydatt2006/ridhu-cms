@@ -74,8 +74,10 @@ final class MediaJobs
                 $status = 'completed';
             } else {
                 $retry = $job['attempts'] < (int) $job['max_attempts'] && empty($r['final']);
-                Database::execute('UPDATE media_jobs SET status = :s, error = :e, available_at = DATE_ADD(NOW(), INTERVAL :d SECOND), finished_at = IF(:s2 = \'failed\', NOW(), NULL) WHERE id = :id', [
-                    ':s' => $retry ? 'pending' : 'failed', ':s2' => $retry ? 'pending' : 'failed', ':e' => mb_substr($r['message'], 0, 500),
+                // finished_at decided here: comparing a parameter with a string literal in SQL can fail on servers whose
+                // literals and parameters get different collations (error 1267)
+                Database::execute('UPDATE media_jobs SET status = :s, error = :e, available_at = DATE_ADD(NOW(), INTERVAL :d SECOND), finished_at = ' . ($retry ? 'NULL' : 'NOW()') . ' WHERE id = :id', [
+                    ':s' => $retry ? 'pending' : 'failed', ':e' => mb_substr($r['message'], 0, 500),
                     ':d' => 60 * (2 ** ($job['attempts'] - 1)), ':id' => (int) $job['id'],
                 ]);
                 $status = $retry ? 'retrying' : 'failed';
