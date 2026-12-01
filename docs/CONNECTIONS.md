@@ -175,7 +175,7 @@ permitted`). That is about the rate of new connections, which is what the rest o
 | Who retries after a refusal | every request | one request for the whole site (file lock), the others give up at once |
 | Requests during a refusal | 1.7.0: each tried 3 times; 1.8.0: cooldown after the first failure was written | no attempt while the cooldown runs |
 | Retries from helpers (reconnect after a dropped connection, a cron step's reconnect) | each could start another 3 attempts | all share the per-process budget: 2 per web request, 6 per minute per command-line process |
-| Burst of 12 refused web requests (test) | up to 36 attempts | at most 13; in the test run 2 |
+| Burst of 12 refused web requests (test) | up to 36 attempts | at most 13; 2 to 3 in the CI runs on six database servers |
 | Wrong password, unknown database | 1 attempt | 1 attempt |
 | Transactions | re-run only if the connection died before COMMIT; never after | unchanged |
 

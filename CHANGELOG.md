@@ -19,7 +19,7 @@ connection lifecycle, retries before and after). No database migration.
 - **Retry amplification.** A refused connection was retried by every request (3 attempts each), and helpers that reconnect
   could start further attempts. Now one request in the whole site retries (a file lock), everybody else gives up at once and
   is answered from the page cache or with 503 and `Retry-After`, and every process has an attempt budget (2 per web request,
-  6 a minute per command-line process). A burst of 12 refused requests made 2 attempts in the test.
+  6 a minute per command-line process). A burst of 12 refused requests made 2 to 3 attempts in the CI runs (at most 13 are possible; 1.8.0 could make 36).
 - **Visitors from shared links missed the cache.** `?fbclid=`, `?utm_…`, `?gclid=` and similar click identifiers made every
   visitor a cache miss and a database connection. They are removed before rendering; the page is cached under its clean address.
 - **Every hit of an old address with a redirect emptied the whole page cache** (its hit counter counted as a content change).
