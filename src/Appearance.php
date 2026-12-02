@@ -102,7 +102,7 @@ final class Appearance
             'ap_ft_t_contact'   => ['footer', 'text', 'Contact', 'Contact column title', ['max' => 40]],
             'ap_ft_news_text'   => ['footer', 'text', 'Get the day\'s top stories in your inbox.', 'Newsletter text', ['max' => 160]],
             'ap_ft_copyright'   => ['footer', 'text', '© {{year}} {{site_name}}. All rights reserved.', 'Copyright line ({{year}} and {{site_name}} are filled in)', ['max' => 200]],
-            'ap_ft_credit'      => ['footer', 'bool', '1', 'Show “Developed by Jaydatt Khodave” in the bottom bar', []],
+            'ap_ft_credit'      => ['footer', 'bool', '1', 'Show the credit line (Settings → Branding & Credits) in the bottom bar', []],
             'ap_footer_bg'      => ['footer', 'color', '', 'Footer background', []],
             'ap_footer_text'    => ['footer', 'color', '', 'Footer text colour', []],
             'ap_footer_link'    => ['footer', 'color', '', 'Footer link hover / accent colour', []],

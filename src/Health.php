@@ -76,31 +76,22 @@ final class Health
             $detail = 'Connected, answered in ' . $ms . ' ms';
             $fix = '';
             $level = $ms > 1000 ? self::CRIT : ($ms > 200 ? self::WARN : self::OK);
-            // Two different numbers, never compared with each other:
-            //  - this account's open sessions: information_schema.PROCESSLIST of this database user (an account without
-            //    the PROCESS privilege, as on shared hosting, sees only its own sessions), against max_user_connections,
-            //    which the server reports as this account's limit when one is set;
-            //  - Threads_connected: every session on the whole database server, of every account that shares it. On shared
-            //    hosting that is mostly other customers; it is shown for information only.
-            // (1.7.0 and 1.8.0 compared the second with the first limit and could report "143 of 75 in use".)
-            try {
-                $own = Database::selectOne("SELECT COUNT(*) total, SUM(COMMAND <> 'Sleep') busy FROM information_schema.PROCESSLIST WHERE USER = SUBSTRING_INDEX(CURRENT_USER(), '@', 1)");
-                $uc = Database::selectOne("SHOW VARIABLES WHERE Variable_name IN ('max_user_connections')");
-                $mx = Database::selectOne("SHOW VARIABLES WHERE Variable_name IN ('max_connections')");
-                $th = Database::selectOne("SHOW STATUS WHERE Variable_name IN ('Threads_connected')");
-                $mine = (int) ($own['total'] ?? 0);
-                $limit = (int) ($uc['Value'] ?? 0);
-                $detail .= '; this account: ' . $mine . ' open session(s), ' . (int) ($own['busy'] ?? 0) . ' working'
-                    . ($limit > 0 ? ' (limit ' . $limit . ' for this account)' : ' (no per-account limit reported)');
-                if ($th !== null) {
-                    $detail .= '; whole database server, all accounts: ' . (int) $th['Value'] . ' session(s)' . ($mx !== null ? ' (server limit ' . (int) $mx['Value'] . ')' : '');
-                }
-                if ($limit > 0 && $mine / $limit >= 0.8) {
-                    $level = self::worse($level, self::WARN);
-                    $fix = 'This account is close to its limit of simultaneous connections. Look for long requests (Reliability & Jobs → slow requests) and long cron work.';
-                }
-            } catch (\Throwable) {
-                // reading the process list or server variables can be denied on shared hosting: the connection test above is what matters
+            // This account's sessions and the whole server's are two different numbers, never compared (see dbSessions()).
+            $ss = self::dbSessions();
+            if ($ss['total'] === null) {
+                $detail .= '; open sessions of this account: not available on this hosting environment';
+            } else {
+                $detail .= '; this account: ' . $ss['total'] . ' open session(s), ' . $ss['busy'] . ' working, ' . $ss['idle_long'] . ' idle for over a minute'
+                    . ($ss['limit'] !== null && $ss['limit'] > 0 ? ' (limit ' . $ss['limit'] . ' for this account)' : ($ss['limit'] === null ? ' (the account limit is not available on this hosting environment)' : ' (no per-account limit reported)'));
+            }
+            if ($ss['server_threads'] !== null) {
+                $detail .= '; whole database server, all accounts: ' . $ss['server_threads'] . ' session(s)' . ($ss['server_limit'] !== null ? ' (server limit ' . $ss['server_limit'] . ')' : '');
+            }
+            if ($ss['total'] !== null && (int) $ss['limit'] > 0 && $ss['total'] / $ss['limit'] >= 0.8) {
+                $level = self::worse($level, self::WARN);
+                $fix = $ss['idle_long'] > $ss['total'] / 2
+                    ? 'Most of these sessions are idle for over a minute: they are held by something that does not close its connection (another application using the same database user, or a stuck process). Hostinger closes them after wait_timeout.'
+                    : 'This account is close to its limit of simultaneous connections. Look for long requests (Reliability → slow requests) and long cron work.';
             }
             $fails = (int) ($ev['by_category']['database'] ?? 0);
             if ($fails > 0) {
@@ -297,7 +288,7 @@ final class Health
                 $put('sessions', 'Sign-in & sessions', self::WARN, $detail . '; ' . count($ranges) . ' trusted proxy range(s) set, but this request came from ' . $remote . ', which is not one of them, and ' . $evidence,
                     'The proxy in front of the site may use other addresses than the ones listed. Check Hosting & Server → Trusted proxies.');
             } else {
-                $put('sessions', 'Sign-in & sessions', $fails > 100 ? self::WARN : self::OK, $detail . ($ranges !== [] ? '; ' . count($ranges) . ' trusted proxy range(s)' . ($trustedHere ? ', this request came through one of them' : '') : '; no trusted proxy (none needed: ' . $evidence . ')'),
+                $put('sessions', 'Sign-in & sessions', $fails > 100 ? self::WARN : self::OK, $detail . ($ranges !== [] ? '; ' . count($ranges) . ' trusted proxy range(s)' . ($trustedHere ? ', this request came through one of them' : '') : ($st['requests'] >= 200 ? '; no trusted proxy (none needed: ' . $evidence . ')' : '; no trusted proxy (' . $evidence . ', too few to tell whether a proxy is in front)')),
                     $fails > 100 ? 'Many failed sign-ins: likely automated guessing; throttling is active per address.' : '');
             }
         });
@@ -373,5 +364,42 @@ final class Health
     {
         $rank = [self::OK => 0, self::WARN => 1, self::CRIT => 2];
         return $rank[$a] >= $rank[$b] ? $a : $b;
+    }
+
+    /**
+     * Database sessions, each value null when this hosting does not let the account read it (PROCESSLIST and SHOW
+     * VARIABLES can be denied on shared hosting).
+     *  - total / busy / idle_long / max_idle / hosts: this database user's own sessions (information_schema.PROCESSLIST
+     *    shows an account without the PROCESS privilege only its own), against limit = max_user_connections;
+     *  - server_threads / server_limit: Threads_connected and max_connections of the whole server, every customer on it.
+     *    On shared hosting that is mostly other accounts; it is information, never compared with this account's limit.
+     * @return array{total:?int,busy:?int,idle_long:?int,max_idle:?int,hosts:?int,limit:?int,server_threads:?int,server_limit:?int}
+     */
+    public static function dbSessions(): array
+    {
+        $o = ['total' => null, 'busy' => null, 'idle_long' => null, 'max_idle' => null, 'hosts' => null, 'limit' => null, 'server_threads' => null, 'server_limit' => null];
+        $try = static function (callable $f) {
+            try {
+                return $f();
+            } catch (\Throwable) {
+                return null;
+            }
+        };
+        $own = $try(static fn () => Database::selectOne("SELECT COUNT(*) total, SUM(COMMAND <> 'Sleep') busy, SUM(COMMAND = 'Sleep' AND TIME >= 60) idle_long,
+            MAX(CASE WHEN COMMAND = 'Sleep' THEN TIME ELSE 0 END) max_idle, COUNT(DISTINCT SUBSTRING_INDEX(HOST, ':', 1)) hosts
+            FROM information_schema.PROCESSLIST WHERE USER = SUBSTRING_INDEX(CURRENT_USER(), '@', 1)"));
+        if (is_array($own) && (int) ($own['total'] ?? 0) > 0) {   // 0 rows means the list is hidden: this request itself is a session
+            foreach (['total', 'busy', 'idle_long', 'max_idle', 'hosts'] as $k) {
+                $o[$k] = (int) ($own[$k] ?? 0);
+            }
+        }
+        $var = static fn (string $sql) => $try(static fn () => Database::selectOne($sql));
+        $uc = $var("SHOW VARIABLES WHERE Variable_name = 'max_user_connections'");
+        $mx = $var("SHOW VARIABLES WHERE Variable_name = 'max_connections'");
+        $th = $var("SHOW STATUS WHERE Variable_name = 'Threads_connected'");
+        $o['limit'] = is_array($uc) ? (int) $uc['Value'] : null;
+        $o['server_limit'] = is_array($mx) ? (int) $mx['Value'] : null;
+        $o['server_threads'] = is_array($th) ? (int) $th['Value'] : null;
+        return $o;
     }
 }

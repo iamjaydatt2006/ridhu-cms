@@ -87,6 +87,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $ids = array_values(array_filter(array_map('intval', (array) ($_POST['ids'] ?? []))));
             $msg = $ids === [] ? 'Select entries first.' : Database::execute('DELETE FROM error_log_entries WHERE id IN (' . implode(',', $ids) . ')') . ' entries removed.';
             break;
+        case 'recheck_entries':
+            $ids = array_values(array_filter(array_map('intval', (array) ($_POST['ids'] ?? []))));
+            session_write_close();                 // the site is asked over HTTP; this session must not block it
+            $r = ErrorPages::recheck($ids, 20);
+            @session_start();
+            $msg = $ids === [] && $r['checked'] === 0 ? 'Nothing needed checking (every open entry was checked within the last day).'
+                : $r['checked'] . ' address(es) checked: ' . $r['resolved'] . ' answer without an error now (marked resolved), ' . $r['failing'] . ' still fail.' . (count($ids) > 20 ? ' Only the first 20 selected were checked.' : '');
+            break;
         case 'security_unblock':
             $ip = (string) ($_POST['ip'] ?? '');
             if (filter_var($ip, FILTER_VALIDATE_IP) !== false) {
@@ -202,28 +210,40 @@ $tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'f
 </div>
 
 <?php elseif ($tab === 'log'):
-    $code = (int) ($_GET['code'] ?? 0);
-    $cat  = (string) ($_GET['cat'] ?? '');
-    $q    = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
-    $sort = in_array($_GET['sort'] ?? '', ['count', 'first'], true) ? (string) $_GET['sort'] : 'last';
+    $code  = (int) ($_GET['code'] ?? 0);
+    $cat   = (string) ($_GET['cat'] ?? '');
+    $kinds = ['content' => 'Content pages', 'feed' => 'Feeds', 'sitemap' => 'Sitemaps', 'asset' => 'Files and images', 'scanner' => 'Scanners and probes', 'admin' => 'Admin', 'api' => 'Scripts and APIs', 'other' => 'Other'];
+    $kind  = isset($kinds[$_GET['kind'] ?? '']) ? (string) $_GET['kind'] : '';
+    $state = in_array($_GET['state'] ?? '', ['open', 'resolved'], true) ? (string) $_GET['state'] : '';
+    $q     = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
+    $sort  = in_array($_GET['sort'] ?? '', ['count', 'first'], true) ? (string) $_GET['sort'] : 'last';
+    // the status columns come with migration 202612070001; until it has run the log works as before
+    $hasStatus = Database::select("SHOW COLUMNS FROM error_log_entries WHERE Field = 'resolved_at'") !== [];
     $where = []; $params = [];
     if (ErrorPages::known($code)) { $where[] = 'code = :c'; $params[':c'] = $code; }
     if (in_array($cat, ['client', 'auth', 'not_found', 'rate_limit', 'server', 'upstream'], true)) { $where[] = 'category = :cat'; $params[':cat'] = $cat; }
+    if ($hasStatus && $kind !== '') { $where[] = 'kind = :kind'; $params[':kind'] = $kind; }
+    if ($hasStatus && $state !== '') { $where[] = $state === 'open' ? 'resolved_at IS NULL' : 'resolved_at IS NOT NULL'; }
     if ($q !== '') { $where[] = '(url LIKE :q OR referrer LIKE :q2)'; $params[':q'] = $params[':q2'] = '%' . addcslashes($q, '%_\\') . '%'; }
     $w = $where ? 'WHERE ' . implode(' AND ', $where) : '';
     $total = (int) Database::scalar("SELECT COUNT(*) FROM error_log_entries {$w}", $params);
     $pg = paginate($total, 50, [25, 50, 100]);
     $order = ['count' => 'occurrences DESC, last_seen DESC', 'first' => 'first_seen DESC', 'last' => 'last_seen DESC'][$sort];
     $rows = Database::select("SELECT * FROM error_log_entries {$w} ORDER BY {$order} LIMIT {$pg['per_page']} OFFSET {$pg['offset']}", $params);
-    $summary = Database::select('SELECT code, COUNT(*) AS urls, SUM(occurrences) AS hits, MAX(last_seen) AS last FROM error_log_entries GROUP BY code ORDER BY code');
+    // the summary counts what still fails: an address that answers 200 again (resolved) is history, not a current error
+    $summary = Database::select('SELECT code, ' . ($hasStatus ? 'SUM(resolved_at IS NULL) AS urls, SUM(CASE WHEN resolved_at IS NULL THEN occurrences ELSE 0 END) AS hits, SUM(resolved_at IS NOT NULL) AS resolved, SUM(kind = \'scanner\' AND resolved_at IS NULL) AS scanners'
+        : 'COUNT(*) AS urls, SUM(occurrences) AS hits, 0 AS resolved, 0 AS scanners') . ', MAX(last_seen) AS last FROM error_log_entries GROUP BY code ORDER BY code');
 ?>
 <div class="panel">
   <div class="panel-head"><h2 class="panel-title">Summary</h2></div>
-  <div class="panel-body tbl-wrap"><table class="tbl-cards">
+  <div class="panel-body tbl-wrap">
+    <p class="hint">Each entry is the status this site really sent, recorded when the request ended. “Open” addresses still failed when last served or checked; “Resolved” ones answer without an error now (for example a tag that has a published story since). History is kept either way. Scanners asking for files this site never had (<code>/.env</code>, <code>/config.js</code>) are answered 404 on purpose.</p>
+    <table class="tbl-cards">
     <caption class="sr-only">Errors by status code</caption>
-    <thead><tr><th scope="col">Code</th><th scope="col">Meaning</th><th scope="col">Addresses</th><th scope="col">Times seen</th><th scope="col">Last seen</th></tr></thead>
-    <tbody><?php if ($summary === []): ?><tr><td colspan="5" class="muted" style="text-align:center;padding:24px">No errors logged.</td></tr><?php endif; foreach ($summary as $s): ?>
-      <tr><td><a href="<?= e($back('log', ['code' => $s['code']])) ?>"><strong><?= (int) $s['code'] ?></strong></a></td><td><?= e(ErrorPages::CODES[(int) $s['code']][0] ?? '') ?></td><td><?= number_format((int) $s['urls']) ?></td><td><?= number_format((int) $s['hits']) ?></td><td><?= e(fmt_date((string) $s['last'], 'M j, g:i A')) ?></td></tr>
+    <thead><tr><th scope="col">Code</th><th scope="col">Meaning</th><th scope="col">Open addresses</th><th scope="col">Times seen (open)</th><?php if ($hasStatus): ?><th scope="col">Of these, scanners</th><th scope="col">Resolved</th><?php endif; ?><th scope="col">Last seen</th></tr></thead>
+    <tbody><?php if ($summary === []): ?><tr><td colspan="7" class="muted" style="text-align:center;padding:24px">No errors logged.</td></tr><?php endif; foreach ($summary as $s): ?>
+      <tr><td><a href="<?= e($back('log', ['code' => $s['code']])) ?>"><strong><?= (int) $s['code'] ?></strong></a></td><td><?= e(ErrorPages::CODES[(int) $s['code']][0] ?? '') ?></td><td><a href="<?= e($back('log', ['code' => $s['code'], 'state' => 'open'])) ?>"><?= number_format((int) $s['urls']) ?></a></td><td><?= number_format((int) $s['hits']) ?></td>
+        <?php if ($hasStatus): ?><td><?= number_format((int) $s['scanners']) ?></td><td><a href="<?= e($back('log', ['code' => $s['code'], 'state' => 'resolved'])) ?>"><?= number_format((int) $s['resolved']) ?></a></td><?php endif; ?><td><?= e(fmt_date((string) $s['last'], 'M j, g:i A')) ?></td></tr>
     <?php endforeach; ?></tbody></table></div>
 </div>
 <div class="panel" style="margin-top:16px">
@@ -231,6 +251,10 @@ $tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'f
     <input type="hidden" name="tab" value="log">
     <label class="f-label">Code<select name="code"><option value="">All</option><?php foreach (array_keys(ErrorPages::CODES) as $c): ?><option<?= $code === $c ? ' selected' : '' ?>><?= $c ?></option><?php endforeach; ?></select></label>
     <label class="f-label">Category<select name="cat"><option value="">All</option><?php foreach (['client' => 'Bad request', 'auth' => 'Access', 'not_found' => 'Not found / gone', 'rate_limit' => 'Rate limit', 'server' => 'Server', 'upstream' => 'Upstream'] as $k => $l): ?><option value="<?= $k ?>"<?= $cat === $k ? ' selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></label>
+    <?php if ($hasStatus): ?>
+    <label class="f-label">Kind<select name="kind"><option value="">All</option><?php foreach ($kinds as $k => $l): ?><option value="<?= $k ?>"<?= $kind === $k ? ' selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?></select></label>
+    <label class="f-label">Status now<select name="state"><option value="">All</option><option value="open"<?= $state === 'open' ? ' selected' : '' ?>>Still failing</option><option value="resolved"<?= $state === 'resolved' ? ' selected' : '' ?>>Resolved</option></select></label>
+    <?php endif; ?>
     <label class="f-label">Address contains<input type="search" name="q" value="<?= e($q) ?>"></label>
     <label class="f-label">Sort<select name="sort"><option value="last">Last seen</option><option value="count"<?= $sort === 'count' ? ' selected' : '' ?>>Most frequent</option><option value="first"<?= $sort === 'first' ? ' selected' : '' ?>>First seen</option></select></label>
     <button class="btn sm" type="submit">Apply</button>
@@ -238,17 +262,23 @@ $tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'f
   <form method="post">
     <?= csrf_field() ?><input type="hidden" name="tab" value="log">
     <div class="cm-adm-bulk">
+      <?php if ($hasStatus): ?><button class="btn sm ghost" name="action" value="recheck_entries" type="submit" data-busy-label="Checking"><i class="fa-solid fa-rotate" aria-hidden="true"></i>Check selected again</button><?php endif; ?>
       <button class="btn sm ghost" name="action" value="delete_entries" type="submit">Delete selected</button>
       <button class="btn sm ghost" name="action" value="prune" type="submit">Remove entries older than <?= (int) $cfg['retention_days'] ?> days</button>
       <button class="btn sm danger" name="action" value="clear_log" type="submit" data-confirm="Delete the whole error log?">Clear log</button>
     </div>
     <div class="panel-body tbl-wrap"><table class="tbl-cards">
       <caption class="sr-only">Error log entries</caption>
-      <thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Code</th><th scope="col">Method</th><th scope="col">Address</th><th scope="col">Referrer</th><th scope="col">Count</th><th scope="col">First seen</th><th scope="col">Last seen</th></tr></thead>
+      <thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Code</th><?php if ($hasStatus): ?><th scope="col">Now</th><th scope="col">Kind</th><?php endif; ?><th scope="col">Method</th><th scope="col">Address</th><th scope="col">Referrer</th><th scope="col">Count</th><th scope="col">First seen</th><th scope="col">Last seen</th></tr></thead>
       <tbody>
-      <?php if ($rows === []): ?><tr><td colspan="8" class="muted" style="text-align:center;padding:24px">Nothing matches.</td></tr><?php endif; foreach ($rows as $r): ?>
+      <?php if ($rows === []): ?><tr><td colspan="10" class="muted" style="text-align:center;padding:24px">Nothing matches.</td></tr><?php endif; foreach ($rows as $r):
+        $rk = (string) ($r['kind'] ?? '') !== '' ? (string) $r['kind'] : ErrorPages::kindOf((string) $r['url']);
+        $now = isset($r['current_code']) ? (int) $r['current_code'] : 0; ?>
         <tr><td><input type="checkbox" name="ids[]" value="<?= (int) $r['id'] ?>" aria-label="Select entry <?= (int) $r['id'] ?>"></td>
-          <td><span class="pill<?= (int) $r['code'] >= 500 ? ' p-rej' : '' ?>"><?= (int) $r['code'] ?></span></td><td><?= e((string) $r['method']) ?></td>
+          <td><span class="pill<?= (int) $r['code'] >= 500 ? ' p-rej' : '' ?>"><?= (int) $r['code'] ?></span></td>
+          <?php if ($hasStatus): ?><td><?php if (!empty($r['resolved_at'])): ?><span class="pill p-pub" title="<?= e('Answered ' . ($now ?: 'without an error') . ' on ' . fmt_date((string) $r['resolved_at'], 'M j, g:i A')) ?>">Resolved<?= $now ? ' · ' . $now : '' ?></span><?php elseif ($now > 0 && !empty($r['checked_at'])): ?><span class="pill" title="<?= e('Checked ' . fmt_date((string) $r['checked_at'], 'M j, g:i A')) ?>"><?= $now ?></span><?php else: ?><span class="muted">Not checked</span><?php endif; ?></td>
+          <td class="cm-adm-small"><?= e($kinds[$rk] ?? $rk) ?></td><?php endif; ?>
+          <td><?= e((string) $r['method']) ?></td>
           <td style="max-width:380px;overflow-wrap:anywhere"><code><?= e(rawurldecode((string) $r['url'])) ?></code></td>
           <td style="max-width:220px;overflow-wrap:anywhere" class="cm-adm-small"><?= e(rawurldecode((string) ($r['referrer'] ?? ''))) ?: '—' ?></td>
           <td><?= number_format((int) $r['occurrences']) ?></td><td class="cm-adm-small"><?= e(fmt_date((string) $r['first_seen'], 'M j, g:i A')) ?></td><td class="cm-adm-small"><?= e(fmt_date((string) $r['last_seen'], 'M j, g:i A')) ?></td></tr>

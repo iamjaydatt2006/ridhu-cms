@@ -69,10 +69,21 @@ final class Checker
             } else {
                 $latest = Releases::latestEligible($f['releases'], Config::beta());
                 if ($latest !== null && Version::compare($latest['version'], Cms::VERSION) > 0) {
-                    $m = $latest['assets']['manifest'] !== null ? Releases::smallAsset($latest['assets']['manifest'], 5_000_000) : null;
-                    $man = $m !== null ? json_decode($m, true) : null;
-                    $latest['manifest'] = is_array($man) ? Package::summary($man) : null;
-                    $latest['compat'] = is_array($man) ? Package::compatibility($man) : ['ok' => false, 'problems' => ['The release has no release.json manifest.']];
+                    // The manifest of a release never changes once published. When the previous check already read it for
+                    // this same release, on this same PHP and CMS version, it is reused: a repeated "Check now" is then one
+                    // conditional request to GitHub (usually 304) instead of a second download through GitHub's redirect.
+                    $prev = is_array($s['latest'] ?? null) ? $s['latest'] : [];
+                    $env = PHP_VERSION . '|' . Cms::VERSION;
+                    if (($prev['version'] ?? '') === $latest['version'] && ($prev['tag'] ?? '') === $latest['tag'] && is_array($prev['manifest'] ?? null) && ($prev['compat_env'] ?? '') === $env) {
+                        $latest['manifest'] = $prev['manifest'];
+                        $latest['compat'] = $prev['compat'];
+                    } else {
+                        $m = $latest['assets']['manifest'] !== null ? Releases::smallAsset($latest['assets']['manifest'], 5_000_000) : null;
+                        $man = $m !== null ? json_decode($m, true) : null;
+                        $latest['manifest'] = is_array($man) ? Package::summary($man) : null;
+                        $latest['compat'] = is_array($man) ? Package::compatibility($man) : ['ok' => false, 'problems' => ['The release has no release.json manifest.']];
+                    }
+                    $latest['compat_env'] = $env;
                 }
                 $s['ok'] = true;
                 $s['error'] = '';

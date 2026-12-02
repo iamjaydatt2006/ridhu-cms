@@ -156,7 +156,7 @@ final class DbStats
     {
         $out = ['requests' => 0, 'outcomes' => [], 'connections' => 0, 'attempts' => 0, 'failures' => 0, 'retries' => 0, 'avg_connect_ms' => 0, 'queries' => 0, 'avg_query_ms' => 0.0,
             'slow' => 0, 'cache_hits' => 0, 'cache_misses' => 0, 'hit_ratio' => null, 'per_hour' => [], 'max_per_second' => 0, 'max_attempts_per_second' => 0,
-            'by_endpoint' => [], 'max_queries_per_request' => 0, 'by_status' => [], 'remotes' => 0, 'private_remote_share' => null];
+            'by_endpoint' => [], 'max_queries_per_request' => 0, 'by_status' => [], 'remotes' => 0, 'private_remote_share' => null, 'last_failure_at' => 0];
         $remotes = [];
         $privateN = 0;
         $since = time() - max(1, $hours) * 3600;
@@ -181,6 +181,9 @@ final class DbStats
                 $out['connections'] += (int) $p[2];
                 $out['attempts'] += (int) $p[3];
                 $out['failures'] += (int) $p[4];
+                if ((int) $p[4] > 0) {
+                    $out['last_failure_at'] = max($out['last_failure_at'], (int) $p[0]);
+                }
                 $connMs += (int) $p[5];
                 $out['queries'] += (int) $p[6];
                 $queryMs += (int) $p[7];

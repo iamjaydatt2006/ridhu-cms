@@ -8,10 +8,16 @@ namespace App;
 final class Cms
 {
     /** Semantic version of the code. Backups record it; a backup from a newer version is not restored. */
-    public const VERSION = '1.8.1';
+    public const VERSION = '1.9.0';
 
     /** Product id written into backups (independent of the white-label name, config cms.name). */
     public const PRODUCT = 'ridhu-cms';
+
+    /**
+     * Admin → Settings → Branding & Credits, used when a field is empty (credits()). Display text only: the package name
+     * (PRODUCT) and the repository stay as they are.
+     */
+    public const CREDIT_DEFAULTS = ['credit_text' => 'Developed by', 'credit_name' => 'Jaydatt Khodave', 'credit_cms_name' => 'Ridhu CMS'];
 
     /**
      * Where official releases come from (Admin → Updates). Only GitHub Releases of this repository are ever downloaded;

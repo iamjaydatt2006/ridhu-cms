@@ -439,6 +439,7 @@ final class ErrorPages
                 continue;
             }
             $seen[$path] = true;
+            $path = self::redactUrl($path);   // the form the entry was stored in (Unicode kept, see redactUrl())
             $n += Database::execute("UPDATE error_log_entries SET current_code = :c, checked_at = FROM_UNIXTIME(:t), resolved_at = FROM_UNIXTIME(:t2)
                                       WHERE code IN (404, 410) AND resolved_at IS NULL AND (url = :p OR url LIKE :pq)",
                 [':c' => (int) $code, ':t' => (int) $at, ':t2' => (int) $at, ':p' => $path, ':pq' => addcslashes($path, '%_\\') . '?%'], true);

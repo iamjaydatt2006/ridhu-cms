@@ -220,6 +220,101 @@ $r2 = $http('GET', $base . '/storage/logs/app-errors.log');
 $check(in_array($r['code'], [403, 404], true) && in_array($r2['code'], [403, 404], true) && !str_contains($r['body'], '"families"'), 'the security and application logs are not served over the web');
 App\Security\Probes::clear(); @unlink($jarP);
 
+$section('HTTP: final status in the error log, resolution, recheck, scanners, branding, trusted proxies');
+Database::execute('DELETE FROM error_log_entries');
+App\PageCache::flush();
+$human = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36 RT-final';
+$okPage = $http('GET', $base . '/article/' . $slug, ['ua' => $human]);
+$check($okPage['code'] === 200 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 0, 'a page that answers 200 is never an error-log entry', (string) $okPage['code']);
+$tagSlug = 'rt-final-tag-' . bin2hex(random_bytes(3));
+$t1 = $http('GET', $base . '/tag/' . $tagSlug, ['ua' => $human]);
+$http('GET', $base . '/tag/' . $tagSlug, ['ua' => $human]);
+$row = Database::selectOne('SELECT * FROM error_log_entries WHERE url = :u', [':u' => '/tag/' . $tagSlug]);
+$check($t1['code'] === 404 && $row !== null && (int) $row['occurrences'] === 2 && $row['kind'] === 'content' && (int) $row['current_code'] === 404 && $row['resolved_at'] === null, 'a genuine 404 (a tag that does not exist) is one entry with the status really sent, kind and count', json_encode($row));
+$sc = $multi(array_map(static fn ($p) => ['GET', $base . $p, ['ua' => $human]], ['/secrets.json', '/config.js', '/credentials.yml', '/id_rsa']));
+$check($allOk($sc, 404) && (int) Database::scalar("SELECT COUNT(*) FROM error_log_entries WHERE kind = 'scanner' OR url IN ('/secrets.json', '/config.js')") === 0 && !str_contains($sc[0]['body'], '<html'),
+    'scanners asking for /secrets.json, /config.js, credentials and keys get a short 404 (never a redirect, never a page) and no entry', implode(',', array_column($sc, 'code')));
+$uni = $http('GET', $base . '/article/' . rawurlencode('हिंदी-खबर-rt') . '-1700000001', ['ua' => $human]);
+$check($uni['code'] === 404 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries WHERE url = :u', [':u' => '/article/हिंदी-खबर-rt-1700000001']) === 1, 'a missing Hindi address is logged readable, not with its letters stripped');
+// the tag gets a published story: the same address now answers 200, and its entry is marked resolved (history kept)
+Database::execute('INSERT INTO tags (name, slug) VALUES (:n, :s)', [':n' => 'RT final', ':s' => $tagSlug]);
+$tagId = Database::lastInsertId();
+$artId = (int) Database::scalar('SELECT id FROM articles WHERE slug = :s', [':s' => $slug]);
+Database::execute('INSERT INTO article_tag (article_id, tag_id) VALUES (:a, :t)', [':a' => $artId, ':t' => $tagId]);
+$t2 = $http('GET', $base . '/tag/' . $tagSlug, ['ua' => $human]);
+$applied = App\ErrorPages::applyResolved();
+$row = Database::selectOne('SELECT * FROM error_log_entries WHERE url = :u', [':u' => '/tag/' . $tagSlug]);
+$check($t2['code'] === 200 && $applied >= 1 && $row['resolved_at'] !== null && (int) $row['current_code'] === 200 && (int) $row['occurrences'] === 2 && (int) $row['code'] === 404,
+    'once the tag has a published story it answers 200; the old 404 entry is marked resolved, not deleted and not rewritten', json_encode([$t2['code'], $applied, $row['current_code'] ?? null, $row['resolved_at'] ?? null]));
+$pg = $http('GET', $base . '/admin/error-pages.php?tab=log&state=resolved', ['jar' => $jar]);
+$pgOpen = $http('GET', $base . '/admin/error-pages.php?tab=log&state=open', ['jar' => $jar]);
+$check($pg['code'] === 200 && str_contains($pg['body'], '/tag/' . $tagSlug) && str_contains($pg['body'], 'Resolved') && !str_contains($pgOpen['body'], '/tag/' . $tagSlug) && str_contains($pgOpen['body'], 'Open addresses'),
+    'the Error log tab separates open and resolved entries; the summary counts open ones');
+// "Check selected again": asks the site what each address answers now (the check itself is not logged)
+Database::execute('DELETE FROM article_tag WHERE tag_id = :t', [':t' => $tagId]);
+App\PageCache::flush();
+$ids = array_map('intval', array_column(Database::select('SELECT id FROM error_log_entries'), 'id'));
+$before = (int) Database::scalar('SELECT SUM(occurrences) FROM error_log_entries');
+$r = $http('POST', $base . '/admin/error-pages.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => $csrfOf($pg['body']), 'tab' => 'log', 'action' => 'recheck_entries', 'ids' => $ids])]);
+$row = Database::selectOne('SELECT * FROM error_log_entries WHERE url = :u', [':u' => '/tag/' . $tagSlug]);
+$check(in_array($r['code'], [302, 303], true) && (int) $row['current_code'] === 404 && $row['resolved_at'] === null && $row['checked_at'] !== null && (int) Database::scalar('SELECT SUM(occurrences) FROM error_log_entries') === $before,
+    'checking again records what the address answers now (404 again: open again) and the check requests are not counted as visits', json_encode([$r['code'], $row['current_code'] ?? null]));
+$r = $http('POST', $base . '/admin/error-pages.php', ['jar' => $jar, 'post' => http_build_query(['tab' => 'log', 'action' => 'recheck_entries', 'ids' => $ids])]);
+$check(in_array($r['code'], [403, 419], true), 'the recheck action needs the CSRF token');
+Database::execute('DELETE FROM tags WHERE id = :t', [':t' => $tagId]);
+Database::execute('DELETE FROM error_log_entries');
+
+// Branding & Credits through Admin → Settings (the whole form is sent back, as the browser does)
+$formOf = static function (string $html): array {
+    $d = new DOMDocument(); @$d->loadHTML('<?xml encoding="utf-8"?>' . $html);
+    $xp = new DOMXPath($d); $f = [];
+    foreach ($xp->query('//form[contains(@class,"set-form")]//input[@name] | //form[contains(@class,"set-form")]//textarea[@name] | //form[contains(@class,"set-form")]//select[@name]') as $el) {
+        /** @var DOMElement $el */
+        $n = $el->getAttribute('name'); $type = strtolower($el->getAttribute('type'));
+        if ($el->tagName === 'textarea') { $f[$n] = $el->textContent; }
+        elseif ($el->tagName === 'select') { $sel = $xp->query('.//option[@selected]', $el)->item(0) ?? $xp->query('.//option', $el)->item(0); $f[$n] = $sel ? ($sel->hasAttribute('value') ? $sel->getAttribute('value') : $sel->textContent) : ''; }
+        elseif (in_array($type, ['checkbox', 'radio'], true)) { if ($el->hasAttribute('checked')) { $f[$n] = $el->getAttribute('value') ?: '1'; } }
+        elseif (!in_array($type, ['file', 'submit', 'button'], true)) { $f[$n] = $el->getAttribute('value'); }
+    }
+    return $f;
+};
+$brBefore = [];
+foreach (['credit_text', 'credit_name', 'credit_cms_name'] as $k) { $brBefore[$k] = App\Settings::raw($k); }
+$sp = $http('GET', $base . '/admin/settings.php', ['jar' => $jar]);
+$form = $formOf($sp['body']);
+$siteNameBefore = (string) App\Settings::raw('site_name');
+$check($sp['code'] === 200 && str_contains($sp['body'], 'Branding &amp; Credits') && array_key_exists('credit_text', $form) && array_key_exists('credit_name', $form) && array_key_exists('credit_cms_name', $form), 'Admin → Settings has a Branding & Credits section with the three fields');
+$r = $http('POST', $base . '/admin/settings.php', ['jar' => $jar, 'post' => http_build_query(['credit_name' => '<script>alert(1)</script>Evil'] + $form)]);
+App\Settings::flush();
+$check((string) App\Settings::raw('credit_name') === (string) ($brBefore['credit_name'] ?? '') && (string) App\Settings::raw('site_name') === $siteNameBefore, 'markup in a credit field is refused (the saved value is kept) and the other settings are untouched');
+$r = $http('POST', $base . '/admin/settings.php', ['jar' => $jar, 'post' => http_build_query(['credit_text' => 'Built by', 'credit_name' => 'Dev & "Co"', 'credit_cms_name' => str_repeat('x', 81)] + $form)]);
+App\Settings::flush();
+$check((string) App\Settings::raw('credit_name') === 'Dev & "Co"' && (string) App\Settings::raw('credit_text') === 'Built by' && (string) App\Settings::raw('credit_cms_name') === (string) ($brBefore['credit_cms_name'] ?? ''), 'plain text is saved; more than 80 characters is refused', (string) App\Settings::raw('credit_cms_name'));
+$home = $http('GET', $base . '/', ['ua' => $human]);
+$check(str_contains($home['body'], '<p class="ft-credit">Built by <strong>Dev &amp; &quot;Co&quot;</strong> · ' . htmlspecialchars(cms_name(), ENT_QUOTES) . '</p>'), 'the footer shows the saved credit, escaped, straight after saving (the cached page was replaced)', preg_match('#<p class="ft-credit">.*?</p>#', $home['body'], $m) ? $m[0] : 'no credit line');
+$r = $http('POST', $base . '/admin/settings.php', ['jar' => $jar, 'post' => http_build_query(['credit_text' => '', 'credit_name' => '', 'credit_cms_name' => ''] + $form)]);
+$home = $http('GET', $base . '/', ['ua' => $human]);
+$check(str_contains($home['body'], '<p class="ft-credit">Developed by <strong>Jaydatt Khodave</strong> · ' . htmlspecialchars((string) (config('cms.name', '') ?: 'Ridhu CMS'), ENT_QUOTES) . '</p>'), 'empty fields show the defaults: "Developed by Jaydatt Khodave · Ridhu CMS"', preg_match('#<p class="ft-credit">.*?</p>#', $home['body'], $m) ? $m[0] : 'no credit line');
+foreach ($brBefore as $k => $v) { $v === null ? Database::execute('DELETE FROM settings WHERE setting_key = :k', [':k' => $k]) : App\Settings::set($k, $v); }
+
+// Trusted proxies through Admin → Hosting & Server
+$tpFile = APP_ROOT . App\TrustedProxies::FILE;
+$tpBefore = is_file($tpFile) ? (string) file_get_contents($tpFile) : null;
+$hp = $http('GET', $base . '/admin/hosting.php', ['jar' => $jar]);
+$check($hp['code'] === 200 && str_contains($hp['body'], 'id="proxies"') && str_contains($hp['body'], 'Do not add your own address'), 'Hosting & Server has a Trusted proxies section with the evidence and the warning');
+$r = $http('POST', $base . '/admin/hosting.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => $csrfOf($hp['body']), 'action' => 'proxy_save', 'ranges' => "0.0.0.0/0\n103.21.244.0/22"])]);
+$check($r['code'] === 200 && str_contains($r['body'], 'too wide') && ($tpBefore !== null || !is_file($tpFile)), '"0.0.0.0/0" is refused with the reason and nothing is saved');
+$r = $http('POST', $base . '/admin/hosting.php', ['jar' => $jar, 'post' => http_build_query(['action' => 'proxy_save', 'ranges' => '203.0.113.0/24'])]);
+$check(in_array($r['code'], [403, 419], true) && ($tpBefore !== null || !is_file($tpFile)), 'saving trusted proxies needs the CSRF token');
+$r = $http('POST', $base . '/admin/hosting.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => $csrfOf($hp['body']), 'action' => 'proxy_save', 'ranges' => "203.0.113.0/24\n2001:db8::/32"])]);
+App\TrustedProxies::reset();
+$check(in_array($r['code'], [302, 303], true) && App\TrustedProxies::saved() === ['203.0.113.0/24', '2001:db8::/32'], 'valid ranges are saved');
+$r = $http('POST', $base . '/admin/hosting.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => $csrfOf($hp['body']), 'action' => 'proxy_clear'])]);
+App\TrustedProxies::reset();
+$check(App\TrustedProxies::saved() === [], '"Clear" trusts no proxy again');
+$tpBefore === null ? @unlink($tpFile) : file_put_contents($tpFile, $tpBefore);
+App\TrustedProxies::reset();
+
 $section('HTTP: page cache, connections per request, database refusing connections');
 $hdr = static fn (array $r, string $name): string => preg_match('/^' . preg_quote($name, '/') . ':\s*(.*)$/mi', $r['headers'], $m) ? trim($m[1]) : '';
 $story = Database::selectOne("SELECT id, slug, title FROM articles WHERE status = 'published' AND published_at <= NOW() AND type = 'article' ORDER BY id LIMIT 1");
@@ -328,7 +423,7 @@ $check($hdr($pre, 'X-Ridhu-Cache') === 'HIT' && in_array($clr['code'], [302, 303
 $fs = App\PageCache::flushSummary(1);
 $check(($fs['by_cause']['write:articles'] ?? 0) >= 1, 'every emptying of the cache is recorded with its cause (here: write:articles from the edit above)', implode(', ', array_keys($fs['by_cause'])));
 $relp = $http('GET', $base . '/admin/reliability.php', ['jar' => $jar]);
-$check($relp['code'] === 200 && str_contains($relp['body'], "This account's open sessions:") && str_contains($relp['body'], 'Whole database server, every account') && str_contains($relp['body'], 'Failed attempts'), 'the diagnostics show this account\'s sessions separately from the whole server, and attempts, successes and failures separately');
+$check($relp['code'] === 200 && str_contains($relp['body'], "This account's open sessions") && str_contains($relp['body'], 'Whole database server (every account on it)') && str_contains($relp['body'], 'Connectivity') && str_contains($relp['body'], 'Failed attempts'), 'the diagnostics show this account\'s sessions separately from the whole server, and attempts, successes and failures separately');
 $hr = App\Health::report(true)['components']['database']['detail'] ?? '';
 $check(str_contains($hr, 'this account: ') && !preg_match('/\d+ of \d+ connections in use/', $hr), 'Health no longer compares the server-wide session count with this account\'s limit', $hr);
 

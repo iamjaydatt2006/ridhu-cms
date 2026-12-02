@@ -5,7 +5,8 @@ Ridhu CMS has no brand of its own built into the code. Three things are kept apa
 | What | Where it comes from | Who changes it |
 |---|---|---|
 | **The website** (name, tagline, description, logo, light logo, favicon, share image, colours, contact details, social links, publisher type, language) | *Admin → Settings* and *Admin → SEO*; defaults in `config/brand.php` (neutral) | the site's administrator, no code |
-| **The CMS product** (“Ridhu CMS” in the admin sidebar, page titles, admin footer, login page, installer) | `config('cms.name')` in `config/config.php` (white-label) | whoever deploys the CMS |
+| **The CMS product** (“Ridhu CMS” in the admin sidebar, page titles, admin footer, login page) | *Admin → Settings → Branding & Credits → CMS Name*, else `config('cms.name')` in `config/config.php` (white-label), else “Ridhu CMS” | the site's administrator, or whoever deploys the CMS |
+| **The footer credit** (“Developed by Jaydatt Khodave · Ridhu CMS” in the bottom bar) | *Admin → Settings → Branding & Credits*: Developed By Text, Developer Name, CMS Name (plain text, at most 80 characters each; empty = the default). Shown or hidden in *Appearance → Footer* | the site's administrator |
 | **The demo site** “Blue Tick News” (stories, categories, ads, users, branding) | `database/demo/` and `assets/demo/` only | loaded only when *Install demo content* is ticked |
 
 ## How values resolve
@@ -19,6 +20,8 @@ The default identity is `config/brand.php`, overlaid by `database/demo/identity.
 - `install_profile = demo`: written by `database/demo/demo.sql`.
 - no profile: installations made before profiles existed. They are treated like demo installs, so they keep looking
   exactly as before; anything saved in Settings still wins.
+
+The defaults of the credit are `App\Cms::CREDIT_DEFAULTS`; `credits()` returns the three values in effect. The package name (`ridhu-cms`) and the repository never change with them.
 
 Helpers: `site_name()`, `site_domain()` (the configured domain, else the host of `app.base_url`), `site_logo()` / `site_logo_html()`
 (empty when no logo is set: the site name is shown as a text wordmark), `cms_name()`, `brand_asset()` for icons.
