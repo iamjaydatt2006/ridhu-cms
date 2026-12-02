@@ -309,7 +309,9 @@ $check(in_array($r['code'], [403, 419], true) && ($tpBefore !== null || !is_file
 $r = $http('POST', $base . '/admin/hosting.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => $csrfOf($hp['body']), 'action' => 'proxy_save', 'ranges' => "203.0.113.0/24\n2001:db8::/32"])]);
 App\TrustedProxies::reset();
 $check(in_array($r['code'], [302, 303], true) && App\TrustedProxies::saved() === ['203.0.113.0/24', '2001:db8::/32'], 'valid ranges are saved');
+$hp = $http('GET', $base . '/admin/hosting.php', ['jar' => $jar]);
 $r = $http('POST', $base . '/admin/hosting.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => $csrfOf($hp['body']), 'action' => 'proxy_clear'])]);
+$http('GET', $base . '/admin/hosting.php', ['jar' => $jar]);   // follow the redirect: the confirmation is shown (and consumed) there
 App\TrustedProxies::reset();
 $check(App\TrustedProxies::saved() === [], '"Clear" trusts no proxy again');
 $tpBefore === null ? @unlink($tpFile) : file_put_contents($tpFile, $tpBefore);
