@@ -8,14 +8,21 @@
  * back; removes all of it at the end.
  */
 import puppeteer from 'puppeteer-core';
-import { existsSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { execFileSync } from 'child_process';
 
 const args = Object.fromEntries(process.argv.slice(3).map(a => { const s = a.replace(/^--/, ''); const i = s.indexOf('='); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; }));
 if (!('yes' in args) || !args.db) { console.error('Test copies only: --yes --db=NAME --mysql="mysql …"'); process.exit(2); }
 const BASE = (process.argv[2] || 'http://127.0.0.1:8189').replace(/\/$/, '');
 const MYSQL = (args.mysql || 'mysql -h127.0.0.1 -uroot').split(/\s+/);
-const sql = q => execFileSync(MYSQL[0], [...MYSQL.slice(1), '-N', '-B', args.db], { input: q, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 << 20 }).trim();
+// A change written straight into the database (here, and in phpMyAdmin) does not pass through the CMS, so the page cache
+// (storage/cache/pages, 1.8.0) cannot know about it; on a live site an administrator presses System → Cache Management →
+// "Clear page and data cache". After its own direct writes this test does the same: it moves the cache generation.
+const pageCacheStale = () => {
+  const dir = (process.env.SITE_ROOT || '..') + '/storage/cache/pages';
+  try { mkdirSync(dir, { recursive: true }); const g = parseInt(readFileSync(dir + '/generation', 'utf8'), 10) || 0; writeFileSync(dir + '/generation', String(g + 1)); } catch (e) { /* no cache folder: nothing cached */ }
+};
+const sql = q => { const out = execFileSync(MYSQL[0], [...MYSQL.slice(1), '-N', '-B', args.db], { input: q, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 << 20 }).trim(); if (/^\s*(UPDATE|INSERT|DELETE|REPLACE)\b/i.test(q)) { pageCacheStale(); } return out; };
 const q = s => "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
 const b64 = s => Buffer.from(sql(s).replace(/\\n|\s/g, ''), 'base64').toString('utf8');
 const chrome = args.chrome || ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium'].find(existsSync);

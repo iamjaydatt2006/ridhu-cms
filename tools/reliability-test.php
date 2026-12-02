@@ -51,6 +51,7 @@ if (isset($o['worker'])) {
 if (isset($o['loop'])) {
     $end = microtime(true) + (float) $o['loop'];
     $r = ['ok' => 0, 'errors' => [], 'upserts_ok' => 0, 'enqueued' => 0, 'unknown' => 0, 'last_ok_at' => 0.0];
+    (static function (): void { $p = new ReflectionProperty(App\Database::class, 'cfg'); $p->setValue(null, ['cli_connect_budget' => 100000] + $p->getValue()); })();
     for ($i = 1; microtime(true) < $end; $i++) {
         try {
             App\Settings::set('rt_loop', (string) $i);                  // idempotent upsert
@@ -75,6 +76,7 @@ if (!isset($o['any-db']) && stripos($dbName, 'test') === false && !preg_match('#
     fwrite(STDERR, "Refusing to run: database \"$dbName\" does not look disposable (name it *test* or pass --any-db).\n"); exit(2);
 }
 App\Upgrade::run(true);
+(static function (): void { $p = new ReflectionProperty(App\Database::class, 'cfg'); $p->setValue(null, ['cli_connect_budget' => 100000] + $p->getValue()); })();   // this test reconnects on purpose, many times a minute
 
 $pass = 0; $fail = 0;
 $check = static function (bool $ok, string $what, string $detail = '') use (&$pass, &$fail): void {
@@ -696,6 +698,25 @@ try {
     $ids[] = $e['id'];
     $check($e['duplicate'] === false && $e['id'] !== $b['id'] && $e['url'] !== $b['url'], 'when a second copy is wanted it gets its own file name');
     foreach ([$a, $b, $c, $e] as $m) { $check(is_file(APP_ROOT . '/' . ltrim((string) $m['url'], '/')), 'file exists on disk: ' . basename((string) $m['url'])); }
+    // the featured-image flow: upload queues an optimisation job, the editor then optimises directly
+    $jpgF = $tmpDir . '/rt-up-' . bin2hex(random_bytes(4)) . '.jpg';
+    $im = imagecreatetruecolor(900, 600); imagefilledrectangle($im, 0, 0, 900, 600, imagecolorallocate($im, 30, 120, 200)); imagejpeg($im, $jpgF, 92); imagedestroy($im);
+    $fi = App\Media::storeFile($jpgF, 'featured.jpg', ['sync' => false]);
+    $ids[] = $fi['id'];
+    $st0 = (string) Database::scalar('SELECT optimize_status FROM media WHERE id = :i', [':i' => $fi['id']]);
+    if ($st0 === 'pending') {
+        Database::execute("UPDATE media SET optimize_status = 'processing', updated_at = NOW() WHERE id = :i", [':i' => $fi['id']]);
+        $busy = App\Media::process($fi['id']);
+        $check(!empty($busy['skipped']) && Database::scalar('SELECT optimize_status FROM media WHERE id = :i', [':i' => $fi['id']]) === 'processing', 'an image that another process is optimising right now is not optimised a second time', (string) ($busy['message'] ?? ''));
+        Database::execute("UPDATE media SET optimize_status = 'pending' WHERE id = :i", [':i' => $fi['id']]);
+        $direct = App\Media::process($fi['id']);
+        $check($direct['ok'] && Database::scalar('SELECT optimize_status FROM media WHERE id = :i', [':i' => $fi['id']]) === 'done', 'the editor\'s direct optimisation completes', (string) $direct['message']);
+        $runJobs = App\MediaJobs::run(5, 20.0);
+        $mine = array_values(array_filter($runJobs, static fn ($j) => (int) ($j['media_id'] ?? 0) === (int) $fi['id'] && ($j['type'] ?? '') === 'optimize'));
+        $check(Database::scalar('SELECT optimize_status FROM media WHERE id = :i', [':i' => $fi['id']]) === 'done', 'the job queued at upload does not optimise it again afterwards (the status stays "done"; 1.8.0 could leave it "processing")', json_encode($mine));
+    } else {
+        echo "  skip featured-image race: optimisation is not queued on this server ({$st0})\n";
+    }
 } catch (Throwable $ex) {
     $check(false, 'upload checks ran without an exception', get_class($ex) . ': ' . $ex->getMessage());
 } finally {
@@ -736,6 +757,54 @@ $cfgP->setValue(null, $good);
 Database::reconnect();
 $check((int) Database::scalar('SELECT 5') === 5, 'and the connection is back afterwards');
 
+// ---- retry amplification: a burst of web requests that are all refused
+$burst = APP_ROOT . '/storage/cache/rt-burst.php';
+file_put_contents($burst, '<?php define("APP_ROOT", ' . var_export(APP_ROOT, true) . '); spl_autoload_register(function ($c) { $f = APP_ROOT . "/src/" . str_replace(["App\\\\", "\\\\"], ["", "/"], $c) . ".php"; if (is_file($f)) require $f; });
+$c = file_exists(APP_ROOT . "/config/config.local.php") ? require APP_ROOT . "/config/config.local.php" : require APP_ROOT . "/config/config.php";
+$c["db"]["port"] = 1; $c["db"]["connect_retry_ms"] = 200;
+App\Database::$web = true; App\Database::configure($c["db"]);
+usleep((int) $argv[1]);
+try { App\Database::reconnect(); } catch (Throwable $e) { }
+echo App\DbStats::$attempts, ",", App\DbStats::$retries;');
+@unlink(APP_ROOT . '/storage/cache/db-cooldown.json');
+$N = 12;
+$ps = [];
+for ($i = 0; $i < $N; $i++) { $ps[] = proc_open([PHP_BINARY, $burst, (string) random_int(0, 40000)], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pp); $pipes[$i] = $pp; }
+$att = 0; $ret = 0;
+foreach ($ps as $i => $p) { [$a1, $r1] = array_map('intval', explode(',', trim((string) stream_get_contents($pipes[$i][1])) . ',0')); $att += $a1; $ret += $r1; fclose($pipes[$i][1]); fclose($pipes[$i][2]); proc_close($p); }
+$check($att <= $N + 1 && $ret <= 1, "$N simultaneous web requests refused by the database made $att connection attempts in total (at most one retry for the whole site; 1.7.0 and 1.8.0 made up to " . ($N * 3) . ')', "attempts $att, retries $ret");
+$check(is_file(APP_ROOT . '/storage/cache/db-cooldown.json'), 'and a cooldown is running');
+file_put_contents(APP_ROOT . '/storage/cache/db-cooldown.json', json_encode(['until' => time() + 20, 'fails' => 1, 'since' => time()]));   // a cooldown running now
+$later = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($burst) . ' 0');
+$check(trim($later) === '0,0', 'a request that arrives during the cooldown makes no attempt at all (answered from the cache or with 503)', trim($later));
+@unlink(APP_ROOT . '/storage/cache/db-cooldown.json');
+$ok = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('define("APP_ROOT", ' . var_export(APP_ROOT, true) . '); spl_autoload_register(function ($c) { $f = APP_ROOT . "/src/" . str_replace(["App\\\\", "\\\\"], ["", "/"], $c) . ".php"; if (is_file($f)) require $f; }); $c = file_exists(APP_ROOT . "/config/config.local.php") ? require APP_ROOT . "/config/config.local.php" : require APP_ROOT . "/config/config.php"; App\Database::$web = true; App\Database::configure($c["db"]); echo App\Database::scalar("SELECT 7"), ",", App\DbStats::$attempts;'));
+$check(trim($ok) === '7,1', 'once the cooldown is over a request connects with one attempt', trim($ok));
+@unlink($burst);
+
+// ---- the per-process budgets
+Database::resetBudget();
+$cfgP->setValue(null, ['port' => 1, 'connect_attempts' => 2, 'connect_retry_ms' => 10, 'cli_connect_budget' => 4] + $good);
+$realP->setValue(null, null);
+$b0 = App\DbStats::$attempts;
+for ($i = 0; $i < 5; $i++) { try { Database::reconnect(); } catch (PDOException) { } }
+$check(App\DbStats::$attempts - $b0 === 4, 'the command line spends at most its budget (4 here, 6 a minute by default): five reconnects in a row made 4 attempts, not 10', (string) (App\DbStats::$attempts - $b0));
+Database::$web = true; Database::resetBudget();
+$cfgP->setValue(null, ['port' => 1, 'connect_attempts' => 3, 'connect_retry_ms' => 10] + $good);
+@unlink(APP_ROOT . '/storage/cache/db-cooldown.json');
+$b1 = App\DbStats::$attempts;
+for ($i = 0; $i < 4; $i++) { try { Database::reconnect(); } catch (PDOException) { } @unlink(APP_ROOT . '/storage/cache/db-cooldown.json'); }
+$check(App\DbStats::$attempts - $b1 === 2, 'a web request makes at most 2 attempts in total (budget), however many helpers ask to reconnect', (string) (App\DbStats::$attempts - $b1));
+Database::$web = null; Database::resetBudget();
+@unlink(APP_ROOT . '/storage/cache/db-cooldown.json');
+$cfgP->setValue(null, ['cli_connect_budget' => 100000] + $good);
+Database::reconnect();
+$check((int) Database::scalar('SELECT 6') === 6, 'back to normal afterwards');
+// release: the session slot is given back and the next statement reconnects by itself
+$o0 = Database::opened();
+Database::release();
+$check((int) Database::scalar('SELECT 8') === 8 && Database::opened() === $o0 + 1, 'Database::release() closes the connection; the next statement opens a new one');
+
 Database::memo(true);
 $q0 = App\DbStats::$queries;
 Database::scalar('SELECT COUNT(*) FROM categories'); Database::scalar('SELECT COUNT(*) FROM categories'); Database::scalar('SELECT COUNT(*) FROM categories');
@@ -762,8 +831,12 @@ PageCache::$cli = true; PageCache::reset();
 $_SERVER['REQUEST_METHOD'] = 'GET'; $_SERVER['HTTP_HOST'] = '127.0.0.1';
 $m = static function (string $uri) { $_SERVER['REQUEST_URI'] = $uri; PageCache::reset(); PageCache::$cli = true; return PageCache::match(); };
 $check($m('/') !== null && $m('/article/some-story-1795578028') !== null && $m('/category/india') !== null && $m('/tag/x') !== null && $m('/web-stories/') !== null && $m('/robots.txt') !== null, 'the public pages (home, story, category, tag, web stories, robots.txt) are cacheable');
-$check($m('/search?q=a') === null && $m('/admin/') === null && $m('/api/v1/x') === null && $m('/?utm_source=x') === null && $m('/article/x?preview=1') === null && $m('/contact-us.php') === null && $m('/newsletter.php') === null, 'search, admin, API, forms, previews and unknown parameters are never cached');
+$check($m('/search?q=a') === null && $m('/admin/') === null && $m('/api/v1/x') === null && $m('/?sort=x') === null && $m('/article/x?preview=1') === null && $m('/contact-us.php') === null && $m('/newsletter.php') === null, 'search, admin, API, forms, previews and unknown parameters are never cached');
 $check($m('/category/india?page=2')['key'] !== $m('/category/india')['key'] && $m('/category/india?page=0') === null && $m('/category/india?page=2&x=1') === null, 'a page number is part of the key; other query strings are not allowed');
+$check($m('/category/india?page=2&utm_source=a&fbclid=b')['key'] === $m('/category/india?page=2')['key'] && $m('/?gclid=1')['key'] === $m('/')['key'], 'tracking parameters (utm_*, fbclid, gclid …) do not split the cache: same key as the clean address');
+$m('/article/x?fbclid=abc&page=2');
+$check(($_GET['fbclid'] ?? null) === null && $_SERVER['REQUEST_URI'] === '/article/x?page=2' && $_SERVER['QUERY_STRING'] === 'page=2', 'and the page is rendered as the clean address (the parameter cannot appear in a cached page)', $_SERVER['REQUEST_URI']);
+$check($m('/live-feed.php?id=5&rev=9')['key'] !== $m('/live-feed.php?id=5&rev=10')['key'] && $m('/live-feed.php?id=5&rev=9&x=1') === null && $m('/live-feed.php?id=abc') === null, 'the live refresh is cached per story and revision, nothing else');
 $_SERVER['REQUEST_METHOD'] = 'POST';
 $check($m('/') === null, 'a POST is never cached');
 $_SERVER['REQUEST_METHOD'] = 'GET';

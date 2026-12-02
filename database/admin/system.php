@@ -44,7 +44,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             foreach (glob($cacheDir . '/*.cache') ?: [] as $f) {
                 if (!preg_match('/^(api_rl_|pwreset_)/', basename($f)) && @unlink($f)) { $n++; }   // rate-limit counters stay
             }
-            $msg = $n . ' cached page and data file(s) removed. They are rebuilt on the next visit.';
+            App\PageCache::flush('admin: clear cache');   // the cached public pages (storage/cache/pages) become stale too
+            $n += App\PageCache::status()['files'];
+            $msg = $n . ' cached page and data file(s) cleared. They are rebuilt on the next visit.';
             break;
         case 'clear_purifier':
             $n = 0;

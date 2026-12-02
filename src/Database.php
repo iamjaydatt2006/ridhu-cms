@@ -25,6 +25,11 @@ final class Database
     private static float $lastUsed = 0.0;
     private static int $reconnects = 0;
     private static int $incidents = 0;
+    private static int $budgetUsed = 0;
+    /** Tests only: behave as a web request (true) or the command line (false); null = decide from PHP_SAPI. */
+    public static ?bool $web = null;
+    /** @var list<float> times of the command line's recent attempts */
+    private static array $cliAttempts = [];
     /** First connection of this request made (or attempted)? Until then pdo() opens it on first use. */
     private static bool $booted = false;
     /** @var array<string,mixed> results of SELECTs already run in this request (web requests only), dropped by any write */
@@ -110,22 +115,45 @@ final class Database
         return max(5, min(120, (int) ($c['until'] ?? 0) - time() + 5));
     }
 
-    /** @return array{until:int,fails:int} */
+    /** @return array{until:int,fails:int,since:int} */
     private static function cooldownState(): array
     {
-        $f = dirname(__DIR__) . '/storage/cache/db-cooldown.json';
+        $f = self::cooldownFile();
         $d = is_file($f) ? json_decode((string) @file_get_contents($f), true) : null;
-        return is_array($d) ? ['until' => (int) ($d['until'] ?? 0), 'fails' => (int) ($d['fails'] ?? 0)] : ['until' => 0, 'fails' => 0];
+        return is_array($d) ? ['until' => (int) ($d['until'] ?? 0), 'fails' => (int) ($d['fails'] ?? 0), 'since' => (int) ($d['since'] ?? 0)] : ['until' => 0, 'fails' => 0, 'since' => 0];
     }
 
     private static function attempts(): int
     {
-        return max(1, (int) (self::$cfg['connect_attempts'] ?? 3));
+        return max(1, (int) (self::$cfg['connect_attempts'] ?? 2));
     }
 
     /**
      * Open a new connection (retrying transient errors briefly) and make it the current one. Throws PDOException when
      * no connection can be made. A wrong password or a missing database is not retried.
+     */
+    /**
+     * Open a new connection and make it the current one. Throws PDOException when no connection can be made.
+     *
+     * Retry policy (why it looks like this). Hostinger answers "SQLSTATE[HY000] [2002] Operation not permitted" when the
+     * plan has made 20 new connections in the current second. Every retry is a NEW connection attempt that counts against
+     * the same limit, so retries must never multiply a burst:
+     *
+     *  - Retry budget per process. A web request may make at most `db.connect_budget` attempts in total (default 2: the
+     *    first and one retry), whatever asks for them: the first statement, a reconnect after a dropped connection, a
+     *    helper that reconnects again. A command-line process (cron, tools) may make `db.cli_connect_budget` attempts per
+     *    minute (default 6). An exhausted budget fails at once, without an attempt.
+     *  - One probe for the whole site (web). The first request that is refused takes an exclusive, non-blocking file lock
+     *    (storage/cache/db-probe.lock) and becomes the only one that retries; it starts a cooldown first. Requests refused at
+     *    the same moment that do not get the lock do not retry, and requests that start during the cooldown do not even
+     *    try: they are answered from the page cache (an older copy) or with 503 and Retry-After. A burst of N refused
+     *    requests therefore costs N + 1 attempts, not 3N as in 1.7.0. The cooldown starts at 1 s and doubles to
+     *    `db.cooldown_max` (30 s) while the probes keep failing; a successful connection by anyone ends it.
+     *  - Only transient errors are retried (too many connections, refused, not permitted, server gone, lock wait); a wrong
+     *    password, an unknown database or a bad host name is tried once.
+     *  - The back-off: `db.connect_retry_ms` (150 ms; 600 ms for "Operation not permitted", which only clears in a later
+     *    second) times 2^n, with +-50 % jitter, at most 2 s.
+     *  - The command line has no cooldown (cron must not be stopped by visitors' failures) but has its budget.
      */
     private static function open(): PDO
     {
@@ -137,71 +165,164 @@ final class Database
             $cfg['name'],
             $cfg['charset'] ?? 'utf8mb4'
         );
-        // Connection cooldown (web requests). After a refused connection the next requests do not try again for a moment
-        // (1 s, doubling to 30 s while the refusals continue, plus jitter): a burst of visitors that are all refused would
-        // otherwise each retry, and every retry counts against the host's limit of new connections per second. The
-        // requests in the window are answered from the page cache or with a 503 and a Retry-After, without a connection.
-        $web = PHP_SAPI !== 'cli' && !defined('RIDHU_LONG_REQUEST');
-        $cool = $web ? self::cooldownState() : ['until' => 0, 'fails' => 0];
+        $web = self::$web ?? (PHP_SAPI !== 'cli' && !defined('RIDHU_LONG_REQUEST'));
+        $cool = $web ? self::cooldownState() : ['until' => 0, 'fails' => 0, 'since' => 0];
         if ($cool['until'] > time()) {
             throw new DatabaseCooldown('Connection cooldown: the database refused connections a moment ago; not tried again yet');
         }
-        // A busy shared server answers "too many connections" or "Operation not permitted" (the plan's limit of new
-        // connections per second) for a moment. The retries are bounded (db.connect_attempts, default 3), wait
-        // base * 2^n milliseconds with +-50 % jitter (db.connect_retry_ms, default 150; 500 for "Operation not
-        // permitted", which only passes with the next second), and only transient errors are retried.
-        $attempts = self::attempts();
+        $perOpen = self::attempts();
         $last = null;
-        for ($i = 1; $i <= $attempts; $i++) {
-            $t0 = microtime(true);
-            DbStats::$attempts++;
-            try {
-                $pdo = new DbConnection($dsn, $cfg['user'] ?? '', $cfg['pass'] ?? '', [
-                    PDO::ATTR_STATEMENT_CLASS    => [DbStatement::class],        // every write reports itself (page cache invalidation)
-                    PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                    PDO::ATTR_EMULATE_PREPARES   => false,
-                    PDO::ATTR_STRINGIFY_FETCHES  => false,
-                    PDO::ATTR_TIMEOUT            => max(1, (int) ($cfg['connect_timeout'] ?? 5)),   // never wait for a dead server until PHP's time limit
-                ]);
-                // One collation for everything the session sends: string literals and bound parameters get the collation
-                // of the CMS tables (utf8mb4_unicode_ci). The charset in the DSN is not enough: servers configured with
-                // skip-character-set-client-handshake and collation-server=utf8mb4_unicode_ci (common on shared hosting)
-                // give literals utf8mb4_unicode_ci but MariaDB gives bound parameters utf8mb4_general_ci, and comparing a
-                // parameter with a literal then fails with error 1267 "Illegal mix of collations". SET NAMES sets both.
-                $pdo->exec('SET NAMES utf8mb4 COLLATE ' . self::COLLATION);
-                // Align MySQL's session timezone with PHP's so NOW() == date() (scheduled
-                // publishing & "last 7 days" windows) regardless of the DB server's system zone.
-                $pdo->exec("SET time_zone = '" . (new \DateTime('now'))->format('P') . "'");
-                self::$pdo = $pdo;
-                self::$lastUsed = microtime(true);
-                DbStats::$opened++;
-                DbStats::$connectMs += (microtime(true) - $t0) * 1000;
-                DbStats::markConnected();
-                if ($web && $cool['fails'] > 0) {
-                    @unlink(dirname(__DIR__) . '/storage/cache/db-cooldown.json');
+        $probe = null;                                     // the probe lock, when this process holds it
+        try {
+            for ($i = 1; $i <= $perOpen; $i++) {
+                if (!self::spend($web)) {
+                    throw $last ?? new DatabaseCooldown('The connection retry budget of this ' . ($web ? 'request' : 'process') . ' is used up; not tried again');
                 }
-                return $pdo;
-            } catch (PDOException $e) {
-                $last = $e;
-                DbStats::$failures++;
-                if ($i < $attempts && self::isTransient($e)) {
-                    $base = (int) ($cfg['connect_retry_ms'] ?? (stripos($e->getMessage(), 'not permitted') !== false ? 500 : 150));
+                if ($i > 1) {
+                    DbStats::$retries++;
+                }
+                $t0 = microtime(true);
+                DbStats::$attempts++;
+                try {
+                    $pdo = new DbConnection($dsn, $cfg['user'] ?? '', $cfg['pass'] ?? '', [
+                        PDO::ATTR_STATEMENT_CLASS    => [DbStatement::class],        // every write reports itself (page cache invalidation)
+                        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+                        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                        PDO::ATTR_EMULATE_PREPARES   => false,
+                        PDO::ATTR_STRINGIFY_FETCHES  => false,
+                        PDO::ATTR_PERSISTENT         => false,                       // never: a persistent connection stays open between requests and counts against the account's limit while idle
+                        PDO::ATTR_TIMEOUT            => max(1, (int) ($cfg['connect_timeout'] ?? 5)),   // never wait for a dead server until PHP's time limit
+                    ]);
+                    // One collation for everything the session sends: string literals and bound parameters get the collation
+                    // of the CMS tables (utf8mb4_unicode_ci). The charset in the DSN is not enough: servers configured with
+                    // skip-character-set-client-handshake and collation-server=utf8mb4_unicode_ci (common on shared hosting)
+                    // give literals utf8mb4_unicode_ci but MariaDB gives bound parameters utf8mb4_general_ci, and comparing a
+                    // parameter with a literal then fails with error 1267 "Illegal mix of collations". SET NAMES sets both.
+                    $pdo->exec('SET NAMES utf8mb4 COLLATE ' . self::COLLATION);
+                    // Align MySQL's session timezone with PHP's so NOW() == date() (scheduled
+                    // publishing & "last 7 days" windows) regardless of the DB server's system zone.
+                    $pdo->exec("SET time_zone = '" . (new \DateTime('now'))->format('P') . "'");
+                    self::$pdo = $pdo;
+                    self::$lastUsed = microtime(true);
+                    DbStats::$opened++;
+                    DbStats::$connectMs += (microtime(true) - $t0) * 1000;
+                    DbStats::markConnected();
+                    if ($web && ($cool['fails'] > 0 || $probe !== null)) {
+                        @unlink(self::cooldownFile());   // the database answers again: end the cooldown for everybody
+                    }
+                    return $pdo;
+                } catch (PDOException $e) {
+                    $last = $e;
+                    DbStats::$failures++;
+                    if (!self::isTransient($e) || $i >= $perOpen) {
+                        break;
+                    }
+                    if ($web && $probe === null) {
+                        // Only one request in the whole site retries (the probe); everybody else gives up now. A request
+                        // that fails while a cooldown is already running (another request probed a moment ago) does not
+                        // retry either.
+                        if (self::cooldownState()['until'] > time()) {
+                            break;
+                        }
+                        $probe = self::takeProbe();
+                        if ($probe === false) {
+                            break;
+                        }
+                        self::startCooldown();
+                    }
+                    $base = (int) ($cfg['connect_retry_ms'] ?? (stripos($e->getMessage(), 'not permitted') !== false ? 600 : 150));
                     $ms = (int) ($base * (2 ** ($i - 1)) * (0.5 + mt_rand(0, 1000) / 1000));
                     usleep(min(2000, max(20, $ms)) * 1000);
-                    continue;
                 }
-                break;
+            }
+            if ($web && $last !== null && self::isTransient($last) && !$last instanceof DatabaseCooldown) {
+                self::startCooldown();
+            }
+        } finally {
+            if (is_resource($probe)) {
+                flock($probe, LOCK_UN);
+                fclose($probe);
             }
         }
         self::$pdo = null;
-        if ($web && $last !== null && self::isTransient($last)) {
-            $fails = $cool['fails'] + 1;
-            $wait = min(30, 2 ** min(5, $fails - 1)) + mt_rand(0, 1000) / 1000;
-            $f = dirname(__DIR__) . '/storage/cache/db-cooldown.json';
-            @file_put_contents($f, json_encode(['until' => (int) ceil(time() + $wait), 'fails' => $fails]), LOCK_EX);
-        }
         throw $last ?? new PDOException('Database connection failed');
+    }
+
+    /** Spend one connection attempt from this process's budget. False when it is used up. */
+    private static function spend(bool $web): bool
+    {
+        if ($web) {
+            $max = max(1, (int) (self::$cfg['connect_budget'] ?? 2));
+            if (self::$budgetUsed >= $max) {
+                return false;
+            }
+            self::$budgetUsed++;
+            return true;
+        }
+        $max = max(1, (int) (self::$cfg['cli_connect_budget'] ?? 6));
+        $now = microtime(true);
+        self::$cliAttempts = array_values(array_filter(self::$cliAttempts, static fn (float $t): bool => $t > $now - 60));
+        if (count(self::$cliAttempts) >= $max) {
+            return false;
+        }
+        self::$cliAttempts[] = $now;
+        return true;
+    }
+
+    /** @return resource|false the probe lock, or false when another request is already probing */
+    private static function takeProbe()
+    {
+        $dir = dirname(__DIR__) . '/storage/cache';
+        $fh = (is_dir($dir) || @mkdir($dir, 0775, true)) ? @fopen($dir . '/db-probe.lock', 'c') : false;
+        if ($fh === false) {
+            return false;                                  // no lock file: be conservative, do not retry
+        }
+        if (!flock($fh, LOCK_EX | LOCK_NB)) {
+            fclose($fh);
+            return false;
+        }
+        return $fh;
+    }
+
+    private static function cooldownFile(): string
+    {
+        return dirname(__DIR__) . '/storage/cache/db-cooldown.json';
+    }
+
+    /** Start (or lengthen) the cooldown: 1 s, doubling to db.cooldown_max while refusals continue, plus up to 1 s of jitter. */
+    private static function startCooldown(): void
+    {
+        $c = self::cooldownState();
+        if ($c['until'] > time()) {
+            return;                                        // already running (another request started it)
+        }
+        $fails = $c['fails'] + 1;
+        $wait = min(max(1, (int) (self::$cfg['cooldown_max'] ?? 30)), 2 ** min(5, $fails - 1)) + mt_rand(0, 1000) / 1000;
+        $f = self::cooldownFile();
+        $tmp = $f . '.' . bin2hex(random_bytes(4));
+        if (@file_put_contents($tmp, (string) json_encode(['until' => (int) ceil(time() + $wait), 'fails' => $fails, 'since' => $c['fails'] > 0 ? ($c['since'] ?? time()) : time()]), LOCK_EX) !== false) {
+            @rename($tmp, $f) || @unlink($tmp);
+        }
+    }
+
+    /**
+     * Close this process's connection now (long work without the database follows: a site crawl, a backup upload, an
+     * external API call). The session slot on the server is freed instead of idling until wait_timeout closes it under
+     * us ("server has gone away"); the next statement opens a new connection (within the budget).
+     */
+    public static function release(): void
+    {
+        if (self::$pdo instanceof PDO && !self::$pdo->inTransaction()) {
+            self::$pdo = null;
+            self::$memo = [];
+        }
+    }
+
+    /** Tests: forget this process's spent budget. */
+    public static function resetBudget(): void
+    {
+        self::$budgetUsed = 0;
+        self::$cliAttempts = [];
     }
 
     /**
@@ -460,7 +581,7 @@ final class Database
         'integration_log', 'comment_log', 'comment_reports', 'comment_likes', 'contact_messages', 'contact_message_replies', 'newsletter_subscribers',
         'article_activity_logs', 'article_revisions', 'article_revision_fields', 'robots_history', 'article_assignments', 'article_comments', 'article_comment_replies'];
     /** Columns that only count: a reader's view or like changes no page worth rebuilding. */
-    private const COUNTERS = ['views', 'likes', 'shares', 'comment_count', 'last_login', 'push_sent_at'];
+    private const COUNTERS = ['views', 'likes', 'shares', 'comment_count', 'last_login', 'push_sent_at', 'hits', 'last_hit'];
 
     private static bool $quiet = false;
 
@@ -488,13 +609,13 @@ final class Database
         }
         if (preg_match('/^\s*(RENAME|DROP|TRUNCATE|ALTER|LOAD\s+DATA)\b/i', $sql)) {
             if (class_exists(PageCache::class)) {
-                PageCache::flush();                       // a restore swapping tables, a migration: everything may have changed
+                PageCache::flush('schema');               // a restore swapping tables, a migration: everything may have changed
             }
             return;
         }
         if (!preg_match('/^\s*(?:INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+IGNORE)?|DELETE\s+FROM)\s+`?([a-z0-9_]+)`?/i', $sql, $m)) {
             if (class_exists(PageCache::class)) {
-                PageCache::flush();                       // a write this parser does not understand (multi-table UPDATE, DELETE t FROM …): be safe
+                PageCache::flush('write:unparsed');       // a write this parser does not understand (multi-table UPDATE, DELETE t FROM …): be safe
             }
             return;
         }
@@ -516,7 +637,7 @@ final class Database
                 }
             }
         }
-        PageCache::flush();
+        PageCache::flush('write:' . $table);
     }
 
     public static function lastInsertId(): int

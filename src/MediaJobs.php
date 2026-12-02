@@ -100,6 +100,12 @@ final class MediaJobs
         }
         switch ($job['type']) {
             case 'optimize':
+                // optimised after this job was queued (the editor did it directly): nothing left to do
+                $cur = Database::selectOne('SELECT optimize_status, optimized_at FROM media WHERE id = :id', [':id' => $id]);
+                if ($cur !== null && $cur['optimize_status'] === 'done' && !empty($cur['optimized_at']) && !empty($job['created_at'])
+                    && strtotime((string) $cur['optimized_at']) >= strtotime((string) $job['created_at'])) {
+                    return ['ok' => true, 'message' => 'Already optimised after this job was queued.'];
+                }
                 $r = Media::process($id, $payload);
                 if ($r['ok']) {
                     MediaUsage::scan((array) Media::find($id));

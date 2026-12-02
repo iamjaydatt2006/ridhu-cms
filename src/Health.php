@@ -76,21 +76,31 @@ final class Health
             $detail = 'Connected, answered in ' . $ms . ' ms';
             $fix = '';
             $level = $ms > 1000 ? self::CRIT : ($ms > 200 ? self::WARN : self::OK);
+            // Two different numbers, never compared with each other:
+            //  - this account's open sessions: information_schema.PROCESSLIST of this database user (an account without
+            //    the PROCESS privilege, as on shared hosting, sees only its own sessions), against max_user_connections,
+            //    which the server reports as this account's limit when one is set;
+            //  - Threads_connected: every session on the whole database server, of every account that shares it. On shared
+            //    hosting that is mostly other customers; it is shown for information only.
+            // (1.7.0 and 1.8.0 compared the second with the first limit and could report "143 of 75 in use".)
             try {
-                $th = Database::selectOne("SHOW STATUS WHERE Variable_name IN ('Threads_connected')");
-                $mx = Database::selectOne("SHOW VARIABLES WHERE Variable_name IN ('max_connections')");
+                $own = Database::selectOne("SELECT COUNT(*) total, SUM(COMMAND <> 'Sleep') busy FROM information_schema.PROCESSLIST WHERE USER = SUBSTRING_INDEX(CURRENT_USER(), '@', 1)");
                 $uc = Database::selectOne("SHOW VARIABLES WHERE Variable_name IN ('max_user_connections')");
-                $used = (int) ($th['Value'] ?? 0);
-                $limit = (int) ($uc['Value'] ?? 0) ?: (int) ($mx['Value'] ?? 0);
-                if ($used > 0 && $limit > 0) {
-                    $detail .= ', ' . $used . ' of ' . $limit . ' connections in use';
-                    if ($used / $limit >= 0.8) {
-                        $level = self::worse($level, self::WARN);
-                        $fix = 'The server is close to its connection limit: HTTP 503 follows when it is reached. Check for slow requests and crawlers.';
-                    }
+                $mx = Database::selectOne("SHOW VARIABLES WHERE Variable_name IN ('max_connections')");
+                $th = Database::selectOne("SHOW STATUS WHERE Variable_name IN ('Threads_connected')");
+                $mine = (int) ($own['total'] ?? 0);
+                $limit = (int) ($uc['Value'] ?? 0);
+                $detail .= '; this account: ' . $mine . ' open session(s), ' . (int) ($own['busy'] ?? 0) . ' working'
+                    . ($limit > 0 ? ' (limit ' . $limit . ' for this account)' : ' (no per-account limit reported)');
+                if ($th !== null) {
+                    $detail .= '; whole database server, all accounts: ' . (int) $th['Value'] . ' session(s)' . ($mx !== null ? ' (server limit ' . (int) $mx['Value'] . ')' : '');
+                }
+                if ($limit > 0 && $mine / $limit >= 0.8) {
+                    $level = self::worse($level, self::WARN);
+                    $fix = 'This account is close to its limit of simultaneous connections. Look for long requests (Reliability & Jobs → slow requests) and long cron work.';
                 }
             } catch (\Throwable) {
-                // SHOW STATUS can be denied on shared hosting: the connection test above is what matters
+                // reading the process list or server variables can be denied on shared hosting: the connection test above is what matters
             }
             $fails = (int) ($ev['by_category']['database'] ?? 0);
             if ($fails > 0) {
