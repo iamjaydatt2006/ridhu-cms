@@ -9,6 +9,7 @@ use App\Articles;
 use App\Tags;
 
 $tag = Tags::bySlug((string) ($_GET['slug'] ?? ''));
+App\PageCache::depend($tag === null ? 'missing:tag' : 'tag:' . (int) $tag['id']);   // this page is dropped when a story with this tag changes
 if ($tag === null) {
     if (($moved = App\Archive::movedTo('tag', (string) ($_GET['slug'] ?? ''))) !== null) {   // renamed or merged: 301 to the current address
         $rest = array_diff_key($_GET, ['slug' => 1]);

@@ -501,8 +501,12 @@ final class Articles
     /** Set an article's workflow status (used by the approval queue). */
     public static function setStatus(int $id, string $status): void
     {
+        StoryInvalidation::around($id, static fn () => self::applyStatus($id, $status));
+    }
+
+    private static function applyStatus(int $id, string $status): void
+    {
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
-        Cache::forgetHome();
         \live_slugs(true);                  // a live blog's address is /live/{slug}
         if (!in_array($status, ['draft', 'pending', 'published', 'scheduled', 'trash'], true)) {
             return;
@@ -660,7 +664,13 @@ final class Articles
     /** Insert a new article; returns its id. */
     public static function create(array $d): int
     {
-        Cache::forgetHome();
+        $id = null;
+        StoryInvalidation::around(null, static function (callable $setId) use ($d, &$id): void { $id = self::insert($d); $setId($id); });
+        return (int) $id;
+    }
+
+    private static function insert(array $d): int
+    {
         \live_slugs(true);                  // a live blog's address is /live/{slug}
         Database::execute(
             "INSERT INTO articles
@@ -692,8 +702,12 @@ final class Articles
 
     public static function update(int $id, array $d): void
     {
+        StoryInvalidation::around($id, static fn () => self::applyUpdate($id, $d));
+    }
+
+    private static function applyUpdate(int $id, array $d): void
+    {
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
-        Cache::forgetHome();
         \live_slugs(true);                  // a live blog's address is /live/{slug}
         $old    = Database::selectOne('SELECT * FROM articles WHERE id = :id', [':id' => $id]) ?? [];
         $params = self::bindParams($d);
@@ -739,8 +753,12 @@ final class Articles
 
     public static function delete(int $id): void
     {
+        StoryInvalidation::around($id, static fn () => self::remove($id));
+    }
+
+    private static function remove(int $id): void
+    {
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
-        Cache::forgetHome();
         \live_slugs(true);                  // a live blog's address is /live/{slug}
         $gone = Database::selectOne("SELECT slug, type FROM articles WHERE id = :id AND status IN ('published','archived')", [':id' => $id]);
         $slug = (string) ($gone['slug'] ?? '');

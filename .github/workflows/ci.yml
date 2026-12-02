@@ -286,6 +286,8 @@ jobs:
         run: cd /tmp/site && php tools/ops-test.php --yes --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!'
       - name: Reliability (job queue claims and overlapping workers, missed ticks, retries and dead letters, duplicate-free publishing, circuit breaker, cache stampede, database failures, sign-in outcomes, concurrent requests)
         run: cd /tmp/site && php tools/reliability-test.php --yes --base=http://127.0.0.1:8099 --admin=owner --pass='Matrix-Install-1!'
+      - name: EXPLAIN of the hot public queries (tag, category, story, comments) runs on ${{ matrix.db }}
+        run: cd /tmp/site && php tools/explain-hot-queries.php
       - name: Editor and visitor flow over HTTP (publish through the editor, upload an image, public pages, private files)
         run: php tools/package-smoke-test.php http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!' --tag=matrix
       - name: Installer recovery scenarios (config failure, resume, repair, fresh installation, concurrency)

@@ -7,6 +7,8 @@ require __DIR__ . '/includes/bootstrap.php';
 use App\Articles;
 use App\Categories;
 
+App\PageCache::depend('home');   // dropped when a visible story changes (StoryInvalidation)
+
 /* ---------- Category sections: Admin → Appearance → Homepage (order, visibility, story count,
    automatic = newest in the category, manual = hand-picked story ids). Defaults reproduce the
    original layout. Sub-categories are never used here.

@@ -337,6 +337,8 @@ if ($editing && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST
         $pushPost = [(string) ($_POST['push_option'] ?? 'default'), (string) ($_POST['push_title'] ?? ''), (string) ($_POST['push_body'] ?? '')];
         $livePost = is_array($_POST['live'] ?? null) ? $_POST['live'] : null;
         $pdo = App\Database::pdo();
+        $storyBefore = App\StoryInvalidation::begin($editing ? (int) $id : null);   // the cached pages this save makes stale are dropped once, after the commit
+        $storyDone = false;
         $pdo->beginTransaction();
         try {
             $before = [];
@@ -434,11 +436,14 @@ if ($editing && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_POST
                 }
                 $pdo->commit();
             }
+            $storyDone = true;                            // committed, or a conflict that wrote nothing
         } catch (\Throwable $ex) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
             throw $ex;
+        } finally {
+            App\StoryInvalidation::end($storyBefore, $id ? (int) $id : null, $storyDone);
         }
     }
     if ($errors === [] && $conflict !== null) {

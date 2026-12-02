@@ -156,10 +156,11 @@ final class Workflow
                 $set[] = 'modified_at = GREATEST(COALESCE(modified_at, NOW()), COALESCE(published_at, NOW()))';
                 break;
         }
-        Database::execute('UPDATE articles SET ' . implode(', ', $set) . ' WHERE id = :id', $p);
+        StoryInvalidation::around($id, static function () use ($set, $p): void {
+            Database::execute('UPDATE articles SET ' . implode(', ', $set) . ' WHERE id = :id', $p);
+        });
         SitemapStore::dirtyArticle($id);
         self::log($id, $action, $from, $to, $note);
-        Cache::forgetHome();
         Collab\Hooks::workflow($id, $action, $from, $to, $note);   // assignment status, team notifications
 
         if ($to === 'published' && $from !== 'published') {
@@ -209,11 +210,14 @@ final class Workflow
         $done = [];
         foreach ($due as $r) {
             $id = (int) $r['id'];
-            $n  = Database::execute(
-                "UPDATE articles SET status = 'published', modified_at = GREATEST(COALESCE(modified_at, published_at), published_at)
-                  WHERE id = :id AND status = 'scheduled' AND published_at <= NOW()",
-                [':id' => $id]
-            );
+            $n = 0;
+            StoryInvalidation::around($id, static function () use ($id, &$n): void {
+                $n = Database::execute(
+                    "UPDATE articles SET status = 'published', modified_at = GREATEST(COALESCE(modified_at, published_at), published_at)
+                      WHERE id = :id AND status = 'scheduled' AND published_at <= NOW()",
+                    [':id' => $id]
+                );
+            });
             if ($n > 0) {
                 $done[] = $id;
                 // The story is published (the UPDATE above); what follows are side effects. One of them failing (a
@@ -235,7 +239,6 @@ final class Workflow
             }
         }
         if ($done !== []) {
-            Cache::forgetHome();
             SeoLog::add('success', 'schedule', count($done) . ' scheduled stor' . (count($done) === 1 ? 'y' : 'ies') . ' published', ['ids' => $done]);
         }
         return $done;

@@ -147,7 +147,11 @@ $n = static fn (int $v): string => number_format($v);
       <tr><th scope="row">503 because the database could not be reached</th><td><?= $n((int) ($ds['outcomes']['dbdown'] ?? 0)) ?> after trying, <?= $n((int) ($ds['outcomes']['cooldown'] ?? 0)) ?> without trying (cooldown)</td></tr>
       <tr><th scope="row">Limited (429)</th><td><?= $n((int) ($ds['outcomes']['limited'] ?? 0)) ?></td></tr>
       <tr><th scope="row">Statements</th><td><?= $n($ds['queries']) ?> (average <?= e((string) $ds['avg_query_ms']) ?> ms, the most in one request <?= $n($ds['max_queries_per_request']) ?>) · slow (over <?= (int) config('db.slow_ms', 300) ?> ms): <b><?= (int) $ds['slow'] ?></b></td></tr>
-      <tr><th scope="row">Page cache</th><td><?= $pc['enabled'] ? 'on' : '<b>off</b>' ?>, folder <?= $pc['writable'] ? 'writable' : '<b>NOT writable (pages are rendered every time)</b>' ?>, <?= $n($pc['files']) ?> page(s), <?= e(App\Media::humanBytes((int) $pc['bytes'])) ?> · emptied <b><?= $n($fl['count']) ?></b> time(s)<?= $fl['by_cause'] !== [] ? ' (' . e(implode(', ', array_map(static fn ($k, $v) => $k . ' × ' . $v, array_keys(array_slice($fl['by_cause'], 0, 6, true)), array_slice($fl['by_cause'], 0, 6, true)))) . ')' : '' ?></td></tr>
+      <?php $reqN = max(1, (int) $ds['requests']); $err5 = array_sum(array_filter($ds['by_status'], static fn ($c) => $c >= 500, ARRAY_FILTER_USE_KEY)); ?>
+      <tr><th scope="row">Server errors (HTTP 500 and 503)</th><td>500: <b><?= $n((int) ($ds['by_status'][500] ?? 0)) ?></b> · 503: <b><?= $n((int) ($ds['by_status'][503] ?? 0)) ?></b> · all 5xx: <?= $n((int) $err5) ?> of <?= $n($reqN) ?> requests (<?= e(number_format(100 * $err5 / $reqN, 2)) ?> %)</td></tr>
+      <tr><th scope="row">Slow requests</th><td><?= $ds['timed_requests'] > 0 ? '<b>' . $n($ds['slow_requests']) . '</b> took 1.5 s or more, average ' . (int) $ds['avg_request_ms'] . ' ms (of ' . $n($ds['timed_requests']) . ' timed requests)' : 'no timings recorded yet' ?></td></tr>
+      <tr><th scope="row">Page cache invalidations</th><td>whole cache: <b><?= $n($fl['global']) ?></b> · only some pages (one story, tag, category or author): <b><?= $n($fl['scoped']) ?></b><?= $fl['last'] > 0 ? ' · last ' . e(date('j M, H:i:s', $fl['last'])) : '' ?></td></tr>
+      <tr><th scope="row">Page cache</th><td><?= $pc['enabled'] ? 'on' : '<b>off</b>' ?>, folder <?= $pc['writable'] ? 'writable' : '<b>NOT writable (pages are rendered every time)</b>' ?>, <?= $n($pc['files']) ?> page(s), <?= e(App\Media::humanBytes((int) $pc['bytes'])) ?> · emptied <b><?= $n($fl['global']) ?></b> time(s)<?= $fl['by_cause'] !== [] ? ' (' . e(implode(', ', array_map(static fn ($k, $v) => $k . ' × ' . $v, array_keys(array_slice($fl['by_cause'], 0, 6, true)), array_slice($fl['by_cause'], 0, 6, true)))) . ')' : '' ?></td></tr>
       <tr><th scope="row">Connection cooldown</th><td><?= (int) ($cool['until'] ?? 0) > time() ? '<b>active for ' . ((int) $cool['until'] - time()) . ' s</b> (' . (int) $cool['fails'] . ' refusal(s) in a row)' : 'not active' ?></td></tr>
     </tbody></table></div>
     <?php if ($cliFails !== []): ?>
@@ -157,11 +161,27 @@ $n = static fn (int $v): string => number_format($v);
       <?php foreach ($cliFails as $cf): ?><tr><td><?= $fmt((string) $cf['at']) ?></td><td><code><?= e($cf['php']) ?></code> (PHP <?= e($cf['version']) ?>)</td><td><?= e($cf['error']) ?></td></tr><?php endforeach; ?>
     </tbody></table></div>
     <?php endif; ?>
-    <?php if ($fl['count'] > 200): ?><div class="alert alert-info"><span>The page cache was emptied <?= $n($fl['count']) ?> times in 24 hours. Every time, the next reader of each page opens a database connection again. The causes above name the table that was written; a write on every request (a counter, a log) that is not recognised as such is a defect worth reporting.</span></div><?php endif; ?>
+    <?php if ($fl['global'] > 200): ?><div class="alert alert-info"><span>The page cache was emptied <?= $n($fl['global']) ?> times in 24 hours. Every time, the next reader of each page opens a database connection again. The causes above name the table that was written; a write on every request (a counter, a log) that is not recognised as such is a defect worth reporting.</span></div><?php endif; ?>
     <?php if ($ds['by_endpoint'] !== []): ?>
     <h3>By kind of request</h3>
     <div class="tbl-wrap"><table class="tbl-cards" data-nosort><caption class="sr-only">Requests, connections and failures by endpoint</caption><thead><tr><th scope="col">Endpoint</th><th scope="col">Requests</th><th scope="col">Without the database</th><th scope="col">Connections</th><th scope="col">Failed attempts</th><th scope="col">Statements</th></tr></thead><tbody>
       <?php foreach (array_slice($ds['by_endpoint'], 0, 14, true) as $ep => $v): ?><tr><td><?= e($ep) ?></td><td><?= $n($v['requests']) ?></td><td><?= $n($v['hits']) ?></td><td><?= $n($v['connections']) ?></td><td><?= $n($v['failures']) ?></td><td><?= $n($v['queries']) ?></td></tr><?php endforeach; ?>
+    </tbody></table></div>
+    <?php endif; ?>
+    <?php $unknownRoutes = App\DbStats::unknownRoutes(24, 12); if ($ds['unknown_endpoint'] > 0 || $unknownRoutes !== []): ?>
+    <h3>Requests no route name covers</h3>
+    <p class="hint"><?= $n((int) $ds['unknown_endpoint']) ?> request(s) in 24 hours: <?= $n((int) ($ds['by_endpoint']['other']['requests'] ?? 0)) ?> for addresses listed below, <?= $n((int) ($ds['by_endpoint']['legacy']['requests'] ?? 0)) ?> from the log lines written before addresses were classified (they stop counting as the hours pass). A 404 here is the correct answer for an address that does not exist; it is never changed to 200.</p>
+    <?php if ($unknownRoutes !== []): ?>
+    <div class="tbl-wrap"><table class="tbl-cards" data-nosort><caption class="sr-only">Addresses outside the named routes</caption><thead><tr><th scope="col">Address</th><th scope="col">Requests</th><th scope="col">Answers</th></tr></thead><tbody>
+      <?php foreach ($unknownRoutes as $u): ?><tr><td data-label="Address"><code><?= e($u['path']) ?></code></td><td data-label="Requests"><?= $n($u['count']) ?></td><td data-label="Answers"><?= e(implode(', ', array_map(static fn ($c, $v) => $c . ' × ' . $v, array_keys($u['statuses']), $u['statuses']))) ?></td></tr><?php endforeach; ?>
+    </tbody></table></div>
+    <?php endif; ?>
+    <?php endif; ?>
+    <?php if ($ds['crawlers'] !== []): ?>
+    <h3>Search-engine access (visitors that identify themselves as Googlebot or Bingbot)</h3>
+    <p class="hint">Only requests that reached PHP are counted. A 403 sent by the host's firewall, a CDN or Cloudflare never reaches this site, so it cannot appear here: if a crawler is missing from this table, test the address from outside (see docs/SEARCH-ENGINES.md). The User-Agent is a claim, not proof.</p>
+    <div class="tbl-wrap"><table class="tbl-cards" data-nosort><caption class="sr-only">Crawler requests and answers</caption><thead><tr><th scope="col">Crawler</th><th scope="col">Address kind</th><th scope="col">Requests</th><th scope="col">Answered 2xx/3xx</th><th scope="col">Refused (401, 403, 429)</th><th scope="col">Errors (5xx)</th></tr></thead><tbody>
+      <?php foreach ($ds['crawlers'] as $bot => $kinds): foreach ($kinds as $kind => $c): ?><tr><td data-label="Crawler"><?= e($bot) ?></td><td data-label="Address kind"><?= e($kind) ?></td><td data-label="Requests"><?= $n($c['requests']) ?></td><td data-label="2xx/3xx"><?= $n($c['ok']) ?></td><td data-label="Refused"><?= $c['blocked'] > 0 ? '<b>' . $n($c['blocked']) . '</b>' : '0' ?></td><td data-label="5xx"><?= $c['errors'] > 0 ? '<b>' . $n($c['errors']) . '</b>' : '0' ?></td></tr><?php endforeach; endforeach; ?>
     </tbody></table></div>
     <?php endif; ?>
     <?php if ($ds['per_hour'] !== []): ?>

@@ -88,28 +88,42 @@ final class Cache
     /** Drop one entry (used when an article changes so the homepage never shows a removed story). */
     public static function forget(string $key): void
     {
-        $file = self::path($key);
-        if (is_file($file)) {
-            @unlink($file);
-        }
+        self::drop($key);
         if (!str_starts_with($key, 'health_')) {
             PageCache::flush('cache:' . $key);       // whatever this entry fed (menus, ticker, snippets, widgets) is on cached pages too
         }
     }
 
+    private static function drop(string $key): void
+    {
+        $file = self::path($key);
+        if (is_file($file)) {
+            @unlink($file);
+        }
+    }
+
     /**
-     * Drop every cached homepage bundle, the side-widget lists and the navigation ("home_data_*": the homepage key carries a version
-     * and a hash of the homepage plan, so one fixed name cannot reach it). Called whenever a story or Web Story
-     * changes, so the homepage and the sidebars never show a removed or outdated story.
+     * Drop the data caches that a story change makes outdated, without touching the cached pages: every homepage bundle and
+     * side-widget list ("home_data_*": the homepage key carries a version and a hash of the homepage plan, so one fixed
+     * name cannot reach it), the navigation (menus link stories by id: App\Nav) and the header ticker.
      */
-    public static function forgetHome(): void
+    public static function dropHomeData(): void
     {
         foreach (glob(self::dir() . '/home_data_*.cache') ?: [] as $file) {
             @unlink($file);
         }
+        self::drop('nav_v2');
+        self::drop('breaking_ticker_v3');
+    }
+
+    /**
+     * Drop the data caches (dropHomeData()) and every cached page. Called whenever a story or Web Story changes in a way that
+     * StoryInvalidation does not handle, so the homepage and the sidebars never show a removed or outdated story.
+     */
+    public static function forgetHome(): void
+    {
+        self::dropHomeData();
         PageCache::flush('content');       // every cached page: a story, a category or a block on it may have changed
-        self::forget('nav_v2');   // menus link stories by id (App\Nav): their titles, addresses and status follow
-        self::forget('breaking_ticker_v3');   // the header ticker falls back to breaking stories
     }
 
     /**

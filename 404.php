@@ -20,4 +20,7 @@ $code = http_response_code();
 if ($code !== 410) {
     App\Redirects::dispatch();   // an admin-defined redirect for this old address wins over the 404
 }
+if ($code !== 410) {
+    App\PageCache::depend('missing:url');   // a stored 404 for an address no route serves (PageCache negative entry)
+}
 App\ErrorPages::send($code === 410 ? 410 : 404);

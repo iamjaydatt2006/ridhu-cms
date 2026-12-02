@@ -327,6 +327,12 @@ $jarA = sys_get_temp_dir() . '/rt-jar-' . getmypid() . '-ca'; $jarB = sys_get_te
 $r1 = $http('GET', $sUrl, ['jar' => $jarA, 'ua' => $human]);
 $r2 = $http('GET', $sUrl, ['jar' => $jarA, 'ua' => $human]);
 $check($r1['code'] === 200 && $hdr($r1, 'X-Ridhu-Cache') === 'MISS' && $r2['code'] === 200 && $hdr($r2, 'X-Ridhu-Cache') === 'HIT', 'a story page: first request renders and stores it (MISS), the second is answered from the cache (HIT)', $hdr($r1, 'X-Ridhu-Cache') . ' / ' . $hdr($r2, 'X-Ridhu-Cache'));
+// unknown addresses: the 404 is stored too (a crawler asking again costs no connection) and stays a 404
+foreach (['/tag/rt-no-such-tag-xyz' => 'a tag that does not exist', '/tag/rt.no.such' => 'a tag address no route serves', '/category/rt-no-such-category' => 'a category that does not exist', '/article/rt-no-such-story' => 'a story that does not exist'] as $path => $what) {
+    $n1 = $http('GET', $base . $path, ['ua' => $human]);
+    $n2 = $http('GET', $base . $path, ['ua' => $human]);
+    $check($n1['code'] === 404 && $n2['code'] === 404 && $hdr($n2, 'X-Ridhu-Cache') === 'HIT', "$what: 404 both times, the second answered from the cache (never turned into a 200)", $n1['code'] . ' ' . $n2['code'] . ' ' . $hdr($n2, 'X-Ridhu-Cache'));
+}
 $tok = static fn (string $html): string => preg_match('#<meta name="csrf-token" content="([a-f0-9]{64})">#', $html, $m) ? $m[1] : '';
 $rb = $http('GET', $sUrl, ['jar' => $jarB, 'ua' => $human]);
 $check($hdr($rb, 'X-Ridhu-Cache') === 'HIT' && $tok($r2['body']) !== '' && $tok($rb['body']) !== '' && $tok($r2['body']) !== $tok($rb['body']) && !str_contains($rb['body'], 'RIDHU-CSRF-PLACEHOLDER'), 'two visitors get the same cached page with their OWN form tokens (no placeholder, no shared token)');

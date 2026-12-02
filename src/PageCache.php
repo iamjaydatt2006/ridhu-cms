@@ -27,6 +27,17 @@ namespace App;
  * Comments::syncCount() drops just the one story. An expired or old-generation file is rebuilt by ONE request (a marker
  * file); the others are given the previous copy for up to `cache.page_stale_seconds` (default 60) meanwhile.
  *
+ * Selective invalidation. A page also lists the "scopes" it depends on (depend(): "article:12", "tag:7", "category:3",
+ * "author:5", "home", "content", "missing:tag"). invalidate() records the time a scope changed in a tiny file
+ * (pages/inv/<scope>); a page whose render started before that moment is stale, every other page stays. A story edit
+ * therefore drops that story, its category, author and tag pages and the home page, not the whole site. A page that
+ * declares nothing depends on "content" (any change to a visible story). Settings, menus, categories, pages and every
+ * write this class is not told about still use flush(), which stays the safe default.
+ *
+ * Negative entries. A 404 is stored too, for a page that declared a "missing:*" scope (an unknown tag, category, story
+ * or author), for at most 120 s, under the same key rules. Robots and scanners that ask for thousands of addresses that
+ * do not exist no longer cost a connection each time. The status stays 404.
+ *
  * When the database refuses connections, serveStale() answers with the last copy of the page, whatever its age
  * (up to `cache.page_emergency_seconds`, default 6 hours): readers see the page, not a 503.
  *
@@ -36,7 +47,7 @@ namespace App;
  * off for that request: pages are simply rendered. Nothing here throws into a request.
  *
  * Settings (config/config.php, array `cache`): pages (true), page_ttl (null: per page type), page_stale_seconds (60),
- * page_emergency_seconds (21600).
+ * page_emergency_seconds (21600), page_max_mb (256: oldest pages are removed above it).
  *
  * Standalone: loaded by includes/bootstrap.php before the autoloader, the helpers' session and the database.
  */
@@ -70,6 +81,10 @@ final class PageCache
         // live-blog refresh: every open live page asks every 30 s; readers converge on the same revision, so one answer
         // serves them all. A new or edited update moves the generation (live_updates is a content table), so it shows at once.
         '#^/live-feed\.php$#'                              => [10, false, ['id' => '/^[1-9][0-9]{0,9}$/', 'rev' => '/^[0-9]{1,10}$/', 'order' => '/^(newest|oldest)$/', 'offset' => '/^[0-9]{1,6}$/']],
+        // Addresses under these folders that no route above or in .htaccess serves (a dot, a space or Hindi letters in the name, an
+        // old WordPress address): they answer 404 through 404.php, which declares "missing:url". Only that 404 is stored, so a
+        // crawler that keeps asking for them does not open a connection each time. Must stay last.
+        '#^/(tag|category|article|author|live|page|gallery|web-stories)/.+$#' => [120, true],
     ];
 
     /** Query parameters a page may have and still be cached (unless a rule lists its own). */
@@ -89,6 +104,12 @@ final class PageCache
     private static bool $capturing = false;
     private static string $token = '';
     private static ?array $cfg = null;
+    /** @var list<string> scopes the page being rendered depends on */
+    private static array $deps = [];
+    /** Longest a stored 404 is trusted (seconds). */
+    private const NEGATIVE_TTL = 120;
+    /** A 404 page larger than this is not stored (a flood of made-up addresses must not fill the disk). */
+    private const NEGATIVE_MAX_BYTES = 65536;
     public static string $state = '-';
     /** Tests only: let match() work on the command line. */
     public static bool $cli = false;
@@ -210,6 +231,7 @@ final class PageCache
                 return;                                   // a restore or an update holds the site: bootstrap decides (503 or recovery)
             }
             self::$req = $req;
+            self::$deps = [];
             if (!self::visitorIsNeutral($req)) {
                 self::$req = null;
                 self::$state = 'bypass';
@@ -218,10 +240,12 @@ final class PageCache
             $page = self::read($req['key']);
             $gen = self::generation();
             if ($page !== null) {
-                $fresh = $page['gen'] === $gen && $page['exp'] > time();
+                // valid: no content change since it was rendered (neither a site-wide one nor one of its own scopes)
+                $valid = $page['gen'] === $gen && self::scopesUntouched($page['deps'], $page['built']);
+                $fresh = $valid && $page['exp'] > time();
                 // Only a copy that merely EXPIRED may be given out while another request rebuilds it. A copy from before a
-                // content change (an older generation) is never served: the page may have been deleted, moved or edited.
-                if (!$fresh && $page['gen'] === $gen && !self::claimRebuild($req['key'])) {
+                // content change is never served: the page may have been deleted, moved or edited.
+                if (!$fresh && $valid && !self::claimRebuild($req['key'])) {
                     $fresh = $page['stored'] > time() - self::cfg()['page_stale_seconds'] - $req['ttl'];   // someone is rebuilding: use the previous copy
                 }
                 if ($fresh) {
@@ -261,7 +285,7 @@ final class PageCache
         return !(isset($_COOKIE['btn_cid']) && (str_starts_with($req['path'], '/article/') || str_starts_with($req['path'], '/live/')));
     }
 
-    /** @return array{gen:int,exp:int,stored:int,status:int,headers:list<string>,article:int,body:string}|null */
+    /** @return array{gen:int,exp:int,stored:int,status:int,headers:list<string>,article:int,deps:list<string>,built:int,body:string}|null */
     private static function read(string $key): ?array
     {
         $f = self::file($key);
@@ -277,7 +301,8 @@ final class PageCache
             return null;
         }
         return ['gen' => (int) $meta['gen'], 'exp' => (int) $meta['exp'], 'stored' => (int) ($meta['stored'] ?? 0), 'status' => (int) ($meta['status'] ?? 200),
-            'headers' => array_values(array_filter((array) ($meta['headers'] ?? []), 'is_string')), 'article' => (int) ($meta['article'] ?? 0), 'body' => $body];
+            'headers' => array_values(array_filter((array) ($meta['headers'] ?? []), 'is_string')), 'article' => (int) ($meta['article'] ?? 0),
+            'deps' => array_values(array_filter((array) ($meta['deps'] ?? []), 'is_string')), 'built' => (int) ($meta['built'] ?? 0), 'body' => $body];
     }
 
     /** Send a stored page and end the request. */
@@ -374,6 +399,20 @@ final class PageCache
     public static function story(int $articleId): void
     {
         $GLOBALS['__pagecache_article'] = $articleId;
+        self::depend('article:' . $articleId);
+    }
+
+    /**
+     * Declare what the page being rendered shows, so that only a change to one of these scopes drops it (invalidate()).
+     * Scope names are lower-case letters, digits, ":", "_" and "-". Without any call the page depends on "content".
+     */
+    public static function depend(string ...$scopes): void
+    {
+        foreach ($scopes as $scope) {
+            if (self::scopeFile($scope) !== null && !in_array($scope, self::$deps, true)) {
+                self::$deps[] = $scope;
+            }
+        }
     }
 
     private static string $acc = '';
@@ -436,11 +475,13 @@ final class PageCache
             // HTML pages: only 200. Answers without a session (feeds, robots.txt, ads.txt, the live refresh): a 404 as well,
             // so a missing ads.txt or feed is not a database connection for every crawler that asks (it is dropped with the
             // rest of the cache when content changes).
-            $ok = ($status === 200 || ($status === 404 && !self::$req['session'])) && strlen($buffer) > 10 && (str_contains($type, 'text/html') || str_contains($type, 'xml') || str_contains($type, 'text/plain') || str_contains($type, 'json') || str_contains($type, 'image/'))
+            $negative = $status === 404 && (!self::$req['session'] || self::$deps !== []);   // a 404 of a page that named what it was looking for
+            $ok = ($status === 200 || ($negative && strlen($buffer) <= self::NEGATIVE_MAX_BYTES)) && strlen($buffer) > 10 && (str_contains($type, 'text/html') || str_contains($type, 'xml') || str_contains($type, 'text/plain') || str_contains($type, 'json') || str_contains($type, 'image/'))
                 && empty($GLOBALS['apPreview']) && !self::sessionIsPersonal();
             if ($ok) {
                 $article = (int) ($GLOBALS['__pagecache_article'] ?? 0);
-                self::write(self::$req['key'], $buffer, $keep, $status, self::$req['ttl'], $article);
+                self::write(self::$req['key'], $buffer, $keep, $status, $status === 404 ? min(self::$req['ttl'], self::NEGATIVE_TTL) : self::$req['ttl'], $article,
+                    self::$deps !== [] ? self::$deps : ['content'], (int) round(self::startedAt() * 1000000));
                 if (!headers_sent()) {
                     header('X-Ridhu-Cache: MISS');
                 }
@@ -467,7 +508,8 @@ final class PageCache
         return false;
     }
 
-    private static function write(string $key, string $body, array $headers, int $status, int $ttl, int $article): void
+    /** @param list<string> $deps scopes the page depends on (invalidate()); $built: microseconds when its rendering started */
+    private static function write(string $key, string $body, array $headers, int $status, int $ttl, int $article, array $deps = [], int $built = 0): void
     {
         $f = self::file($key);
         $dir = dirname($f);
@@ -475,7 +517,7 @@ final class PageCache
             return;
         }
         $meta = json_encode(['gen' => self::generation(), 'exp' => time() + max(1, $ttl), 'stored' => time(), 'status' => $status, 'headers' => $headers,
-            'article' => $article, 'len' => strlen($body), 'crc' => crc32($body)], JSON_UNESCAPED_SLASHES);
+            'article' => $article, 'deps' => $deps, 'built' => $built, 'len' => strlen($body), 'crc' => crc32($body)], JSON_UNESCAPED_SLASHES);
         $tmp = $dir . '/.tmp-' . bin2hex(random_bytes(6));
         if (@file_put_contents($tmp, $meta . "\n" . $body, LOCK_EX) === false) {
             @unlink($tmp);
@@ -519,6 +561,65 @@ final class PageCache
     }
 
     /**
+     * Drop only the pages that depend on these scopes (see depend()). One tiny file per scope holds the moment of the change;
+     * nothing is deleted and no other page is touched. Written atomically. Never throws into the request.
+     * @param list<string> $scopes e.g. ['article:12', 'home', 'tag:7']
+     */
+    public static function invalidate(array $scopes, string $cause = 'unspecified'): void
+    {
+        try {
+            $dir = self::dir() . '/inv';
+            if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
+                self::flush($cause);                      // cannot record a scoped change: fall back to dropping everything
+                return;
+            }
+            $now = (string) (int) round(microtime(true) * 1000000);
+            $names = [];
+            foreach (array_unique($scopes) as $scope) {
+                $f = self::scopeFile((string) $scope);
+                if ($f === null) {
+                    continue;
+                }
+                $tmp = $dir . '/.tmp-' . bin2hex(random_bytes(6));
+                if (@file_put_contents($tmp, $now, LOCK_EX) === false || !@rename($tmp, $f)) {
+                    @unlink($tmp);
+                    self::flush($cause);                  // a scope that cannot be recorded must not leave a stale page behind
+                    return;
+                }
+                $names[] = (string) $scope;
+            }
+            if ($names !== []) {
+                self::logFlush('scoped:' . $cause);
+            }
+        } catch (\Throwable) {
+        }
+    }
+
+    /** The file holding the last change of a scope, or null for a name that is not a valid scope. */
+    private static function scopeFile(string $scope): ?string
+    {
+        return preg_match('/^[a-z0-9_:-]{1,64}$/', $scope) === 1 ? self::dir() . '/inv/' . str_replace(':', '-', $scope) : null;
+    }
+
+    /** True when none of the scopes changed after the page's rendering started. A page without scopes only follows flush(). */
+    private static function scopesUntouched(array $scopes, int $builtMicro): bool
+    {
+        foreach ($scopes as $scope) {
+            $f = self::scopeFile((string) $scope);
+            $changed = $f !== null && is_file($f) ? (int) @file_get_contents($f) : 0;
+            if ($changed >= $builtMicro && $changed > 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static function startedAt(): float
+    {
+        return (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true));
+    }
+
+    /**
      * Why the cache was emptied, one line per event (storage/logs/pagecache-flush.log, cut at 64 KB). If pages are
      * flushed every few seconds, the hit ratio collapses and every reader opens a connection again: this log shows
      * which write did it (table name, never values).
@@ -534,10 +635,10 @@ final class PageCache
         @file_put_contents($f, time() . '|' . $cause . '|' . $who . "\n", FILE_APPEND | LOCK_EX);
     }
 
-    /** @return array{count:int,by_cause:array<string,int>,by_source:array<string,int>,last:int} invalidations in the last $hours hours */
+    /** @return array{count:int,global:int,scoped:int,by_cause:array<string,int>,by_source:array<string,int>,last:int} invalidations (global: the whole cache; scoped: some pages) in the last $hours hours */
     public static function flushSummary(int $hours = 24): array
     {
-        $out = ['count' => 0, 'by_cause' => [], 'by_source' => [], 'last' => 0];
+        $out = ['count' => 0, 'global' => 0, 'scoped' => 0, 'by_cause' => [], 'by_source' => [], 'last' => 0];
         $since = time() - $hours * 3600;
         foreach ([dirname(__DIR__) . '/storage/logs/pagecache-flush.log.1', dirname(__DIR__) . '/storage/logs/pagecache-flush.log'] as $f) {
             foreach (is_file($f) ? (array) @file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [] as $l) {
@@ -546,6 +647,7 @@ final class PageCache
                     continue;
                 }
                 $out['count']++;
+                $out[str_starts_with($p[1], 'scoped:') ? 'scoped' : 'global']++;
                 $out['by_cause'][$p[1]] = ($out['by_cause'][$p[1]] ?? 0) + 1;
                 $out['by_source'][$p[2]] = ($out['by_source'][$p[2]] ?? 0) + 1;
                 $out['last'] = max($out['last'], (int) $p[0]);
@@ -581,14 +683,40 @@ final class PageCache
         }
     }
 
-    /** Delete files older than the emergency window and rebuild markers that were left behind. @return int files removed */
+    /**
+     * Delete what can no longer be used: files older than the emergency window, rebuild markers and temporary files that were
+     * left behind, scope files older than any page that could still depend on them, and, when the cache is over its size limit
+     * (cache.page_max_mb, 256), the oldest pages first. @return int files removed
+     */
     public static function prune(): int
     {
         $n = 0;
         $old = time() - (int) self::cfg()['page_emergency_seconds'] - 3600;
-        foreach (glob(self::dir() . '/*/*') ?: [] as $f) {
-            if (is_file($f) && (int) @filemtime($f) < (str_ends_with($f, '.rebuild') || str_contains(basename($f), '.tmp-') ? time() - 600 : $old) && @unlink($f)) {
-                $n++;
+        $pages = [];
+        $bytes = 0;
+        $files = array_merge(glob(self::dir() . '/*/*') ?: [], glob(self::dir() . '/*/.tmp-*') ?: []);   // "*" does not match a leading dot
+        foreach ($files as $f) {
+            if (!is_file($f)) {
+                continue;
+            }
+            $mtime = (int) @filemtime($f);
+            $marker = str_ends_with($f, '.rebuild') || str_contains(basename($f), '.tmp-');
+            if ($mtime < ($marker ? time() - 600 : $old)) {
+                $n += @unlink($f) ? 1 : 0;
+            } elseif (!$marker && str_ends_with($f, '.page')) {
+                $pages[$f] = $mtime;
+                $bytes += (int) @filesize($f);
+            }
+        }
+        $cap = self::cfg()['page_max_bytes'];
+        if ($bytes > $cap) {
+            asort($pages);                                // the oldest first
+            foreach (array_keys($pages) as $f) {
+                if ($bytes <= (int) ($cap * 0.9)) {
+                    break;
+                }
+                $bytes -= (int) @filesize($f);
+                $n += @unlink($f) ? 1 : 0;
             }
         }
         return $n;
@@ -632,7 +760,7 @@ final class PageCache
         return self::dir() . '/' . substr($key, 0, 2) . '/' . $key . '.page';
     }
 
-    /** @return array{pages:bool,page_ttl:?int,page_stale_seconds:int,page_emergency_seconds:int} */
+    /** @return array{pages:bool,page_ttl:?int,page_stale_seconds:int,page_emergency_seconds:int,page_max_bytes:int} */
     public static function cfg(): array
     {
         if (self::$cfg === null) {
@@ -656,6 +784,7 @@ final class PageCache
                 'page_ttl' => isset($c['page_ttl']) ? max(1, (int) $c['page_ttl']) : null,
                 'page_stale_seconds' => max(0, (int) ($c['page_stale_seconds'] ?? 60)),
                 'page_emergency_seconds' => max(60, (int) ($c['page_emergency_seconds'] ?? 21600)),
+                'page_max_bytes' => max(1, (int) ($c['page_max_mb'] ?? 256)) * 1048576,
             ];
         }
         return self::$cfg;
@@ -669,5 +798,6 @@ final class PageCache
         self::$req = null;
         self::$capturing = false;
         self::$token = '';
+        self::$deps = [];
     }
 }

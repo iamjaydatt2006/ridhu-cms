@@ -47,6 +47,7 @@ if ($article !== null && !$liveRoute && ($article['type'] ?? '') === 'live_blog'
     redirect(article_url((string) $article['slug'], 'live_blog') . ($qs !== [] ? '?' . http_build_query($qs) : ''), 301);
 }
 if ($article === null) {
+    App\PageCache::depend('missing:article');   // a stored 404 ends when a story is published
     http_response_code(App\Gone::has(($liveRoute ? '/live/' : '/article/') . $slug) ? 410 : 404);
     require __DIR__ . '/404.php';
     exit;

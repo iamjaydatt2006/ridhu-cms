@@ -4,6 +4,38 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-03
+
+Reliability and page-cache release. See `docs/RELIABILITY-1.9.1.md` for causes, measurements to take after deployment and the
+verification checklist. **No database migration and no schema change.** Upgrade like 1.9.0 (*Admin → System → Updates*, or
+extract the ZIP over the site and keep `config/`, `storage/` and `assets/uploads/`). Rollback: put the previous files back;
+nothing is written that older code cannot ignore (`storage/cache/pages/inv/` is a cache folder).
+
+### Fixed
+- **A story edit emptied the whole page cache, several times per save.** Every write to `articles`, `article_tag` or `tags`
+  made every cached page stale (and one editor save is a dozen such writes), and so did each comment, each media-queue
+  tick and each workflow bookkeeping row. Pages are now dropped by scope: an edit drops that story, its home page, its
+  categories (and their parents), authors and tags; a draft saved or sent for review drops nothing; unpublishing, deleting
+  or changing a breaking story still drops everything (other pages link to it). Comments, `article_events`,
+  `article_collaborators`, `media_metadata`, `media_derivatives` and the media queue's progress columns no longer drop pages.
+- **Addresses that answer 404 were never cached**, so every request for an unknown tag, category, story or author, or for an
+  address no route serves (a dot, a space or Hindi letters in the name, an old WordPress address), rendered a page and opened
+  a database connection. The 404 is now stored for up to 120 s and stays a 404.
+- A page that finished rendering after a content change could be stored as fresh; freshness now compares the moment the
+  rendering started.
+- Temporary files left by an interrupted cache write were never removed.
+
+### Added
+- Scoped invalidation (`App\StoryInvalidation`, `PageCache::invalidate()`, `PageCache::depend()`).
+- `cache.page_max_mb` (default 256): above it, the oldest cached pages are removed by the cron.
+- *Reliability*: whole-cache and scoped invalidations counted apart, HTTP 500/503 rate, slow requests (1.5 s and over),
+  the addresses behind "other" requests, Googlebot and Bingbot answers by kind of address. Request statistics gain two
+  fields (time taken, crawler class); older lines still read.
+- Request classes `page`, `archive`, `scanner` and `legacy` (log lines from before addresses were classified, which were
+  shown as "unknown").
+- `tools/crawler-access-check.php` (robots.txt and sitemaps as a visitor, Googlebot and Bingbot, from outside the host),
+  `tools/explain-hot-queries.php` (EXPLAIN of the tag, category, story and comment queries; run by CI).
+
 ## [1.9.0] - 2026-12-02
 
 Production audit: see `docs/PRODUCTION-AUDIT.md` for each reported problem, its cause and what changed. One additive

@@ -656,9 +656,12 @@ final class Database
         'article_presence', 'article_drafts', 'article_draft_checkpoints', 'article_draft_closed', 'page_autosaves', 'article_notifications', 'collab_notification_prefs',
         'push_deliveries', 'push_notifications', 'push_subscriptions', 'push_groups', 'push_group_members', 'push_templates', 'staff_push_subscriptions',
         'integration_log', 'comment_log', 'comment_reports', 'comment_likes', 'contact_messages', 'contact_message_replies', 'newsletter_subscribers',
-        'article_activity_logs', 'article_revisions', 'article_revision_fields', 'robots_history', 'article_assignments', 'article_comments', 'article_comment_replies'];
+        'article_activity_logs', 'article_revisions', 'article_revision_fields', 'robots_history', 'article_assignments', 'article_comments', 'article_comment_replies',
+        // editorial bookkeeping and image variants that are not part of any page; comments drop only their story (Comments::syncCount)
+        'article_events', 'article_collaborators', 'media_metadata', 'media_derivatives', 'comments'];
     /** Columns that only count: a reader's view or like changes no page worth rebuilding. */
-    private const COUNTERS = ['views', 'likes', 'shares', 'comment_count', 'last_login', 'push_sent_at', 'hits', 'last_hit'];
+    private const COUNTERS = ['views', 'likes', 'shares', 'comment_count', 'last_login', 'push_sent_at', 'hits', 'last_hit',
+        'optimize_status', 'optimized_at', 'optimize_error', 'updated_at'];   // the media queue's own progress marks
 
     private static bool $quiet = false;
 
@@ -699,6 +702,9 @@ final class Database
         $table = strtolower($m[1]);
         if (in_array($table, self::INVISIBLE_TABLES, true) || str_starts_with($table, 'rt_') || !class_exists(PageCache::class)) {
             return;
+        }
+        if (StoryInvalidation::absorbs($table)) {
+            return;                                       // inside a story change: StoryInvalidation drops what it made stale, once, when it ends
         }
         if (stripos($sql, 'UPDATE') === 0 || preg_match('/^\s*UPDATE\b/i', $sql)) {
             // UPDATE ... SET views = views + 1 (or only counter columns): not a content change
