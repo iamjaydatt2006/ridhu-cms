@@ -43,22 +43,7 @@ function session_release(): void
 
 function client_ip(): string
 {
-    $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
-    $proxies = (array) config('app.trusted_proxies', []);
-    if ($remote === '' || $proxies === [] || !ip_in_ranges($remote, $proxies)) {
-        return $remote;
-    }
-    $cf = trim((string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''));
-    if ($cf !== '' && filter_var($cf, FILTER_VALIDATE_IP)) {
-        return $cf;
-    }
-    $chain = array_reverse(array_map('trim', explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''))));
-    foreach ($chain as $ip) {
-        if (filter_var($ip, FILTER_VALIDATE_IP) && !ip_in_ranges($ip, $proxies)) {
-            return $ip;
-        }
-    }
-    return $remote;
+    return App\TrustedProxies::clientIp();   // the one implementation: trusted proxies only, see src/TrustedProxies.php
 }
 
 /** @param list<string> $ranges IP addresses or CIDR ranges (IPv4 and IPv6) */

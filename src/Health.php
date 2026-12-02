@@ -181,9 +181,11 @@ final class Health
             $free = @disk_free_space($dir) ?: 0;
             $total = @disk_total_space($dir) ?: 0;
             $writable = is_dir($dir) && is_writable($dir);
-            $failed = (int) Database::scalar("SELECT COUNT(*) FROM media_jobs WHERE status = 'failed'");
+            // a failed job for a file that is no longer in the library (trashed or deleted since) is not a media problem
+            $failed = (int) Database::scalar("SELECT COUNT(*) FROM media_jobs j JOIN media m ON m.id = j.media_id AND m.status = 'active' WHERE j.status = 'failed'");
+            $obsolete = (int) Database::scalar("SELECT COUNT(*) FROM media_jobs j LEFT JOIN media m ON m.id = j.media_id WHERE j.status = 'failed' AND (m.id IS NULL OR m.status <> 'active')");
             $pct = $total > 0 ? $free / $total * 100 : 100;
-            $detail = 'Uploads folder ' . ($writable ? 'writable' : 'NOT writable') . ', ' . ($total > 0 ? self::mb((int) $free) . ' free (' . round($pct) . ' %)' : 'free space unknown') . ', ' . $failed . ' failed media job(s)';
+            $detail = 'Uploads folder ' . ($writable ? 'writable' : 'NOT writable') . ', ' . ($total > 0 ? self::mb((int) $free) . ' free (' . round($pct) . ' %)' : 'free space unknown') . ', ' . $failed . ' failed media job(s)' . ($obsolete > 0 ? ' (' . $obsolete . ' more for files no longer in the library: not a problem, shown in Media Library → Jobs)' : '');
             if (!$writable || ($total > 0 && ($pct < 3 || $free < 100 * 1048576))) {
                 $put('media', 'Media storage', self::CRIT, $detail, !$writable ? 'Make assets/uploads writable (permissions 755/775).' : 'Free disk space: delete unused uploads and old backups.');
             } elseif (($total > 0 && ($pct < 10 || $free < 500 * 1048576)) || $failed > 0) {
@@ -274,13 +276,29 @@ final class Health
 
         $safe('sessions', 'Sign-in & sessions', static function (callable $put): void {
             $fails = (int) Database::scalar('SELECT COUNT(*) FROM login_attempts WHERE created_at > DATE_SUB(NOW(), INTERVAL 1 DAY)');
-            $proxy = ((string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? '') !== '' || (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '') !== '') && (array) config('app.trusted_proxies', []) === [];
-            $detail = $fails . ' failed sign-in(s) in 24 h';
-            if ($proxy) {
-                $put('sessions', 'Sign-in & sessions', self::WARN, $detail . '; requests arrive through a proxy or CDN but app.trusted_proxies is empty', 'Sign-in throttling then counts every visitor as one address ('
-                    . client_ip() . '), so a few failures from anyone can lock everyone out. Add the proxy ranges to config app.trusted_proxies.');
+            $detail = $fails . ' failed sign-in(s) in 24 h; session idle limit ' . (int) ini_get('session.gc_maxlifetime') . ' s';
+            $ranges = TrustedProxies::ranges();
+            // Evidence, not a guess from this request's headers: how many different CONNECTING addresses the site's own
+            // requests came from in 24 hours (salted hashes in the request statistics). Behind a proxy or CDN almost every
+            // request arrives from a handful of addresses; without one, visitors arrive from many.
+            $st = DbStats::summary(24);
+            $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+            $forwarded = (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '') !== '' || (string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? '') !== '';
+            $behind = $st['requests'] >= 200 && $st['remotes'] > 0 && $st['remotes'] <= 3;
+            $trustedHere = $ranges !== [] && TrustedProxies::contains($remote, $ranges);
+            $evidence = $st['requests'] > 0 ? $st['requests'] . ' requests in 24 h came from ' . $st['remotes'] . ' different connecting address(es)' : 'no request statistics yet';
+            if ($ranges === [] && $behind) {
+                $put('sessions', 'Sign-in & sessions', self::WARN, $detail . '; ' . $evidence . ': a proxy or CDN is in front of the site and no trusted proxy is set',
+                    'Every visitor is then seen with the proxy\'s address, so sign-in throttling is shared by all of them. Add the proxy\'s ranges in Hosting & Server → Trusted proxies (for Cloudflare: "Load Cloudflare ranges"); ask the host for its proxy ranges otherwise.');
+            } elseif ($ranges === [] && $forwarded) {
+                $put('sessions', 'Sign-in & sessions', self::OK, $detail . '; ' . $evidence . ', so no proxy is in front of the site. Your own request carries a forwarded-address header from '
+                    . $remote . ': that comes from your network (an office or provider proxy), not from the site; it is ignored, which is correct. Do not add it as a trusted proxy.');
+            } elseif ($ranges !== [] && $behind && !$trustedHere && $remote !== '') {
+                $put('sessions', 'Sign-in & sessions', self::WARN, $detail . '; ' . count($ranges) . ' trusted proxy range(s) set, but this request came from ' . $remote . ', which is not one of them, and ' . $evidence,
+                    'The proxy in front of the site may use other addresses than the ones listed. Check Hosting & Server → Trusted proxies.');
             } else {
-                $put('sessions', 'Sign-in & sessions', $fails > 100 ? self::WARN : self::OK, $detail . '; session idle limit ' . (int) ini_get('session.gc_maxlifetime') . ' s', $fails > 100 ? 'Many failed sign-ins: likely automated guessing; throttling is active per address.' : '');
+                $put('sessions', 'Sign-in & sessions', $fails > 100 ? self::WARN : self::OK, $detail . ($ranges !== [] ? '; ' . count($ranges) . ' trusted proxy range(s)' . ($trustedHere ? ', this request came through one of them' : '') : '; no trusted proxy (none needed: ' . $evidence . ')'),
+                    $fails > 100 ? 'Many failed sign-ins: likely automated guessing; throttling is active per address.' : '');
             }
         });
 

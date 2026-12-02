@@ -6,6 +6,10 @@ declare(strict_types=1);
 // Probes (WordPress installers, .env, phpMyAdmin …) and /.well-known/ paths nobody serves end here, cheaply, before the
 // application starts: no database connection, no themed page, no error-log row. See App\Security\Probes.
 if (!defined('APP_ROOT')) {
+    // The web server used this page as its ErrorDocument for an address the CMS serves (a front server that answers .xml /
+    // .txt / .json itself): answer it as the rewrite rule would have. See App\FallbackRoute.
+    require __DIR__ . '/src/FallbackRoute.php';
+    App\FallbackRoute::route();
     require __DIR__ . '/src/Security/Probes.php';
     if ((int) http_response_code() !== 410) {
         App\Security\Probes::handle(404);
