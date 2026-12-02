@@ -28,6 +28,9 @@ final class Database
     private static int $budgetUsed = 0;
     /** Tests only: behave as a web request (true) or the command line (false); null = decide from PHP_SAPI. */
     public static ?bool $web = null;
+    /** @var list<string> fallback connection strings this process has tried */
+    private static array $triedDsn = [];
+    private static ?string $workingDsn = null;
     /** @var list<float> times of the command line's recent attempts */
     private static array $cliAttempts = [];
     /** First connection of this request made (or attempted)? Until then pdo() opens it on first use. */
@@ -86,7 +89,10 @@ final class Database
             }
             error_log('[TOP] DB connection failed' . ($ref !== '' ? ' [ref ' . $ref . ']' : '') . ': ' . AppErrors::redact($last->getMessage()));
             if (PHP_SAPI === 'cli') {
-                fwrite(STDERR, "Database connection failed.\n");
+                // the cron could not even start: say so in a file the Reliability page reads (there is no database to write to)
+                @file_put_contents(dirname(__DIR__) . '/storage/logs/cli-connect-failures.log', date('c') . '|' . (string) PHP_BINARY . '|' . PHP_VERSION . '|'
+                    . mb_substr((string) preg_replace('/\s+/', ' ', AppErrors::redact($last->getMessage())), 0, 200) . "\n", FILE_APPEND | LOCK_EX);
+                fwrite(STDERR, "Database connection failed: " . AppErrors::redact($last->getMessage()) . "\n");
                 exit(1);
             }
             // Before the 503: a cached copy of this page (even an expired one) is better than an error page for a reader.
@@ -158,13 +164,7 @@ final class Database
     private static function open(): PDO
     {
         $cfg = self::$cfg;
-        $dsn = sprintf(
-            'mysql:host=%s;port=%d;dbname=%s;charset=%s',
-            $cfg['host'],
-            (int) ($cfg['port'] ?? 3306),
-            $cfg['name'],
-            $cfg['charset'] ?? 'utf8mb4'
-        );
+        $dsn = self::$workingDsn ?? self::dsn($cfg);       // a fallback that worked once in this process is used again
         $web = self::$web ?? (PHP_SAPI !== 'cli' && !defined('RIDHU_LONG_REQUEST'));
         $cool = $web ? self::cooldownState() : ['until' => 0, 'fails' => 0, 'since' => 0];
         if ($cool['until'] > time()) {
@@ -204,6 +204,12 @@ final class Database
                     $pdo->exec("SET time_zone = '" . (new \DateTime('now'))->format('P') . "'");
                     self::$pdo = $pdo;
                     self::$lastUsed = microtime(true);
+                    if ($dsn !== self::dsn($cfg)) {
+                        self::$workingDsn = $dsn;
+                    }
+                    if ($web && strtolower((string) ($cfg['host'] ?? '')) === 'localhost') {
+                        self::rememberSocket();
+                    }
                     DbStats::$opened++;
                     DbStats::$connectMs += (microtime(true) - $t0) * 1000;
                     DbStats::markConnected();
@@ -214,6 +220,16 @@ final class Database
                 } catch (PDOException $e) {
                     $last = $e;
                     DbStats::$failures++;
+                    // "localhost" means a Unix socket, and the command-line PHP can look for it somewhere else than the
+                    // web server's PHP (another php.ini): SQLSTATE[HY000] [2002] No such file or directory. That is not a
+                    // busy server, so it is not retried as such: the next attempt uses the socket the web server used,
+                    // else TCP to 127.0.0.1 on the same port. Each counts against the budget.
+                    if (!$web && ($alt = self::socketFallback($cfg, $e, $dsn)) !== null) {
+                        self::incident('The database socket for "localhost" was not found by the command-line PHP (' . self::shortMessage($e) . '); trying ' . $alt['label'], 'warning');
+                        $dsn = $alt['dsn'];
+                        $perOpen = max($perOpen, $i + 1);
+                        continue;
+                    }
                     if (!self::isTransient($e) || $i >= $perOpen) {
                         break;
                     }
@@ -246,6 +262,61 @@ final class Database
         }
         self::$pdo = null;
         throw $last ?? new PDOException('Database connection failed');
+    }
+
+    /** @param array<string,mixed> $cfg */
+    private static function dsn(array $cfg, ?string $socket = null, ?string $host = null): string
+    {
+        $name = (string) $cfg['name'];
+        $charset = (string) ($cfg['charset'] ?? 'utf8mb4');
+        if ($socket !== null) {
+            return 'mysql:unix_socket=' . $socket . ';dbname=' . $name . ';charset=' . $charset;
+        }
+        if (!empty($cfg['socket']) && $host === null) {
+            return 'mysql:unix_socket=' . $cfg['socket'] . ';dbname=' . $name . ';charset=' . $charset;   // db.socket in the configuration
+        }
+        return sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s', $host ?? $cfg['host'], (int) ($cfg['port'] ?? 3306), $name, $charset);
+    }
+
+    private static function socketFile(): string
+    {
+        return dirname(__DIR__) . '/storage/cache/db-socket.json';
+    }
+
+    /** A web request that connected to "localhost" writes down which socket its PHP uses (for the command-line cron). */
+    private static function rememberSocket(): void
+    {
+        $sock = (string) (ini_get('pdo_mysql.default_socket') ?: ini_get('mysqli.default_socket') ?: '');
+        $f = self::socketFile();
+        if ($sock === '' || !str_starts_with($sock, '/') || (is_file($f) && time() - (int) @filemtime($f) < 3600)) {
+            return;
+        }
+        $tmp = $f . '.' . bin2hex(random_bytes(4));
+        if (@file_put_contents($tmp, (string) json_encode(['socket' => $sock, 'php' => PHP_VERSION, 'at' => date('c')]), LOCK_EX) !== false) {
+            @rename($tmp, $f) || @unlink($tmp);
+        }
+    }
+
+    /** @return array{dsn:string,label:string}|null the next way to reach "localhost" after a missing socket */
+    private static function socketFallback(array $cfg, PDOException $e, string $tried): ?array
+    {
+        if (strtolower((string) ($cfg['host'] ?? '')) !== 'localhost' || !empty($cfg['socket']) || !preg_match('/No such file or directory|Can.t connect to local/i', $e->getMessage())) {
+            return null;
+        }
+        $known = json_decode((string) @file_get_contents(self::socketFile()), true);
+        $sock = is_array($known) ? (string) ($known['socket'] ?? '') : '';
+        $candidates = [];
+        if ($sock !== '' && str_starts_with($sock, '/') && @file_exists($sock)) {
+            $candidates[] = ['dsn' => self::dsn($cfg, $sock), 'label' => 'the socket the web server uses (' . $sock . ')'];
+        }
+        $candidates[] = ['dsn' => self::dsn($cfg, null, '127.0.0.1'), 'label' => 'TCP to 127.0.0.1:' . (int) ($cfg['port'] ?? 3306)];
+        foreach ($candidates as $c) {
+            if ($c['dsn'] !== $tried && !in_array($c['dsn'], self::$triedDsn, true)) {
+                self::$triedDsn[] = $c['dsn'];
+                return $c;
+            }
+        }
+        return null;
     }
 
     /** Spend one connection attempt from this process's budget. False when it is used up. */
@@ -421,6 +492,12 @@ final class Database
         }
         self::ensureAlive();   // callers that run their own transactions start on a connection that works
         return self::$pdo;
+    }
+
+    /** Is a connection open right now (without opening one)? */
+    public static function isOpen(): bool
+    {
+        return self::$pdo instanceof PDO;
     }
 
     /** Connections opened by this request (diagnostics and tests). */

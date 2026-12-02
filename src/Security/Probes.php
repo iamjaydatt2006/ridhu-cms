@@ -39,6 +39,7 @@ final class Probes
         'dumps-backups' => '#\.(?:sql|sql\.gz|sql\.zip|dump|bak|old|orig|save|swp|tar|tar\.gz|tgz|rar|7z)$|(?:^|/)(?:backup|backups|dump|db|database|site|www|public_html|wwwroot)\.(?:zip|rar|7z|tar|tar\.gz|tgz|sql)$#i',
         'admin-tools' => '#^/(?:phpmyadmin|pma|myadmin|mysqladmin|adminer|dbadmin|sqladmin|phpinfo|info\.php|server-status|server-info|cgi-bin|manager/html|jenkins|actuator|solr|_profiler|_ignition|telescope|horizon|owa|ecp|autodiscover|boaform|hnap1|cpanel|webmail|plesk|vendor/phpunit|laravel|\.well-known/(?:pki-validation/)?(?:cmd|shell)|console/?$)#i',
         'webshells' => '#(?:^|/)(?:shell|c99|r57|wso|alfa|b374k|webshell|cmd|eval-stdin|up|upload|uploader|filemanager|fm|xmrlpc|wp-xmlrpc|adminfuns|mini|ioxi|bypass|0x|sh3ll)\.(?:php\d?|phtml|asp|aspx|jsp)$#i',
+        'secrets' => '#(?:^|/)(?:secrets?|credentials?|keys?|config|settings|appsettings|env|database|db|aws|firebase|parameters)\.(?:json|js|ya?ml|txt|ini|xml|conf|cfg|bak|old)$|(?:^|/)(?:id_rsa|id_dsa|id_ecdsa|id_ed25519)(?:\.pub)?$|(?:^|/)(?:web\.config|docker-compose\.ya?ml|\.npmrc|\.pypirc|wp-config\.php\.(?:bak|old|save|txt|orig))$#i',
         'other-cms' => '#^/(?:administrator/index\.php|joomla|drupal|sites/default|core/install\.php|user/login$|magento|admin/login\.asp|typo3|umbraco|ghost/|node_modules|laravel|storage/logs|\.?config\.(?:json|ya?ml|inc)|composer\.(?:json|lock)|package\.json|yarn\.lock)#i',
     ];
 
@@ -149,7 +150,10 @@ final class Probes
         }
         $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
         $viaProxy = (string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? '') !== '' || (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '') !== '' || (string) ($_SERVER['HTTP_FORWARDED'] ?? '') !== '';
-        if ($viaProxy && !self::inRanges($remote, (array) (self::appCfg()['trusted_proxies'] ?? []))) {
+        if (!class_exists(\App\TrustedProxies::class, false)) {
+            require_once dirname(__DIR__) . '/TrustedProxies.php';
+        }
+        if ($viaProxy && !\App\TrustedProxies::contains($remote, \App\TrustedProxies::ranges())) {
             return ['trusted' => false, 'reason' => 'the request came through a proxy that is not in app.trusted_proxies'];
         }
         return ['trusted' => true, 'reason' => ''];
@@ -343,52 +347,13 @@ final class Probes
         return [];
     }
 
-    /** The visitor's address: the connecting address, or the forwarded one when the connecting address is a listed proxy. */
+    /** The visitor's address (App\TrustedProxies::clientIp, loaded on its own when the application is not). */
     public static function clientIp(): string
     {
-        if (function_exists('client_ip')) {
-            return client_ip();
+        if (!class_exists(\App\TrustedProxies::class, false)) {
+            require_once dirname(__DIR__) . '/TrustedProxies.php';
         }
-        $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
-        $proxies = (array) (self::appCfg()['trusted_proxies'] ?? []);
-        if ($remote === '' || $proxies === [] || !self::inRanges($remote, $proxies)) {
-            return $remote;
-        }
-        $cf = trim((string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''));
-        if ($cf !== '' && filter_var($cf, FILTER_VALIDATE_IP)) {
-            return $cf;
-        }
-        foreach (array_reverse(array_map('trim', explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '')))) as $ip) {
-            if (filter_var($ip, FILTER_VALIDATE_IP) && !self::inRanges($ip, $proxies)) {
-                return $ip;
-            }
-        }
-        return $remote;
+        return \App\TrustedProxies::clientIp();
     }
 
-    /** @param list<string> $ranges addresses or CIDR ranges (IPv4 and IPv6) */
-    private static function inRanges(string $ip, array $ranges): bool
-    {
-        $bin = @inet_pton($ip);
-        if ($bin === false) {
-            return false;
-        }
-        foreach ($ranges as $r) {
-            [$net, $bits] = array_pad(explode('/', trim((string) $r), 2), 2, null);
-            $nb = @inet_pton((string) $net);
-            if ($nb === false || strlen($nb) !== strlen($bin)) {
-                continue;
-            }
-            $n = $bits === null ? strlen($bin) * 8 : max(0, min(strlen($bin) * 8, (int) $bits));
-            $full = intdiv($n, 8);
-            if (substr($bin, 0, $full) !== substr($nb, 0, $full)) {
-                continue;
-            }
-            $rem = $n % 8;
-            if ($rem === 0 || ((ord($bin[$full]) ^ ord($nb[$full])) & (0xFF << (8 - $rem)) & 0xFF) === 0) {
-                return true;
-            }
-        }
-        return false;
-    }
 }

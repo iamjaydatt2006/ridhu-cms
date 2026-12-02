@@ -114,7 +114,7 @@ push) are isolated: one failing no longer stops the other stories due in the sam
 |---|---|---|---|
 | `config/config.php` `app` | `slow_request_ms` | 3000 | log requests slower than this (0 = off) |
 | `config/config.php` `app` | `session_idle_seconds` | 28800 | server-side idle lifetime of a session |
-| `config/config.php` `app` | `trusted_proxies` | `[]` | proxy / CDN address ranges (needed behind a CDN) |
+| `config/config.php` `app` | `trusted_proxies` | `[]` | proxy / CDN address ranges (needed behind a CDN); also *Admin → Hosting & Server → Trusted proxies* (`config/trusted-proxies.php`) |
 | `config/config.php` `db` | `connect_attempts`, `connect_timeout` | 3, 5 | database connection retries and timeout (s) |
 | Settings table | `cron_web_crawl` | off | `1` lets the web cron start the site crawl |
 | Settings table | `cron_interval_seconds` | 60 | expected seconds between ticks (a tick is "missed" after 2.5 times this) |
@@ -139,7 +139,7 @@ produced or prevented by the application. The changes above lower the load the a
 - **An error reference.** Visitors and administrators see a reference such as `D398D080`. Error Pages → Application
   errors → Find by reference shows the record, with the request id that also appears in the server's access log.
 - **Sessions or logins are rejected for everyone.** Check Sign-in & sessions on the Reliability page for the proxy warning,
-  and set `app.trusted_proxies`. Clear the lock by waiting five minutes, or `DELETE FROM login_attempts`.
+  and add the proxy's ranges in *Hosting & Server → Trusted proxies* (only for a proxy or CDN in front of the site, never your own network's proxy). Clear the lock by waiting five minutes, or `DELETE FROM login_attempts`.
 - **Roll back.** The migrations only add tables and two indexes. To go back to the old code, restore the files; the new
   tables are ignored by it. To drop the indexes: `ALTER TABLE articles DROP KEY idx_cat_status_pub, DROP KEY idx_author_status_pub`.
   Take a backup first (Admin → Backup & Restore); the update installer does this itself.

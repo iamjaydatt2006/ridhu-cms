@@ -149,6 +149,7 @@ try {
                 'people' => $people, 'comments_open' => Notes::openCount($id), 'unread' => Notify::unread($me), 'now' => date('c')]);
         }
         case 'leave': {
+            if ($method !== 'POST') { $fail('POST only.', 405); }
             $id = (int) ($in['id'] ?? 0);
             if ($id > 0) {
                 Presence::leave($id, $me, (string) ($in['tab'] ?? ''));
@@ -300,6 +301,9 @@ try {
         }
     }
     $fail('Unknown action.', 404);
+} catch (\PDOException $e) {                  // a database error is not a message for the browser (SQL, table names)
+    error_log('[collab-api] ' . $action . ': ' . $e->getMessage());
+    $fail('The database did not answer. Your work is kept on this device; try again.', 503);
 } catch (\RuntimeException $e) {
     $fail($e->getMessage(), 422);
 } catch (\Throwable $e) {

@@ -13,11 +13,14 @@ use App\Hosting;
 use App\HostingCheck;
 use App\Mailer;
 use App\Settings;
+use App\TrustedProxies;
 
 Auth::requireRole('admin');
 
 $mailErr = [];
 $mailIn = null;
+$proxyIn = null;
+$proxyErr = [];
 $cronLog = null;
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     csrf_check();
@@ -63,6 +66,36 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 $kind = 'error';
             }
             break;
+        case 'proxy_save':
+        case 'proxy_cloudflare':
+        case 'proxy_clear':
+            $who = (string) (Auth::user()['username'] ?? 'an administrator');
+            if ($_POST['action'] === 'proxy_cloudflare') {
+                session_write_close();
+                $cf = TrustedProxies::cloudflare();
+                @session_start();
+                if (!$cf['ok']) {
+                    $msg = $cf['error'];
+                    $kind = 'error';
+                    break;
+                }
+                $r = TrustedProxies::save($cf['ranges'], $who, true);
+            } elseif ($_POST['action'] === 'proxy_clear') {
+                $r = TrustedProxies::save([], $who, false);
+            } else {
+                $proxyIn = mb_substr((string) ($_POST['ranges'] ?? ''), 0, 20000);
+                $r = TrustedProxies::save(preg_split('/[\s,]+/', $proxyIn) ?: [], $who, false);
+            }
+            if ($r['ok']) {
+                $proxyIn = null;
+                App\SeoLog::add('info', 'settings', 'Trusted proxies set to ' . count($r['saved']) . ' range(s) by ' . $who . ($_POST['action'] === 'proxy_cloudflare' ? ' (Cloudflare)' : ''));
+                $msg = $r['saved'] === [] ? 'No proxy is trusted now: every visitor is identified by the connecting address.' : count($r['saved']) . ' trusted proxy range(s) saved.';
+            } else {
+                $proxyErr = $r['errors'];
+                $msg = 'Nothing was saved. ' . implode(' ', array_slice($r['errors'], 0, 5)) . (count($r['errors']) > 5 ? ' …' : '');
+                $kind = 'error';
+            }
+            break;
         case 'mail_delete':
             $msg = Mailer::deleteFile() ? 'The SMTP settings saved here were removed.' : 'config/mail.php could not be deleted.';
             break;
@@ -81,9 +114,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $kind = $r['ok'] ? 'success' : 'error';
             break;
     }
-    if ($mailErr === [] && $cronLog === null) {
+    if ($mailErr === [] && $proxyErr === [] && $cronLog === null) {
         $_SESSION['_admin_flash'] = [$kind, $msg];
-        redirect(base_url('admin/hosting.php') . (($_POST['action'] ?? '') === 'http_checks' ? '#web' : (str_starts_with((string) ($_POST['action'] ?? ''), 'mail') ? '#email' : (str_starts_with((string) ($_POST['action'] ?? ''), 'cron') ? '#cron' : ''))));
+        $act = (string) ($_POST['action'] ?? '');
+        redirect(base_url('admin/hosting.php') . ($act === 'http_checks' ? '#web' : (str_starts_with($act, 'mail') ? '#email' : (str_starts_with($act, 'cron') ? '#cron' : (str_starts_with($act, 'proxy') ? '#proxies' : '')))));
     }
     $flash = [$kind, $msg];
 }
@@ -101,6 +135,12 @@ $mv = $mailIn ?? ($src === 'none' ? ['host' => '', 'port' => '465', 'encryption'
 $hasPass = $src !== 'none' && $mc['password'] !== '';
 $labels = [HostingCheck::PASS => ['p-pub', 'Pass'], HostingCheck::WARN => ['p-pend', 'Warning'], HostingCheck::FAIL => ['p-rej', 'Fail'], HostingCheck::INFO => ['p-draft', 'Info']];
 $me = Auth::user();
+$pxSaved = TrustedProxies::saved();
+$pxCfg = array_values(array_filter((array) config('app.trusted_proxies', []), 'is_string'));
+$pxRemote = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+$pxFwd = trim((string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''));
+$pxCf = trim((string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''));
+$pxStats = App\DbStats::summary(24);
 $fe = static fn (string $k): string => isset($mailErr[$k]) ? '<p class="hs-err" id="hs-e-' . e($k) . '">' . e($mailErr[$k]) . '</p>' : '';
 $fa = static fn (string $k): string => isset($mailErr[$k]) ? ' aria-invalid="true" aria-describedby="hs-e-' . e($k) . '"' : '';
 
@@ -166,6 +206,33 @@ require __DIR__ . '/includes/head.php';
     <h3 class="sub-h">Run now</h3>
     <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="cron_run"><button class="btn sm ghost" type="submit" data-busy-label="Running"><i class="fa-solid fa-play" aria-hidden="true"></i>Run the scheduled tasks now</button></form>
     <?php if ($cronLog !== null): ?><pre class="sys-cmd hs-log" tabindex="0" aria-label="Output of the run"><?= e(implode("\n", $cronLog)) ?></pre><?php endif; ?>
+  </div>
+</section>
+
+<section class="panel" id="proxies" aria-labelledby="hs-px">
+  <div class="panel-head"><h2 class="panel-title" id="hs-px">Trusted proxies</h2></div>
+  <div class="panel-body form-stack">
+    <p>Only needed when a CDN (such as Cloudflare) or a reverse proxy of the host sits in front of the site. The visitor's address is then taken from the proxy's forwarded header, but only when the request really came from a listed range. Nothing is trusted automatically.</p>
+    <ul class="list-r sys-list">
+      <li><span class="tx">This request came from<small><?= e($pxRemote !== '' ? $pxRemote : 'unknown') ?> (the connecting address)</small></span></li>
+      <li><span class="tx">Forwarded headers on this request<small><?= $pxFwd === '' && $pxCf === '' ? 'none' : e(trim(($pxFwd !== '' ? 'X-Forwarded-For: ' . $pxFwd : '') . ($pxCf !== '' ? ' · CF-Connecting-IP: ' . $pxCf : ''))) ?></small></span></li>
+      <li><span class="tx">Address used for you<small><?= e(client_ip()) ?></small></span></li>
+      <li><span class="tx">Evidence from the last 24 hours<small><?= $pxStats['requests'] > 0 ? (int) $pxStats['requests'] . ' requests from ' . (int) $pxStats['remotes'] . ' different connecting address(es). ' . ($pxStats['requests'] >= 200 && $pxStats['remotes'] <= 3 ? 'Almost everything arrives from a few addresses: a proxy is likely in front of the site' . ((float) ($pxStats['private_remote_share'] ?? 0) >= 0.9 ? ', on the server\'s own or a private network (a local reverse proxy such as nginx in front of Apache, or a test environment). Ask the host before trusting it.' : '.') : ($pxStats['requests'] >= 200 ? 'Visitors connect directly: no proxy is needed.' : 'Too few requests to tell.')) : 'Not available yet (no request statistics recorded).' ?></small></span></li>
+    </ul>
+    <p class="hint"><b>Do not add your own address, office or provider proxy.</b> A forwarded header on your own request usually comes from your network, not from a proxy in front of the site. Trusting an address that is not in front of the site lets anyone connecting from it choose their address (and slip past sign-in throttling).</p>
+    <?php if ($pxCfg !== []): ?><p class="hint">Also trusted from config/config.php (app.trusted_proxies): <?= e(implode(', ', $pxCfg)) ?>.</p><?php endif; ?>
+    <form method="post" class="hs-form" novalidate>
+      <?= csrf_field() ?><input type="hidden" name="action" value="proxy_save">
+      <label for="hs-px-r" class="hs-px-label">Trusted ranges (one IPv4/IPv6 address or CIDR range per line, at most /8 for IPv4 and /16 for IPv6)
+        <textarea id="hs-px-r" name="ranges" rows="6" spellcheck="false" autocomplete="off"<?= $proxyErr !== [] ? ' aria-invalid="true" aria-describedby="hs-e-px"' : '' ?>><?= e($proxyIn ?? implode("\n", $pxSaved)) ?></textarea></label>
+      <?php if ($proxyErr !== []): ?><ul class="hs-err" id="hs-e-px"><?php foreach ($proxyErr as $pe): ?><li><?= e($pe) ?></li><?php endforeach; ?></ul><?php endif; ?>
+      <?php if (TrustedProxies::cloudflareHeader()): ?><p class="hint">CF-Connecting-IP is read (the ranges were loaded as Cloudflare's).</p><?php endif; ?>
+      <div class="btn-group"><button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save trusted proxies</button></div>
+    </form>
+    <div class="btn-group">
+      <form method="post" data-confirm="Replace the list with Cloudflare's current ranges? Only do this if the site is behind Cloudflare."><?= csrf_field() ?><input type="hidden" name="action" value="proxy_cloudflare"><button class="btn sm ghost" type="submit" data-busy-label="Loading"><i class="fa-solid fa-cloud" aria-hidden="true"></i>Load Cloudflare ranges</button></form>
+      <?php if ($pxSaved !== []): ?><form method="post" data-confirm="Trust no proxy saved here?"><?= csrf_field() ?><input type="hidden" name="action" value="proxy_clear"><button class="btn sm ghost" type="submit">Clear</button></form><?php endif; ?>
+    </div>
   </div>
 </section>
 

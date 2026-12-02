@@ -131,6 +131,11 @@ $fields = [
         'app_playstore_url' => ['Android app — Google Play link (adds a Play Store button on /app)', 'text'],
         'og_default_image' => ['Default share image — OpenGraph (PNG / JPG, ~1200×630)', 'image'],
     ],
+    'Branding & Credits' => [   // the footer credit (shown when Appearance → Footer → credit is on) and the CMS name in the admin
+        'credit_text'      => ['Developed By Text', 'text', 'Plain text, up to 80 characters. Blank = “' . App\Cms::CREDIT_DEFAULTS['credit_text'] . '”.', ['maxlength' => 80, 'placeholder' => App\Cms::CREDIT_DEFAULTS['credit_text']]],
+        'credit_name'      => ['Developer Name', 'text', 'Plain text, up to 80 characters. Blank = “' . App\Cms::CREDIT_DEFAULTS['credit_name'] . '”.', ['maxlength' => 80, 'placeholder' => App\Cms::CREDIT_DEFAULTS['credit_name']]],
+        'credit_cms_name' => ['CMS Name', 'text', 'Shown after the credit, on the admin sign-in page and in the admin. Blank = “' . (string) (config('cms.name', '') ?: App\Cms::CREDIT_DEFAULTS['credit_cms_name']) . '”.', ['maxlength' => 80, 'placeholder' => (string) (config('cms.name', '') ?: App\Cms::CREDIT_DEFAULTS['credit_cms_name'])]],
+    ],
     'Content' => [
         'posts_per_page'      => ['Posts per page (listings)', 'number'],
         'archive_articles_per_page'   => ['All Articles (/article/): articles per page (4–60, default 12)', 'number'],
@@ -406,6 +411,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $fail('site_url', 'Enter the address like https://www.example.com (no spaces or query string).');
         }
     }
+    // Branding & Credits: plain text only (printed escaped anyway); markup is refused rather than silently changed
+    foreach (['credit_text', 'credit_name', 'credit_cms_name'] as $ck) {
+        if (($pairs[$ck] ?? '') !== '' && (strip_tags($pairs[$ck]) !== $pairs[$ck] || preg_match('/[<>]/', $pairs[$ck]))) {
+            $fail($ck, 'Plain text only: no HTML tags or < > characters.');
+        }
+    }
     if (!empty($_POST['reset_colors'])) {          // "Reset all colours": every Branding colour back to its default
         foreach (array_keys(App\Theme::KEYS) as $ck) { $pairs[$ck] = ''; }
     }
@@ -461,6 +472,7 @@ $groupIntro = [
     'Organization Information' => 'Who publishes this website. These values build the Organization entity that every page shares in its structured data.',
     'Contact Information'      => 'Shown in the footer and on the contact page, and published as the organization\'s contact points.',
     'Organization Address'     => 'The postal address of the organization, published as its <code>PostalAddress</code>. Fields left empty are left out of the structured data.',
+    'Branding & Credits'       => 'The credit line in the footer\'s bottom bar, for example “Developed by Jaydatt Khodave · Ridhu CMS”. Show or hide it in <a href="appearance.php">Appearance</a> → Footer. Empty fields use the defaults.',
     'SEO & Structured Data'    => 'Hostname, HTTPS, sitemaps and indexing are on the <a href="seo.php?tab=canonical">SEO</a> pages.',
 ];   // trusted HTML (written here, never from input)
 ?>

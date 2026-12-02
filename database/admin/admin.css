@@ -1609,6 +1609,9 @@ a.db-stat:hover{background:var(--fill)}
 .hs-row input,.hs-row select,.hs-test input{width:100%;min-height:var(--ctl-h,40px);padding:0 var(--sp-3);border:1px solid var(--control-border);background:var(--white);font:inherit;font-weight:400}
 .hs-row input[aria-invalid="true"]{border-color:var(--danger)}
 .hs-err{margin:0;color:var(--danger);font-size:var(--fs-sm);font-weight:var(--fw-sb)}
+.hs-px-label{display:grid;gap:var(--sp-1);font-weight:var(--fw-sb);font-size:var(--fs-sm)}
+.hs-px-label textarea{width:100%;padding:var(--sp-2) var(--sp-3);border:1px solid var(--control-border);background:var(--white);font:400 var(--fs-sm)/1.5 ui-monospace,monospace}
+ul.hs-err{padding-left:var(--sp-5)}
 .hs-test input{width:min(100%,320px)}
 
 /* media: tabs, notes, upload */

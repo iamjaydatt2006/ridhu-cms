@@ -650,6 +650,102 @@ $check((int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 500 
 App\ErrorPages::save($cfgEp);
 $check(App\ErrorPages::clearLog() === 500 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 0, 'clearing the log empties it');
 
+// ================================================================= 9c1. production audit (1.9.0)
+$section('Trusted proxies, final-status logging, fallback routes, socket fallback, branding');
+use App\TrustedProxies;
+$tpFile = APP_ROOT . TrustedProxies::FILE;
+$tpBackup = is_file($tpFile) ? (string) file_get_contents($tpFile) : null;
+$appCfgBackup = $GLOBALS['app_config']['app'] ?? [];
+$GLOBALS['app_config']['app']['trusted_proxies'] = [];
+unset($GLOBALS['app_config']['app']['trusted_proxy_cloudflare']);
+try {
+    $check(TrustedProxies::valid('0.0.0.0/0') !== null && TrustedProxies::valid('10.0.0.0/7') !== null && TrustedProxies::valid('::/0') !== null && TrustedProxies::valid('2400::/15') !== null && TrustedProxies::valid('not-an-ip') !== null && TrustedProxies::valid('1.2.3.4/33') !== null,
+        'trusted proxy ranges: "everything", ranges wider than /8 (IPv4) or /16 (IPv6), malformed addresses and prefixes are refused');
+    $check(TrustedProxies::valid('103.21.244.0/22') === null && TrustedProxies::valid('2400:cb00::/32') === null && TrustedProxies::valid('127.0.0.1') === null && TrustedProxies::valid('::1') === null, 'single addresses and CIDR ranges, IPv4 and IPv6, are accepted');
+    $check(TrustedProxies::contains('103.21.245.9', ['103.21.244.0/22']) && !TrustedProxies::contains('103.21.248.1', ['103.21.244.0/22']) && TrustedProxies::contains('2400:cb00:12::1', ['2400:cb00::/32']) && !TrustedProxies::contains('2400:cb01::1', ['2400:cb00::/32']) && !TrustedProxies::contains('103.21.244.1', ['2400:cb00::/32']),
+        'range matching is exact for IPv4 and IPv6 (and never mixes the two)');
+    @unlink($tpFile); TrustedProxies::reset();
+    $_SERVER['REMOTE_ADDR'] = '103.181.101.122'; $_SERVER['HTTP_X_FORWARDED_FOR'] = '1.2.3.4'; $_SERVER['HTTP_CF_CONNECTING_IP'] = '5.6.7.8';
+    $check(client_ip() === '103.181.101.122', 'with no trusted proxy, forwarded headers are ignored: a client cannot choose its address by sending X-Forwarded-For or CF-Connecting-IP', client_ip());
+    $bad = TrustedProxies::save(['103.21.244.0/22', '0.0.0.0/0'], 'test');
+    $check(!$bad['ok'] && !is_file($tpFile) && count($bad['errors']) === 1, 'a list with one unacceptable range is refused as a whole and nothing is written');
+    $ok = TrustedProxies::save(["103.21.244.0/22\n", '# comment', '2400:cb00::/32', ''], 'test');
+    $check($ok['ok'] && $ok['saved'] === ['103.21.244.0/22', '2400:cb00::/32'] && is_file($tpFile) && (fileperms($tpFile) & 0777) === 0640, 'the admin list is saved to config/trusted-proxies.php (mode 0640), comments and blank lines dropped', json_encode($ok));
+    $_SERVER['REMOTE_ADDR'] = '103.21.244.7'; $_SERVER['HTTP_X_FORWARDED_FOR'] = '6.6.6.6, 198.51.100.7';
+    $check(client_ip() === '198.51.100.7', 'through a trusted proxy the client is the right-most forwarded address (what the proxy wrote), not what the client put in front', client_ip());
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = '198.51.100.7, 103.21.244.9';
+    $check(client_ip() === '198.51.100.7', 'trusted proxies in the chain are skipped');
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = 'garbage';
+    $check(client_ip() === '103.21.244.7', 'a malformed forwarded header falls back to the connecting address');
+    $_SERVER['HTTP_X_FORWARDED_FOR'] = '';
+    $check(client_ip() === '103.21.244.7', 'CF-Connecting-IP is not believed unless the ranges were loaded as Cloudflare\'s', client_ip());
+    $_SERVER['REMOTE_ADDR'] = '93.184.216.34'; $_SERVER['HTTP_X_FORWARDED_FOR'] = '1.2.3.4';
+    $check(client_ip() === '93.184.216.34', 'a connecting address outside the ranges is used as it is, whatever it forwards');
+    TrustedProxies::save(['103.21.244.0/22'], 'test', true);
+    $_SERVER['REMOTE_ADDR'] = '103.21.244.7'; $_SERVER['HTTP_X_FORWARDED_FOR'] = '9.9.9.9';
+    $check(client_ip() === '5.6.7.8' && TrustedProxies::cloudflareHeader(), 'with Cloudflare ranges, CF-Connecting-IP from a Cloudflare address is the client', client_ip());
+    $_SERVER['REMOTE_ADDR'] = '103.181.101.122';
+    $check(client_ip() === '103.181.101.122', 'and the same header from any other address is still ignored');
+    $_SERVER['REMOTE_ADDR'] = '103.21.244.7'; unset($_SERVER['HTTP_CF_CONNECTING_IP']); $_SERVER['HTTP_X_FORWARDED_FOR'] = '198.51.100.7';
+    $check(Probes::clientIp() === '198.51.100.7' && Probes::canBlock('198.51.100.7')['trusted'] === true, 'the probe handler (before the application loads) reads the same trusted list');
+} finally {
+    $tpBackup === null ? @unlink($tpFile) : file_put_contents($tpFile, $tpBackup);
+    TrustedProxies::reset();
+    $GLOBALS['app_config']['app'] = $appCfgBackup;
+    $_SERVER['REMOTE_ADDR'] = '127.0.0.1'; unset($_SERVER['HTTP_X_FORWARDED_FOR'], $_SERVER['HTTP_CF_CONNECTING_IP']);
+}
+
+// scanners asking for secrets: a probe (cheap 404, not logged), never a page
+$check(Probes::family('/secrets.json') === 'secrets' && Probes::family('/config.js') === 'secrets' && Probes::family('/.aws/credentials.json') !== null && Probes::family('/id_rsa') === 'secrets' && Probes::family('/web.config') === 'secrets',
+    'requests for secrets and configuration files (/secrets.json, /config.js, id_rsa, web.config) are recognised as probes');
+$check(Probes::family('/tag/zakir-naik') === null && Probes::family('/feed/tag/sakshi-mishra.xml') === null && Probes::family('/sitemap.xml') === null && Probes::family('/category/rate') === null, 'tags, feeds, sitemaps and categories are never probes');
+$check(App\ErrorPages::kindOf('/config.js') === 'scanner' && App\ErrorPages::kindOf('/news-sitemap.xml') === 'sitemap' && App\ErrorPages::kindOf('/feed/tag/x.xml') === 'feed' && App\ErrorPages::kindOf('/tag/x') === 'content' && App\ErrorPages::kindOf('/assets/x.png') === 'asset',
+    'logged addresses are classified (scanner, sitemap, feed, content, asset)');
+$check(App\ErrorPages::redactUrl('/article/%E0%A4%B9%E0%A4%BF-1') === '/article/हि-1' && App\ErrorPages::redactUrl('/a/%FF%FE') === '/a/%FF%FE' && App\ErrorPages::redactUrl('/x?token=abc&page=2') === '/x?token=%5Bredacted%5D&page=2',
+    'logged addresses keep Unicode (Hindi slugs), keep invalid bytes encoded, and still redact secrets');
+
+// file-like CMS addresses reaching 404.php as the web server's ErrorDocument
+$fr = App\FallbackRoute::match('/sitemap.xml');
+$check($fr !== null && $fr[0] === 'sitemap.php' && $fr[1] === ['file' => 'sitemap.xml'] && App\FallbackRoute::match('/news-sitemap.xml')[1] === ['file' => 'news-sitemap.xml']
+    && App\FallbackRoute::match('/feed/tag/uttar-pradesh-police.xml')[1] === ['type' => 'tag', 'key' => 'uttar-pradesh-police', 'format' => 'rss'] && App\FallbackRoute::match('/config.js') === null && App\FallbackRoute::match('/secrets.json') === null,
+    'the fallback table answers sitemaps and feeds like the .htaccess rules, and nothing else');
+$frScript = APP_ROOT . '/storage/cache/rt-fallback.php';
+file_put_contents($frScript, '<?php $_SERVER["REDIRECT_STATUS"]="404"; $_SERVER["REQUEST_URI"]=$argv[1]; $_SERVER["REQUEST_METHOD"]="GET"; $_SERVER["HTTP_HOST"]="localhost"; chdir(' . var_export(APP_ROOT, true) . '); require "404.php";');
+$fo = static fn (string $u): string => (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($frScript) . ' ' . escapeshellarg($u) . ' 2>&1');
+$check(str_starts_with(ltrim($fo('/sitemap.xml')), '<?xml') && str_contains($fo('/feed.xml'), '<rss'), 'through the ErrorDocument, /sitemap.xml and /feed.xml are answered by their scripts (not a 404)');
+$check(trim($fo('/secrets.json')) === 'Not found' && !str_contains($fo('/config.js'), '<html'), 'through the ErrorDocument, /secrets.json and /config.js stay a short 404');
+@unlink($frScript);
+
+// the command-line PHP looking for the MySQL socket elsewhere (SQLSTATE[HY000] [2002] No such file or directory)
+$sockScript = APP_ROOT . '/storage/cache/rt-socket.php';
+file_put_contents($sockScript, '<?php require ' . var_export(APP_ROOT . '/includes/bootstrap.php', true) . '; $c = $GLOBALS["app_config"]["db"]; $c["host"] = "localhost"; unset($c["socket"]);'
+    . ' App\Database::release(); App\Database::configure($c); App\Database::resetBudget(); echo "RESULT=" . App\Database::scalar("SELECT 1");');
+$sockOut = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' -d pdo_mysql.default_socket=/nonexistent/mysql.sock ' . escapeshellarg($sockScript) . ' 2>&1');
+$check(str_contains($sockOut, 'RESULT=1'), 'db.host "localhost" with a socket path the command-line PHP cannot find: the cron connects anyway (the web server\'s socket, else TCP 127.0.0.1)', trim($sockOut));
+@unlink($sockScript);
+
+// a media job for a file moved to the Trash before it ran
+Database::execute("INSERT INTO media (url, status) VALUES ('/assets/uploads/media/rt-trashed.jpg', 'trashed')");
+$tm = Database::lastInsertId();
+$jb = 'rt-trash-' . bin2hex(random_bytes(3));
+$jid = App\MediaJobs::enqueue('optimize', $tm, [], $jb);
+App\MediaJobs::run(5, 10.0, $jb);
+$jr = Database::selectOne('SELECT status, result FROM media_jobs WHERE id = :i', [':i' => $jid]);
+$check(($jr['status'] ?? '') === 'completed' && str_contains((string) $jr['result'], 'Trash'), 'an optimisation job for a trashed file ends as skipped, not as a failed job retried three times', json_encode($jr));
+Database::execute('DELETE FROM media_jobs WHERE batch = :b', [':b' => $jb]); Database::execute('DELETE FROM media WHERE id = :i', [':i' => $tm]);
+
+// Branding & Credits: defaults, saved values, escaping
+$brKeys = ['credit_text', 'credit_name', 'credit_cms_name'];
+$brOld = [];
+foreach ($brKeys as $k) { $brOld[$k] = App\Settings::raw($k); }
+foreach ($brKeys as $k) { App\Settings::set($k, ''); }
+$cr = credits();
+$check($cr === ['text' => 'Developed by', 'name' => 'Jaydatt Khodave', 'cms' => (string) (config('cms.name', '') ?: 'Ridhu CMS')], 'empty Branding & Credits fields use the defaults (Developed by · Jaydatt Khodave · Ridhu CMS)', json_encode($cr));
+App\Settings::set('credit_name', 'A & B "Studio"'); App\Settings::set('credit_cms_name', 'NewsDesk');
+$check(credits()['name'] === 'A & B "Studio"' && cms_name() === 'NewsDesk', 'saved values are used for the credit and for the CMS name in the admin');
+foreach ($brOld as $k => $v) { $v === null ? Database::execute('DELETE FROM settings WHERE setting_key = :k', [':k' => $k]) : App\Settings::set($k, $v); }
+App\Settings::flush();
+
 // ================================================================= 9c2. uploads
 $section('Uploads: type detection and duplicate file names');
 $mkPng = static function (int $w, int $h, int $seed, bool $svgText = false): string {

@@ -186,6 +186,14 @@ function ridhu_boot_session(): void
 }
 
 
+/* ---- 4a. The final HTTP status of every web request: the error log is written from it (ErrorPages::recordFinal), after
+   every other end-of-request handler, so what is logged is what the visitor really received ---- */
+if (PHP_SAPI !== 'cli') {
+    register_shutdown_function(static function (): void {
+        register_shutdown_function([App\ErrorPages::class, 'recordFinal']);   // queued last: after the fatal-error page has set its 500
+    });
+}
+
 /* ---- 4b. Temporarily blocked probe sources (before the database is opened) ---- */
 if (PHP_SAPI !== 'cli') {
     App\Security\Probes::enforce();

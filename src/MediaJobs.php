@@ -98,6 +98,11 @@ final class MediaJobs
         if ($job['type'] !== 'cleanup' && ($id === 0 || Media::find($id) === null)) {
             return ['ok' => false, 'message' => 'The file no longer exists.', 'final' => true];
         }
+        // A file moved to the Trash (or deleted) after the job was queued: there is nothing to process, and retrying three
+        // times only produced a "failed" job for a file nobody uses any more. The job is done; the original is untouched.
+        if (in_array($job['type'], ['optimize', 'derivatives', 'convert', 'formats'], true) && (string) (Media::find($id)['status'] ?? '') !== 'active') {
+            return ['ok' => true, 'message' => 'Skipped: the file was moved to the Trash before it was processed.'];
+        }
         switch ($job['type']) {
             case 'optimize':
                 // optimised after this job was queued (the editor did it directly): nothing left to do

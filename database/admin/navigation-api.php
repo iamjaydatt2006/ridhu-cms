@@ -113,6 +113,9 @@ try {
     $fail('Unknown action.', 404);
 } catch (\DomainException $e) {
     $fail($e->getMessage(), 409);
+} catch (\PDOException $e) {                  // a database error is not a message for the browser (SQL, table names)
+    error_log('[navigation-api] ' . $action . ': ' . $e->getMessage());
+    $fail('The database did not answer. Nothing was saved; try again.', 503);
 } catch (\InvalidArgumentException | \RuntimeException $e) {
     $fail($e->getMessage(), 422);
 } catch (\Throwable $e) {

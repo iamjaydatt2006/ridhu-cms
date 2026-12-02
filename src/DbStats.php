@@ -10,7 +10,12 @@ namespace App;
  *
  * Each request appends ONE short line to storage/logs/dbstats-YYYYMMDDHH.log when it ends:
  *
- *   unix_time | outcome | connections_opened | connect_attempts | connect_failures | connect_ms | queries | query_ms | slow_queries | cache | retries | endpoint
+ *   unix_time | outcome | connections_opened | connect_attempts | connect_failures | connect_ms | queries | query_ms | slow_queries | cache | retries | endpoint | status | remote
+ *
+ * status is the HTTP status that was really sent. remote is a 6-character salted hash of the CONNECTING address
+ * (REMOTE_ADDR, never a forwarded header, never the address itself): it only serves to tell whether requests arrive from
+ * many addresses or from a few (a proxy or CDN in front of the site). The salt is random per installation and kept in
+ * storage/cache, so the hash cannot be compared with anything outside this site.
  *
  * These are counts of THIS site's PHP requests: attempts made, connections that succeeded, attempts refused. They are
  * not the number of sessions open on the database server at a moment (that is read live by the Health check).
@@ -35,6 +40,8 @@ final class DbStats
     public static float $queryMs = 0.0;
     public static int $slow = 0;
     public static int $retries = 0;
+    /** The HTTP status that was really sent (ErrorPages::recordFinal); 0 when not known. */
+    public static int $status = 0;
     /** @var string request outcome, see the class comment */
     public static string $outcome = 'ok';
     public static string $cache = '-';
@@ -65,7 +72,8 @@ final class DbStats
             $f = $dir . '/dbstats-' . date('YmdH') . '.log';
             $new = !is_file($f);
             $line = time() . '|' . self::$outcome . '|' . self::$opened . '|' . self::$attempts . '|' . self::$failures . '|' . (int) round(self::$connectMs)
-                . '|' . self::$queries . '|' . (int) round(self::$queryMs) . '|' . self::$slow . '|' . self::$cache . '|' . self::$retries . '|' . self::endpoint() . "\n";
+                . '|' . self::$queries . '|' . (int) round(self::$queryMs) . '|' . self::$slow . '|' . self::$cache . '|' . self::$retries . '|' . self::endpoint()
+                . '|' . (self::$status ?: (int) http_response_code()) . '|' . self::remoteTag() . "\n";
             @file_put_contents($f, $line, FILE_APPEND | LOCK_EX);
             if ($new) {
                 self::prune();
@@ -73,6 +81,25 @@ final class DbStats
         } catch (\Throwable) {
             // statistics must never fail a request
         }
+    }
+
+    private static function remoteTag(): string
+    {
+        $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        if ($ip === '') {
+            return '-';
+        }
+        static $salt = null;
+        if ($salt === null) {
+            $f = dirname(__DIR__) . '/storage/cache/dbstats.salt';
+            $salt = is_file($f) ? (string) @file_get_contents($f) : '';
+            if (strlen($salt) < 16) {
+                $salt = bin2hex(random_bytes(16));
+                @file_put_contents($f, $salt, LOCK_EX);
+            }
+        }
+        $private = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+        return ($private ? 'p' : 'x') . substr(hash_hmac('sha256', $ip, $salt), 0, 6);
     }
 
     /** A short, bounded name for the kind of request (never the full address): home, article, tag, sitemap, admin … */
@@ -129,7 +156,9 @@ final class DbStats
     {
         $out = ['requests' => 0, 'outcomes' => [], 'connections' => 0, 'attempts' => 0, 'failures' => 0, 'retries' => 0, 'avg_connect_ms' => 0, 'queries' => 0, 'avg_query_ms' => 0.0,
             'slow' => 0, 'cache_hits' => 0, 'cache_misses' => 0, 'hit_ratio' => null, 'per_hour' => [], 'max_per_second' => 0, 'max_attempts_per_second' => 0,
-            'by_endpoint' => [], 'max_queries_per_request' => 0];
+            'by_endpoint' => [], 'max_queries_per_request' => 0, 'by_status' => [], 'remotes' => 0, 'private_remote_share' => null, 'last_failure_at' => 0];
+        $remotes = [];
+        $privateN = 0;
         $since = time() - max(1, $hours) * 3600;
         $connMs = 0;
         $queryMs = 0;
@@ -152,6 +181,9 @@ final class DbStats
                 $out['connections'] += (int) $p[2];
                 $out['attempts'] += (int) $p[3];
                 $out['failures'] += (int) $p[4];
+                if ((int) $p[4] > 0) {
+                    $out['last_failure_at'] = max($out['last_failure_at'], (int) $p[0]);
+                }
                 $connMs += (int) $p[5];
                 $out['queries'] += (int) $p[6];
                 $queryMs += (int) $p[7];
@@ -180,6 +212,13 @@ final class DbStats
                 $e['hits'] += in_array($p[1], ['hit', 'stale'], true) ? 1 : 0;
                 $out['by_endpoint'][$ep] = $e;
                 $out['max_queries_per_request'] = max($out['max_queries_per_request'], (int) $p[6]);
+                if (isset($p[12]) && (int) $p[12] > 0) {
+                    $out['by_status'][(int) $p[12]] = ($out['by_status'][(int) $p[12]] ?? 0) + 1;
+                }
+                if (isset($p[13]) && $p[13] !== '-' && $p[13] !== '') {
+                    $remotes[$p[13]] = true;
+                    $privateN += str_starts_with($p[13], 'p') ? 1 : 0;
+                }
             }
             fclose($fh);
         }
@@ -189,6 +228,9 @@ final class DbStats
         $out['hit_ratio'] = $tot > 0 ? round($out['cache_hits'] / $tot, 3) : null;
         $out['max_per_second'] = $perSecond === [] ? 0 : max($perSecond);
         $out['max_attempts_per_second'] = $attPerSecond === [] ? 0 : max($attPerSecond);
+        ksort($out['by_status']);
+        $out['remotes'] = count($remotes);
+        $out['private_remote_share'] = $out['requests'] > 0 ? round($privateN / $out['requests'], 3) : null;
         uasort($out['by_endpoint'], static fn (array $a, array $b): int => $b['requests'] <=> $a['requests']);
         ksort($out['per_hour']);
         return $out;

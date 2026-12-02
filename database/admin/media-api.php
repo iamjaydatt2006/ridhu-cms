@@ -65,6 +65,9 @@ switch ($action) {
         $folder = (int) ($_POST['folder'] ?? 0);
         try {
             $r = Media::storeUpload($_FILES['file'], ['by' => Auth::id(), 'sync' => false, 'batch' => $batch, 'folder' => $folder > 0 && App\Database::scalar('SELECT id FROM media_folders WHERE id = :id', [':id' => $folder]) ? $folder : null]);
+        } catch (\PDOException $e) {
+            error_log('[media-api] upload: ' . $e->getMessage());
+            $out(['ok' => false, 'message' => 'The database did not answer; the file was not added. Try again.'], 503);
         } catch (\RuntimeException $e) {
             $out(['ok' => false, 'message' => $e->getMessage()], 422);
         }
@@ -84,6 +87,9 @@ switch ($action) {
             // the file's real type is read from its bytes (App\Media::storeFile); the name and the browser's type are not trusted
             $r = Media::storeUpload($_FILES['file'], ['by' => Auth::id(), 'sync' => false, 'hint' => trim((string) ($_POST['hint'] ?? '')),
                 'alt' => trim((string) ($_POST['alt'] ?? ''))]);
+        } catch (\PDOException $e) {
+            error_log('[media-api] featured_upload: ' . $e->getMessage());
+            $out(['ok' => false, 'stage' => 'upload', 'code' => 'storage', 'message' => 'The database did not answer; the image was not added. Try again.'], 503);
         } catch (\RuntimeException $e) {
             $msg = $e->getMessage();
             $code = str_contains($msg, 'not accepted') ? 'type' : (str_contains($msg, 'damaged') || str_contains($msg, 'dimensions') ? 'corrupt' : (str_contains($msg, 'limit is') ? 'too_large' : (str_contains($msg, 'writable') ? 'storage' : 'invalid')));

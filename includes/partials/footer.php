@@ -135,7 +135,7 @@ $ftCols    = App\Appearance::on('ap_ft_show');
         <?php $ftExtra = trim((string) ob_get_clean()); /* Admin → Navigation → Footer legal, then the reader's own switches */ ?>
         <?= App\Nav::location('footer_legal') !== [] ? App\NavView::links('footer_legal', $navCtx, 'ft-legal-list', $ftExtra) : ($ftExtra !== '' ? '<ul class="ft-legal-list">' . $ftExtra . '</ul>' : '') ?>
       </nav>
-      <?php if (App\Appearance::on('ap_ft_credit')): ?><p class="ft-credit">Developed by <strong>Jaydatt Khodave</strong></p><?php endif; ?>
+      <?php if (App\Appearance::on('ap_ft_credit')): $credit = credits(); /* Admin → Settings → Branding & Credits */ ?><p class="ft-credit"><?= e($credit['text']) ?> <strong><?= e($credit['name']) ?></strong> · <?= e($credit['cms']) ?></p><?php endif; ?>
     </div>
   </div>
 </footer>

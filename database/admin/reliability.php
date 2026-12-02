@@ -99,15 +99,27 @@ $dbErrors = array_values(array_filter(App\AppErrors::recent(200), static fn (arr
 $slowQ = App\DbStats::slowQueries(10);
 $groups = App\AppErrors::groups(24);
 $ratio = $ds['hit_ratio'];
-$sessions = null;
+$ss = App\Health::dbSessions();
+$dbLive = null;
 try {
-    $sessions = App\Database::selectOne("SELECT COUNT(*) total, SUM(COMMAND <> 'Sleep') busy FROM information_schema.PROCESSLIST WHERE USER = SUBSTRING_INDEX(CURRENT_USER(), '@', 1)");
-    $uLimit = (int) (App\Database::selectOne("SHOW VARIABLES WHERE Variable_name = 'max_user_connections'")['Value'] ?? 0);
-    $srv = App\Database::selectOne("SHOW STATUS WHERE Variable_name = 'Threads_connected'");
+    $t0 = microtime(true);
+    App\Database::scalar('SELECT 1');
+    $dbLive = ['ms' => (int) round((microtime(true) - $t0) * 1000), 'version' => (string) App\Database::scalar('SELECT VERSION()')];
 } catch (Throwable) {
-    $uLimit = 0;
-    $srv = null;
 }
+// the command-line cron's failed connections (written by Database::connect when there is no database to log to)
+$cliFails = [];
+$cliLog = APP_ROOT . '/storage/logs/cli-connect-failures.log';
+if (is_file($cliLog)) {
+    $lines = array_slice((array) @file($cliLog, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES), -5);
+    foreach (array_reverse($lines) as $l) {
+        $p = explode('|', (string) $l, 4);
+        if (count($p) === 4) {
+            $cliFails[] = ['at' => $p[0], 'php' => $p[1], 'version' => $p[2], 'error' => $p[3]];
+        }
+    }
+}
+$na = 'Not available on this hosting environment.';
 $n = static fn (int $v): string => number_format($v);
 ?>
 <section class="panel" aria-labelledby="dbH">
@@ -115,15 +127,22 @@ $n = static fn (int $v): string => number_format($v);
   <div class="panel-body">
     <p class="hint">Hostinger allows 20 <em>new</em> database connections per second for the whole plan. The counts below come from small log files written by this site's own PHP requests (one line per request), not from the database, so this section adds no connection beyond the one this page already has. They count requests, attempts and connections <em>made</em>; how many sessions are open <em>right now</em> is the separate live reading at the top.</p>
     <h3>Right now (live, read from the database server)</h3>
-    <p>This account's open sessions: <b><?= $sessions !== null ? $n((int) $sessions['total']) : 'not readable' ?></b><?= $sessions !== null ? ' (' . $n((int) $sessions['busy']) . ' working, the rest idle; this page is one of them)' : '' ?><?= $uLimit > 0 ? ' · this account\'s limit reported by the server: ' . $n($uLimit) : '' ?>.
-      <?php if ($srv !== null): ?>Whole database server, every account that shares it: <?= $n((int) $srv['Value']) ?> session(s); on shared hosting most belong to other customers and say nothing about this site.<?php endif; ?></p>
+    <div class="tbl-wrap"><table class="tbl-cards" data-nosort><caption class="sr-only">Live database readings</caption><tbody>
+      <tr><th scope="row">Connectivity</th><td><?= $dbLive !== null ? '<b>connected</b>, answered in ' . (int) $dbLive['ms'] . ' ms' : '<b>not connected</b>' ?></td></tr>
+      <tr><th scope="row">Server</th><td><?= $dbLive !== null && $dbLive['version'] !== '' ? e($dbLive['version']) : e($na) ?></td></tr>
+      <tr><th scope="row">This account's open sessions</th><td><?php if ($ss['total'] === null): ?><?= e($na) ?><?php else: ?><b><?= $n($ss['total']) ?></b>: <?= $n((int) $ss['busy']) ?> working, <?= $n($ss['total'] - (int) $ss['busy']) ?> idle (<?= $n((int) $ss['idle_long']) ?> idle for over a minute, the longest <?= $n((int) $ss['max_idle']) ?> s), from <?= $n((int) $ss['hosts']) ?> client host(s); this page is one of them<?php endif; ?></td></tr>
+      <tr><th scope="row">This account's limit</th><td><?= $ss['limit'] === null ? e($na) : ($ss['limit'] > 0 ? $n($ss['limit']) . ' simultaneous connections (max_user_connections)' : 'none set for this account') ?></td></tr>
+      <tr><th scope="row">Whole database server (every account on it)</th><td><?= $ss['server_threads'] === null ? e($na) : $n($ss['server_threads']) . ' session(s)' . ($ss['server_limit'] !== null ? ' of ' . $n($ss['server_limit']) . ' (max_connections)' : '') . '. On shared hosting most belong to other customers; this number is not compared with the account limit.' ?></td></tr>
+    </tbody></table></div>
+    <?php if ($ss['total'] !== null && (int) $ss['limit'] > 0 && $ss['total'] >= 0.8 * $ss['limit']): ?><div class="alert alert-info"><span><?= $n($ss['total']) ?> of this account's <?= $n($ss['limit']) ?> connections are open<?= (int) $ss['idle_long'] > $ss['total'] / 2 ? ', most of them idle for over a minute. This site\'s requests close their connection when they end, so idle sessions are usually held by something else using the same database user (another application, a database tool, a stuck process). The server closes them after wait_timeout.' : '.' ?></span></div><?php endif; ?>
     <h3>Last 24 hours (this site's PHP requests)</h3>
     <div class="tbl-wrap"><table class="tbl-cards" data-nosort><caption class="sr-only">Connection statistics</caption><tbody>
       <tr><th scope="row">Requests counted</th><td><?= $n($ds['requests']) ?></td></tr>
       <tr><th scope="row">Answered without the database (page cache, sitemap file)</th><td><?= $n((int) ($ds['outcomes']['hit'] ?? 0)) ?> · page cache hit ratio <b><?= $ratio === null ? 'n/a' : e((string) round($ratio * 100)) . ' %' ?></b> (<?= $n($ds['cache_hits']) ?> hits, <?= $n($ds['cache_misses']) ?> misses)</td></tr>
       <tr><th scope="row">Connection attempts (new connections asked for)</th><td><?= $n($ds['attempts']) ?> · the most in one second: <b><?= $n($ds['max_attempts_per_second']) ?></b></td></tr>
       <tr><th scope="row">Successful connections (PDO opened)</th><td><?= $n($ds['connections']) ?> · the most in one second: <b><?= $n($ds['max_per_second']) ?></b> · average time <?= (int) $ds['avg_connect_ms'] ?> ms · last success <?= $last > 0 ? e(date('j M, H:i:s', $last)) : 'not recorded yet' ?></td></tr>
-      <tr><th scope="row">Failed attempts (refused, timed out)</th><td><b><?= $n($ds['failures']) ?></b>, of which retries: <?= $n($ds['retries']) ?></td></tr>
+      <tr><th scope="row">Failed attempts (refused, timed out)</th><td><b><?= $n($ds['failures']) ?></b>, of which retries: <?= $n($ds['retries']) ?> · last failure <?= $ds['last_failure_at'] > 0 ? e(date('j M, H:i:s', $ds['last_failure_at'])) : 'none in 24 hours' ?></td></tr>
+      <?php if ($ds['by_status'] !== []): ?><tr><th scope="row">Final HTTP status of the requests</th><td><?= e(implode(', ', array_map(static fn ($c, $v) => $c . ' × ' . number_format($v), array_keys($ds['by_status']), $ds['by_status']))) ?></td></tr><?php endif; ?>
       <tr><th scope="row">Older copy served while the database refused</th><td><?= $n((int) ($ds['outcomes']['stale'] ?? 0)) ?></td></tr>
       <tr><th scope="row">503 because the database could not be reached</th><td><?= $n((int) ($ds['outcomes']['dbdown'] ?? 0)) ?> after trying, <?= $n((int) ($ds['outcomes']['cooldown'] ?? 0)) ?> without trying (cooldown)</td></tr>
       <tr><th scope="row">Limited (429)</th><td><?= $n((int) ($ds['outcomes']['limited'] ?? 0)) ?></td></tr>
@@ -131,6 +150,13 @@ $n = static fn (int $v): string => number_format($v);
       <tr><th scope="row">Page cache</th><td><?= $pc['enabled'] ? 'on' : '<b>off</b>' ?>, folder <?= $pc['writable'] ? 'writable' : '<b>NOT writable (pages are rendered every time)</b>' ?>, <?= $n($pc['files']) ?> page(s), <?= e(App\Media::humanBytes((int) $pc['bytes'])) ?> · emptied <b><?= $n($fl['count']) ?></b> time(s)<?= $fl['by_cause'] !== [] ? ' (' . e(implode(', ', array_map(static fn ($k, $v) => $k . ' × ' . $v, array_keys(array_slice($fl['by_cause'], 0, 6, true)), array_slice($fl['by_cause'], 0, 6, true)))) . ')' : '' ?></td></tr>
       <tr><th scope="row">Connection cooldown</th><td><?= (int) ($cool['until'] ?? 0) > time() ? '<b>active for ' . ((int) $cool['until'] - time()) . ' s</b> (' . (int) $cool['fails'] . ' refusal(s) in a row)' : 'not active' ?></td></tr>
     </tbody></table></div>
+    <?php if ($cliFails !== []): ?>
+    <h3>Command-line cron: failed database connections</h3>
+    <p class="hint">The cron command could not connect, so nothing could be written to the database. “No such file or directory” (SQLSTATE 2002) means the command-line PHP looks for the MySQL socket in another place than the web server does; since this version the CMS then tries the socket the web requests use and TCP 127.0.0.1. If it still fails, set <code>db.host</code> to <code>127.0.0.1</code> in config/config.php, or use the PHP binary shown in Hosting &amp; Server → Cron jobs.</p>
+    <div class="tbl-wrap"><table class="tbl-cards" data-nosort><thead><tr><th scope="col">Time</th><th scope="col">PHP binary</th><th scope="col">Error</th></tr></thead><tbody>
+      <?php foreach ($cliFails as $cf): ?><tr><td><?= $fmt((string) $cf['at']) ?></td><td><code><?= e($cf['php']) ?></code> (PHP <?= e($cf['version']) ?>)</td><td><?= e($cf['error']) ?></td></tr><?php endforeach; ?>
+    </tbody></table></div>
+    <?php endif; ?>
     <?php if ($fl['count'] > 200): ?><div class="alert alert-info"><span>The page cache was emptied <?= $n($fl['count']) ?> times in 24 hours. Every time, the next reader of each page opens a database connection again. The causes above name the table that was written; a write on every request (a counter, a log) that is not recognised as such is a defect worth reporting.</span></div><?php endif; ?>
     <?php if ($ds['by_endpoint'] !== []): ?>
     <h3>By kind of request</h3>

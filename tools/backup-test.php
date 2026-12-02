@@ -584,8 +584,8 @@ $test(18, 'ZIP Slip and malicious archives', static function () use ($check, $re
 
 $test(19, 'Version compatibility', static function () use ($check, $distinct, $craft, $rejects, $archiveOf, $importFile, $restore, $state, $diff, $clean, &$B1, &$S1): void {
     $src = $archiveOf($B1);
-    $f = $craft($src, static function (array &$e, array &$m) { $m['cms']['version'] = '1.9.0'; });
-    $rejects($f, 'newer than this installation', 'backup from a newer CMS (1.9.0)');
+    $f = $craft($src, static function (array &$e, array &$m) { $m['cms']['version'] = '1.99.0'; });
+    $rejects($f, 'newer than this installation', 'backup from a newer CMS (1.99.0)');
     $f = $craft($src, static function (array &$e, array &$m) { $m['cms']['version'] = '2.0.0'; });
     $rejects($f, 'newer', 'backup from CMS 2.0.0');
     $f = $craft($src, static function (array &$e, array &$m) { $m['cms']['version'] = '0.9.0'; });

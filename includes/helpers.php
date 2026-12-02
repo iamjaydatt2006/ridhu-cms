@@ -43,22 +43,7 @@ function session_release(): void
 
 function client_ip(): string
 {
-    $remote = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
-    $proxies = (array) config('app.trusted_proxies', []);
-    if ($remote === '' || $proxies === [] || !ip_in_ranges($remote, $proxies)) {
-        return $remote;
-    }
-    $cf = trim((string) ($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''));
-    if ($cf !== '' && filter_var($cf, FILTER_VALIDATE_IP)) {
-        return $cf;
-    }
-    $chain = array_reverse(array_map('trim', explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''))));
-    foreach ($chain as $ip) {
-        if (filter_var($ip, FILTER_VALIDATE_IP) && !ip_in_ranges($ip, $proxies)) {
-            return $ip;
-        }
-    }
-    return $remote;
+    return App\TrustedProxies::clientIp();   // the one implementation: trusted proxies only, see src/TrustedProxies.php
 }
 
 /** @param list<string> $ranges IP addresses or CIDR ranges (IPv4 and IPv6) */
@@ -113,10 +98,32 @@ function site_name(): string
     return (string) (setting('site_name', '') ?: brand('site_name', 'My Website'));
 }
 
-/** The CMS product name shown in the admin, on the login page and in the installer (config cms.name, white-label). */
+/** The CMS product name shown in the admin, on the login page and in the footer credit (white-label). */
 function cms_name(): string
 {
-    return (string) (config('cms.name', '') ?: 'Ridhu CMS');
+    return credits()['cms'];
+}
+
+/**
+ * Admin → Settings → Branding & Credits, with the defaults for empty fields. The CMS name falls back to config cms.name
+ * (the older white-label setting), then "Ridhu CMS". Plain text: escape it when printing (e()).
+ * @return array{text:string,name:string,cms:string}
+ */
+function credits(): array
+{
+    $get = static function (string $key, string $default): string {
+        try {
+            $v = trim((string) (App\Settings::raw($key) ?? ''));
+        } catch (\Throwable) {
+            $v = '';                                // no database yet (installer, an outage page): the defaults
+        }
+        return $v !== '' ? $v : $default;
+    };
+    return [
+        'text' => $get('credit_text', App\Cms::CREDIT_DEFAULTS['credit_text']),
+        'name' => $get('credit_name', App\Cms::CREDIT_DEFAULTS['credit_name']),
+        'cms'  => $get('credit_cms_name', (string) (config('cms.name', '') ?: App\Cms::CREDIT_DEFAULTS['credit_cms_name'])),
+    ];
 }
 
 /** The website's own host name without www: the configured domain, else the host of app.base_url. */
@@ -772,7 +779,7 @@ function csrf_field(): string
 }
 
 /** Constant-time CSRF token comparison. */
-function csrf_verify(?string $token): bool
+function csrf_verify(mixed $token): bool   // mixed: a posted _csrf[] array is a failed check (419), not a TypeError (500)
 {
     return is_string($token)
         && !empty($_SESSION['_csrf'])

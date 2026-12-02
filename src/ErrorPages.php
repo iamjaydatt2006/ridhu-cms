@@ -139,8 +139,8 @@ final class ErrorPages
     public static function send(int $code, array $o = []): never
     {
         $code = self::known($code) ? $code : 500;
-        if (($o['log'] ?? true) === true) {
-            self::log($code);
+        if (($o['log'] ?? true) !== true) {
+            self::$noLog = true;              // the status is still sent; it is just not an entry in the error log
         }
         while (ob_get_level() > 0) {
             ob_end_clean();
@@ -219,10 +219,7 @@ final class ErrorPages
         } catch (\Throwable) {
         }
         error_log('[TOP] ' . ($rec['ref'] !== '' ? '[ref ' . $rec['ref'] . '] ' : '') . AppErrors::redact($msg));
-        try {
-            self::log(500);
-        } catch (\Throwable) {
-        }
+        // the 500 is written to the error log by recordFinal() when the request ends, like every other status
         $admin = AppErrors::viewerIsAdmin();
         while (ob_get_level() > 0) {
             ob_end_clean();
@@ -316,7 +313,10 @@ final class ErrorPages
     {
         $path = (string) parse_url($uri, PHP_URL_PATH);
         $qs   = (string) parse_url($uri, PHP_URL_QUERY);
-        $path = (string) preg_replace('~[^\x20-\x7E]~', '', rawurldecode($path)) ?: '/';
+        // decoded once; Unicode addresses (Hindi slugs) are kept as they are, only control characters are removed. A path
+        // that is not valid UTF-8 stays percent-encoded, so two different addresses never collapse into one entry.
+        $dec = rawurldecode($path);
+        $path = (mb_check_encoding($dec, 'UTF-8') ? (string) preg_replace('~[\x00-\x1F\x7F]~u', '', $dec) : (string) preg_replace('~[^\x21-\x7E]~', '', $path)) ?: '/';
         if ($qs !== '') {
             parse_str($qs, $q);
             foreach ($q as $k => $v) {
@@ -334,6 +334,155 @@ final class ErrorPages
             $qs = http_build_query($q);
         }
         return mb_substr($path . ($qs !== '' ? '?' . $qs : ''), 0, 500);
+    }
+
+    /** True when this request's status must not become an error-log entry (previews, internal answers). */
+    private static bool $noLog = false;
+
+    /** Keep this request out of the error log (the status itself is unchanged). */
+    public static function noLog(): void
+    {
+        self::$noLog = true;
+    }
+
+    /**
+     * The single place where the error log is written, called when the request ends (registered by includes/bootstrap.php
+     * after every other handler). It reads the status that was really sent, after routing, redirects, error pages and
+     * fatal-error handling: an address is never logged as 404 because some code once thought it would be, and a page that
+     * answered 200 is never an entry. 2xx and 3xx answers are counted in the request statistics (DbStats), not here.
+     * A 200 for an address that has an unresolved 404 / 410 entry marks that entry resolved (a file marker, no query).
+     */
+    public static function recordFinal(): void
+    {
+        try {
+            if (PHP_SAPI === 'cli') {
+                return;
+            }
+            $code = (int) http_response_code();
+            DbStats::$status = $code;
+            $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+            if ($code >= 200 && $code < 300 && in_array($method, ['GET', 'HEAD'], true)) {
+                self::noteSuccess((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH), $code);
+                return;
+            }
+            if ($code < 400 || self::$noLog || !self::known($code) || str_contains((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), self::CHECK_AGENT)) {
+                return;
+            }
+            if ($code === 503 && !Database::isOpen()) {
+                return;                       // the database is what failed: nothing to write to (DbStats counts it)
+            }
+            if (!Database::isOpen()) {
+                Database::reconnect();        // throws instead of ending the request when the database is unreachable
+            }
+            self::log($code);
+        } catch (\Throwable) {
+            // logging must never change the answer
+        }
+    }
+
+    /** User-Agent of the CMS's own status checks (recheck()): never logged, never a "visitor". */
+    public const CHECK_AGENT = 'RidhuStatusCheck/1.0';
+
+    private static function markerFile(string $path): string
+    {
+        $h = sha1(strtolower(rtrim($path, '/') ?: '/'));
+        return APP_ROOT . '/storage/cache/e404/' . substr($h, 0, 2) . '/' . $h;
+    }
+
+    /** A 200 for an address with an open 404/410 entry: queue it as resolved (cron writes it to the table). */
+    public static function noteSuccess(string $path, int $code = 200): void
+    {
+        $m = self::markerFile($path);
+        if (!is_file($m)) {
+            return;
+        }
+        @unlink($m);
+        @file_put_contents(APP_ROOT . '/storage/cache/e404-resolved.queue', time() . '|' . $code . '|' . mb_substr($path, 0, 480) . "\n", FILE_APPEND | LOCK_EX);
+    }
+
+    /** What kind of address a logged URL is (for filtering and for deciding what an entry means). */
+    public static function kindOf(string $url): string
+    {
+        $p = (string) parse_url($url, PHP_URL_PATH);
+        if (class_exists(Security\Probes::class) && Security\Probes::family($p) !== null) {
+            return 'scanner';
+        }
+        return match (true) {
+            (bool) preg_match('#sitemap[^/]*\.(xml|xsl)$|^/sitemap/?$#', $p) => 'sitemap',
+            (bool) preg_match('#^/(feed|rss)(/|\.|$)|^/atom\.xml$#', $p) => 'feed',
+            (bool) preg_match('#^/(assets|favicon|errors)/|\.(css|js|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|mp4|webm|pdf)$#i', $p) => 'asset',
+            (bool) preg_match('#^/admin(/|$)#', $p) => 'admin',
+            (bool) preg_match('#^/api(/|$)|\.php$#', $p) => 'api',
+            (bool) preg_match('#^/(article|category|tag|author|live|web-stories|web-story|page|gallery|search)(/|$)|^/$#', $p) => 'content',
+            default => 'other',
+        };
+    }
+
+    /**
+     * Write the queued "now answers 200" notes to the table (cron, every minute). @return int entries marked resolved
+     */
+    public static function applyResolved(): int
+    {
+        $q = APP_ROOT . '/storage/cache/e404-resolved.queue';
+        if (!is_file($q) || (int) @filesize($q) === 0) {
+            return 0;
+        }
+        $work = $q . '.' . bin2hex(random_bytes(4));
+        if (!@rename($q, $work)) {
+            return 0;
+        }
+        $n = 0;
+        $seen = [];
+        foreach ((array) @file($work, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $l) {
+            [$at, $code, $path] = array_pad(explode('|', $l, 3), 3, '');
+            if ($path === '' || isset($seen[$path])) {
+                continue;
+            }
+            $seen[$path] = true;
+            $path = self::redactUrl($path);   // the form the entry was stored in (Unicode kept, see redactUrl())
+            $n += Database::execute("UPDATE error_log_entries SET current_code = :c, checked_at = FROM_UNIXTIME(:t), resolved_at = FROM_UNIXTIME(:t2)
+                                      WHERE code IN (404, 410) AND resolved_at IS NULL AND (url = :p OR url LIKE :pq)",
+                [':c' => (int) $code, ':t' => (int) $at, ':t2' => (int) $at, ':p' => $path, ':pq' => addcslashes($path, '%_\\') . '?%'], true);
+        }
+        @unlink($work);
+        return $n;
+    }
+
+    /**
+     * Ask the site itself what these addresses answer now (no redirects followed), and record it. Paced (0.3 s), bounded.
+     * @param list<int> $ids entries to check; [] = the oldest-checked still-failing ones
+     * @return array{checked:int,resolved:int,failing:int,results:array<int,int>}
+     */
+    public static function recheck(array $ids = [], int $limit = 20): array
+    {
+        $limit = max(1, min(100, $limit));
+        $rows = $ids !== []
+            ? Database::select('SELECT id, url, method FROM error_log_entries WHERE id IN (' . implode(',', array_map('intval', array_slice($ids, 0, $limit))) . ')')
+            : Database::select("SELECT id, url, method FROM error_log_entries WHERE resolved_at IS NULL AND code >= 400 AND method IN ('GET', 'HEAD')
+                                  AND last_seen > NOW() - INTERVAL 30 DAY AND (checked_at IS NULL OR checked_at < NOW() - INTERVAL 1 DAY) AND COALESCE(kind, '') <> 'scanner'
+                                ORDER BY checked_at IS NOT NULL, checked_at, last_seen DESC LIMIT " . $limit);
+        $out = ['checked' => 0, 'resolved' => 0, 'failing' => 0, 'results' => []];
+        $origin = rtrim(base_url(), '/');
+        foreach ($rows as $i => $r) {
+            if ($i > 0) {
+                usleep(300000);
+            }
+            $url = (string) $r['url'];
+            $parts = explode('?', $url, 2);
+            $target = $origin . implode('/', array_map('rawurlencode', explode('/', $parts[0]))) . (isset($parts[1]) ? '?' . $parts[1] : '');
+            $res = Http::get($target, 'GET', 10, ['headers' => ['User-Agent: ' . self::CHECK_AGENT]]);
+            $code = (int) ($res['code'] ?? 0);
+            if ($code === 0) {
+                continue;                     // no answer: say nothing rather than something wrong
+            }
+            $ok = $code < 400;
+            Database::execute('UPDATE error_log_entries SET current_code = :c, checked_at = NOW(), resolved_at = ' . ($ok ? 'COALESCE(resolved_at, NOW())' : 'NULL') . ' WHERE id = :id',
+                [':c' => $code, ':id' => (int) $r['id']], true);
+            $out['checked']++;
+            $out['results'][(int) $r['id']] = $code;
+            $ok ? $out['resolved']++ : $out['failing']++;
+        }
+        return $out;
     }
 
     /** Entries kept at most; the oldest go first (random probe URLs can otherwise add a row each). Setting: error_pages.max_entries. */
@@ -363,13 +512,20 @@ final class ErrorPages
         $severity = $code >= 500 ? 'error' : (in_array($code, [401, 403, 429], true) ? 'warning' : 'info');
         $ip = in_array($cat, ['auth', 'rate_limit'], true) ? mb_substr(client_ip(), 0, 45) : null;   // only for access errors
         $p = [':c' => $code, ':m' => $method, ':u' => $url, ':h' => sha1($code . '|' . $method . '|' . $url), ':r' => mb_substr($ref, 0, 500), ':cat' => $cat];
+        if (in_array($code, [404, 410], true)) {
+            $mk = self::markerFile($rawPath);  // a later 200 for this address will mark the entry resolved (noteSuccess)
+            @mkdir(dirname($mk), 0750, true);
+            @touch($mk);
+        }
         try {
             $n = Database::execute(
-                'INSERT INTO error_log_entries (code, method, url, url_hash, referrer, category, severity, request_id, last_ip, last_agent, occurrences, first_seen, last_seen)
-                 VALUES (:c, :m, :u, :h, :r, :cat, :sev, :rid, :ip, :ua, 1, NOW(), NOW())
+                'INSERT INTO error_log_entries (code, method, url, url_hash, referrer, category, kind, severity, request_id, last_ip, last_agent, current_code, checked_at, occurrences, first_seen, last_seen)
+                 VALUES (:c, :m, :u, :h, :r, :cat, :kind, :sev, :rid, :ip, :ua, :c2, NOW(), 1, NOW(), NOW())
                  ON DUPLICATE KEY UPDATE occurrences = occurrences + 1, last_seen = NOW(), request_id = VALUES(request_id), last_ip = COALESCE(VALUES(last_ip), last_ip), last_agent = COALESCE(VALUES(last_agent), last_agent),
+                        kind = VALUES(kind), current_code = VALUES(current_code), checked_at = NOW(), resolved_at = NULL,
                         referrer = COALESCE(NULLIF(VALUES(referrer), \'\'), referrer)',
-                $p + [':sev' => $severity, ':rid' => AppErrors::requestId(), ':ip' => $ip, ':ua' => $ip !== null ? mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 120) : null],
+                $p + [':sev' => $severity, ':rid' => AppErrors::requestId(), ':ip' => $ip, ':ua' => $ip !== null ? mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 120) : null,
+                    ':kind' => self::kindOf($url), ':c2' => $code],
                 true   // a counter that may be one too high after a lost connection is harmless; a lost entry is not
             );
             if ($n === 1 && random_int(1, 40) === 1) {            // a new row: now and then make sure the table stays bounded

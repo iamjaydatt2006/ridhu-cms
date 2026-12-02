@@ -4,6 +4,54 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-02
+
+Production audit: see `docs/PRODUCTION-AUDIT.md` for each reported problem, its cause and what changed. One additive
+migration (four NULL columns and one index on `error_log_entries`).
+
+**Upgrading.** From 1.7.x or 1.8.x: *Admin → System → Updates → Update now*, or extract the ZIP over the site (keep `config/`,
+`storage/` and `assets/uploads/`). Back up first. Rollback: restore the backup or the previous files; the new columns are
+ignored by older code.
+
+### Fixed
+- **The error log recorded statuses the visitor never got.** It is now written once, when the request ends, from the status
+  actually sent. A page that answered 200 is never an entry, and genuine 404s are still logged. When an address that was a
+  404 answers 200 again (for example a tag that has a published story since), its entry is marked resolved; history is kept.
+- Logged addresses kept no Hindi (Unicode) letters.
+- **The command-line cron could not connect with `db.host = localhost`** (`SQLSTATE[HY000] [2002] No such file or directory`:
+  the command-line PHP looks for the MySQL socket elsewhere), so ticks were missed. It now tries the web server's socket,
+  then TCP 127.0.0.1, and records each failure with the PHP binary on the Reliability page.
+- **A false "behind a proxy" warning** came from the administrator's own request headers (for example 103.181.101.122, an
+  office network address, not a CDN). The check now uses the number of distinct connecting addresses over 24 hours.
+- A media job for a file moved to the Trash failed three times and stayed "failed". It is now skipped as done; Health
+  counts failed jobs only for files still in the library.
+- Sitemaps, feeds, `robots.txt` and `ads.txt` are answered by their scripts when a front server sends them to the
+  `ErrorDocument` without applying the rewrite rules.
+- Database errors in the collaboration, navigation and media endpoints were shown to the browser; `collab-api` *leave*
+  accepted GET; a posted `_csrf[]` array caused a 500 instead of 419.
+
+### Added
+- *Error Pages → Error log*: the current status, kind of address, open or resolved, filters, *Check selected again*, and an
+  hourly recheck by the cron. The summary counts open entries only.
+- Scanner requests for secrets and configuration files (`/secrets.json`, `/config.js`, `id_rsa`, `web.config` …) are a cheap
+  404 with no log entry.
+- *Hosting & Server → Trusted proxies*: edit the list, load Cloudflare's ranges, clear; ranges wider than /8 (IPv4) or /16
+  (IPv6) are refused, and `CF-Connecting-IP` is read only for Cloudflare ranges.
+- *Settings → Branding & Credits*: Developed By Text, Developer Name and CMS Name for the footer credit
+  ("Developed by Jaydatt Khodave · Ridhu CMS") and the admin. Plain text, at most 80 characters each, escaped; empty fields use the defaults.
+- *Reliability*: connectivity, server version, working and idle sessions, client hosts, account and server limits shown
+  separately ("Not available on this hosting environment." where the host denies them), the last connection failure,
+  the final HTTP statuses, and the command-line connection failures.
+
+### Changed
+- A repeated update check reuses the manifest already read for the same release (one conditional request to GitHub instead
+  of two downloads).
+
+### Known limitations
+- The 403 answers for `/sitemap.xml` and `/news-sitemap.xml` come from the host's firewall, not from the CMS.
+  REQUIRES PRODUCTION VERIFICATION.
+- The API items listed under "Known and not changed" in `docs/PRODUCTION-AUDIT.md`.
+
 ## [1.8.1] - 2026-12-02
 
 Connection saturation follow-up: see the 1.8.1 section of `docs/CONNECTIONS.md` (what the production figures mean, the

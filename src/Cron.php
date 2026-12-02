@@ -172,6 +172,14 @@ final class Cron
                 }
             });
 
+            // Addresses that had a 404 / 410 entry and answered 200 since: their entries are marked resolved
+            $step('error log status', static function () use ($log): void {
+                $n = ErrorPages::applyResolved();
+                if ($n > 0) {
+                    $log('error log: ' . $n . ' entr' . ($n === 1 ? 'y' : 'ies') . ' now answer without an error');
+                }
+            });
+
             // Readings counted while pages came from the page cache are added to the stories' view counts
             $step('view counts', static function () use ($log): void {
                 $n = ViewBuffer::flush();
@@ -294,6 +302,20 @@ final class Cron
             $b = Security\RateLimit::prune();
             if ($a + $b > 0) {
                 $log('cache files removed: ' . $a . ' page(s), ' . $b . ' limiter counter(s)');
+            }
+        });
+
+        // Still-failing error-log addresses are asked again what they answer (20 an hour, paced): an old 404 for a page that
+        // works now is marked resolved instead of looking like a current fault
+        $step('error log recheck', static function () use ($cooled, $log): void {
+            if (!$cooled('error_log_recheck_at', 3600)) {
+                return;
+            }
+            Settings::set('error_log_recheck_at', (string) time());
+            Database::release();                          // HTTP requests to the site itself follow
+            $r = ErrorPages::recheck([], 20);
+            if ($r['checked'] > 0) {
+                $log('error log recheck: ' . $r['checked'] . ' address(es), ' . $r['resolved'] . ' answer without an error now, ' . $r['failing'] . ' still fail');
             }
         });
 
