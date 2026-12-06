@@ -13,10 +13,11 @@ $k = (string) ($_GET['k'] ?? '');
 if ($k !== '' && App\IndexNow::enabled() && hash_equals(App\IndexNow::key(), $k)) {
     header('Content-Type: text/plain; charset=utf-8');
     header('Cache-Control: public, max-age=3600');
-    header('Content-Length: ' . strlen($k));
-    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
-        echo $k;
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') {
+        header('Content-Length: ' . strlen($k));
+        exit;
     }
+    echo $k;
     exit;
 }
 http_response_code(404);

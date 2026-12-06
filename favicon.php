@@ -24,7 +24,8 @@ if (http_etag_matches($etag)) {
     http_response_code(304);
     exit;
 }
-header('Content-Length: ' . filesize($file));
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
-    readfile($file);
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') {
+    header('Content-Length: ' . filesize($file));
+    exit;
 }
+readfile($file);

@@ -18,10 +18,11 @@ header('X-Ridhu-Sitemap: generated');
 
 if (Seo::isLocalHost()) {
     $body = "# Development host: not for indexing. The production robots.txt is in Admin -> SEO -> Robots.txt.\nUser-agent: *\nDisallow: /\n";
-    header('Content-Length: ' . strlen($body));
-    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
-        echo $body;
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') {
+        header('Content-Length: ' . strlen($body));
+        exit;
     }
+    echo $body;
     exit;
 }
 $body = RobotsTxt::render();
@@ -31,7 +32,8 @@ if (http_etag_matches($etag)) {
     http_response_code(304);
     exit;
 }
-header('Content-Length: ' . strlen($body));
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
-    echo $body;
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') {
+    header('Content-Length: ' . strlen($body));
+    exit;
 }
+echo $body;

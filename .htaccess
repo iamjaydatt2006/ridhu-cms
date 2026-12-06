@@ -86,10 +86,10 @@ ErrorDocument 504 /errors/504.html
   # If the site lives in a subfolder, set this to "/subfolder/".
   # RewriteBase /
 
-  # Canonical homepage: /index.php (and /sub/index.php) -> / (and /sub/) without redirect chains
+  # Canonical homepage: /index.php (and /sub/index.php at install root) -> / (and /sub/) without touching /admin/index.php
   RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
-  RewriteCond %{THE_REQUEST} ^(?:GET|HEAD)\s+([^?\s]*/)?index\.php(?:\?|\s)
-  RewriteRule ^(?:.*/)?index\.php$ %1 [R=301,L,NE]
+  RewriteCond %{THE_REQUEST} ^(?:GET|HEAD)\s+([^?\s]*/)index\.php(?:\?|\s)
+  RewriteRule ^index\.php$ %1 [R=301,L,NE]
 
   # --- Never serve hidden folders (.git …) or internal code/data folders ---
   # Duplicate slashes ("//article//") answer 301 to the single-slash address (Apache already merges them in $1).

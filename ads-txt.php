@@ -27,7 +27,8 @@ if (http_etag_matches($etag)) {
     http_response_code(304);
     exit;
 }
-header('Content-Length: ' . strlen($body));
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
-    echo $body;
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') {
+    header('Content-Length: ' . strlen($body));
+    exit;
 }
+echo $body;
