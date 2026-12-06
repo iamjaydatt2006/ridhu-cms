@@ -116,7 +116,7 @@ final class ErrorPages
         }
         http_response_code($code);
         header_remove('Location');
-        header('Content-Type: text/html; charset=utf-8');
+        header('Content-Type: ' . (self::wantsJson() ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8'));
         header('X-Robots-Tag: noindex');   // same signal as the page's robots meta (noindex, links may be followed)
         // 410 is permanent and may be cached; everything else must not be cached as if it were content.
         header($code === 410 ? 'Cache-Control: public, max-age=3600' : ($code >= 500 || $code === 429 ? 'Cache-Control: no-store' : 'Cache-Control: no-cache, max-age=0'));
@@ -142,16 +142,19 @@ final class ErrorPages
         if (($o['log'] ?? true) !== true) {
             self::$noLog = true;              // the status is still sent; it is just not an entry in the error log
         }
-        while (ob_get_level() > 0) {
+        $keep = class_exists(PageCache::class, false) && PageCache::capturing() && $code === 404 ? 1 : 0;
+        while (ob_get_level() > $keep) {
             ob_end_clean();
+        }
+        if ($keep === 1 && ob_get_level() === 1) {
+            ob_clean();
         }
         self::headers($code, $o);
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') {
             exit;
         }
         if (self::wantsJson()) {
-            header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['ok' => false, 'error' => ['code' => $code, 'message' => $o['message'] ?? self::page($code)['desc']]]);
+            echo json_encode(['ok' => false, 'error' => ['code' => $code, 'message' => $o['message'] ?? self::page($code)['desc']], 'meta' => ['request_id' => AppErrors::requestId()]]);
             exit;
         }
         if ($code >= 500 || !empty($o['admin'])) {
@@ -170,6 +173,13 @@ final class ErrorPages
     /** Fetch/XHR and API clients get JSON instead of a page. */
     public static function wantsJson(): bool
     {
+        if (defined('RIDHU_API')) {
+            return true;
+        }
+        $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
+        if (preg_match('#(^|/)api(/|$)|/(?:admin|database/admin)/[^/]+-api\.php$#', $path)) {
+            return true;
+        }
         $accept = (string) ($_SERVER['HTTP_ACCEPT'] ?? '');
         return ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') !== ''
             || (str_contains($accept, 'application/json') && !str_contains($accept, 'text/html'));
@@ -178,12 +188,13 @@ final class ErrorPages
     /** The database is unreachable: answer 503 without touching it. */
     public static function unavailable(string $ref = '', int $retryAfter = 120): never
     {
+        $json = self::wantsJson();
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
         if (!headers_sent()) {
             http_response_code(503);
-            header('Content-Type: text/html; charset=utf-8');
+            header('Content-Type: ' . ($json ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8'));
             header('Retry-After: ' . max(1, $retryAfter));
             header('Cache-Control: no-store');
             header('X-Robots-Tag: noindex, nofollow');
@@ -193,9 +204,8 @@ final class ErrorPages
             }
         }
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
-            if (self::wantsJson()) {
-                header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['ok' => false, 'error' => ['code' => 503, 'ref' => $ref, 'message' => 'The service is temporarily unavailable. Please try again in a moment.' . ($ref !== '' ? ' Error reference: ' . $ref . '.' : '')]]);
+            if ($json) {
+                echo json_encode(['ok' => false, 'error' => ['code' => 503, 'ref' => $ref, 'message' => 'The service is temporarily unavailable. Please try again in a moment.' . ($ref !== '' ? ' Error reference: ' . $ref . '.' : '')], 'meta' => ['request_id' => AppErrors::requestId()]]);
                 exit;
             }
             $f = self::staticFile(503);
@@ -221,22 +231,27 @@ final class ErrorPages
         error_log('[TOP] ' . ($rec['ref'] !== '' ? '[ref ' . $rec['ref'] . '] ' : '') . AppErrors::redact($msg));
         // the 500 is written to the error log by recordFinal() when the request ends, like every other status
         $admin = AppErrors::viewerIsAdmin();
+        $json = self::wantsJson();
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
         if (!headers_sent()) {
             http_response_code(500);
-            header('Content-Type: text/html; charset=utf-8');
+            header('Content-Type: ' . ($json ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8'));
             header('Cache-Control: no-store');
             header('X-Robots-Tag: noindex, nofollow');
+            header('X-Request-Id: ' . AppErrors::requestId());
             if ($rec['ref'] !== '') {
                 header('X-Error-Ref: ' . $rec['ref']);
             }
         }
-        if (self::wantsJson()) {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') {
+            return;
+        }
+        if ($json) {
             echo json_encode(['ok' => false, 'error' => ['code' => 500, 'ref' => $rec['ref'],
                 'message' => 'Something went wrong. Please try again.' . ($rec['ref'] !== '' ? ' Error reference: ' . $rec['ref'] . '.' : ''),
-            ] + ($admin && $rec['ref'] !== '' ? ['detail' => $rec['class'] . ': ' . $rec['message'] . ' (' . $rec['where'] . ')'] : [])]);
+            ] + ($admin && $rec['ref'] !== '' ? ['detail' => $rec['class'] . ': ' . $rec['message'] . ' (' . $rec['where'] . ')'] : []), 'meta' => ['request_id' => AppErrors::requestId()]]);
             return;
         }
         if ($admin && $rec['ref'] !== '') {
@@ -293,7 +308,8 @@ final class ErrorPages
         // PHP drops a POST body bigger than post_max_size and leaves $_POST empty: say so instead of failing silently.
         $len = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
         if ($method === 'POST' && $len > 0 && $len > self::iniBytes((string) ini_get('post_max_size'))) {
-            self::send(413);
+            AppErrors::event('http', 'warning', 'POST exceeded post_max_size (' . $len . ' bytes)', ['content_length' => $len], 413);
+            self::send(413, ['log' => false]);
         }
     }
 
@@ -301,8 +317,11 @@ final class ErrorPages
     {
         $v = trim($v);
         $n = (int) $v;
+        if ($n <= 0) {
+            return PHP_INT_MAX;
+        }
         return match (strtolower(substr($v, -1))) {
-            'g' => $n * 1073741824, 'm' => $n * 1048576, 'k' => $n * 1024, default => $n ?: PHP_INT_MAX,
+            'g' => $n * 1073741824, 'm' => $n * 1048576, 'k' => $n * 1024, default => $n,
         };
     }
 
@@ -368,8 +387,11 @@ final class ErrorPages
             if ($code < 400 || self::$noLog || !self::known($code) || str_contains((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), self::CHECK_AGENT)) {
                 return;
             }
-            if ($code === 503 && !Database::isOpen()) {
-                return;                       // the database is what failed: nothing to write to (DbStats counts it)
+            if (($code === 503 && !Database::isOpen()) || !Database::isConfigured()) {
+                return;                       // the database failed or the request ended before DB configuration (cache hit / rate limit / probe)
+            }
+            if (class_exists(PageCache::class, false) && in_array(PageCache::$state, ['hit', 'stale'], true)) {
+                return;                       // cached negative response: already logged on the miss that built it
             }
             if (!Database::isOpen()) {
                 Database::reconnect();        // throws instead of ending the request when the database is unreachable
@@ -463,6 +485,10 @@ final class ErrorPages
                                 ORDER BY checked_at IS NOT NULL, checked_at, last_seen DESC LIMIT " . $limit);
         $out = ['checked' => 0, 'resolved' => 0, 'failing' => 0, 'results' => []];
         $origin = rtrim(base_url(), '/');
+        if ($rows !== []) {
+            Database::release();                      // do not hold a MySQL connection idle during paced HTTP checks
+        }
+        $updates = [];
         foreach ($rows as $i => $r) {
             if ($i > 0) {
                 usleep(300000);
@@ -475,11 +501,14 @@ final class ErrorPages
             if ($code === 0) {
                 continue;                     // no answer: say nothing rather than something wrong
             }
+            $updates[(int) $r['id']] = $code;
+        }
+        foreach ($updates as $id => $code) {
             $ok = $code < 400;
             Database::execute('UPDATE error_log_entries SET current_code = :c, checked_at = NOW(), resolved_at = ' . ($ok ? 'COALESCE(resolved_at, NOW())' : 'NULL') . ' WHERE id = :id',
-                [':c' => $code, ':id' => (int) $r['id']], true);
+                [':c' => $code, ':id' => $id], true);
             $out['checked']++;
-            $out['results'][(int) $r['id']] = $code;
+            $out['results'][$id] = $code;
             $ok ? $out['resolved']++ : $out['failing']++;
         }
         return $out;

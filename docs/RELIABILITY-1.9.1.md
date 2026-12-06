@@ -52,14 +52,16 @@ So connections per second equal cache misses per second. The work is on the miss
   `Articles::create/update/delete/setStatus`, `Workflow::apply`, `Workflow::publishDue` and the editor's save
   transaction (`database/admin/article-edit.php`). Anything not converted still drops everything.
 - `src/PageCache.php`: scope files (`storage/cache/pages/inv/`), `depend()`, `invalidate()`, stored 404s (120 s, 64 KB at
-  most, only for pages that declare a `missing:*` scope), a fallback rule for unroutable addresses under the content
+  most, only for pages that declare a `missing:*` scope; `ErrorPages::send()` preserves the level-1 capture buffer), section/breaking/web-story feeds, HTML sitemap and manifest caching rules, a fallback rule for unroutable addresses under the content
   folders, size limit (`cache.page_max_mb`), clean-up of leftover temporary files. Atomic writes, checksum and
   corruption recovery were already there and are unchanged.
-- `src/Cache.php`: `forgetHome()` drops the data caches and then the pages once; `dropHomeData()` drops the data caches only.
-- `src/Database.php`: tables that no page shows (`comments`, `article_events`, `article_collaborators`, `media_metadata`,
-  `media_derivatives`) and the media queue's progress columns no longer drop pages.
+- `src/Cache.php`: `forgetHome()` drops the data caches and then the pages once; `dropHomeData()` drops the data caches only; `remember()` tracks lock ownership (`$acquired`) so lock-timeout waiters never remove an active worker's lock; `prune()` removes expired file cache entries (invoked by `Cron::heavy()`).
+- `src/Database.php`: `isConfigured()`, `isReadStatement()` handles `WITH [RECURSIVE] ... SELECT` CTEs (preventing `Comments::VIS` reads from flushing `PageCache`), and tables that no public page renders directly (`comments`, `article_events`, `article_collaborators`, `media_metadata`, `media_derivatives`, `media_trash`, `media_folders`, `media_categories`, `media_category_map`) plus media queue progress columns no longer drop pages.
+- `src/WebStories.php`, `src/Workflow.php`, `src/Cron.php`, `src/ErrorPages.php`: `WebStories::publishDue()` skips empty `UPDATE` writes when no stories are scheduled to publish; `Workflow::tick()` uses an exclusive non-blocking `flock`, runs after response flush (`litespeed_finish_request()`), and skips already-healthy runs; `ErrorPages::recheck()` and `Cron::checkLinks()` release the DB connection before outbound HTTP checks.
+- `.htaccess`, `.cpanel.yml`, `index.php`, `router.php`, `src/SeoConfig.php`, `src/Archive.php`, `500.php`: removed hardcoded `CANONICAL_HOST` from `.cpanel.yml`; 1-hop 301 canonicalization for `/index.php` and `/web-stories/{slug}/`; query-preserving canonical redirects that respect subdomain/subfolder installs; direct HTTP requests to `500.php` return 404.
+- `api/index.php` & HTTP endpoints (`feed.php`, `sitemap.php`, `sitemap-view.php`, `SitemapFast.php`, `favicon.php`, `robots.php`, `ads-txt.php`, `verify-file.php`, `indexnow-key.php`, `manifest.php`, `web-story.php`, `like.php`, `share.php`, `comment-action.php`): `http_etag_matches()` supports weak `W/"..."` and multi-value ETags, consistent `HEAD` handling (`Content-Length`, `Allow`, no body), `NO_SESSION` crawler hygiene, and API v1 `405`/`400 invalid_json`/`503 Retry-After`/meta `request_id`/SQL tag pagination.
 - `tag.php`, `category.php`, `author.php`, `article.php`, `index.php`, `404.php`: declare what the page depends on.
-- `src/DbStats.php`, `database/admin/reliability.php`: new measurements (below).
+- `src/DbStats.php`, `database/admin/reliability.php`: new measurements (below) plus classification for `/authors.php`, `/ads-txt.php`, `/verify-file.php`, `/indexnow-key.php`, `/404.php`, `/500.php`, `/error.php`, and `/install.php`.
 - `tools/explain-hot-queries.php`, `tools/crawler-access-check.php`: diagnostics.
 
 What a reader can see after a story is **edited or published**: that story, the home page, its category, author and tag
@@ -69,11 +71,12 @@ rebuilt for every reader. When a story is **unpublished or deleted**, or a break
 
 ## Database changes
 
-None. No table, column or index was added, changed or dropped. Existing indexes already serve the tag, category and story
-queries (`article_tag` primary key and `fk_at_tag`, `idx_status_pub`, `idx_cat_status_pub`, `idx_author_status_pub`,
-`idx_article_status`, `fk_cm_parent`); `tools/explain-hot-queries.php` prints the plans so this can be checked on the
-production data before anyone adds an index. `CARD_COLS` still selects `LEFT(content, 3000)` because the public API returns it
-(`api/index.php`, `content_html`); changing it would change the API.
+Additive migration `database/migrations/202612070002_reliability_query_indexes.php` (also mirrored in `database/install.sql` for fresh installs) adds two composite indexes on `articles`:
+
+- `idx_articles_status_created (status, created_at, id)` for `Articles::adminList()`
+- `idx_articles_type_status_pub (type, status, published_at, id)` for type-filtered feeds
+
+No existing table, column, or index is altered or dropped. Existing indexes already serve the tag, category and story queries (`article_tag` primary key and `fk_at_tag`, `idx_status_pub`, `idx_cat_status_pub`, `idx_author_status_pub`, `idx_article_status`, `fk_cm_parent`); `tools/explain-hot-queries.php` prints the plans so this can be checked on production data. `CARD_COLS` still selects `LEFT(content, 3000)` because the public API returns it (`api/index.php`, `content_html`); changing it would change the API.
 
 ## Configuration
 
@@ -87,7 +90,7 @@ All other `cache.*` and `db.*` keys are unchanged.
 
 1. Admin → System → Backup & Restore: make a full backup and check it is verified.
 2. Apply 1.9.1: Admin → System → Updates → Update now, or extract the ZIP over the site keeping `config/`, `storage/` and `assets/uploads/`.
-3. No migration runs. Admin → System → *Clear cache* once (it makes every stored page stale).
+3. The additive migration `202612070002_reliability_query_indexes.php` runs automatically via `Upgrade::run()`. Afterwards run Admin → System → *Clear cache* once (it makes every stored page stale).
 4. Do not change `config/config.php`.
 
 Rollback: restore the previous files. Nothing else needs to be undone.

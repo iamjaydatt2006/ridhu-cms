@@ -17,7 +17,10 @@ header('X-Robots-Tag: noindex');
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     http_response_code(405);
-    echo json_encode(['ok' => false, 'error' => 'method']);
+    header('Allow: POST');
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+        echo json_encode(['ok' => false, 'error' => 'method']);
+    }
     exit;
 }
 

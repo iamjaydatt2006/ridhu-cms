@@ -17,7 +17,8 @@ $http = static function (string $method, string $url, array $opt = []): array {
     $ch = curl_init($url);
     $h = $opt['headers'] ?? [];
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 30,
-        CURLOPT_CUSTOMREQUEST => $method, CURLOPT_USERAGENT => $opt['ua'] ?? 'Mozilla/5.0 (X11; Linux) ReliabilityTest', CURLOPT_HTTPHEADER => $h]);
+        CURLOPT_USERAGENT => $opt['ua'] ?? 'Mozilla/5.0 (X11; Linux) ReliabilityTest', CURLOPT_HTTPHEADER => $h]
+        + (strtoupper($method) === 'HEAD' ? [CURLOPT_NOBODY => true] : [CURLOPT_CUSTOMREQUEST => $method]));
     if (isset($opt['jar'])) { curl_setopt_array($ch, [CURLOPT_COOKIEJAR => $opt['jar'], CURLOPT_COOKIEFILE => $opt['jar']]); }
     if (isset($opt['post'])) { curl_setopt($ch, CURLOPT_POSTFIELDS, $opt['post']); }
     $raw = (string) curl_exec($ch);
@@ -31,8 +32,9 @@ $multi = static function (array $reqs): array {
     $mh = curl_multi_init(); $hs = [];
     foreach ($reqs as $i => $r) {
         $ch = curl_init($r[1]); $opt = $r[2] ?? [];
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 40, CURLOPT_CUSTOMREQUEST => $r[0],
-            CURLOPT_USERAGENT => $opt['ua'] ?? 'Mozilla/5.0 (X11; Linux) ReliabilityTest', CURLOPT_HTTPHEADER => $opt['headers'] ?? []]);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_TIMEOUT => 40,
+            CURLOPT_USERAGENT => $opt['ua'] ?? 'Mozilla/5.0 (X11; Linux) ReliabilityTest', CURLOPT_HTTPHEADER => $opt['headers'] ?? []]
+            + (strtoupper((string) $r[0]) === 'HEAD' ? [CURLOPT_NOBODY => true] : [CURLOPT_CUSTOMREQUEST => $r[0]]));
         if (isset($opt['jar'])) { curl_setopt_array($ch, [CURLOPT_COOKIEJAR => $opt['jar'], CURLOPT_COOKIEFILE => $opt['jar']]); }
         if (isset($opt['post'])) { curl_setopt($ch, CURLOPT_POSTFIELDS, $opt['post']); }
         curl_multi_add_handle($mh, $ch); $hs[$i] = $ch;
@@ -228,6 +230,7 @@ $okPage = $http('GET', $base . '/article/' . $slug, ['ua' => $human]);
 $check($okPage['code'] === 200 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 0, 'a page that answers 200 is never an error-log entry', (string) $okPage['code']);
 $tagSlug = 'rt-final-tag-' . bin2hex(random_bytes(3));
 $t1 = $http('GET', $base . '/tag/' . $tagSlug, ['ua' => $human]);
+App\PageCache::flush();   // force a second miss to verify error-log occurrence counting (cached 404s are verified below)
 $http('GET', $base . '/tag/' . $tagSlug, ['ua' => $human]);
 $row = Database::selectOne('SELECT * FROM error_log_entries WHERE url = :u', [':u' => '/tag/' . $tagSlug]);
 $check($t1['code'] === 404 && $row !== null && (int) $row['occurrences'] === 2 && $row['kind'] === 'content' && (int) $row['current_code'] === 404 && $row['resolved_at'] === null, 'a genuine 404 (a tag that does not exist) is one entry with the status really sent, kind and count', json_encode($row));
@@ -502,5 +505,30 @@ if (!is_file($cfgFile)) {
 }
 foreach ([$jarA, $jarB] as $j) { @unlink($j); }
 App\PageCache::flush();
+
+// ---- new reliability, canonical, HEAD, weak ETag, API & CSRF hardening checks
+$section('HTTP: canonical /index.php, HEAD, weak ETags, API & CSRF hardening');
+$idxR = $http('GET', $base . '/index.php?utm_source=test');
+$check($idxR['code'] === 301 && str_ends_with($hdr($idxR, 'Location'), '/?utm_source=test'), '/index.php answers 301 to / keeping query string', $idxR['code'] . ' ' . $hdr($idxR, 'Location'));
+$d500 = $http('GET', $base . '/500.php');
+$check($d500['code'] === 404, '/500.php opened directly answers 404, not 500', (string) $d500['code']);
+$apiH = $http('HEAD', $base . '/api/v1/articles');
+$check($apiH['code'] === 200 && $apiH['body'] === '' && str_contains($hdr($apiH, 'Content-Type'), 'application/json') && $hdr($apiH, 'ETag') !== '', 'HEAD /api/v1/articles answers 200 JSON with ETag and empty body', $apiH['code'] . ' len=' . strlen($apiH['body']));
+$api405 = $http('POST', $base . '/api/v1/articles', ['headers' => ['Content-Type: application/json'], 'post' => '{}']);
+$check($api405['code'] === 405 && str_contains($hdr($api405, 'Allow'), 'GET'), 'POST to a GET-only API route answers 405 with Allow header', (string) $api405['code']);
+$api400 = $http('POST', $base . '/api/v1/contact', ['headers' => ['Content-Type: application/json'], 'post' => '{bad json']);
+$check($api400['code'] === 400 && str_contains($api400['body'], 'invalid_json'), 'malformed JSON body to API answers 400 invalid_json', $api400['code'] . ' ' . $api400['body']);
+$smHead = $http('HEAD', $base . '/sitemap.xml');
+$smWeak = $http('GET', $base . '/sitemap.xml', ['headers' => ['If-None-Match: W/' . $hdr($smHead, 'ETag')]]);
+$check($smHead['code'] === 200 && $smHead['body'] === '' && $smWeak['code'] === 304, 'HEAD /sitemap.xml has no body and weak W/ ETag matches for 304', $smHead['code'] . '/' . $smWeak['code']);
+$feedHead = $http('HEAD', $base . '/feed.xml');
+$feedWeak = $http('GET', $base . '/feed.xml', ['headers' => ['If-None-Match: W/' . $hdr($feedHead, 'ETag')]]);
+$check($feedHead['code'] === 200 && $feedHead['body'] === '' && $feedWeak['code'] === 304, 'HEAD /feed.xml has no body and weak W/ ETag matches for 304', $feedHead['code'] . '/' . $feedWeak['code']);
+$man1 = $http('GET', $base . '/manifest.php');
+$man2 = $http('GET', $base . '/manifest.php');
+$check($man1['code'] === 200 && !preg_match('/^Set-Cookie:/mi', $man1['headers']) && $hdr($man2, 'X-Ridhu-Cache') === 'HIT', '/manifest.php sets no session cookie and is cached', $man1['code'] . ' ' . $hdr($man2, 'X-Ridhu-Cache'));
+$csArr = $http('POST', $base . '/comment-action.php', ['post' => '_csrf[]=bad&a=post']);
+$check($csArr['code'] === 419 && !str_contains($csArr['body'], 'Array to string'), 'array _csrf[] to comment-action.php fails cleanly with 419 and no PHP warning', $csArr['code'] . ' ' . $csArr['body']);
+
 $ipClear();
 foreach ([$jar, $jar2, $jar3] as $j) { @unlink($j); }

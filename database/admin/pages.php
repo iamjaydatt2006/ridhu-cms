@@ -29,7 +29,7 @@ $json = static function (array $d, int $code = 200): never {
 // ---------------------------------------------------------------- autosave (pages.js, JSON)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'autosave') {
     $in = json_decode((string) file_get_contents('php://input'), true);
-    if (!is_array($in) || !csrf_verify((string) ($_SERVER['HTTP_X_CSRF'] ?? ''))) {
+    if (!is_array($in) || !csrf_verify($_SERVER['HTTP_X_CSRF'] ?? '')) {
         $json(['ok' => false, 'status' => 'session', 'error' => 'Security check failed: reload the page (your changes are kept on this device).'], 419);
     }
     $fields = is_array($in['fields'] ?? null) ? $in['fields'] : [];

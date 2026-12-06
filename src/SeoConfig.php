@@ -132,7 +132,7 @@ final class SeoConfig
         }
         $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
         $uri    = (string) ($_SERVER['REQUEST_URI'] ?? '/');
-        if (!in_array($method, ['GET', 'HEAD'], true) || preg_match('#^/(admin|api)(/|$)#', $uri)) {
+        if (!in_array($method, ['GET', 'HEAD'], true) || preg_match('#(^|/)(admin|api)(/|$)|^/\.well-known/#', (string) parse_url($uri, PHP_URL_PATH))) {
             return;
         }
         $origin = Seo::origin();
@@ -142,14 +142,17 @@ final class SeoConfig
         }
         $https  = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
             || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https'
-            || str_contains((string) ($_SERVER['HTTP_CF_VISITOR'] ?? ''), 'https');
+            || str_contains(strtolower((string) ($_SERVER['HTTP_CF_VISITOR'] ?? '')), '"https"');
         $host   = strtolower(explode(':', (string) ($_SERVER['HTTP_HOST'] ?? ''))[0]);
-        if ($host === strtolower((string) $want['host']) && ($https ? 'https' : 'http') === ($want['scheme'] ?? 'https')) {
+        $reqPath = (string) parse_url($uri, PHP_URL_PATH);
+        $isIndex = (bool) preg_match('#/index\.php$#i', $reqPath);
+        if ($host === strtolower((string) $want['host']) && ($https ? 'https' : 'http') === ($want['scheme'] ?? 'https') && !$isIndex) {
             return;
         }
         $path = (string) ($want['path'] ?? '');
+        $targetUri = $isIndex ? preg_replace('#/index\.php(\?|$)#i', '/$1', $uri) : $uri;
         header('Location: ' . $want['scheme'] . '://' . $want['host'] . (isset($want['port']) ? ':' . $want['port'] : '')
-            . ($path !== '' && str_starts_with($uri, $path) ? '' : $path) . $uri, true, 301);
+            . ($path !== '' && str_starts_with((string) $targetUri, $path) ? '' : $path) . $targetUri, true, 301);
         exit;
     }
 }

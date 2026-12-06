@@ -73,7 +73,9 @@ final class RateLimit
             header('Retry-After: ' . $r['retry']);
             header('Content-Type: text/plain; charset=utf-8');
             header('Cache-Control: no-store');
-            echo "Too many requests. Please slow down and try again in " . $r['retry'] . " seconds.\n";
+            if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+                echo "Too many requests. Please slow down and try again in " . $r['retry'] . " seconds.\n";
+            }
             exit;
         } catch (\Throwable) {
             // a limiter that fails lets the request through

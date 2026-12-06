@@ -18,7 +18,13 @@ $plain = static function (int $code, string $msg): never {
     header('Content-Type: text/plain; charset=UTF-8');
     header('X-Robots-Tag: noindex');
     header('Cache-Control: no-store');
-    exit($msg . "\n");
+    if ($code === 503) {
+        header('Retry-After: 60');
+    }
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+        echo $msg . "\n";
+    }
+    exit;
 };
 $to = static function (string $file): never {
     header('Location: ' . App\Seo::origin() . '/' . $file, true, 301);
@@ -58,8 +64,8 @@ try {
     }
     $path = Sitemap::file($name);
 } catch (Throwable $e) {
-    error_log('[sitemap] ' . $name . ': ' . $e->getMessage());
-    $plain(500, 'Sitemap temporarily unavailable');
+    error_log('[sitemap] ' . $name . ': ' . App\AppErrors::redact($e->getMessage()));
+    $plain(App\Database::isTransient($e) ? 503 : 500, 'Sitemap temporarily unavailable');
 }
 if ($path === null || !is_file($path)) {
     $plain(404, 'Sitemap not found');
@@ -91,7 +97,7 @@ header('X-Ridhu-Sitemap: generated');                     // answered by the CMS
 header('Cache-Control: public, max-age=300');
 header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
 header('ETag: ' . $etag);
-if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag
+if (http_etag_matches($etag)
     || (!isset($_SERVER['HTTP_IF_NONE_MATCH']) && strtotime((string) ($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '')) >= $mtime)) {
     http_response_code(304);
     exit;

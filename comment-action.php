@@ -30,10 +30,11 @@ $act    = (string) ($method === 'POST' ? ($_POST['a'] ?? '') : ($_GET['a'] ?? ''
 if (!$cfg['enabled']) {
     $fail('Comments are turned off.', 403);
 }
-if (!in_array($method, ['GET', 'POST'], true)) {
+if (!in_array($method, ['GET', 'HEAD', 'POST'], true)) {
+    header('Allow: GET, HEAD, POST');
     $fail('Method not allowed.', 405);
 }
-if ($method === 'POST' && !csrf_verify((string) ($_POST['_csrf'] ?? ''))) {
+if ($method === 'POST' && !csrf_verify($_POST['_csrf'] ?? '')) {
     $fail('Your session has expired. Please reload the page and try again.', 419);
 }
 

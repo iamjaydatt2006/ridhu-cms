@@ -17,9 +17,21 @@ header('Cache-Control: public, max-age=3600');
 header('X-Ridhu-Sitemap: generated');
 
 if (Seo::isLocalHost()) {
-    echo "# Development host: not for indexing. The production robots.txt is in Admin -> SEO -> Robots.txt.\nUser-agent: *\nDisallow: /\n";
+    $body = "# Development host: not for indexing. The production robots.txt is in Admin -> SEO -> Robots.txt.\nUser-agent: *\nDisallow: /\n";
+    header('Content-Length: ' . strlen($body));
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+        echo $body;
+    }
     exit;
 }
 $body = RobotsTxt::render();
-header('ETag: "' . substr(sha1($body), 0, 16) . '"');
-echo $body;
+$etag = '"' . substr(sha1($body), 0, 16) . '"';
+header('ETag: ' . $etag);
+if (http_etag_matches($etag)) {
+    http_response_code(304);
+    exit;
+}
+header('Content-Length: ' . strlen($body));
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+    echo $body;
+}

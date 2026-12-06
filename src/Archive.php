@@ -332,7 +332,7 @@ final class Archive
      */
     public static function cleanQuery(string $base, array $query): void
     {
-        if (($_GET['partial'] ?? '') === '1' || ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
+        if (($_GET['partial'] ?? '') === '1' || !in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
             return;
         }
         $have = $_GET;

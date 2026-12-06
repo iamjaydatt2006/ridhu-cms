@@ -80,6 +80,12 @@ if ($uri === '/live') {
 if (preg_match('#^/(article|category|tag|live)/([A-Za-z0-9][A-Za-z0-9_.-]*)/$#', $uri, $m)) {
     return $moved('/' . $m[1] . '/' . $m[2]);
 }
+if (!preg_match('#^/web-stories/(?:category|tag)(/|$)#', $uri) && preg_match('#^/web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)/$#', $uri, $m)) {
+    return $moved('/web-stories/' . $m[1]);
+}
+if ($uri === '/index.php' && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
+    return $moved('/');
+}
 
 if ($uri === '/live/') {
     require __DIR__ . '/live.php';
@@ -150,6 +156,7 @@ if ($uri === '/live/') {
     require __DIR__ . '/search.php';
 } elseif (preg_match('#^/team(\.php)?/?$#', $uri)) {
     header('Location: /about-us.php', true, 301);
+    return true;
 } elseif ($uri === '/ads.txt') {                                                // Integrations → ads.txt
     require __DIR__ . '/ads-txt.php';
 } elseif (preg_match('#^/(google[0-9a-f]{16}\.html|BingSiteAuth\.xml|pinterest-[0-9a-f]{5,40}\.html|yandex_[0-9a-f]{16}\.html)$#', $uri, $m)) {

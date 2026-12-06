@@ -8,6 +8,9 @@ declare(strict_types=1);
  * Published stories are public. Admins and editors can open drafts with ?preview=1 (noindex, not counted).
  * /web-story and /web-story/ (no slug) move permanently to the discovery page /web-stories/.
  */
+if (!isset($_GET['preview'])) {
+    define('NO_SESSION', true);
+}
 require __DIR__ . '/includes/bootstrap.php';
 
 use App\StoryAmp;
@@ -45,13 +48,15 @@ if ($story === null && isset($_GET['preview']) && App\Auth::check() && App\Auth:
     $preview = $story !== null;
 }
 if ($story === null || WebStories::visiblePages($story) === [] && !$preview) {
+    App\PageCache::depend('missing:web-story');
     $gone = App\Gone::has('/web-stories/' . $slug) || App\Gone::has('/web-story/' . $slug);
     http_response_code(WebStories::findBySlug($slug, false) === null && $gone ? 410 : 404);
     require __DIR__ . '/404.php';
     exit;
 }
 
-if (!$preview) {
+App\PageCache::depend('web-story:' . (int) $story['id']);
+if (!$preview && !is_crawler_request()) {
     WebStories::incrementViews((int) $story['id']);
 }
 

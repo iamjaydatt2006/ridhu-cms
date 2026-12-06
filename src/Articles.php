@@ -155,18 +155,23 @@ final class Articles
         }
         return Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .
-            " AND " . self::inCategoryTree() . "
+            " AND " . self::inCategoryTreeUnion() . "
               ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
             self::categoryTreeParams($categoryId)
         );
     }
 
-    /** A category page also lists its sub-categories' stories (राज्य → every state). */
-    private static function inCategoryTree(): string
+    /** Index-friendly UNION over primary and additional category assignments (avoids OR table scan). */
+    private static function inCategoryTreeUnion(): string
     {
-        return "(a.category_id IN (SELECT id FROM categories WHERE id = :cid OR parent_id = :cidp)
-                 OR a.id IN (SELECT article_id FROM article_category
-                              WHERE category_id IN (SELECT id FROM categories WHERE id = :cid2 OR parent_id = :cid2p)))";
+        return "a.id IN (
+                    SELECT a2.id FROM articles a2
+                     WHERE a2.status = 'published' AND a2.published_at <= NOW()
+                       AND a2.category_id IN (SELECT id FROM categories WHERE id = :cid OR parent_id = :cidp)
+                    UNION
+                    SELECT ac.article_id FROM article_category ac
+                     WHERE ac.category_id IN (SELECT id FROM categories WHERE id = :cid2 OR parent_id = :cid2p)
+                )";
     }
 
     /** @return array<string,int> */

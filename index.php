@@ -4,6 +4,15 @@ declare(strict_types=1);
 
 require __DIR__ . '/includes/bootstrap.php';
 
+if (PHP_SAPI !== 'cli' && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
+    $reqUri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
+    $reqPath = (string) parse_url($reqUri, PHP_URL_PATH);
+    if (preg_match('#/index\.php$#i', $reqPath)) {
+        $qs = (string) parse_url($reqUri, PHP_URL_QUERY);
+        redirect(rtrim(base_url(), '/') . '/' . ($qs !== '' ? '?' . $qs : ''), 301);
+    }
+}
+
 use App\Articles;
 use App\Categories;
 
@@ -88,9 +97,17 @@ if ($lead !== null && App\Appearance::on('ap_home_top')) {
     $pick->mark([$lead]);
 }
 
+/* trailing "More Beats" blocks render full-width below .hm-layout (like Web Stories) so they do not elongate the
+   main column beside an exhausted sidebar; reserve each active beat's lead story first so none disappears. */
+$mainGroups    = $home['mainSecs'];
+$tailBeatPlans = [];
+while ($mainGroups !== [] && ($mainGroups[array_key_last($mainGroups)]['type'] ?? '') === 'beats') {
+    array_unshift($tailBeatPlans, array_pop($mainGroups));
+}
+
 /* category blocks: stories not shown above; hand-picked blocks keep the editor's choice */
 $mainSecs = [];
-foreach ($home['mainSecs'] as $grp) {
+foreach ($mainGroups as $grp) {
     $secs = [];
     foreach ($grp['secs'] as $sec) {
         $items = $sec['manual'] ? $sec['items'] : $pick->take($sec['items'], $sec['limit']);
@@ -101,6 +118,21 @@ foreach ($home['mainSecs'] as $grp) {
     }
     if ($secs !== []) {
         $mainSecs[] = ['type' => $grp['type'] === 'pair' && count($secs) < 2 ? 'grid3' : $grp['type'], 'secs' => $secs, 'title' => $grp['title'] ?? ''];
+    }
+}
+
+$tailBeatDraft = [];
+foreach ($tailBeatPlans as $ti => $grp) {
+    $secs = [];
+    foreach ($grp['secs'] as $si => $sec) {
+        $leadBeat = $sec['manual'] ? array_slice($sec['items'], 0, 1) : $pick->take($sec['items'], 1);
+        $pick->mark($leadBeat);
+        if ($leadBeat !== []) {
+            $secs[$si] = ['cat' => $sec['cat'], 'lead' => $leadBeat, 'pool' => $sec['items'], 'limit' => (int) $sec['limit'], 'manual' => $sec['manual']];
+        }
+    }
+    if ($secs !== []) {
+        $tailBeatDraft[$ti] = ['title' => $grp['title'] ?? '', 'secs' => $secs];
     }
 }
 
@@ -119,6 +151,22 @@ foreach ($mainSecs as $i => $grp) {
 $sideWidgets = App\Appearance::on('ap_home_sidebar')
     ? App\Layout\Widgets::build($pick, $mainH - count($sideAds) * App\Layout\Fit::AD_BOX)
     : [];
+
+$tailBeats = [];
+foreach ($tailBeatDraft as $grp) {
+    $secs = [];
+    foreach ($grp['secs'] as $sec) {
+        $extraNeed = max(0, $sec['limit'] - count($sec['lead']));
+        $more = $sec['manual']
+            ? array_slice(array_filter($sec['pool'], static fn (array $a): bool => !$pick->seen((int) $a['id'])), 0, $extraNeed)
+            : $pick->take($sec['pool'], $extraNeed);
+        $pick->mark($more);
+        $secs[] = ['cat' => $sec['cat'], 'items' => array_merge($sec['lead'], $more)];
+    }
+    if ($secs !== []) {
+        $tailBeats[] = ['secs' => $secs, 'title' => $grp['title']];
+    }
+}
 
 /* Spares for the top band's side columns: the estimates above are within about one item, the real heights depend on
    the fonts and the browser. Stories that no section of the page uses go to each side column hidden; assets/js/main.js
@@ -160,8 +208,9 @@ require __DIR__ . '/includes/partials/header.php';
 <?php if ($adHtml = ad_slot('below_hero', '970x90')): ?><aside class="wrap tp-ad" aria-label="Advertisement below the top stories"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adHtml ?></aside><?php endif; ?>
 
 <!-- CATEGORY BLOCKS (main categories) + right column -->
+<?php $hasSide = $sideWidgets !== [] || $sideAds !== []; /* nothing for the right column: the blocks take the full width */ ?>
+<?php if ($mainSecs !== [] || $hasSide): ?>
 <div class="wrap">
-  <?php $hasSide = $sideWidgets !== [] || $sideAds !== []; /* nothing for the right column: the blocks take the full width */ ?>
   <div class="hm-layout<?= $hasSide ? '' : ' hm-layout--full' ?>">
     <div class="hm-main">
       <?php foreach ($mainSecs as $i => $grp): ?>
@@ -180,6 +229,17 @@ require __DIR__ . '/includes/partials/header.php';
     <?php if ($hasSide) { home_part('sidebar', ['widgets' => $sideWidgets, 'ads' => $sideAds]); } ?>
   </div>
 </div>
+<?php endif; ?>
+<?php if ($tailBeats !== []): ?>
+<div class="wrap">
+  <?php foreach ($tailBeats as $ti => $grp): ?>
+    <?php home_part('beats', ['beats' => $grp['secs'], 'title' => $grp['title']]); ?>
+    <?php if ($ti === 0 && count($mainSecs) <= 4 && isset($midAds[4])): ?><aside class="tp-ad" aria-label="Second advertisement between sections"><div class="lbl" aria-hidden="true">Advertisement</div><?= $midAds[4] ?></aside><?php endif; ?>
+  <?php endforeach; ?>
+</div>
+<?php elseif (count($mainSecs) <= 4 && isset($midAds[4])): ?>
+<aside class="wrap tp-ad" aria-label="Second advertisement between sections"><div class="lbl" aria-hidden="true">Advertisement</div><?= $midAds[4] ?></aside>
+<?php endif; ?>
 <?php if ($a = ad_slot('home_mid_3')): ?><aside class="wrap tp-ad" aria-label="Advertisement above web stories"><div class="lbl" aria-hidden="true">Advertisement</div><?= $a ?></aside><?php endif; ?>
 
 <!-- WEB STORIES -->

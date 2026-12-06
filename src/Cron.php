@@ -300,8 +300,9 @@ final class Cron
         $step('cache files', static function () use ($log): void {
             $a = PageCache::prune();
             $b = Security\RateLimit::prune();
-            if ($a + $b > 0) {
-                $log('cache files removed: ' . $a . ' page(s), ' . $b . ' limiter counter(s)');
+            $c = Cache::prune();
+            if ($a + $b + $c > 0) {
+                $log('cache files removed: ' . $a . ' page(s), ' . $b . ' limiter counter(s), ' . $c . ' data cache file(s)');
             }
         });
 
@@ -448,17 +449,23 @@ final class Cron
             }
         }
         shuffle($urls);
+        $sample = array_slice($urls, 0, $want);
+        Database::release();
         $bad = 0;
-        foreach (array_slice($urls, 0, $want) as $u) {
+        $logs = [];
+        foreach ($sample as $u) {
             $r = Http::get($u, 'HEAD', 15);
             $code = $r['code'] ?? 0;
             if ($code !== 200) {
                 $bad++;
                 $log("BROKEN $code $u");
-                SeoLog::add('error', 'linkcheck', "Sitemap URL answered $code: $u", ['url' => $u, 'status' => $code]);
+                $logs[] = [$u, $code];
             }
         }
-        $log('link check: ' . min($want, count($urls)) . " URLs, $bad not OK");
-        SeoLog::add($bad === 0 ? 'success' : 'warning', 'linkcheck', min($want, count($urls)) . " sitemap URLs requested, $bad did not answer 200");
+        foreach ($logs as [$u, $code]) {
+            SeoLog::add('error', 'linkcheck', "Sitemap URL answered $code: $u", ['url' => $u, 'status' => $code]);
+        }
+        $log('link check: ' . count($sample) . " URLs, $bad not OK");
+        SeoLog::add($bad === 0 ? 'success' : 'warning', 'linkcheck', count($sample) . " sitemap URLs requested, $bad did not answer 200");
     }
 }

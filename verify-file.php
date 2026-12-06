@@ -19,4 +19,7 @@ if (!App\Integrations\Config::verificationFileName($name) || !isset($files[$name
 header('Content-Type: ' . (str_ends_with($name, '.xml') ? 'application/xml' : 'text/html') . '; charset=UTF-8');
 header('Cache-Control: public, max-age=3600');
 header('X-Robots-Tag: noindex');
-echo $files[$name];
+header('Content-Length: ' . strlen($files[$name]));
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+    echo $files[$name];
+}

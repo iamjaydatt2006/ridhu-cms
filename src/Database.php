@@ -500,6 +500,12 @@ final class Database
         return self::$pdo instanceof PDO;
     }
 
+    /** Is the database configured in this process (configure() or connect() ran)? */
+    public static function isConfigured(): bool
+    {
+        return self::$cfg !== [];
+    }
+
     /** Connections opened by this request (diagnostics and tests). */
     public static function opened(): int
     {
@@ -658,7 +664,7 @@ final class Database
         'integration_log', 'comment_log', 'comment_reports', 'comment_likes', 'contact_messages', 'contact_message_replies', 'newsletter_subscribers',
         'article_activity_logs', 'article_revisions', 'article_revision_fields', 'robots_history', 'article_assignments', 'article_comments', 'article_comment_replies',
         // editorial bookkeeping and image variants that are not part of any page; comments drop only their story (Comments::syncCount)
-        'article_events', 'article_collaborators', 'media_metadata', 'media_derivatives', 'comments'];
+        'article_events', 'article_collaborators', 'media_metadata', 'media_derivatives', 'media_trash', 'media_folders', 'media_categories', 'media_category_map', 'comments'];
     /** Columns that only count: a reader's view or like changes no page worth rebuilding. */
     private const COUNTERS = ['views', 'likes', 'shares', 'comment_count', 'last_login', 'push_sent_at', 'hits', 'last_hit',
         'optimize_status', 'optimized_at', 'optimize_error', 'updated_at'];   // the media queue's own progress marks
@@ -677,11 +683,62 @@ final class Database
         }
     }
 
+    /** True for read-only statements, session settings, transaction control and read-only CTE SELECTs. */
+    private static function isReadStatement(string $sql): bool
+    {
+        $s = ltrim($sql);
+        if (preg_match('/^(SELECT|SHOW|SET|DESCRIBE|EXPLAIN|START|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|DO|CREATE)\b/i', $s)) {
+            return true;
+        }
+        if (!preg_match('/^WITH\b/i', $s)) {
+            return false;
+        }
+        // Walk past WITH [RECURSIVE] name AS (...), ... and inspect the main keyword after the final ')'.
+        $len = strlen($s);
+        $depth = 0;
+        $seenParen = false;
+        $quote = '';
+        for ($i = 0; $i < $len; $i++) {
+            $ch = $s[$i];
+            if ($quote !== '') {
+                if ($ch === '\\' && $quote !== '`') {
+                    $i++;
+                } elseif ($ch === $quote) {
+                    if ($i + 1 < $len && $s[$i + 1] === $quote) {
+                        $i++;
+                    } else {
+                        $quote = '';
+                    }
+                }
+                continue;
+            }
+            if ($ch === '\'' || $ch === '"' || $ch === '`') {
+                $quote = $ch;
+            } elseif ($ch === '(') {
+                $depth++;
+                $seenParen = true;
+            } elseif ($ch === ')') {
+                if ($depth > 0) {
+                    $depth--;
+                }
+                if ($seenParen && $depth === 0) {
+                    $rest = ltrim(substr($s, $i + 1));
+                    // Skip the optional column list `cte(col, ...)` before `AS (...)` and comma-separated CTEs.
+                    if ($rest !== '' && ($rest[0] === ',' || preg_match('/^AS\b/i', $rest))) {
+                        continue;
+                    }
+                    return (bool) preg_match('/^(?:\(\s*)?SELECT\b/i', $rest);
+                }
+            }
+        }
+        return false;
+    }
+
     /** Forget remembered reads after a write, and drop cached pages when the write changes what readers see. Called for every statement. */
     public static function afterWrite(string $sql): void
     {
-        if (preg_match('/^\s*(SELECT|SHOW|SET|DESCRIBE|EXPLAIN|START|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|DO|CREATE)\b/i', $sql)) {
-            return;                                       // reads, session settings, transaction control, CREATE TABLE IF NOT EXISTS
+        if (self::isReadStatement($sql)) {
+            return;                                       // reads, session settings, transaction control, CREATE TABLE IF NOT EXISTS, WITH ... SELECT
         }
         self::$memo = [];
         if (self::$quiet) {

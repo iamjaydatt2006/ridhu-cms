@@ -20,9 +20,11 @@ $etag = '"' . substr(sha1($file . filemtime($file) . filesize($file)), 0, 16) . 
 header('Content-Type: image/x-icon');
 header('Cache-Control: public, max-age=86400');      // a day: a replaced icon reaches returning visitors quickly
 header('ETag: ' . $etag);
-if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
+if (http_etag_matches($etag)) {
     http_response_code(304);
     exit;
 }
 header('Content-Length: ' . filesize($file));
-readfile($file);
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+    readfile($file);
+}

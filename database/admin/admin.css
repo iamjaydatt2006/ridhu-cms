@@ -1269,11 +1269,11 @@ html[data-width="fixed"]{--content-max:1280px}
 .ae-main > .seo-box{margin-top:0}
 .btn .cnt{margin-left:2px;font-weight:var(--fw-r,400);opacity:.7;font-variant-numeric:tabular-nums}
 
-/* ---- Appearance ---- */
-.ap-tabs{display:flex;flex-wrap:wrap;gap:0;margin-bottom:var(--sp-4);border-bottom:1px solid var(--line-2)}
-.ap-tabs a{display:inline-flex;align-items:center;gap:var(--sp-2);height:40px;padding:0 var(--sp-4);margin-bottom:-1px;border:1px solid transparent;border-bottom:0;color:var(--muted);font-size:var(--fs-sm);font-weight:var(--fw-sb)}
-.ap-tabs a:hover{color:var(--ink)}
-.ap-tabs a[aria-current]{border-color:var(--line-2);border-top:2px solid var(--brand);background:var(--white);color:var(--ink)}
+/* ---- Appearance & multi-section admin tabs (wrap safely across rows without seam artifacts) ---- */
+.ap-tabs{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-bottom:var(--sp-4)}
+.ap-tabs a{display:inline-flex;align-items:center;gap:var(--sp-2);min-height:40px;padding:var(--sp-1) var(--sp-3);border:1px solid var(--line);background:var(--white);color:var(--muted);font-size:var(--fs-sm);font-weight:var(--fw-sb);text-decoration:none;transition:color .12s,border-color .12s,background-color .12s}
+.ap-tabs a:hover,.ap-tabs a:focus-visible{border-color:var(--line-2);background:var(--fill);color:var(--ink)}
+.ap-tabs a[aria-current]{border-color:var(--line-2);border-top:2px solid var(--brand);background:var(--fill);color:var(--ink)}
 .ap-draft-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--sp-2) var(--sp-4);margin-bottom:var(--sp-4);padding:var(--sp-2) var(--sp-3);border:1px solid var(--line-2);border-left:3px solid var(--warning);font-size:var(--fs-sm)}
 .ap-draft-bar[hidden]{display:none}
 .ap-draft-bar .fa-solid{margin-right:var(--sp-2);color:var(--warning)}
@@ -1325,10 +1325,11 @@ html[data-width="fixed"]{--content-max:1280px}
 .blk-results small{color:var(--muted)}
 .blk-results .muted{padding:var(--sp-2);color:var(--muted);font-size:var(--fs-sm)}
 @media (max-width:1100px){.ap-grid{grid-template-columns:minmax(0,1fr)}.ap-preview{position:static}}
-@media (max-width:575px){.blk-grid{grid-template-columns:minmax(0,1fr)}.ap-tabs a{padding:0 var(--sp-2)}}
+@media (max-width:575px){.blk-grid{grid-template-columns:minmax(0,1fr)}.ap-tabs a{padding:var(--sp-1) var(--sp-2)}}
 
 /* ---- SEO management ---- */
-.seo-stats{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:var(--sp-4)}
+.seo-stats{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:var(--sp-3);border:0;margin-bottom:var(--sp-4)}
+.seo-stats .stat{border:1px solid var(--line)}
 .seo-stats .stat-v small{font-size:var(--fs-xs);font-weight:var(--fw-r,400);color:var(--muted)}
 .seo-actions{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-bottom:var(--sp-3)}
 .seo-actions form{display:inline-flex}
@@ -1907,7 +1908,8 @@ ul.hs-err{padding-left:var(--sp-5)}
 @media (pointer:coarse){
   :root{--ctl:44px;--ctl-sm:44px;--tap:44px}
   :root :is(input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=submit],[type=button],[type=color]),select,textarea){font-size:max(16px,1rem)}
-  .dd-menu a,.dd-menu button,.dd-check,.pager a,.dyn-pager > .pg-btn,.seg > a,.seg > button,.ed-tab,.ed-tool,.check,.ml-all,.cat-chip label,summary{min-height:44px}
+  .dd-menu a,.dd-menu button,.dd-check,.pager a,.dyn-pager > .pg-btn,.seg > a,.seg > button,.ed-tab,.ed-tool,.check,.ml-all,.cat-chip label,.ap-tabs a,.ml-tabs > a,summary{min-height:44px}
+  .nv-acts .icon-btn,.nv-handle,.nv-caret{min-width:44px;min-height:44px}
   .pager a,.dyn-pager > .pg-btn{min-width:44px;height:44px}
   .ed-tab,.ed-tool,.seg > a,.seg > button{height:44px}
   .check,.ml-all,.cat-chip label{display:flex;align-items:center}
@@ -2222,8 +2224,9 @@ tr.bulk-on > td{background:var(--fill)}
   .db-media{grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:var(--sp-3);padding:var(--sp-3)}
 }
 @media (max-width:480px){
-  .ml-tabs{flex-wrap:wrap}                                  /* all four sections stay visible */
-  .ml-tabs > a{padding:0 var(--sp-2)}
+  .ml-tabs{flex-wrap:wrap;gap:var(--sp-2);border-bottom:0;margin-bottom:var(--sp-2)}   /* all sections stay cleanly boxed without row seams */
+  .ml-tabs > a{margin-bottom:0;padding:0 var(--sp-2);border:1px solid var(--line);background:var(--white)}
+  .ml-tabs > .on,.ml-tabs > [aria-selected="true"],.ml-tabs > [aria-current="page"]{border-color:var(--ink);border-bottom-color:var(--ink);background:var(--fill)}
   .ml-tabs > a > .fa-solid{display:none}
 }
 

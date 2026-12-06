@@ -1058,6 +1058,13 @@ $check($gen() === $gc0, 'a comment and the media queue\'s own progress do not dr
 // addresses no route serves, and stored 404s
 $check($m('/tag/foo.bar') !== null && $m('/tag/%E0%A4%B9%E0%A4%BF') !== null && $m('/category/Foo%20Bar') !== null && $m('/article/old.html') !== null, 'tag, category and story addresses that no route serves are cache candidates (their 404 is stored)');
 $check($m('/tag/foo.bar?x=1') === null && $m('/tag/') !== null && $m('/wp-login.php') === null && $m('/admin/x') === null, 'only the page number is allowed in a query, and probes and the admin are never cached');
+$gc1 = $gen();
+Database::select("WITH RECURSIVE vis(id) AS (SELECT id FROM comments WHERE article_id = 0 AND parent_id IS NULL UNION ALL SELECT c.id FROM comments c JOIN vis ON c.parent_id = vis.id) SELECT id FROM vis");
+App\WebStories::publishDue();
+Database::execute('UPDATE media_trash SET note = note WHERE id = 0');
+$check($gen() === $gc1, 'WITH RECURSIVE comment CTE, idle WebStories::publishDue() and media_trash do not flush the page cache', "$gc1 " . $gen());
+$check($m('/feed/tag/india.xml') !== null && $m('/feed/breaking.xml') !== null && $m('/sitemap/') !== null && $m('/manifest.php') !== null, 'section feeds, breaking feed, HTML sitemap and manifest are cacheable');
+$check(App\DbStats::classify('/authors.php') === 'author' && App\DbStats::classify('/ads-txt.php') === 'ads' && App\DbStats::classify('/500.php') === 'error', 'DbStats classifies authors.php, ads-txt.php and 500.php without logging them as unknown');
 $check(DbStats_classify('/wp-login.php') === 'scanner' && DbStats_classify('/about-us.php') === 'page' && DbStats_classify('/tag/x') === 'tag' && DbStats_classify('/Tag/x') === 'other' && DbStats_classify('/') === 'home' && DbStats_classify('/article-archive.php') === 'archive', 'request addresses are classified (scanner, fixed pages, directories, and "other" for the rest)');
 
 // the size limit removes the oldest pages first

@@ -933,6 +933,10 @@ final class WebStories
     /** Scheduled stories whose time has come. @return int published */
     public static function publishDue(): int
     {
+        $due = Database::select("SELECT id FROM web_stories WHERE status = 'scheduled' AND published_at <= NOW() LIMIT 50");
+        if ($due === []) {
+            return 0;
+        }
         $n = Database::execute("UPDATE web_stories SET status = 'published', modified_at = NOW() WHERE status = 'scheduled' AND published_at <= NOW()");
         if ($n > 0) {
             self::changed();

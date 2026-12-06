@@ -139,11 +139,23 @@ final class DbStats
         if (preg_match('#^/(article|category|tag)-archive\.php$#', $p)) {
             return 'archive';
         }
+        if ($p === '/authors.php') {
+            return 'author';
+        }
+        if ($p === '/ads-txt.php') {
+            return 'ads';
+        }
         if (preg_match('#^/(article|category|tag|author|live|web-stories|web-story|search|page|gallery|feed|rss|admin|api|cron|comment-action|live-feed|like|share|newsletter|contact-us|robots|ads|favicon)\b#', $p, $m)) {
             return $m[1];
         }
-        if (preg_match('#^/(about-us|privacy-policy|terms-of-use|cookie-policy|disclaimer|advertise|team)(\.php)?$#', $p) || $p === '/manifest.php' || $p === '/sw.js') {
+        if (preg_match('#^/(about-us|privacy-policy|terms-of-use|cookie-policy|disclaimer|advertise|team|verify-file|indexnow-key)(\.php)?$#', $p) || $p === '/manifest.php' || $p === '/sw.js') {
             return 'page';
+        }
+        if (preg_match('#^/(404|500|error)\.php$#', $p)) {
+            return 'error';
+        }
+        if ($p === '/install.php') {
+            return 'install';
         }
         if (preg_match('#^/(wp-[a-z]+|xmlrpc\.php|phpmyadmin|pma|cgi-bin|\.env|\.git|vendor|administrator|owa|boaform|actuator|solr)(/|\.|$)#i', $p)) {
             return 'scanner';

@@ -46,7 +46,7 @@ $raw = $method === 'POST' ? (string) file_get_contents('php://input', false, nul
 $in = $method === 'POST' ? (json_decode($raw, true) ?: $_POST) : $_GET;
 $in = is_array($in) ? $in : [];
 $action = (string) ($in['action'] ?? $_GET['action'] ?? '');
-if ($method === 'POST' && !csrf_verify((string) ($_SERVER['HTTP_X_CSRF'] ?? ($in['_csrf'] ?? '')))) {
+if ($method === 'POST' && !csrf_verify($_SERVER['HTTP_X_CSRF'] ?? ($in['_csrf'] ?? ''))) {
     $fail('Your session expired. Reload the page and try again (nothing was saved).', 419);
 }
 session_write_close();

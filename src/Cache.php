@@ -150,13 +150,15 @@ final class Cache
         if ($lock === false) {
             return $cb();
         }
+        $acquired = false;
         try {
-            if (!flock($lock, LOCK_EX | LOCK_NB)) {
+            $acquired = flock($lock, LOCK_EX | LOCK_NB);
+            if (!$acquired) {
                 $old = self::stale($key);
                 if ($old !== null) {
                     return $old;                                // someone else is rebuilding: serve the previous value
                 }
-                // nothing to serve: wait (at most 3 s) for the rebuild to finish, then take over if it did not
+                // nothing to serve: wait (at most 3 s) for the rebuild to finish
                 $until = microtime(true) + 3.0;
                 while (microtime(true) < $until) {
                     usleep(50000);
@@ -165,10 +167,11 @@ final class Cache
                         return $hit;
                     }
                     if (flock($lock, LOCK_EX | LOCK_NB)) {
+                        $acquired = true;
                         break;
                     }
                 }
-                if (!is_resource($lock)) {
+                if (!$acquired) {
                     return $cb();
                 }
             }
@@ -181,10 +184,34 @@ final class Cache
             return $val;
         } finally {
             if (is_resource($lock)) {
-                flock($lock, LOCK_UN);
+                if ($acquired) {
+                    flock($lock, LOCK_UN);
+                    @unlink($lockFile);
+                }
                 fclose($lock);
-                @unlink($lockFile);
             }
         }
+    }
+
+    /** Remove expired cache files whose stale window has passed and stray temp/lock files. */
+    public static function prune(): int
+    {
+        $n = 0;
+        $now = time();
+        $dir = self::dir();
+        foreach (glob($dir . '/*.cache') ?: [] as $f) {
+            $raw = @file_get_contents($f);
+            $data = $raw !== false ? @unserialize($raw, ['allowed_classes' => false]) : null;
+            $stale = is_array($data) ? (int) ($data['stale'] ?? $data['exp'] ?? 0) : 0;
+            if ($stale < $now && @unlink($f)) {
+                $n++;
+            }
+        }
+        foreach (array_merge(glob($dir . '/tmp_*') ?: [], glob($dir . '/*.cache.lock') ?: []) as $f) {
+            if (is_file($f) && (int) @filemtime($f) < $now - 600 && @unlink($f)) {
+                $n++;
+            }
+        }
+        return $n;
     }
 }

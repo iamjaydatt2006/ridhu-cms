@@ -30,6 +30,29 @@ function is_crawler_request(): bool
 }
 
 /**
+ * Weak-safe ETag comparison for HTTP_IF_NONE_MATCH: handles W/"…" prefixes added by CDNs (Cloudflare)
+ * when compressing responses, comma-separated tag lists, and "*".
+ */
+function http_etag_matches(string $etag): bool
+{
+    $raw = trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? ''));
+    if ($raw === '' || $etag === '') {
+        return false;
+    }
+    $norm = str_starts_with($etag, 'W/') ? substr($etag, 2) : $etag;
+    foreach (explode(',', $raw) as $candidate) {
+        $candidate = trim($candidate);
+        if (str_starts_with($candidate, 'W/')) {
+            $candidate = substr($candidate, 2);
+        }
+        if ($candidate === $norm || $candidate === '*') {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
  * Release the session lock for the rest of the request. Call it in read-only endpoints (status polling, progress
  * checks, heavy exports) right after the sign-in and CSRF checks: while a PHP session is open, every other request of
  * the same browser waits for this one, and on shared hosting those waiting requests each occupy a PHP worker.

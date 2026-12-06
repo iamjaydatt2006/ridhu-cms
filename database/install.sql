@@ -111,6 +111,8 @@ CREATE TABLE `articles` (
   UNIQUE KEY `slug` (`slug`),
   KEY `fk_art_author` (`author_id`),
   KEY `idx_status_pub` (`status`,`published_at`),
+  KEY `idx_articles_status_created` (`status`,`created_at`,`id`),
+  KEY `idx_articles_type_status_pub` (`type`,`status`,`published_at`,`id`),
   KEY `idx_category` (`category_id`),
   KEY `idx_flags` (`is_breaking`,`is_featured`,`is_trending`),
   FULLTEXT KEY `ft_search` (`title`,`subtitle`,`content`),

@@ -15,7 +15,13 @@ $plain = static function (int $code, string $msg): never {
     http_response_code($code);
     header('Content-Type: text/plain; charset=UTF-8');
     header('Cache-Control: no-store');
-    exit($msg . "\n");
+    if ($code === 503) {
+        header('Retry-After: 60');
+    }
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+        echo $msg . "\n";
+    }
+    exit;
 };
 
 // Old /feed/{category} address: permanent redirect to the category feed.
@@ -41,8 +47,8 @@ if ($src === null) {
 try {
     $path = Feed::file($format, $src);
 } catch (Throwable $e) {
-    error_log('[feed] ' . $format . ' ' . $type . ': ' . $e->getMessage());
-    $plain(500, 'Feed temporarily unavailable');
+    error_log('[feed] ' . $format . ' ' . $type . ': ' . App\AppErrors::redact($e->getMessage()));
+    $plain(App\Database::isTransient($e) ? 503 : 500, 'Feed temporarily unavailable');
 }
 
 $mtime = (int) filemtime($path);
@@ -53,7 +59,7 @@ header('X-Robots-Tag: noindex, follow');
 header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
 header('ETag: ' . $etag);
 header('Access-Control-Allow-Origin: *');                      // feed readers in the browser
-if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag
+if (http_etag_matches($etag)
     || (!isset($_SERVER['HTTP_IF_NONE_MATCH']) && strtotime((string) ($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '')) >= $mtime)) {
     http_response_code(304);
     exit;
