@@ -561,7 +561,6 @@ final class PageCache
                 return;
             }
             @file_put_contents($dir . '/generation', (string) (self::generation() + 1), LOCK_EX);
-            self::$gen = null;
         } catch (\Throwable) {
         }
     }
@@ -742,8 +741,6 @@ final class PageCache
 
     // ------------------------------------------------------------------ internals
 
-    private static ?int $gen = null;
-
     /** The current generation (it moves on every content or settings change). */
     public static function currentGeneration(): int
     {
@@ -752,7 +749,11 @@ final class PageCache
 
     private static function generation(): int
     {
-        return self::$gen ??= (int) @file_get_contents(self::dir() . '/generation');
+        // Deliberately not memoised: under the PHP built-in server (and any long-lived worker) a static
+        // survives across requests, so a memoised generation would go on matching pages stored before
+        // the last flush() from another process. The file holds a few bytes; it is read once or twice
+        // per request.
+        return (int) @file_get_contents(self::dir() . '/generation');
     }
 
     public static function dir(): string
@@ -800,7 +801,6 @@ final class PageCache
     public static function reset(): void
     {
         self::$cfg = null;
-        self::$gen = null;
         self::$req = null;
         self::$capturing = false;
         self::$token = '';

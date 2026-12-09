@@ -146,12 +146,25 @@ final class ErrorPages
         if (($o['log'] ?? true) !== true) {
             self::$noLog = true;              // the status is still sent; it is just not an entry in the error log
         }
-        $keep = class_exists(PageCache::class, false) && PageCache::capturing() && $code === 404 ? 1 : 0;
-        while (ob_get_level() > $keep) {
-            ob_end_clean();
-        }
-        if ($keep === 1 && ob_get_level() === 1) {
-            ob_clean();
+        $keep = class_exists(PageCache::class, false) && PageCache::capturing() && $code === 404;
+        if ($keep) {
+            // Keep the page-cache capture buffer (its handler is PageCache::capture) and discard
+            // everything above it. This must be found by handler name, not by level: with the
+            // output_buffering ini setting on (the production default), PHP's own buffer sits
+            // beneath the capture buffer, so "level 1" is not the capture buffer — cleaning down
+            // to level 1 popped and discarded the handler itself, and the 404 was never stored.
+            while (ob_get_level() > 0 && (ob_get_status()['name'] ?? '') !== 'App\PageCache::capture') {
+                if (!ob_end_clean()) {
+                    break;
+                }
+            }
+            if (ob_get_level() > 0 && (ob_get_status()['name'] ?? '') === 'App\PageCache::capture') {
+                ob_clean();   // discard whatever was echoed into the capture buffer so far
+            }
+        } else {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
         }
         self::headers($code, $o);
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') {
