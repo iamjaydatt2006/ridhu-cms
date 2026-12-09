@@ -33,9 +33,10 @@ if (!preg_match('/^[a-z0-9-]{1,60}\.xml$/', $name)) {
     $plain(404, 'Sitemap not found');
 }
 
-// Older addresses (already submitted to search engines) keep working.
+// Older addresses (already submitted to search engines) keep working. (There is no tag sitemap anymore:
+// tag archives are noindex, so the old tags address points at the index like other retired files.)
 $legacy = ['sitemap-index.xml' => 'sitemap.xml', 'sitemap-pages.xml' => 'page-sitemap.xml', 'sitemap-categories.xml' => 'category-sitemap.xml',
-    'sitemap-authors.xml' => 'author-sitemap.xml', 'sitemap-tags.xml' => 'tag-sitemap.xml', 'sitemap-stories.xml' => 'story-sitemap.xml'];
+    'sitemap-authors.xml' => 'author-sitemap.xml', 'sitemap-tags.xml' => 'sitemap.xml', 'sitemap-stories.xml' => 'story-sitemap.xml'];
 if (isset($legacy[$name])) {
     $to($legacy[$name]);
 }

@@ -198,6 +198,26 @@ final class Articles
      * minute under a "home_data_" key, so it is dropped with the homepage cache whenever a story changes (every
      * category page and every crawler page-through asked for it before).
      */
+    /**
+     * Published, due stories of a category and its sub-categories (the tree) — the same population
+     * category.php lists. Read-only; used by the SEO thin-category rule and the category sitemap.
+     */
+    public static function countPublishedByCategory(int $categoryId): int
+    {
+        return (int) Database::scalar(
+            "SELECT COUNT(*) FROM (
+                SELECT a.id FROM articles a
+                 WHERE a.status = 'published' AND a.published_at <= NOW()
+                   AND a.category_id IN (SELECT id FROM categories WHERE id = :cid OR parent_id = :cidp)
+                UNION
+                SELECT a.id FROM article_category ac JOIN articles a ON a.id = ac.article_id
+                 WHERE a.status = 'published' AND a.published_at <= NOW()
+                   AND ac.category_id IN (SELECT id FROM categories WHERE id = :cid2 OR parent_id = :cid2p)
+             ) t",
+            self::categoryTreeParams($categoryId)
+        );
+    }
+
     public static function countByCategory(int $categoryId): int
     {
         return (int) Cache::remember('home_data_catcount_' . $categoryId, 60, static fn (): int => (int) Database::scalar(

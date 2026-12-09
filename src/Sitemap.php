@@ -10,18 +10,19 @@ namespace App;
  *
  *   /sitemap.xml                       index of every non-empty file below
  *   /post-sitemap.xml                  articles (post-sitemap-1.xml, -2.xml… when split)
- *   /page-sitemap.xml                  home, static pages, web story index
- *   /category-sitemap.xml              active categories with published stories
- *   /tag-sitemap.xml                   tags with at least SeoConfig::tagMin() stories
+ *   /page-sitemap.xml                  home, static pages, live index, web story index
+ *   /category-sitemap.xml              active categories clearing the thin threshold (page 1)
  *   /author-sitemap.xml                authors with published stories
- *   /story-sitemap.xml                 web stories
  *   /image-sitemap.xml                 article images (lead image + images in the text)
  *   /video-sitemap.xml                 video stories with a YouTube video
  *   /news-sitemap.xml                  Google News: stories from the last 48 hours, max 1,000
  *
  * Rules shared by every file:
  *  - only public, indexable, self-canonical URLs (ELIGIBLE), always on the production origin
- *    (Seo::origin() never returns a development host on a public domain);
+ *    (Seo::origin() never returns a development host on a public domain). Tag archives,
+ *    directory listings (/article/, /category/, /tag/), paginated URLs, search and utility
+ *    pages are never listed: they are noindex (see Seo::resolveRobots()), so listing them
+ *    would contradict the pages themselves;
  *  - <lastmod> is the editorial modification time (articles.modified_at), never a view or like
  *    counter; ISO 8601 with the site's offset;
  *  - changefreq and priority are omitted: Google ignores them, and the protocol makes them optional;
@@ -45,7 +46,21 @@ final class Sitemap
 
     /** SQL condition for articles that may appear in sitemaps and feeds. */
     public const ELIGIBLE = "a.status = 'published' AND a.published_at <= NOW() AND (a.robots IS NULL OR a.robots <> 'noindex')
-                             AND (a.canonical_url IS NULL OR a.canonical_url = '') AND a.slug <> ''";
+                             AND (a.canonical_url IS NULL OR a.canonical_url = '' OR a.canonical_url = a.slug) AND a.slug <> ''";
+
+    /** Published web stories that may be listed: only per-story noindex (and external canonicals) exclude them. */
+    public const STORY_ELIGIBLE = "status = 'published' AND (published_at IS NULL OR published_at <= NOW()) AND slug <> ''
+                             AND (robots IS NULL OR robots <> 'noindex')
+                             AND (canonical_url IS NULL OR canonical_url = '' OR canonical_url = slug)";
+
+    /** Category pages that stay indexable (forCategory): active, page 1, clearing the thin threshold. */
+    public static function categoryEligible(string $alias = 'c'): string
+    {
+        $min = SeoConfig::categoryMin();
+        $count = "SELECT COUNT(*) FROM articles a WHERE a.status = 'published' AND a.published_at <= NOW()
+                  AND (a.category_id = $alias.id OR a.id IN (SELECT article_id FROM article_category WHERE category_id = $alias.id))";
+        return $alias . '.is_active = 1 AND (' . $count . ') >= ' . $min;
+    }
 
     private const NS = [
         'sm'    => 'http://www.sitemaps.org/schemas/sitemap/0.9',
@@ -59,7 +74,6 @@ final class Sitemap
         'post'     => ['Articles', 'post-sitemap', ['post'], 'Published articles'],
         'page'     => ['Pages', 'page-sitemap', ['page', 'post'], 'Home page and static pages'],
         'category' => ['Categories', 'category-sitemap', ['category', 'post'], 'Category pages'],
-        'tag'      => ['Tags', 'tag-sitemap', ['tag', 'post'], 'Tag pages with enough stories to be indexed'],
         'author'   => ['Authors', 'author-sitemap', ['author', 'post'], 'Author profile pages'],
         'story'    => ['Web stories', 'story-sitemap', ['story'], 'Web stories'],
         'image'    => ['Images', 'image-sitemap', ['image', 'post'], 'Images in published articles'],
@@ -82,7 +96,7 @@ final class Sitemap
             return false;                                     // noindex pages never go into a sitemap
         }
         return match ($section) {
-            'tag', 'author', 'story', 'image', 'video' => setting('seo_sm_' . $section, '1') !== '0',
+            'author', 'story', 'image', 'video' => setting('seo_sm_' . $section, '1') !== '0',
             'news'  => setting('seo_sm_news', '1') !== '0',
             default => isset(self::SECTIONS[$section]),
         };
@@ -96,12 +110,9 @@ final class Sitemap
         return match ($section) {
             'post'     => (int) Database::scalar("SELECT COUNT(*) FROM articles a WHERE $e"),
             'page'     => count(self::pageRows()),
-            'category' => (int) Database::scalar("SELECT COUNT(*) FROM categories c WHERE c.is_active = 1 AND EXISTS (
-                              SELECT 1 FROM articles a WHERE $e AND (a.category_id = c.id OR a.id IN (SELECT article_id FROM article_category WHERE category_id = c.id)))"),
-            'tag'      => (int) Database::scalar("SELECT COUNT(*) FROM (SELECT t.id FROM tags t JOIN article_tag x ON x.tag_id = t.id JOIN articles a ON a.id = x.article_id
-                              WHERE $e AND t.slug <> '' GROUP BY t.id HAVING COUNT(*) >= " . SeoConfig::tagMin() . ') q'),
+            'category' => (int) Database::scalar('SELECT COUNT(*) FROM categories c WHERE ' . self::categoryEligible('c')),
             'author'   => (int) Database::scalar('SELECT COUNT(*) FROM users u WHERE ' . Authors::eligibleSql() . " AND EXISTS (SELECT 1 FROM articles a WHERE $e AND (a.author_id = u.id OR EXISTS (SELECT 1 FROM article_authors aa WHERE aa.article_id = a.id AND aa.user_id = u.id AND aa.role IN (" . Collab\Credits::rolesIn() . '))))'),
-            'story'    => (int) Database::scalar("SELECT COUNT(*) FROM web_stories WHERE status = 'published' AND (published_at IS NULL OR published_at <= NOW()) AND slug <> ''"),
+            'story'    => (int) Database::scalar('SELECT COUNT(*) FROM web_stories WHERE ' . self::STORY_ELIGIBLE),
             'image'    => (int) Database::scalar("SELECT COUNT(*) FROM articles a WHERE $e AND ((a.featured_image IS NOT NULL AND a.featured_image <> '') OR a.content LIKE '%<img%')"),
             'video'    => (int) Database::scalar("SELECT COUNT(*) FROM articles a WHERE $e AND a.type = 'video' AND a.video_url REGEXP 'youtu(\\\\.be|be\\\\.com)'"),
             'news'     => count(self::newsRows()),
@@ -305,7 +316,7 @@ final class Sitemap
             'news'     => ($ids = array_map('intval', array_column(self::newsRows(), 'id'))) === [] ? null
                 : Database::scalar('SELECT MAX(COALESCE(a.modified_at, a.published_at)) FROM articles a WHERE a.id IN (' . implode(',', $ids) . ')'),
             'page'     => max((string) Database::scalar('SELECT MAX(updated_at) FROM pages'), (string) Database::scalar("SELECT MAX(COALESCE(a.modified_at, a.published_at)) FROM articles a WHERE $e")),
-            'story'    => Database::scalar("SELECT MAX(COALESCE(modified_at, published_at)) FROM web_stories WHERE status = 'published'"),
+            'story'    => Database::scalar('SELECT MAX(COALESCE(modified_at, published_at)) FROM web_stories WHERE ' . self::STORY_ELIGIBLE),
             default    => Database::scalar("SELECT MAX(COALESCE(a.modified_at, a.published_at)) FROM articles a WHERE $e"),
         };
         return Seo::iso($v ? (string) $v : null);
@@ -467,18 +478,12 @@ final class Sitemap
                 break;
 
             case 'category':
+                // Page 1 only, and only categories that clear the thin threshold — the same rule
+                // forCategory() applies, so a listed URL is never noindex on the page itself.
                 $e = self::ELIGIBLE;
                 foreach (Database::select("SELECT c.id, c.slug, (SELECT MAX(COALESCE(a.modified_at, a.published_at)) FROM articles a WHERE $e AND (a.category_id = c.id OR a.id IN (SELECT article_id FROM article_category WHERE category_id = c.id))) AS lm
-                        FROM categories c WHERE c.is_active = 1 HAVING lm IS NOT NULL ORDER BY c.position, c.id LIMIT $per OFFSET $offset") as $r) {
+                        FROM categories c WHERE " . self::categoryEligible('c') . " ORDER BY c.position, c.id LIMIT $per OFFSET $offset") as $r) {
                     if ($url(Seo::canonical(category_url((string) $r['slug'])), Seo::iso((string) $r['lm']))) { $w->endElement(); }
-                }
-                break;
-
-            case 'tag':
-                $e = self::ELIGIBLE;
-                foreach (Database::select("SELECT t.id, t.slug, MAX(COALESCE(a.modified_at, a.published_at)) AS lm FROM tags t JOIN article_tag x ON x.tag_id = t.id JOIN articles a ON a.id = x.article_id
-                        WHERE $e AND t.slug <> '' GROUP BY t.id, t.slug HAVING COUNT(*) >= " . SeoConfig::tagMin() . " ORDER BY t.id ASC LIMIT $per OFFSET $offset") as $r) {
-                    if ($url(Seo::canonical('tag/' . rawurlencode((string) $r['slug'])), Seo::iso((string) $r['lm']))) { $w->endElement(); }
                 }
                 break;
 
@@ -493,8 +498,8 @@ final class Sitemap
                 break;
 
             case 'story':
-                foreach (Database::select("SELECT id, slug, title, slides, poster_portrait, cover_image, COALESCE(modified_at, published_at) AS lm FROM web_stories
-                        WHERE status = 'published' AND (published_at IS NULL OR published_at <= NOW()) AND slug <> '' ORDER BY id ASC LIMIT $per OFFSET $offset") as $r) {
+                foreach (Database::select('SELECT id, slug, title, slides, poster_portrait, cover_image, COALESCE(modified_at, published_at) AS lm FROM web_stories
+                        WHERE ' . self::STORY_ELIGIBLE . " ORDER BY id ASC LIMIT $per OFFSET $offset") as $r) {
                     if (!$url(Seo::canonical('web-stories/' . rawurlencode((string) $r['slug'])), Seo::iso((string) $r['lm']))) { continue; }
                     // the poster and every photo of the story, as image:image entries (at most 20)
                     $imgs = [];
@@ -551,27 +556,23 @@ final class Sitemap
                                      AND (robots IS NULL OR robots <> 'noindex') AND (canonical_url IS NULL OR canonical_url = '') ORDER BY slug") as $p) {
             $rows[] = [$o . '/page/' . rawurlencode((string) $p['slug']), Seo::iso((string) $p['updated_at'])];
         }
-        // archive directories (only their first page: numbered pages are reached through their links)
+        // /live/ (Live Updates) once a live blog is public; lastmod = the newest public update or live blog.
+        // The directory listings /article/, /category/ and /tag/ are noindex and never listed; the
+        // author directory is indexable on page 1, so it stays.
         $lastPub = Seo::iso((string) Database::scalar("SELECT MAX(COALESCE(modified_at, published_at)) FROM articles WHERE status = 'published' AND published_at <= NOW()") ?: null);
         if ($lastPub !== null) {
-            $rows[] = [Seo::canonical(articles_archive_url()), $lastPub];
-            // /live/ (Live Updates) once a live blog is public; lastmod = the newest public update or live blog
             $liveLm = Database::scalar("SELECT MAX(GREATEST(COALESCE(a.modified_at, a.published_at), COALESCE((SELECT MAX(GREATEST(x.published_at, COALESCE(x.modified_at, x.published_at))) FROM live_updates x WHERE x.article_id = a.id AND x.status = 'published'), a.published_at)))
                 FROM articles a WHERE " . LiveBlogs::PUBLIC_SQL);
             if ($liveLm) {
                 $rows[] = [Seo::canonical(\live_url()), Seo::iso((string) $liveLm)];
             }
-            $rows[] = [Seo::canonical(categories_url()), $lastPub];
             // /author/ (the directory) when at least one public author has a published story
             if (SeoConfig::indexAuthors() && Database::scalar('SELECT 1 FROM users u WHERE ' . Authors::eligibleSql() . " AND EXISTS (SELECT 1 FROM articles a WHERE a.status = 'published' AND a.published_at <= NOW() AND " . Collab\Credits::creditsSqlFor('u.id') . ') LIMIT 1')) {
                 $rows[] = [Seo::canonical(Authors::directoryUrl()), $lastPub];
             }
-            if (Database::scalar("SELECT 1 FROM article_tag at JOIN articles a ON a.id = at.article_id WHERE a.status = 'published' AND a.published_at <= NOW() LIMIT 1")) {
-                $rows[] = [Seo::canonical(tags_url()), $lastPub];
-            }
         }
-        if (Database::scalar("SELECT 1 FROM web_stories WHERE status = 'published' LIMIT 1")) {
-            $rows[] = [Seo::canonical('web-stories/'), Seo::iso((string) Database::scalar("SELECT MAX(COALESCE(modified_at, published_at)) FROM web_stories WHERE status = 'published'") ?: null)];
+        if (Database::scalar('SELECT 1 FROM web_stories WHERE ' . self::STORY_ELIGIBLE . ' LIMIT 1')) {
+            $rows[] = [Seo::canonical('web-stories/'), Seo::iso((string) Database::scalar('SELECT MAX(COALESCE(modified_at, published_at)) FROM web_stories WHERE ' . self::STORY_ELIGIBLE) ?: null)];
         }
         return $rows;
     }

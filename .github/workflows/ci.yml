@@ -357,6 +357,8 @@ jobs:
           PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8099 router.php > /tmp/php.log 2>&1 &   # several workers: pages that fetch the site itself (Test configuration) need a second one
           for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8099/ && break; sleep 1; done
           curl -sf -o /dev/null http://127.0.0.1:8099/ || (cat /tmp/php.log; exit 1)
+      - name: Central robots/indexing policy (pure unit test, no database)
+        run: php tools/seo-indexing-test.php
       - name: Validate SEO output
         run: php tools/seo-validate.php http://127.0.0.1:8099 --host=blueticknews.com --max=80
       - name: Image processing (Imagick preferred, GD and ffmpeg fallbacks, real conversions)

@@ -20,8 +20,7 @@ use DateTimeZone;
  */
 final class Seo
 {
-    /** Tag archives with fewer published stories than this are noindex and left out of the sitemap. */
-    /** @deprecated read SeoConfig::tagMin() (admin setting); kept for compatibility */
+    /** @deprecated tag archives are always noindex now; kept only so old code keeps loading */
     public const TAG_MIN_ARTICLES = 2;
     /** Google truncates around these lengths; used for trimming and editor warnings. */
     public const TITLE_MAX = 65;
@@ -33,6 +32,146 @@ final class Seo
     public const ROBOTS_PRIVATE = 'noindex, nofollow';
 
     private const TRACKING_PARAMS = '/^(utm_[a-z_]+|fbclid|gclid|gbraid|wbraid|dclid|msclkid|mc_cid|mc_eid|igshid|ref|ref_src|_ga|_gl|amp|share|s)$/i';
+
+    /* ======================================================================
+       Central robots resolution — the one place that decides index / noindex
+
+       Every public page renders its <head> through the shared header, which
+       calls Seo::normalize() and then Seo::head(). The resolver below is the
+       only code that decides the robots value actually printed, so no
+       template can drift back into indexing a paginated, tag, directory,
+       search or utility page — and exactly one robots meta tag is emitted.
+
+       Order (first match wins):
+         1. previews and private/utility pages stay noindex, nofollow
+            (an explicit noindex from a builder is never removed);
+         2. paginated URLs (?page=2+) are noindex, follow — globally,
+            whatever the route; page 1, page=0, negative and non-numeric
+            values never trigger this on their own;
+         3. directory listings (/article/, /category/, /tag/) and every tag
+            archive (/tag/{slug}) are noindex, follow;
+         4. /search (and ?s= there) is noindex, follow;
+         5. everything else keeps the builder's decision: index by default,
+            noindex when the content is set to noindex, empty, or switched
+            off in the indexing policy (authors, web stories, thin categories
+            — thin categories only when the count is already known).
+
+       Only the request URI (already in memory) is read: no database query,
+       connection, filesystem or network work is added to any request.
+       ====================================================================== */
+
+    /** Utility routes that must never be indexed (matched on the normalized path). */
+    private const UTILITY_PATHS = [
+        '/login', '/register', '/sign-in', '/signin', '/logout',
+        '/admin', '/api', '/install.php', '/cron.php', '/share.php', '/like.php',
+    ];
+
+    /**
+     * The request as the resolver sees it: normalized path (no query, no fragment,
+     * URL-decoded, duplicate slashes collapsed, trailing slash dropped except root)
+     * and the query string parsed once. Returns [path, query array].
+     */
+    public static function requestTarget(?string $uri = null): array
+    {
+        $uri ??= (string) ($_SERVER['REQUEST_URI'] ?? '');
+        // parse_url('//tag//x') would read a host name, so a relative request target is split
+        // by hand (as router.php does with the raw request line); absolute URLs use parse_url().
+        $parts = parse_url($uri);
+        if (is_array($parts) && isset($parts['scheme'])) {
+            $path = (string) ($parts['path'] ?? '');
+        } else {
+            $path = strtok($uri, '?#') ?: '';
+        }
+        $query = [];
+        if (is_array($parts) && !empty($parts['query'])) {
+            parse_str($parts['query'], $query);
+        }
+        $path = rawurldecode($path);
+        $path = (string) preg_replace('#/{2,}#', '/', $path);
+        if ($path === '' || $path[0] !== '/') {
+            $path = '/' . $path;
+        }
+        $path = $path === '/' ? '/' : rtrim($path, '/');
+        return [$path === '' ? '/' : $path, $query];
+    }
+
+    /** True when a validated page number is 2 or more. Handles any size without overflow warnings. */
+    public static function pageNumber(array $query): int
+    {
+        $v = $query['page'] ?? null;
+        if (is_array($v) || $v === null || !preg_match('/^\d+$/', trim((string) $v))) {
+            return 0;
+        }
+        $digits = ltrim(trim((string) $v), '0');
+        if ($digits === '') {
+            return 0;                                    // page=0
+        }
+        return strlen($digits) > 9 ? PHP_INT_MAX : (int) $digits;
+    }
+
+    /**
+     * The single robots decision for a request. $builder is the value the page
+     * builder proposed (ROBOTS_INDEX / ROBOTS_NOINDEX / ROBOTS_PRIVATE); $type is
+     * the Seo context type, when known. Pure and request-local: no I/O.
+     */
+    public static function resolveRobots(string $builder, ?string $type = null, ?string $uri = null): string
+    {
+        [$path, $query] = self::requestTarget($uri);
+        $lower = strtolower($path);
+
+        // 1. Private stays private; an explicit noindex is never silently undone.
+        if ($builder === self::ROBOTS_PRIVATE) {
+            return self::ROBOTS_PRIVATE;
+        }
+        foreach (self::UTILITY_PATHS as $u) {
+            if ($lower === $u || str_starts_with($lower, $u . '/')) {
+                return self::ROBOTS_NOINDEX;
+            }
+        }
+        if (preg_match('#(^|/)login(\.php)?$#i', $lower)) {
+            return self::ROBOTS_NOINDEX;                 // /login.php, /admin/login.php, …
+        }
+        if ($builder === self::ROBOTS_NOINDEX) {
+            return self::ROBOTS_NOINDEX;
+        }
+
+        // 2. Pagination: every ?page=2+ URL is noindex, follow (page 1 is not).
+        if (self::pageNumber($query) > 1) {
+            return self::ROBOTS_NOINDEX;
+        }
+
+        // 3. Directory listings and every tag archive.
+        if ($lower === '/article' || $lower === '/category' || $lower === '/tag'
+            || str_starts_with($lower, '/tag/')) {
+            return self::ROBOTS_NOINDEX;
+        }
+
+        // 4. Search results: /search, /search.php, ?s= on the search route.
+        if ($lower === '/search' || $lower === '/search.php'
+            || (isset($query['s']) && is_scalar($query['s']) && trim((string) $query['s']) !== '')) {
+            return self::ROBOTS_NOINDEX;
+        }
+
+        // 5. The builder's decision stands (index by default).
+        return $builder;
+    }
+
+    /**
+     * Thin-category gate for forCategory(): a category page 1 below the configured
+     * minimum is noindex, follow — but only when the published count is already
+     * known to the caller (it is, without a new query), and never over an explicit
+     * editor decision. Returns the props to merge into the category context.
+     */
+    public static function robotsForCategory(int $total, int $page, bool $hasExplicitNoindex = false): string
+    {
+        if ($hasExplicitNoindex) {
+            return self::ROBOTS_NOINDEX;
+        }
+        if ($page > 1) {
+            return self::ROBOTS_NOINDEX;
+        }
+        return $total >= SeoConfig::categoryMin() ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX;
+    }
 
     /* ======================================================================
        Identity, URLs, language, dates
@@ -700,13 +839,17 @@ final class Seo
             'Latest ' . $name . ' news, updates and analysis from ' . self::siteName() . '.');
         return self::paginated(self::base([
             'type' => 'category', 'title' => $title, 'description' => $desc, 'canonical' => $url,
-            'robots' => $total > 0 ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'webpage_type' => 'CollectionPage',
+            // page 1 only, and only once the category clears the thin threshold ($total is already
+            // counted by the controller — no extra query); pages 2+ are noindex, follow.
+            // An editor-set noindex on the category row (if the column exists) always wins.
+            'robots' => self::robotsForCategory($total, $page, ($cat['robots'] ?? '') === 'noindex'), 'webpage_type' => 'CollectionPage',
             'breadcrumbs' => array_merge([['Home', self::origin() . '/']], $parents, [[$name, $base]]),
             'graph' => $urls !== [] ? [self::itemList($urls, $url)] : [], 'webpage_extra' => ['mainEntity' => $urls !== [] ? ['@id' => $url . '#itemlist'] : null],
             'active' => (string) $cat['slug'],
         ]), $base, $page, $pages);
     }
 
+    /** Every tag archive is noindex, follow (all pages) — crawlers still reach it, links are followed. */
     public static function forTag(string $name, string $baseUrl, array $urls, int $page, int $pages, int $total): array
     {
         $url  = self::canonical($baseUrl . ($page > 1 ? '?page=' . $page : ''));
@@ -714,7 +857,7 @@ final class Seo
         return self::paginated(self::base([
             'type' => 'tag', 'title' => $name . (SeoConfig::isNews() ? ' — Latest News & Updates' : ''),
             'description' => self::description((SeoConfig::isNews() ? 'Latest news, updates and reports on ' : 'Everything on ') . $name . ' from ' . self::siteName() . '.'),
-            'canonical' => $url, 'robots' => $total >= SeoConfig::tagMin() ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX,
+            'canonical' => $url, 'robots' => self::ROBOTS_NOINDEX,
             'webpage_type' => 'CollectionPage', 'breadcrumbs' => [['Home', self::origin() . '/'], ['#' . $name, $baseUrl]],
             'graph' => $urls !== [] ? [self::itemList($urls, $url)] : [], 'webpage_extra' => ['mainEntity' => $urls !== [] ? ['@id' => $url . '#itemlist'] : null],
         ]), $baseUrl, $page, $pages);
@@ -734,7 +877,7 @@ final class Seo
         return self::paginated(self::base([
             'type' => 'author', 'title' => self::plain((string) $u['name']) . ($desig !== '' && $desig !== $u['name'] ? ', ' . $desig : ''),
             'description' => self::description((string) ($u['bio'] ?? ''), self::plain((string) $u['name']) . ' — news and reports on ' . self::siteName() . '.'),
-            'canonical' => $url, 'robots' => $total > 0 && SeoConfig::indexAuthors() ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'og_type' => 'profile',
+            'canonical' => $url, 'robots' => ($page <= 1 && $total > 0 && SeoConfig::indexAuthors()) ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'og_type' => 'profile',
             'image' => ($av = avatar_url((string) ($u['avatar'] ?? ''))) !== '' ? self::image((string) strtok($av, '?'), (string) $u['name']) : null,
             'webpage_type' => 'ProfilePage', 'webpage_extra' => ['mainEntity' => ['@id' => $person['@id']]],
             'breadcrumbs' => [['Home', self::origin() . '/'], ['Authors', self::canonical(Authors::directoryUrl())], [self::plain((string) $u['name']), $base]], 'graph' => $graph,
@@ -756,10 +899,18 @@ final class Seo
         return $ctx;
     }
 
+    /** Directory-listing sections that are never indexed (the resolver enforces this too, belt and braces). */
+    private static function archiveIndexable(string $path): bool
+    {
+        $p = strtolower('/' . trim((string) parse_url($path, PHP_URL_PATH), '/'));
+        return !in_array($p, ['/article', '/category', '/tag'], true);
+    }
+
     /**
-     * Archive directories: /article/, /category/, /tag/. CollectionPage + ItemList of what the page lists.
-     * Filtered or searched views are noindex (they would duplicate the archive); pages 2+ are indexable,
-     * each with its own self-referencing canonical.
+     * Listing pages served through forArchive(): /live/, the author directory, /article/, /category/, /tag/.
+     * CollectionPage + ItemList of what the page lists. Filtered or searched views are noindex (they would
+     * duplicate the listing), pages 2+ are always noindex, follow, and the directory listings
+     * /article/, /category/ and /tag/ are noindex on every page. resolveRobots() makes the final call.
      * @param array{path:string,title:string,desc:string,crumb:string,urls:list<string>,page:int,pages:int,total:int,filtered?:bool,query?:array<string,string>} $o
      */
     public static function forArchive(array $o): array
@@ -770,7 +921,9 @@ final class Seo
             $q['page'] = (string) $o['page'];
         }
         $url = self::canonical($base . ($q !== [] ? '?' . http_build_query($q) : ''));
-        $index = empty($o['filtered']) && (int) $o['total'] > 0;
+        // Only unfiltered page 1 may be indexed, and only when the section type allows it at all
+        // (/article/, /category/, /tag/ directory listings are noindex — see resolveRobots()).
+        $index = empty($o['filtered']) && (int) $o['total'] > 0 && (int) $o['page'] <= 1 && self::archiveIndexable($base);
         $ctx = self::base([
             'type' => 'archive', 'title' => (string) $o['title'], 'description' => self::description((string) $o['desc']),
             'canonical' => $url, 'robots' => $index ? self::ROBOTS_INDEX : self::ROBOTS_NOINDEX, 'webpage_type' => 'CollectionPage',
@@ -872,7 +1025,8 @@ final class Seo
         $base = self::canonical((string) ($o['path'] ?? 'web-stories/'));
         $page = (int) ($o['page'] ?? 1);
         $url  = $page > 1 ? $base . '?page=' . $page : $base;
-        $idx  = WebStories::settings()['index'] && SeoConfig::indexStories();
+        $rootPage = ($o['path'] ?? 'web-stories/') === 'web-stories/' || ($o['path'] ?? '') === '' || trim((string) ($o['path'] ?? ''), '/') === 'web-stories';
+        $idx  = $rootPage && $page <= 1 && WebStories::settings()['index'] && SeoConfig::indexStories();
         $root = self::canonical('web-stories/');
         return self::paginated([
             'type' => 'stories', 'title' => (string) ($o['title'] ?? 'Web Stories'),
@@ -932,12 +1086,18 @@ final class Seo
         return self::base(['type' => 'error', 'title' => $title, 'robots' => self::ROBOTS_NOINDEX, 'canonical' => '']);
     }
 
-    /** Page N of an archive: title/description note the page, rel prev/next set, canonical stays self-referencing. */
+    /**
+     * Page N of an archive: title/description note the page, rel prev/next set, canonical stays
+     * self-referencing, and every page beyond the first is noindex, follow (a private value is kept).
+     */
     private static function paginated(array $ctx, string $base, int $page, int $pages): array
     {
         if ($page > 1) {
             $ctx['title'] .= ' — Page ' . $page;
             $ctx['description'] = self::trim('Page ' . $page . ': ' . $ctx['description'], self::DESC_MAX);
+            if (($ctx['robots'] ?? self::ROBOTS_INDEX) !== self::ROBOTS_PRIVATE) {
+                $ctx['robots'] = self::ROBOTS_NOINDEX;
+            }
         }
         $ctx['prev'] = $page > 1 ? self::canonical($base . ($page > 2 ? '?page=' . ($page - 1) : '')) : null;
         $ctx['next'] = $page < $pages ? self::canonical($base . '?page=' . ($page + 1)) : null;
@@ -969,7 +1129,10 @@ final class Seo
                 }
             }
         }
-        return self::base($meta);
+        $meta = self::base($meta);
+        // The central resolver has the final word on every page, whatever the builder proposed.
+        $meta['robots'] = self::resolveRobots((string) $meta['robots'], (string) ($meta['type'] ?? null));
+        return $meta;
     }
 
     /** Whole SEO block of <head>: title, meta, canonical, Open Graph, X card and one JSON-LD @graph. */
