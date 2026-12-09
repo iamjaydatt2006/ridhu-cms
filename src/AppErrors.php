@@ -63,6 +63,7 @@ final class AppErrors
             'query_keys' => array_slice(array_keys((array) $_GET), 0, 10),       // the names only: values can be secrets
             'user' => self::userId(),
             'request_id' => self::requestId(),
+            'cf_ray' => self::cfRay(),
             'severity' => 'critical',
             'category' => self::categoryOf($e, $msg, $file),
             'status' => 500,
@@ -107,6 +108,7 @@ final class AppErrors
                 'method' => substr(strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? (PHP_SAPI === 'cli' ? 'CLI' : 'GET'))), 0, 8),
                 'path' => mb_substr((string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH) ?? ''), 0, 300),
                 'request_id' => self::requestId(),
+                'cf_ray' => self::cfRay(),
                 'severity' => in_array($severity, ['info', 'warning', 'error', 'critical'], true) ? $severity : 'error',
                 'category' => $category,
                 'status' => $status,
@@ -119,6 +121,13 @@ final class AppErrors
         } catch (\Throwable) {
         }
         return $rec;
+    }
+
+    /** Cloudflare's per-request id from the CF-Ray header (1.9.1): recorded on error events so an administrator can find the matching Cloudflare Security Event. '' when the request did not pass Cloudflare. */
+    public static function cfRay(): string
+    {
+        $v = (string) ($_SERVER['HTTP_CF_RAY'] ?? '');
+        return preg_match('/^[A-Za-z0-9-]{8,40}$/', $v) === 1 ? $v : '';
     }
 
     /** One id per request (the X-Request-Id header, set in includes/bootstrap.php) so a log line, a page and a reported error refer to the same request. */

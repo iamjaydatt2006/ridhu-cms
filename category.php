@@ -9,6 +9,7 @@ use App\Categories;
 
 $slug = trim((string) ($_GET['slug'] ?? ''));
 $category = $slug !== '' ? Categories::findBySlug($slug) : null;
+App\PageCache::depend($category === null ? 'missing:category' : 'category:' . (int) $category['id']);   // dropped when a story in this category changes
 
 if ($category === null) {
     if (($moved = App\Archive::movedTo('category', $slug)) !== null) {   // renamed or merged: 301 to the current address

@@ -155,18 +155,23 @@ final class Articles
         }
         return Database::select(
             "SELECT " . self::CARD_COLS . " " . self::from() .
-            " AND " . self::inCategoryTree() . "
+            " AND " . self::inCategoryTreeUnion() . "
               ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
             self::categoryTreeParams($categoryId)
         );
     }
 
-    /** A category page also lists its sub-categories' stories (राज्य → every state). */
-    private static function inCategoryTree(): string
+    /** Index-friendly UNION over primary and additional category assignments (avoids OR table scan). */
+    private static function inCategoryTreeUnion(): string
     {
-        return "(a.category_id IN (SELECT id FROM categories WHERE id = :cid OR parent_id = :cidp)
-                 OR a.id IN (SELECT article_id FROM article_category
-                              WHERE category_id IN (SELECT id FROM categories WHERE id = :cid2 OR parent_id = :cid2p)))";
+        return "a.id IN (
+                    SELECT a2.id FROM articles a2
+                     WHERE a2.status = 'published' AND a2.published_at <= NOW()
+                       AND a2.category_id IN (SELECT id FROM categories WHERE id = :cid OR parent_id = :cidp)
+                    UNION
+                    SELECT ac.article_id FROM article_category ac
+                     WHERE ac.category_id IN (SELECT id FROM categories WHERE id = :cid2 OR parent_id = :cid2p)
+                )";
     }
 
     /** @return array<string,int> */
@@ -392,12 +397,26 @@ final class Articles
         );
     }
 
+    /**
+     * Tag listing FROM clause, driven from article_tag. The old `a.id IN (SELECT …)` form let the optimizer
+     * scan articles by category and filter, ignoring the tag index at scale (EXPLAIN-verified); driving from
+     * article_tag bounds the work by the tag's own rows, served index-only by idx_at_tag_article.
+     */
+    private static function fromTag(): string
+    {
+        return "FROM article_tag at
+                JOIN articles a   ON a.id = at.article_id
+                JOIN categories c ON c.id = a.category_id
+                JOIN users u      ON u.id = a.author_id
+                WHERE at.tag_id = :t";
+    }
+
     /** Published stories carrying a tag, newest first. */
     public static function byTag(int $tagId, int $limit = 12, int $offset = 0): array
     {
         return Database::select(
-            "SELECT " . self::CARD_COLS . " " . self::from() .
-            " AND a.id IN (SELECT article_id FROM article_tag WHERE tag_id = :t)
+            "SELECT " . self::CARD_COLS . " " . self::fromTag() .
+            " AND a.status = 'published' AND a.published_at <= NOW()
               ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
             [':t' => $tagId]
         );
@@ -406,7 +425,7 @@ final class Articles
     public static function countByTag(int $tagId): int
     {
         return (int) Database::scalar(
-            "SELECT COUNT(*) " . self::from() . " AND a.id IN (SELECT article_id FROM article_tag WHERE tag_id = :t)",
+            "SELECT COUNT(*) " . self::fromTag() . " AND a.status = 'published' AND a.published_at <= NOW()",
             [':t' => $tagId]
         );
     }
@@ -521,8 +540,12 @@ final class Articles
     /** Set an article's workflow status (used by the approval queue). */
     public static function setStatus(int $id, string $status): void
     {
+        StoryInvalidation::around($id, static fn () => self::applyStatus($id, $status));
+    }
+
+    private static function applyStatus(int $id, string $status): void
+    {
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
-        Cache::forgetHome();
         \live_slugs(true);                  // a live blog's address is /live/{slug}
         if (!in_array($status, ['draft', 'pending', 'published', 'scheduled', 'trash'], true)) {
             return;
@@ -680,7 +703,13 @@ final class Articles
     /** Insert a new article; returns its id. */
     public static function create(array $d): int
     {
-        Cache::forgetHome();
+        $id = null;
+        StoryInvalidation::around(null, static function (callable $setId) use ($d, &$id): void { $id = self::insert($d); $setId($id); });
+        return (int) $id;
+    }
+
+    private static function insert(array $d): int
+    {
         \live_slugs(true);                  // a live blog's address is /live/{slug}
         Database::execute(
             "INSERT INTO articles
@@ -712,8 +741,12 @@ final class Articles
 
     public static function update(int $id, array $d): void
     {
+        StoryInvalidation::around($id, static fn () => self::applyUpdate($id, $d));
+    }
+
+    private static function applyUpdate(int $id, array $d): void
+    {
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
-        Cache::forgetHome();
         \live_slugs(true);                  // a live blog's address is /live/{slug}
         $old    = Database::selectOne('SELECT * FROM articles WHERE id = :id', [':id' => $id]) ?? [];
         $params = self::bindParams($d);
@@ -759,8 +792,12 @@ final class Articles
 
     public static function delete(int $id): void
     {
+        StoryInvalidation::around($id, static fn () => self::remove($id));
+    }
+
+    private static function remove(int $id): void
+    {
         SitemapStore::dirtyArticle($id);   // only the sitemap files that can contain this story
-        Cache::forgetHome();
         \live_slugs(true);                  // a live blog's address is /live/{slug}
         $gone = Database::selectOne("SELECT slug, type FROM articles WHERE id = :id AND status IN ('published','archived')", [':id' => $id]);
         $slug = (string) ($gone['slug'] ?? '');

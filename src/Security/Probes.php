@@ -138,7 +138,9 @@ final class Probes
         header('Retry-After: ' . max(1, $until - time()));
         header('Content-Type: text/plain; charset=utf-8');
         header('Cache-Control: no-store');
-        echo "Too many requests for paths that do not exist here. Try again later.\n";
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+            echo "Too many requests for paths that do not exist here. Try again later.\n";
+        }
         exit;
     }
 

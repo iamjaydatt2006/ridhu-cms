@@ -88,28 +88,57 @@ final class Cache
     /** Drop one entry (used when an article changes so the homepage never shows a removed story). */
     public static function forget(string $key): void
     {
+        self::drop($key);
+        if (str_starts_with($key, 'health_')) {
+            return;
+        }
+        // (1.9.1: known fragments invalidate only their scope — freshness is bounded by the page TTL
+        // and the entry itself is gone, so the next render is fresh; a menu forget no longer stales
+        // every cached page. Unknown keys keep the safe global flush.)
+        $known = [
+            'nav_v2' => ['nav'], 'nav' => ['nav'],
+            'breaking_ticker_v3' => ['ticker'], 'ticker' => ['ticker'],
+            'home_data' => ['home'], 'stories' => ['stories'], 'web_stories' => ['stories'],
+        ];
+        foreach ($known as $prefix => $scopes) {
+            if ($key === $prefix || str_starts_with($key, $prefix . '_') || str_starts_with($key, $prefix . ':')) {
+                PageCache::invalidate($scopes, 'cache:' . $key);
+                return;
+            }
+        }
+        PageCache::flush('cache:' . $key);       // whatever this entry fed (menus, ticker, snippets, widgets) is on cached pages too
+    }
+
+    private static function drop(string $key): void
+    {
         $file = self::path($key);
         if (is_file($file)) {
             @unlink($file);
         }
-        if (!str_starts_with($key, 'health_')) {
-            PageCache::flush('cache:' . $key);       // whatever this entry fed (menus, ticker, snippets, widgets) is on cached pages too
-        }
     }
 
     /**
-     * Drop every cached homepage bundle, the side-widget lists and the navigation ("home_data_*": the homepage key carries a version
-     * and a hash of the homepage plan, so one fixed name cannot reach it). Called whenever a story or Web Story
-     * changes, so the homepage and the sidebars never show a removed or outdated story.
+     * Drop the data caches that a story change makes outdated, without touching the cached pages: every homepage bundle and
+     * side-widget list ("home_data_*": the homepage key carries a version and a hash of the homepage plan, so one fixed
+     * name cannot reach it), the navigation (menus link stories by id: App\Nav) and the header ticker.
      */
-    public static function forgetHome(): void
+    public static function dropHomeData(): void
     {
         foreach (glob(self::dir() . '/home_data_*.cache') ?: [] as $file) {
             @unlink($file);
         }
+        self::drop('nav_v2');
+        self::drop('breaking_ticker_v3');
+    }
+
+    /**
+     * Drop the data caches (dropHomeData()) and every cached page. Called whenever a story or Web Story changes in a way that
+     * StoryInvalidation does not handle, so the homepage and the sidebars never show a removed or outdated story.
+     */
+    public static function forgetHome(): void
+    {
+        self::dropHomeData();
         PageCache::flush('content');       // every cached page: a story, a category or a block on it may have changed
-        self::forget('nav_v2');   // menus link stories by id (App\Nav): their titles, addresses and status follow
-        self::forget('breaking_ticker_v3');   // the header ticker falls back to breaking stories
     }
 
     /**
@@ -136,13 +165,15 @@ final class Cache
         if ($lock === false) {
             return $cb();
         }
+        $acquired = false;
         try {
-            if (!flock($lock, LOCK_EX | LOCK_NB)) {
+            $acquired = flock($lock, LOCK_EX | LOCK_NB);
+            if (!$acquired) {
                 $old = self::stale($key);
                 if ($old !== null) {
                     return $old;                                // someone else is rebuilding: serve the previous value
                 }
-                // nothing to serve: wait (at most 3 s) for the rebuild to finish, then take over if it did not
+                // nothing to serve: wait (at most 3 s) for the rebuild to finish
                 $until = microtime(true) + 3.0;
                 while (microtime(true) < $until) {
                     usleep(50000);
@@ -151,10 +182,11 @@ final class Cache
                         return $hit;
                     }
                     if (flock($lock, LOCK_EX | LOCK_NB)) {
+                        $acquired = true;
                         break;
                     }
                 }
-                if (!is_resource($lock)) {
+                if (!$acquired) {
                     return $cb();
                 }
             }
@@ -167,10 +199,34 @@ final class Cache
             return $val;
         } finally {
             if (is_resource($lock)) {
-                flock($lock, LOCK_UN);
+                if ($acquired) {
+                    flock($lock, LOCK_UN);
+                    @unlink($lockFile);
+                }
                 fclose($lock);
-                @unlink($lockFile);
             }
         }
+    }
+
+    /** Remove expired cache files whose stale window has passed and stray temp/lock files. */
+    public static function prune(): int
+    {
+        $n = 0;
+        $now = time();
+        $dir = self::dir();
+        foreach (glob($dir . '/*.cache') ?: [] as $f) {
+            $raw = @file_get_contents($f);
+            $data = $raw !== false ? @unserialize($raw, ['allowed_classes' => false]) : null;
+            $stale = is_array($data) ? (int) ($data['stale'] ?? $data['exp'] ?? 0) : 0;
+            if ($stale < $now && @unlink($f)) {
+                $n++;
+            }
+        }
+        foreach (array_merge(glob($dir . '/tmp_*') ?: [], glob($dir . '/*.cache.lock') ?: []) as $f) {
+            if (is_file($f) && (int) @filemtime($f) < $now - 600 && @unlink($f)) {
+                $n++;
+            }
+        }
+        return $n;
     }
 }

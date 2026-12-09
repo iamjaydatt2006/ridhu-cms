@@ -923,6 +923,7 @@ Database::memo(false);
 
 $section('Page cache: storage, expiry, invalidation, damage, permissions, concurrency');
 use App\PageCache;
+function DbStats_classify(string $path): string { return App\DbStats::classify($path); }
 PageCache::$cli = true; PageCache::reset();
 $_SERVER['REQUEST_METHOD'] = 'GET'; $_SERVER['HTTP_HOST'] = '127.0.0.1';
 $m = static function (string $uri) { $_SERVER['REQUEST_URI'] = $uri; PageCache::reset(); PageCache::$cli = true; return PageCache::match(); };
@@ -1001,6 +1002,85 @@ if (Database::select("SHOW TABLES LIKE 'article_extras'") !== []) {
     Database::execute('UPDATE article_extras SET article_id = article_id WHERE article_id = 0');
     $check($gen() === $gd + 1, 'a table that is not listed anywhere (article_extras: story overrides) drops cached pages by default');
 }
+
+// ---- selective invalidation: a story change drops the pages that show the story, not the site ----
+$scopedReq = $m('/tag/rt-scope-a'); $otherReq = $m('/tag/rt-scope-b');
+$built = (int) round(microtime(true) * 1000000);
+$wr->invoke(null, $scopedReq['key'], $body, ['Content-Type: text/html'], 200, 300, 0, ['tag:990001'], $built);
+$wr->invoke(null, $otherReq['key'], $body, ['Content-Type: text/html'], 200, 300, 0, ['tag:990002'], $built);
+$untouched = new ReflectionMethod(PageCache::class, 'scopesUntouched');
+$gs0 = $gen(); usleep(2000);
+PageCache::invalidate(['tag:990001'], 'rt-scoped');
+$check($gen() === $gs0, 'invalidate() does not move the site-wide generation');
+$check($untouched->invoke(null, $rd->invoke(null, $scopedReq['key'])['deps'], $built) === false && $untouched->invoke(null, $rd->invoke(null, $otherReq['key'])['deps'], $built) === true, 'a scoped invalidation drops the page that depends on the scope and keeps the others');
+$check($untouched->invoke(null, ['tag:990001'], $built + 5000000) === true, 'a page rendered after the change is fresh again');
+$check($untouched->invoke(null, ['tag:no-such-scope'], 0) === true && $untouched->invoke(null, ['../etc/passwd'], 0) === true, 'an unknown scope never makes a page stale and a path in a scope name is ignored');
+$flushLog = (string) @file_get_contents(APP_ROOT . '/storage/logs/pagecache-flush.log');
+$check(str_contains($flushLog, 'scoped:rt-scoped') && PageCache::flushSummary(1)['scoped'] >= 1, 'scoped invalidations are counted apart from whole-cache ones');
+PageCache::forgetPaths(['/tag/rt-scope-a', '/tag/rt-scope-b']);
+@unlink(PageCache::dir() . '/inv/tag-990001');
+
+// a story change through StoryInvalidation
+$sid = (int) Database::scalar("SELECT id FROM articles WHERE status = 'published' AND is_breaking = 0 ORDER BY id LIMIT 1");
+if ($sid > 0) {
+    $sg0 = $gen();
+    App\StoryInvalidation::around($sid, static function () use ($sid): void {
+        Database::execute('UPDATE articles SET title = title WHERE id = :i', [':i' => $sid]);
+        Database::execute('UPDATE article_tag SET tag_id = tag_id WHERE article_id = :i', [':i' => $sid]);
+    });
+    $check($gen() === $sg0 && is_file(PageCache::dir() . '/inv/article-' . $sid) && is_file(PageCache::dir() . '/inv/home'), 'editing a published story drops its own page and the home page, not the whole cache', "$sg0 " . $gen());
+    $sg1 = $gen();
+    $before = App\StoryInvalidation::begin($sid);
+    Database::execute('UPDATE articles SET status = status WHERE id = :i', [':i' => $sid]);
+    App\StoryInvalidation::end($before, $sid, false);
+    $check($gen() === $sg1 + 1, 'a story change that failed halfway drops everything (what was written is not known)');
+    $sg2 = $gen();
+    App\StoryInvalidation::around($sid, static function () use ($sid): void {
+        Database::execute("UPDATE articles SET status = 'draft' WHERE id = :i", [':i' => $sid]);
+    });
+    $check($gen() === $sg2 + 1, 'unpublishing a story drops every page (other pages link to it)');
+    $sg3 = $gen();
+    App\StoryInvalidation::around($sid, static function () use ($sid): void {
+        Database::execute("UPDATE articles SET status = 'draft', title = title WHERE id = :i", [':i' => $sid]);
+    });
+    $check($gen() === $sg3, 'saving a story that is and stays a draft drops nothing');
+    App\StoryInvalidation::around($sid, static function () use ($sid): void {
+        Database::execute("UPDATE articles SET status = 'published' WHERE id = :i", [':i' => $sid]);
+    });
+    $check($gen() === $sg3, 'publishing a story drops the pages that list it, not the whole cache');
+}
+$gc0 = $gen();
+Database::execute('UPDATE comments SET body = body WHERE id = 0');
+Database::execute("UPDATE media SET optimize_status = optimize_status, updated_at = updated_at WHERE id = 0");
+Database::execute('UPDATE media_derivatives SET bytes = bytes WHERE id = 0');
+$check($gen() === $gc0, 'a comment and the media queue\'s own progress do not drop cached pages');
+
+// addresses no route serves, and stored 404s
+$check($m('/tag/foo.bar') !== null && $m('/tag/%E0%A4%B9%E0%A4%BF') !== null && $m('/category/Foo%20Bar') !== null && $m('/article/old.html') !== null, 'tag, category and story addresses that no route serves are cache candidates (their 404 is stored)');
+$check($m('/tag/foo.bar?x=1') === null && $m('/tag/') !== null && $m('/wp-login.php') === null && $m('/admin/x') === null, 'only the page number is allowed in a query, and probes and the admin are never cached');
+$gc1 = $gen();
+Database::select("WITH RECURSIVE vis(id) AS (SELECT id FROM comments WHERE article_id = 0 AND parent_id IS NULL UNION ALL SELECT c.id FROM comments c JOIN vis ON c.parent_id = vis.id) SELECT id FROM vis");
+App\WebStories::publishDue();
+Database::execute('UPDATE media_trash SET note = note WHERE id = 0');
+$check($gen() === $gc1, 'WITH RECURSIVE comment CTE, idle WebStories::publishDue() and media_trash do not flush the page cache', "$gc1 " . $gen());
+$check($m('/feed/tag/india.xml') !== null && $m('/feed/breaking.xml') !== null && $m('/sitemap/') !== null && $m('/manifest.php') !== null, 'section feeds, breaking feed, HTML sitemap and manifest are cacheable');
+$check(App\DbStats::classify('/authors.php') === 'author' && App\DbStats::classify('/ads-txt.php') === 'ads' && App\DbStats::classify('/500.php') === 'error', 'DbStats classifies authors.php, ads-txt.php and 500.php without logging them as unknown');
+$check(DbStats_classify('/wp-login.php') === 'scanner' && DbStats_classify('/about-us.php') === 'page' && DbStats_classify('/tag/x') === 'tag' && DbStats_classify('/Tag/x') === 'other' && DbStats_classify('/') === 'home' && DbStats_classify('/article-archive.php') === 'archive', 'request addresses are classified (scanner, fixed pages, directories, and "other" for the rest)');
+
+// the size limit removes the oldest pages first
+$GLOBALS['app_config']['cache'] = ['page_max_mb' => 1]; PageCache::reset(); PageCache::$cli = true;
+$big = '<!doctype html><html><body>' . str_repeat('y', 600000) . '</body></html>';
+$keys = [];
+foreach (['rt-size-1', 'rt-size-2', 'rt-size-3'] as $i => $slug) {
+    $rq = $m('/category/' . $slug); $keys[] = $rq['key'];
+    $wr->invoke(null, $rq['key'], $big, ['Content-Type: text/html'], 200, 300, 0);
+    @touch(PageCache::dir() . '/' . substr($rq['key'], 0, 2) . '/' . $rq['key'] . '.page', time() - 3600 + $i * 100);   // older than every other page, so they go first
+}
+$removed = PageCache::prune();
+$left = array_filter($keys, static fn (string $k): bool => is_file(PageCache::dir() . '/' . substr($k, 0, 2) . '/' . $k . '.page'));
+$check($removed >= 2 && !in_array($keys[0], $left, true) && !in_array($keys[1], $left, true), 'above cache.page_max_mb the oldest pages are removed first', 'removed ' . $removed . ', left ' . count($left));
+unset($GLOBALS['app_config']['cache']); PageCache::reset(); PageCache::$cli = true;
+PageCache::forgetPaths(['/category/rt-size-1', '/category/rt-size-2', '/category/rt-size-3']);
 $lockF = APP_ROOT . '/storage/backups/lock.json';
 if (!is_file($lockF)) {
     file_put_contents($lockF, '{"kind":"test"}');

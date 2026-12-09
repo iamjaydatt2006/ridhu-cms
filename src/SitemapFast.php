@@ -65,7 +65,10 @@ final class SitemapFast
             header('ETag: ' . $etag);
             DbStats::$outcome = 'hit';
             DbStats::$cache = 'hit';
-            if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag
+            $etagMatched = function_exists('http_etag_matches')
+                ? http_etag_matches($etag)
+                : trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag;
+            if ($etagMatched
                 || (!isset($_SERVER['HTTP_IF_NONE_MATCH']) && strtotime((string) ($_SERVER['HTTP_IF_MODIFIED_SINCE'] ?? '')) >= $mtime)) {
                 http_response_code(304);
                 exit;

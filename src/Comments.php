@@ -978,6 +978,7 @@ final class Comments
         }
         Database::execute('UPDATE comments SET body = :b, edited_at = NOW(), updated_at = NOW() WHERE id = :id', [':b' => $body, ':id' => $id]);
         self::log($id, (int) $row['article_id'], $userId, 'edit', 'edited by staff');
+        self::syncCount((int) $row['article_id']);        // drops this story's cached page: the edited text is on it
         return true;
     }
 

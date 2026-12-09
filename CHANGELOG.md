@@ -4,6 +4,52 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-09
+
+Reliability, HTTP correctness, and page-cache release. See `docs/RELIABILITY-1.9.1.md` and `docs/PRODUCTION-FIXES-1.9.1.md` for root causes, measurements to take after deployment, and the verification checklist. Includes additive database migrations `database/migrations/202612070002_reliability_query_indexes.php` (adds `idx_articles_status_created (status, created_at, id)` and `idx_articles_type_status_pub (type, status, published_at, id)` on `articles`) and `database/migrations/202612090001_tag_index.php` (adds `idx_at_tag_article (tag_id, article_id)` on `article_tag`). Upgrade like 1.9.0 (*Admin → System → Updates*, or extract the ZIP over the site and keep `config/`, `storage/` and `assets/uploads/`). Rollback: put the previous files back; added indexes are backward-compatible and `storage/cache/pages/inv/` is a cache folder.
+
+### Fixed (Audit & End-to-End Verification)
+- **PageCache spurious flushes**: `Database::afterWrite()` now treats `WITH [RECURSIVE] ... SELECT` CTEs (such as `Comments::VIS`) as reads and ignores `media_trash`, `media_folders`, `media_categories`, and `media_category_map` mutations; `WebStories::publishDue()` checks for due scheduled stories before running an `UPDATE`.
+- **Stored 404 PageCache capture**: `ErrorPages::send()` preserves `PageCache`'s level-1 output buffer when caching a 404 response instead of destroying it before rendering.
+- **Canonical redirects & subdomain installs**: Removed hardcoded `CANONICAL_HOST` from `.cpanel.yml`; `.htaccess`, `index.php`, `router.php`, and `SeoConfig::enforce()` perform 1-hop 301 canonicalization for `/index.php`, `/web-stories/{slug}/`, and non-preferred hosts while preserving query strings and subfolder/subdomain installs; direct HTTP requests to `500.php` return 404 and `router.php` `/team` returns cleanly.
+- **HTTP semantics & ETag/HEAD support**: Added `http_etag_matches()` supporting weak `W/"..."` and multi-value `If-None-Match` headers across feeds, sitemaps, `favicon.php`, `robots.php`, `ads-txt.php`, `verify-file.php`, `indexnow-key.php`, `manifest.php`, `SitemapFast`, and `PageCache`; fixed `HEAD` body suppression, `Content-Length`, `Allow` headers, and `NO_SESSION` crawler/session hygiene.
+- **API v1 reliability**: `api/index.php` defines `RIDHU_API`, handles `HEAD`, returns `405` + `Allow` on wrong HTTP methods, returns `400 invalid_json` on malformed JSON bodies, returns `503` + `Retry-After` on transient DB failures, includes `meta.request_id`, caches `api_home`/`api_config`/`api_categories`, and paginates `api_tags()` in SQL.
+- **Database, cron, and PHP 8.3 stability**: Added `Database::isConfigured()`, `Cache::remember()` lock-ownership tracking (`$acquired`), `Cache::prune()`, exclusive locking and worker handoff (`litespeed_finish_request()`) in `Workflow::tick()`, connection release before HTTP checks in `ErrorPages::recheck()` and `Cron::checkLinks()`, SQL `UNION` optimization in `Articles::byCategory()`, `DbStats::classify()` routes for `/authors.php`/`/ads-txt.php`/`/500.php`, and safe array handling for `_csrf` tokens without PHP 8.3 deprecation/type warnings.
+
+### Fixed
+- **A story edit emptied the whole page cache, several times per save.** Every write to `articles`, `article_tag` or `tags`
+  made every cached page stale (and one editor save is a dozen such writes), and so did each comment, each media-queue
+  tick and each workflow bookkeeping row. Pages are now dropped by scope: an edit drops that story, its home page, its
+  categories (and their parents), authors and tags; a draft saved or sent for review drops nothing; unpublishing, deleting
+  or changing a breaking story still drops everything (other pages link to it). Comments, `article_events`,
+  `article_collaborators`, `media_metadata`, `media_derivatives` and the media queue's progress columns no longer drop pages.
+- **Addresses that answer 404 were never cached**, so every request for an unknown tag, category, story or author, or for an
+  address no route serves (a dot, a space or Hindi letters in the name, an old WordPress address), rendered a page and opened
+  a database connection. The 404 is now stored for up to 120 s and stays a 404.
+- A page that finished rendering after a content change could be stored as fresh; freshness now compares the moment the
+  rendering started.
+- Temporary files left by an interrupted cache write were never removed.
+
+### Fixed (union additions)
+- **Tag listings scanned by category.** `Articles::byTag()`/`countByTag()` used `a.id IN (SELECT …)`; at 10k articles the optimizer ignored the tag index. They are now JOINs driven from `article_tag`, backed by `idx_at_tag_article (tag_id, article_id)`.
+- **Per-slug lookups on every cold render.** `Seo::organization()` resolves three standards pages by slug and the homepage seventeen categories by slug; `Pages::bySlug` and `Categories::findBySlug` now load one request-scoped map (cleared by any write to their table). Measured: cold home 58→32 queries, cold tag page 15→9.
+- **Unparsed writes were silent.** Anything the write classifier cannot place now logs caller + redacted statement to `storage/logs/unparsed-writes.log` before the safe global flush; qualified/aliased/`DELETE x FROM` shapes and leading comments are understood.
+- **Fragment forgets flushed the site.** `Cache::forget('nav_v2')` (menu/ticker/home bundles) now invalidates only its scope; unknown keys still flush globally.
+- **Error events carried no Cloudflare correlation.** Every `AppErrors` record now stores `cf_ray`, and error responses (404/500/503) echo `X-Request-Id`/`X-CF-Ray`. Error-page popular/trending lists are cached 60 s, so a 404 costs a handful of queries.
+- **SEO indexing policy (merged from main).** One authoritative robots resolver: page 2+ everywhere `noindex, follow`; tag archives and directory listings `noindex, follow`; homepage, articles, live blogs, Web Stories and category page 1s indexable; sitemaps list only valid indexable canonical URLs.
+
+### Added
+- Scoped invalidation (`App\StoryInvalidation`, `PageCache::invalidate()`, `PageCache::depend()`).
+- `tools/perf-probe.php`: per-URL-type SQL/connection/status measurement against a running copy.
+- `cache.page_max_mb` (default 256): above it, the oldest cached pages are removed by the cron.
+- *Reliability*: whole-cache and scoped invalidations counted apart, HTTP 500/503 rate, slow requests (1.5 s and over),
+  the addresses behind "other" requests, Googlebot and Bingbot answers by kind of address. Request statistics gain two
+  fields (time taken, crawler class); older lines still read.
+- Request classes `page`, `archive`, `scanner` and `legacy` (log lines from before addresses were classified, which were
+  shown as "unknown").
+- `tools/crawler-access-check.php` (robots.txt and sitemaps as a visitor, Googlebot and Bingbot, from outside the host),
+  `tools/explain-hot-queries.php` (EXPLAIN of the tag, category, story and comment queries; run by CI).
+
 ## [1.9.0] - 2026-12-02
 
 Production audit: see `docs/PRODUCTION-AUDIT.md` for each reported problem, its cause and what changed. One additive

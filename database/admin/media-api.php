@@ -26,7 +26,7 @@ $out = static function (array $d, int $code = 200): never {
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     $out(['ok' => false, 'message' => 'POST required.'], 405);
 }
-if (!csrf_verify((string) ($_SERVER['HTTP_X_CSRF'] ?? ($_POST['_csrf'] ?? '')))) {
+if (!csrf_verify($_SERVER['HTTP_X_CSRF'] ?? ($_POST['_csrf'] ?? ''))) {
     $out(['ok' => false, 'message' => 'Security check failed. Reload the page and try again.'], 419);
 }
 $action = (string) ($_GET['action'] ?? $_POST['action'] ?? '');

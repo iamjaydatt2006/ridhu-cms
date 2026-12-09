@@ -17,15 +17,25 @@ $file = strtolower((string) ($_GET['file'] ?? 'sitemap.xml'));
 if (!preg_match('/^[a-z0-9-]{1,60}\.xml$/', $file) || ($file !== 'sitemap.xml' && Sitemap::find($file) === null)) {
     http_response_code(404);
     header('Content-Type: text/plain; charset=UTF-8');
-    exit("Sitemap not found\n");
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+        echo "Sitemap not found\n";
+    }
+    exit;
 }
 try {
     $path = Sitemap::file($file);
 } catch (Throwable $e) {
-    error_log('[sitemap-view] ' . $e->getMessage());
-    http_response_code(500);
+    error_log('[sitemap-view] ' . App\AppErrors::redact($e->getMessage()));
+    $code = App\Database::isTransient($e) ? 503 : 500;
+    http_response_code($code);
     header('Content-Type: text/plain; charset=UTF-8');
-    exit("Sitemap temporarily unavailable\n");
+    if ($code === 503) {
+        header('Retry-After: 60');
+    }
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+        echo "Sitemap temporarily unavailable\n";
+    }
+    exit;
 }
 
 $per   = 500;

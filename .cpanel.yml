@@ -7,5 +7,4 @@
 deployment:
   tasks:
     - export DEPLOYPATH=/home/fcfuxnab/public_html/
-    - export CANONICAL_HOST=www.theridhutimes.com
-    - /bin/bash tools/deploy/cpanel-deploy.sh "$DEPLOYPATH" "$CANONICAL_HOST"
+    - /bin/bash tools/deploy/cpanel-deploy.sh "$DEPLOYPATH"

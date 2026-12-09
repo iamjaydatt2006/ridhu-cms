@@ -65,7 +65,7 @@ $in = $method === 'POST' ? ((str_starts_with((string) ($_SERVER['CONTENT_TYPE'] 
 $in = is_array($in) ? $in : [];
 $action = (string) ($in['action'] ?? $_GET['action'] ?? '');
 
-if ($method === 'POST' && !csrf_verify((string) ($_SERVER['HTTP_X_CSRF'] ?? ($in['_csrf'] ?? '')))) {
+if ($method === 'POST' && !csrf_verify($_SERVER['HTTP_X_CSRF'] ?? ($in['_csrf'] ?? ''))) {
     $fail('Your session expired. Reload the page (your work is kept on this device).', 419);
 }
 $me = (int) Auth::id();

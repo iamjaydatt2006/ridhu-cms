@@ -42,7 +42,7 @@ if (!is_array($in)) {
     $fail('Bad request.');
 }
 if ($method === 'POST') {
-    if (!csrf_verify((string) ($_SERVER['HTTP_X_CSRF'] ?? ($in['_csrf'] ?? '')))) {
+    if (!csrf_verify($_SERVER['HTTP_X_CSRF'] ?? ($in['_csrf'] ?? ''))) {
         $fail('Your session expired. Reload the page.', 419);
     }
     // at most 60 changes a minute per person: generous for live coverage, stops a runaway script

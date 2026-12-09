@@ -500,6 +500,12 @@ final class Database
         return self::$pdo instanceof PDO;
     }
 
+    /** Is the database configured in this process (configure() or connect() ran)? */
+    public static function isConfigured(): bool
+    {
+        return self::$cfg !== [];
+    }
+
     /** Connections opened by this request (diagnostics and tests). */
     public static function opened(): int
     {
@@ -656,9 +662,12 @@ final class Database
         'article_presence', 'article_drafts', 'article_draft_checkpoints', 'article_draft_closed', 'page_autosaves', 'article_notifications', 'collab_notification_prefs',
         'push_deliveries', 'push_notifications', 'push_subscriptions', 'push_groups', 'push_group_members', 'push_templates', 'staff_push_subscriptions',
         'integration_log', 'comment_log', 'comment_reports', 'comment_likes', 'contact_messages', 'contact_message_replies', 'newsletter_subscribers',
-        'article_activity_logs', 'article_revisions', 'article_revision_fields', 'robots_history', 'article_assignments', 'article_comments', 'article_comment_replies'];
+        'article_activity_logs', 'article_revisions', 'article_revision_fields', 'robots_history', 'article_assignments', 'article_comments', 'article_comment_replies',
+        // editorial bookkeeping and image variants that are not part of any page; comments drop only their story (Comments::syncCount)
+        'article_events', 'article_collaborators', 'media_metadata', 'media_derivatives', 'media_trash', 'media_folders', 'media_categories', 'media_category_map', 'comments'];
     /** Columns that only count: a reader's view or like changes no page worth rebuilding. */
-    private const COUNTERS = ['views', 'likes', 'shares', 'comment_count', 'last_login', 'push_sent_at', 'hits', 'last_hit'];
+    private const COUNTERS = ['views', 'likes', 'shares', 'comment_count', 'last_login', 'push_sent_at', 'hits', 'last_hit',
+        'optimize_status', 'optimized_at', 'optimize_error', 'updated_at'];   // the media queue's own progress marks
 
     private static bool $quiet = false;
 
@@ -674,11 +683,62 @@ final class Database
         }
     }
 
+    /** True for read-only statements, session settings, transaction control and read-only CTE SELECTs. */
+    private static function isReadStatement(string $sql): bool
+    {
+        $s = ltrim($sql);
+        if (preg_match('/^(SELECT|SHOW|SET|DESCRIBE|EXPLAIN|START|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|DO|CREATE)\b/i', $s)) {
+            return true;
+        }
+        if (!preg_match('/^WITH\b/i', $s)) {
+            return false;
+        }
+        // Walk past WITH [RECURSIVE] name AS (...), ... and inspect the main keyword after the final ')'.
+        $len = strlen($s);
+        $depth = 0;
+        $seenParen = false;
+        $quote = '';
+        for ($i = 0; $i < $len; $i++) {
+            $ch = $s[$i];
+            if ($quote !== '') {
+                if ($ch === '\\' && $quote !== '`') {
+                    $i++;
+                } elseif ($ch === $quote) {
+                    if ($i + 1 < $len && $s[$i + 1] === $quote) {
+                        $i++;
+                    } else {
+                        $quote = '';
+                    }
+                }
+                continue;
+            }
+            if ($ch === '\'' || $ch === '"' || $ch === '`') {
+                $quote = $ch;
+            } elseif ($ch === '(') {
+                $depth++;
+                $seenParen = true;
+            } elseif ($ch === ')') {
+                if ($depth > 0) {
+                    $depth--;
+                }
+                if ($seenParen && $depth === 0) {
+                    $rest = ltrim(substr($s, $i + 1));
+                    // Skip the optional column list `cte(col, ...)` before `AS (...)` and comma-separated CTEs.
+                    if ($rest !== '' && ($rest[0] === ',' || preg_match('/^AS\b/i', $rest))) {
+                        continue;
+                    }
+                    return (bool) preg_match('/^(?:\(\s*)?SELECT\b/i', $rest);
+                }
+            }
+        }
+        return false;
+    }
+
     /** Forget remembered reads after a write, and drop cached pages when the write changes what readers see. Called for every statement. */
     public static function afterWrite(string $sql): void
     {
-        if (preg_match('/^\s*(SELECT|SHOW|SET|DESCRIBE|EXPLAIN|START|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|DO|CREATE)\b/i', $sql)) {
-            return;                                       // reads, session settings, transaction control, CREATE TABLE IF NOT EXISTS
+        if (self::isReadStatement($sql)) {
+            return;                                       // reads, session settings, transaction control, CREATE TABLE IF NOT EXISTS, WITH ... SELECT
         }
         self::$memo = [];
         if (self::$quiet) {
@@ -690,22 +750,40 @@ final class Database
             }
             return;
         }
-        if (!preg_match('/^\s*(?:INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+IGNORE)?|DELETE\s+FROM)\s+`?([a-z0-9_]+)`?/i', $sql, $m)) {
+        // Every real write shape this codebase uses: plain, `db`.`table`-qualified, aliased and multi-table forms, and
+        // DELETE with an alias list (DELETE x FROM …). Leading comments are skipped. Anything still unrecognised is
+        // logged (caller + redacted statement) and flushed globally: correct by default, visible in the log.
+        $lead = preg_replace('/^\s*(?:--[^\n]*\n\s*)?(?:\/\*.*?\*\/\s*)*/', '', $sql) ?? $sql;
+        $tbl = '`?(?:[a-z0-9_]+\.)?([a-z0-9_]+)`?';
+        if (!preg_match('/^\s*(?:INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+IGNORE)?|DELETE\s+FROM)\s+' . $tbl . '/i', $lead, $m)
+            && !preg_match('/^\s*DELETE\s+(?:`?[a-z0-9_]+`?\s+(?:`?[a-z0-9_]+`?\s*,?\s*)*FROM\s+)?' . $tbl . '/i', $lead, $m)
+            && !preg_match('/^\s*INSERT\s+INTO\s+' . $tbl . '/i', $lead, $m)) {
             if (class_exists(PageCache::class)) {
-                PageCache::flush('write:unparsed');       // a write this parser does not understand (multi-table UPDATE, DELETE t FROM …): be safe
+                self::noteUnparsedWrite($sql);
+                PageCache::flush('write:unparsed');       // a write this parser does not understand: be safe, and say so (below)
             }
             return;
         }
         $table = strtolower($m[1]);
+        // Request-scoped slug maps (Pages::bySlug, Categories::findBySlug) must not outlive a write to their table.
+        if ($table === 'pages' && class_exists(Pages::class)) {
+            Pages::forgetBySlugCache();
+        } elseif ($table === 'categories' && class_exists(Categories::class)) {
+            Categories::forgetBySlugCache();
+        }
         if (in_array($table, self::INVISIBLE_TABLES, true) || str_starts_with($table, 'rt_') || !class_exists(PageCache::class)) {
             return;
         }
-        if (stripos($sql, 'UPDATE') === 0 || preg_match('/^\s*UPDATE\b/i', $sql)) {
-            // UPDATE ... SET views = views + 1 (or only counter columns): not a content change
+        if (StoryInvalidation::absorbs($table)) {
+            return;                                       // inside a story change: StoryInvalidation drops what it made stale, once, when it ends
+        }
+        if (preg_match('/^\s*UPDATE\b/i', $sql)) {
+            // UPDATE ... SET views = views + 1 (or only counter columns): not a content change. (The old
+            // stripos()===0 test missed leading whitespace/comments and flushed the whole site for a counter tick.)
             if (preg_match('/\bSET\s+(.*?)(?:\bWHERE\b|$)/is', $sql, $sm)) {
                 $cols = [];
                 foreach (explode(',', $sm[1]) as $assign) {
-                    if (preg_match('/^\s*`?([a-z0-9_]+)`?\s*=/i', $assign, $cm)) {
+                    if (preg_match('/^\s*`?(?:[a-z0-9_]+\.)?([a-z0-9_]+)`?\s*=/i', $assign, $cm)) {
                         $cols[] = strtolower($cm[1]);
                     }
                 }
@@ -715,6 +793,25 @@ final class Database
             }
         }
         PageCache::flush('write:' . $table);
+    }
+
+    /** Log a write the classifier could not place (caller + redacted, truncated statement) so it can be taught — never values. */
+    private static function noteUnparsedWrite(string $sql): void
+    {
+        try {
+            $trace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 12);
+            $caller = '';
+            foreach ($trace as $f) {
+                $file = (string) ($f['file'] ?? '');
+                if ($file !== '' && !str_ends_with($file, '/Database.php') && !str_ends_with($file, '/DbStatement.php')) {
+                    $caller = basename($file) . ':' . (int) ($f['line'] ?? 0);
+                    break;
+                }
+            }
+            $short = AppErrors::redact(mb_substr((string) preg_replace('/\s+/', ' ', trim($sql)), 0, 160));
+            @file_put_contents(dirname(__DIR__) . '/storage/logs/unparsed-writes.log', date('c') . '|' . $caller . '|' . $short . "\n", FILE_APPEND | LOCK_EX);
+        } catch (\Throwable) {
+        }
     }
 
     public static function lastInsertId(): int

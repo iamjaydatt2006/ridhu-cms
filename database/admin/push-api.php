@@ -31,7 +31,7 @@ if (!Auth::can('push')) {
 Schema::ready();
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $in = $method === 'POST' ? (json_decode((string) file_get_contents('php://input'), true) ?: $_POST) : $_GET;
-if ($method === 'POST' && !csrf_verify((string) ($_SERVER['HTTP_X_CSRF'] ?? ($in['_csrf'] ?? '')))) {
+if ($method === 'POST' && !csrf_verify($_SERVER['HTTP_X_CSRF'] ?? ($in['_csrf'] ?? ''))) {
     http_response_code(419);
     echo json_encode(['ok' => false, 'error' => 'Your session expired. Reload the page.']);
     exit;

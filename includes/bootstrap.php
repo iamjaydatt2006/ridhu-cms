@@ -194,13 +194,14 @@ if (PHP_SAPI !== 'cli') {
     });
 }
 
-/* ---- 4b. Temporarily blocked probe sources (before the database is opened) ---- */
+/* ---- 4b. Temporarily blocked probe sources & malformed requests (before cache/DB) ---- */
+App\DbStats::register();
 if (PHP_SAPI !== 'cli') {
     App\Security\Probes::enforce();
+    App\ErrorPages::guardRequest();
 }
 
 /* ---- 4c. Answer from the page cache, or limit a burst, before any database connection ---- */
-App\DbStats::register();
 if (PHP_SAPI !== 'cli') {
     App\SitemapFast::serve();                     // a fresh sitemap file ends the request here
     App\PageCache::serve();                       // a cached page ends the request here: no connection to the database
@@ -262,11 +263,6 @@ App\SeoConfig::enforce();   // optional 301 to the canonical host / https (Admin
 
 /* ---- 6. Hardened session ------------------------------------------------ */
 ridhu_boot_session();
-
-/* ---- 6b. Requests the site can never serve (unknown method, huge URL, bad encoding, oversized POST) ---- */
-if (PHP_SAPI !== 'cli') {
-    App\ErrorPages::guardRequest();
-}
 
 /* ---- 7. Baseline security headers --------------------------------------- */
 if (!headers_sent()) {

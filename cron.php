@@ -20,13 +20,18 @@ header('X-Robots-Tag: noindex, nofollow');
 header('Content-Type: application/json; charset=utf-8');
 header('X-Ridhu-Cron: 1');                     // tells Admin → Hosting & Server that the CMS (not the web server or CDN) answered
 
-$out = static function (int $code, array $body): never {
+$isHead = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD';
+$out = static function (int $code, array $body) use ($isHead): never {
     http_response_code($code);
-    echo json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $json = (string) json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    header('Content-Length: ' . strlen($json));
+    if (!$isHead) {
+        echo $json;
+    }
     exit;
 };
 if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'POST', 'HEAD'], true)) {
-    header('Allow: GET, POST');
+    header('Allow: GET, HEAD, POST');
     $out(405, ['ok' => false, 'error' => 'method not allowed']);
 }
 $given = (string) ($_SERVER['HTTP_X_CRON_TOKEN'] ?? ($_POST['token'] ?? ($_GET['token'] ?? '')));
@@ -63,7 +68,9 @@ if (empty($_GET['wait']) && empty($_POST['wait'])) {
     $body = (string) json_encode(['ok' => true, 'accepted' => true, 'at' => date('c')]);
     header('Content-Length: ' . strlen($body));
     header('Connection: close');
-    echo $body;
+    if (!$isHead) {
+        echo $body;
+    }
     if (function_exists('fastcgi_finish_request')) {
         fastcgi_finish_request();
     } elseif (function_exists('litespeed_finish_request')) {

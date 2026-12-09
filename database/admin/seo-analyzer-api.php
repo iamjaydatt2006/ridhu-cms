@@ -27,7 +27,7 @@ $out = static function (array $d, int $code = 200): never {
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     $out(['ok' => false, 'error' => 'POST required.'], 405);
 }
-if (!csrf_verify((string) ($_SERVER['HTTP_X_CSRF'] ?? ($_POST['_csrf'] ?? '')))) {
+if (!csrf_verify($_SERVER['HTTP_X_CSRF'] ?? ($_POST['_csrf'] ?? ''))) {
     $out(['ok' => false, 'error' => 'Security check failed. Reload the page.'], 419);
 }
 $limit = static function (string $bucket, int $max): void {

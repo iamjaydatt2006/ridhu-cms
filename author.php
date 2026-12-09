@@ -16,6 +16,7 @@ use App\Authors;
 
 $slug   = strtolower(trim((string) ($_GET['author'] ?? '')));
 $author = $slug !== '' ? Authors::bySlug($slug) : null;
+App\PageCache::depend($author === null ? 'missing:author' : 'author:' . (int) $author['id']);   // dropped when a story of this author changes
 
 if ($author === null) {
     $to = $slug !== '' ? Authors::redirectFor($slug) : null;

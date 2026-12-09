@@ -45,12 +45,32 @@ final class Categories
         );
     }
 
+    /** @var array<string,array<string,mixed>> slug → row map of active categories for this request */
+    private static array $slugMap = [];
+    private static ?string $slugMapRequest = null;
+
+    /** Forget the slug map (any write to the categories table calls this via Database::afterWrite). */
+    public static function forgetBySlugCache(): void
+    {
+        self::$slugMap = [];
+        self::$slugMapRequest = null;
+    }
+
+    /**
+     * An active category by slug. (1.9.1: loaded once per request as a map — the homepage resolves every
+     * section's category by slug (17 queries on a cold render, measured); one query now serves them all.)
+     */
     public static function findBySlug(string $slug): ?array
     {
-        return Database::selectOne(
-            "SELECT * FROM categories WHERE slug = :slug AND is_active = 1 LIMIT 1",
-            [':slug' => $slug]
-        );
+        $req = AppErrors::requestId() . '|' . (string) ($_SERVER['REQUEST_TIME_FLOAT'] ?? '');
+        if (self::$slugMapRequest !== $req) {
+            self::$slugMapRequest = $req;
+            self::$slugMap = [];
+            foreach (Database::select('SELECT * FROM categories WHERE is_active = 1') as $row) {
+                self::$slugMap[(string) $row['slug']] = $row;
+            }
+        }
+        return self::$slugMap[$slug] ?? null;
     }
 
     public static function children(int $parentId): array

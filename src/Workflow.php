@@ -156,10 +156,11 @@ final class Workflow
                 $set[] = 'modified_at = GREATEST(COALESCE(modified_at, NOW()), COALESCE(published_at, NOW()))';
                 break;
         }
-        Database::execute('UPDATE articles SET ' . implode(', ', $set) . ' WHERE id = :id', $p);
+        StoryInvalidation::around($id, static function () use ($set, $p): void {
+            Database::execute('UPDATE articles SET ' . implode(', ', $set) . ' WHERE id = :id', $p);
+        });
         SitemapStore::dirtyArticle($id);
         self::log($id, $action, $from, $to, $note);
-        Cache::forgetHome();
         Collab\Hooks::workflow($id, $action, $from, $to, $note);   // assignment status, team notifications
 
         if ($to === 'published' && $from !== 'published') {
@@ -209,11 +210,14 @@ final class Workflow
         $done = [];
         foreach ($due as $r) {
             $id = (int) $r['id'];
-            $n  = Database::execute(
-                "UPDATE articles SET status = 'published', modified_at = GREATEST(COALESCE(modified_at, published_at), published_at)
-                  WHERE id = :id AND status = 'scheduled' AND published_at <= NOW()",
-                [':id' => $id]
-            );
+            $n = 0;
+            StoryInvalidation::around($id, static function () use ($id, &$n): void {
+                $n = Database::execute(
+                    "UPDATE articles SET status = 'published', modified_at = GREATEST(COALESCE(modified_at, published_at), published_at)
+                      WHERE id = :id AND status = 'scheduled' AND published_at <= NOW()",
+                    [':id' => $id]
+                );
+            });
             if ($n > 0) {
                 $done[] = $id;
                 // The story is published (the UPDATE above); what follows are side effects. One of them failing (a
@@ -235,13 +239,12 @@ final class Workflow
             }
         }
         if ($done !== []) {
-            Cache::forgetHome();
             SeoLog::add('success', 'schedule', count($done) . ' scheduled stor' . (count($done) === 1 ? 'y' : 'ies') . ' published', ['ids' => $done]);
         }
         return $done;
     }
 
-    /** Run publishDue() at most once a minute per server (lock file mtime), on any request. */
+    /** Run publishDue() at most once a minute per server (exclusive lock + file mtime), on any request. */
     public static function tick(): void
     {
         $lock = APP_ROOT . '/storage/cache/schedule.tick';
@@ -249,43 +252,64 @@ final class Workflow
         if (time() - $last < 60) {
             return;
         }
-        @touch($lock);
+        $fh = @fopen($lock . '.lock', 'c');
+        if ($fh === false || !flock($fh, LOCK_EX | LOCK_NB)) {
+            if (is_resource($fh)) {
+                fclose($fh);
+            }
+            return;
+        }
         try {
+            clearstatcache(true, $lock);
+            $last = is_file($lock) ? (int) @filemtime($lock) : 0;
+            if (time() - $last < 60) {
+                return;
+            }
+            @touch($lock);
             self::publishDue();
             Collab\Hooks::tick();               // assignment deadline reminders (every five minutes at most)
             LiveBlogs::publishDue();
             WebStories::publishDue();
-            // without cron, page requests keep the media queue and the Trash retention moving: a small batch
-            // after the response has been sent (PHP-FPM), so readers never wait for image processing
-            // push notifications without cron: send what is due after the response (cron normally does it)
-            if (PHP_SAPI !== 'cli' && strtotime((string) (Settings::raw('push_cron_last') ?? '')) < time() - 180) {
+            // Fallback when cron is not active: run small batches after the response so visitors never wait.
+            // When cron is healthy (ran within 180s), skip visitor fallback to keep PHP workers free.
+            $cronLast = max(
+                (int) strtotime((string) (Settings::raw('seo_cron_last') ?? '')),
+                (int) strtotime((string) (Settings::raw('push_cron_last') ?? ''))
+            );
+            $cronHealthy = $cronLast > time() - 180;
+            if (PHP_SAPI !== 'cli' && !$cronHealthy) {
                 try {
                     if (Push\Sender::due()) {
                         Push\Sender::kick(8.0);
                     }
                 } catch (\Throwable) {
                 }
-            }
-            if (PHP_SAPI !== 'cli' && (MediaTrash::due() || (int) Database::scalar("SELECT COUNT(*) FROM media_jobs WHERE status = 'pending' AND available_at <= NOW()") > 0)) {
-                register_shutdown_function(static function (): void {
-                    try {
-                        if (session_status() === PHP_SESSION_ACTIVE) {
-                            session_write_close();
+                if (MediaTrash::due() || (int) Database::scalar("SELECT COUNT(*) FROM media_jobs WHERE status = 'pending' AND available_at <= NOW()") > 0) {
+                    register_shutdown_function(static function (): void {
+                        try {
+                            if (session_status() === PHP_SESSION_ACTIVE) {
+                                session_write_close();
+                            }
+                            if (function_exists('fastcgi_finish_request')) {
+                                fastcgi_finish_request();
+                            } elseif (function_exists('litespeed_finish_request')) {
+                                litespeed_finish_request();
+                            }
+                            MediaJobs::run(2, 4.0);
+                            if (MediaTrash::due()) {
+                                MediaTrash::cleanup(20);
+                            }
+                        } catch (\Throwable) {
+                            // never surface scheduler errors to a visitor
                         }
-                        if (function_exists('fastcgi_finish_request')) {
-                            fastcgi_finish_request();
-                        }
-                        MediaJobs::run(2, 4.0);
-                        if (MediaTrash::due()) {
-                            MediaTrash::cleanup(20);
-                        }
-                    } catch (\Throwable) {
-                        // never surface scheduler errors to a visitor
-                    }
-                });
+                    });
+                }
             }
         } catch (\Throwable) {
             // never break a page because of the scheduler
+        } finally {
+            flock($fh, LOCK_UN);
+            fclose($fh);
         }
     }
 

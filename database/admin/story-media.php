@@ -35,7 +35,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
     exit;
 }
 
-if (!csrf_verify((string) ($_SERVER['HTTP_X_CSRF'] ?? ($_POST['_csrf'] ?? '')))) {
+if (!csrf_verify($_SERVER['HTTP_X_CSRF'] ?? ($_POST['_csrf'] ?? ''))) {
     $fail('Security check failed. Please reload the page.', 419);
 }
 // At most 12 uploads a minute per session.

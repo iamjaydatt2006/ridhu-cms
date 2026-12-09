@@ -61,16 +61,35 @@ ErrorDocument 504 /errors/504.html
   # (/.well-known/) are never redirected.
   # BEGIN canonical host
   RewriteCond %{REQUEST_URI} !^/\.well-known/
+  RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+  RewriteCond %{THE_REQUEST} ^(?:GET|HEAD)\s+/index\.php(?:\?|\s)
+  RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
+  RewriteRule ^index\.php$ https://%1/ [R=301,L,NE]
+  RewriteCond %{REQUEST_URI} !^/\.well-known/
+  RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+  RewriteCond %{THE_REQUEST} ^(?:GET|HEAD)\s+/index\.php(?:\?|\s)
+  RewriteCond %{HTTPS} off
+  RewriteCond %{HTTP:X-Forwarded-Proto} !https
+  RewriteCond %{HTTP:CF-Visitor} !"scheme":"https"
+  RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
+  RewriteRule ^index\.php$ https://%{HTTP_HOST}/ [R=301,L,NE]
+  RewriteCond %{REQUEST_URI} !^/\.well-known/
   RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
   RewriteRule ^ https://%1%{REQUEST_URI} [R=301,L,NE]
   RewriteCond %{REQUEST_URI} !^/\.well-known/
   RewriteCond %{HTTPS} off
   RewriteCond %{HTTP:X-Forwarded-Proto} !https
+  RewriteCond %{HTTP:CF-Visitor} !"scheme":"https"
   RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L,NE]
   # END canonical host
   # If the site lives in a subfolder, set this to "/subfolder/".
   # RewriteBase /
+
+  # Canonical homepage: /index.php (and /sub/index.php at install root) -> / (and /sub/) without touching /admin/index.php
+  RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+  RewriteCond %{THE_REQUEST} ^(?:GET|HEAD)\s+([^?\s]*/)index\.php(?:\?|\s)
+  RewriteRule ^index\.php$ %1 [R=301,L,NE]
 
   # --- Never serve hidden folders (.git …) or internal code/data folders ---
   # Duplicate slashes ("//article//") answer 301 to the single-slash address (Apache already merges them in $1).
@@ -125,7 +144,9 @@ ErrorDocument 504 /errors/504.html
   RewriteRule ^web-stories/$ web-stories.php [L,QSA]
   RewriteRule ^web-stories/category/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-stories.php?category=$1 [L,QSA]
   RewriteRule ^web-stories/tag/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-stories.php?tag=$1 [L,QSA]
-  RewriteRule ^web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-story.php?slug=$1&canonical=1 [L,QSA]
+  RewriteCond %{REQUEST_URI} !^/web-stories/(?:category|tag)(/|$)
+  RewriteRule ^web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)/$ /web-stories/$1 [R=301,L]
+  RewriteRule ^web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)$ web-story.php?slug=$1&canonical=1 [L,QSA]
   # old story address: web-story.php answers a 301 to /web-stories/{slug}
   RewriteRule ^web-story/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-story.php?slug=$1 [L,QSA]
   RewriteRule ^feed/breaking\.(xml|atom|json)$ feed.php?type=breaking&key=all&ext=$1 [L]

@@ -90,7 +90,7 @@ if ($action === 'download' && $method === 'GET') {
 if ($method !== 'POST') {
     $out(['ok' => false, 'error' => 'POST required.'], 405);
 }
-if (!csrf_verify((string) ($_SERVER['HTTP_X_CSRF'] ?? ($_POST['_csrf'] ?? '')))) {
+if (!csrf_verify($_SERVER['HTTP_X_CSRF'] ?? ($_POST['_csrf'] ?? ''))) {
     $out(['ok' => false, 'error' => 'Security check failed. Reload the page.'], 419);
 }
 $password = static function (): ?string {
