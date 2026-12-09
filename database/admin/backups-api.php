@@ -280,7 +280,7 @@ try {
                 if ($c === false || $c === '') { break; }
                 $n += strlen($c);
                 if ($have + $n > $up['size']) { fclose($o); @unlink($file); $out(['ok' => false, 'error' => 'More data than the announced size.'], 422); }
-                if (fwrite($o, $c) !== strlen($c)) { fclose($o); @unlink($file); $out(['ok' => false, 'error' => 'The disk is full: the upload stopped.'], 507); }
+                if (!\App\Backup\Archive::writeAll($o, $c)) { fclose($o); @unlink($file); $out(['ok' => false, 'error' => 'The disk is full: the upload stopped.'], 507); }
             }
             if ($o !== false) { fclose($o); }
             $out(['ok' => true, 'received' => $have + $n]);

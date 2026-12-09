@@ -199,7 +199,7 @@ final class DbMigrate
             $data->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
         }
         $put = static function (string $x) use ($out): void {
-            if (fwrite($out, $x) !== strlen($x)) {
+            if (!\App\Backup\Archive::writeAll($out, $x)) {
                 throw new \RuntimeException('Writing the export file failed (disk full or over quota).');
             }
         };

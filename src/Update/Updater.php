@@ -7,6 +7,7 @@ namespace App\Update;
 use App\Backup\BackupException;
 use App\Backup\Lock;
 use App\Backup\Manager;
+use App\Backup\Archive;
 use App\Backup\Paths;
 use App\Backup\Restore;
 use App\Cms;
@@ -259,6 +260,20 @@ final class Updater
             if ($free !== null && $free < $need) {
                 throw new UpdateException('Not enough free disk space: the backup and the update need about ' . self::human($need) . ', ' . self::human($free) . ' is free. Delete old backups or ask your host for more space.');
             }
+            // disk_free_space() reports the filesystem, not the hosting account: a per-account quota or an
+            // inode limit can still refuse writes on a "disk" with terabytes free (the 1.9.1 update died at
+            // extract with exactly that contradiction). Prove the work folder takes a real write now — and
+            // that the bytes read back — before anything is backed up, downloaded or changed.
+            $probe = self::$work . '/.write-probe';
+            $probeData = str_repeat("ridhu-cms write probe\n", 4096);
+            $ph = @fopen($probe, 'wb');
+            $probeOk = $ph !== false && Archive::writeAll($ph, $probeData);
+            if ($ph !== false) { fclose($ph); }
+            if (!$probeOk || !is_file($probe) || hash_file('sha256', $probe) !== hash('sha256', $probeData)) {
+                @unlink($probe);
+                throw new UpdateException('This server reports free disk space, but it refuses to write a test file in storage/updates (account quota, inode limit or a filesystem error). Free space in your hosting account or fix the storage folder permissions, then try again.');
+            }
+            @unlink($probe);
             $perm = self::permissionProblems(array_keys((array) $man['files']));
             if ($perm !== []) {
                 throw new UpdateException('The web server cannot write these files or folders: ' . implode(', ', array_slice($perm, 0, 6)) . (count($perm) > 6 ? ' and ' . (count($perm) - 6) . ' more' : '') . '. Fix their permissions (folders 755, files 644, owned by your hosting account) and try again.');

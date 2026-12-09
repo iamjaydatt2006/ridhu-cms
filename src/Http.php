@@ -284,7 +284,7 @@ final class Http
                 if ($chunk === false) { $err = 'download interrupted'; break; }
                 $bytes += strlen($chunk);
                 if ($bytes > $max) { $err = 'the file is larger than allowed (' . $max . ' bytes)'; break; }
-                fwrite($out, $chunk);
+                if (!\App\Backup\Archive::writeAll($out, $chunk)) { $err = 'could not write the temporary file'; break; }
                 if (time() - $start > $timeout) { $err = 'timed out'; break; }
                 if (stream_get_meta_data($in)['timed_out'] ?? false) { $err = 'download interrupted (timed out)'; break; }
             }

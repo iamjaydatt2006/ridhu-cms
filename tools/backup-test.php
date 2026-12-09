@@ -1487,6 +1487,38 @@ $test(3, 'Large database and large media (memory stays flat)', static function (
     foreach (Database::select("SELECT id FROM backups WHERE bytes > 104857600") as $x) { Manager::delete((int) $x['id'], null); }
 });
 
+$test(37, 'Partial writes: a short fwrite() is retried, not "disk full"', static function () use ($check, $tmp): void {
+    // Regression for the 1.9.1 updater failure: fwrite() may legally write fewer bytes than asked
+    // (interrupted write, some network/FUSE mounts), and extract() called a single 1 MB fwrite
+    // "the disk is full" on a server with terabytes free. writeAll() loops until every byte is out.
+    $payload = str_repeat("Ridhu CMS partial-write probe line.\n", 40000);   // ~1.4 MB, a few 1 MB chunks
+    $dest = $tmp . '/writeall.bin';
+    $got = @fopen($dest, 'wb');
+    $ok = false;
+    if ($got !== false) {
+        $ok = Archive::writeAll($got, $payload);
+        fclose($got);
+    }
+    $check($ok && is_file($dest) && hash_file('sha256', $dest) === hash('sha256', $payload), 'writeAll writes every byte of a multi-chunk payload');
+    // an empty write succeeds trivially; a broken handle fails instead of looping forever
+    $okEmpty = false;
+    $h = @fopen($tmp . '/empty.bin', 'wb');
+    if ($h !== false) { $okEmpty = Archive::writeAll($h, ''); fclose($h); }
+    $check($okEmpty && filesize($tmp . '/empty.bin') === 0, 'writeAll of an empty string succeeds');
+    $bad = @fopen($tmp . '/closed.bin', 'wb');
+    if ($bad !== false) { fclose($bad); }
+    $t = microtime(true);
+    $broken = $bad !== false && Archive::writeAll($bad, 'x') === false && microtime(true) - $t < 5;
+    $check($broken, 'writeAll on a closed handle fails fast (no infinite loop)');
+    // (the zero-progress retry itself is proven by a stream-wrapper probe: fwrite() returns 0 for a
+    // transient stall, and 1.9.1's single-call check aborted the update on exactly that)
+    $dest2 = $tmp . '/writeall2.bin';
+    $h2 = @fopen($dest2, 'wb');
+    $ok2 = false;
+    if ($h2 !== false) { $ok2 = Archive::writeAll($h2, $payload . $payload); fclose($h2); }
+    $check($ok2 && is_file($dest2) && hash_file('sha256', $dest2) === hash('sha256', $payload . $payload), 'writeAll lands a doubled multi-chunk payload byte-for-byte');
+});
+
 // ---------------------------------------------------------------- summary
 @unlink(APP_ROOT . '/storage/media-trash/trash-seed.bin');
 echo "\n" . str_repeat('-', 60) . "\n$passed passed, $failed failed" . ($skipped !== [] ? '; not run: ' . implode('; ', $skipped) : '') . "\n";

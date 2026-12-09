@@ -132,6 +132,39 @@ final class Archive
         return $out;
     }
 
+    /**
+     * Write every byte of $data to $o, retrying after short and empty writes. PHP's fwrite() is
+     * allowed to write fewer bytes than requested, and a single call that makes no progress at all
+     * is not proof the disk is full (it can be an interrupted write on a network or FUSE mount), so
+     * one call is never enough: 1.9.1 compared the byte counts once and reported "The disk is full"
+     * on a server with terabytes free, aborting the 1.9.1 update at the extract stage. Retries are
+     * bounded so a genuinely full disk, an exceeded account quota or a broken handle still fails.
+     * @param resource $o
+     */
+    public static function writeAll($o, string $data): bool
+    {
+        $left = $data;
+        $idle = 0;
+        while ($left !== '') {
+            if (!is_resource($o)) {
+                return false;                    // a closed handle would only warn; fail cleanly instead
+            }
+            $w = @fwrite($o, $left);
+            if ($w === false) {
+                return false;
+            }
+            if ($w === 0) {
+                if (++$idle > 5) {
+                    return false;
+                }
+                usleep(20000 * $idle);           // give a transient stall a moment to clear
+                continue;
+            }
+            $left = substr($left, $w);
+        }
+        return true;
+    }
+
     /** Copy one entry to a file, checking its SHA-256 on the way. */
     public static function extract(ZipArchive $z, string $entry, string $dest, string $sha, int $maxBytes): void
     {
@@ -159,9 +192,9 @@ final class Archive
                 throw new BackupException('An entry is larger than its declared size: ' . $entry);
             }
             hash_update($h, $c);
-            if (fwrite($o, $c) !== strlen($c)) {
+            if (!self::writeAll($o, $c)) {
                 fclose($s); fclose($o); @unlink($dest);
-                throw new BackupException('The disk is full: unpacking stopped.');
+                throw new BackupException('Could not write while unpacking (the disk is full, the account quota is reached, or the filesystem refused the write).');
             }
         }
         fclose($s);
