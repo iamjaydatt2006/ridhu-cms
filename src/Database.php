@@ -750,25 +750,40 @@ final class Database
             }
             return;
         }
-        if (!preg_match('/^\s*(?:INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+IGNORE)?|DELETE\s+FROM)\s+`?([a-z0-9_]+)`?/i', $sql, $m)) {
+        // Every real write shape this codebase uses: plain, `db`.`table`-qualified, aliased and multi-table forms, and
+        // DELETE with an alias list (DELETE x FROM …). Leading comments are skipped. Anything still unrecognised is
+        // logged (caller + redacted statement) and flushed globally: correct by default, visible in the log.
+        $lead = preg_replace('/^\s*(?:--[^\n]*\n\s*)?(?:\/\*.*?\*\/\s*)*/', '', $sql) ?? $sql;
+        $tbl = '`?(?:[a-z0-9_]+\.)?([a-z0-9_]+)`?';
+        if (!preg_match('/^\s*(?:INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO|UPDATE(?:\s+IGNORE)?|DELETE\s+FROM)\s+' . $tbl . '/i', $lead, $m)
+            && !preg_match('/^\s*DELETE\s+(?:`?[a-z0-9_]+`?\s+(?:`?[a-z0-9_]+`?\s*,?\s*)*FROM\s+)?' . $tbl . '/i', $lead, $m)
+            && !preg_match('/^\s*INSERT\s+INTO\s+' . $tbl . '/i', $lead, $m)) {
             if (class_exists(PageCache::class)) {
-                PageCache::flush('write:unparsed');       // a write this parser does not understand (multi-table UPDATE, DELETE t FROM …): be safe
+                self::noteUnparsedWrite($sql);
+                PageCache::flush('write:unparsed');       // a write this parser does not understand: be safe, and say so (below)
             }
             return;
         }
         $table = strtolower($m[1]);
+        // Request-scoped slug maps (Pages::bySlug, Categories::findBySlug) must not outlive a write to their table.
+        if ($table === 'pages' && class_exists(Pages::class)) {
+            Pages::forgetBySlugCache();
+        } elseif ($table === 'categories' && class_exists(Categories::class)) {
+            Categories::forgetBySlugCache();
+        }
         if (in_array($table, self::INVISIBLE_TABLES, true) || str_starts_with($table, 'rt_') || !class_exists(PageCache::class)) {
             return;
         }
         if (StoryInvalidation::absorbs($table)) {
             return;                                       // inside a story change: StoryInvalidation drops what it made stale, once, when it ends
         }
-        if (stripos($sql, 'UPDATE') === 0 || preg_match('/^\s*UPDATE\b/i', $sql)) {
-            // UPDATE ... SET views = views + 1 (or only counter columns): not a content change
+        if (preg_match('/^\s*UPDATE\b/i', $sql)) {
+            // UPDATE ... SET views = views + 1 (or only counter columns): not a content change. (The old
+            // stripos()===0 test missed leading whitespace/comments and flushed the whole site for a counter tick.)
             if (preg_match('/\bSET\s+(.*?)(?:\bWHERE\b|$)/is', $sql, $sm)) {
                 $cols = [];
                 foreach (explode(',', $sm[1]) as $assign) {
-                    if (preg_match('/^\s*`?([a-z0-9_]+)`?\s*=/i', $assign, $cm)) {
+                    if (preg_match('/^\s*`?(?:[a-z0-9_]+\.)?([a-z0-9_]+)`?\s*=/i', $assign, $cm)) {
                         $cols[] = strtolower($cm[1]);
                     }
                 }
@@ -778,6 +793,25 @@ final class Database
             }
         }
         PageCache::flush('write:' . $table);
+    }
+
+    /** Log a write the classifier could not place (caller + redacted, truncated statement) so it can be taught — never values. */
+    private static function noteUnparsedWrite(string $sql): void
+    {
+        try {
+            $trace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 12);
+            $caller = '';
+            foreach ($trace as $f) {
+                $file = (string) ($f['file'] ?? '');
+                if ($file !== '' && !str_ends_with($file, '/Database.php') && !str_ends_with($file, '/DbStatement.php')) {
+                    $caller = basename($file) . ':' . (int) ($f['line'] ?? 0);
+                    break;
+                }
+            }
+            $short = AppErrors::redact(mb_substr((string) preg_replace('/\s+/', ' ', trim($sql)), 0, 160));
+            @file_put_contents(dirname(__DIR__) . '/storage/logs/unparsed-writes.log', date('c') . '|' . $caller . '|' . $short . "\n", FILE_APPEND | LOCK_EX);
+        } catch (\Throwable) {
+        }
     }
 
     public static function lastInsertId(): int

@@ -118,6 +118,10 @@ final class ErrorPages
         header_remove('Location');
         header('Content-Type: ' . (self::wantsJson() ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8'));
         header('X-Robots-Tag: noindex');   // same signal as the page's robots meta (noindex, links may be followed)
+        header('X-Request-Id: ' . AppErrors::requestId());
+        if (AppErrors::cfRay() !== '') {
+            header('X-CF-Ray: ' . AppErrors::cfRay());
+        }
         // 410 is permanent and may be cached; everything else must not be cached as if it were content.
         header($code === 410 ? 'Cache-Control: public, max-age=3600' : ($code >= 500 || $code === 429 ? 'Cache-Control: no-store' : 'Cache-Control: no-cache, max-age=0'));
         $retry = $o['retry'] ?? (int) (self::config()['retry_after'][(string) $code] ?? 0);
@@ -199,6 +203,9 @@ final class ErrorPages
             header('Cache-Control: no-store');
             header('X-Robots-Tag: noindex, nofollow');
             header('X-Request-Id: ' . AppErrors::requestId());
+            if (AppErrors::cfRay() !== '') {
+                header('X-CF-Ray: ' . AppErrors::cfRay());
+            }
             if ($ref !== '') {
                 header('X-Error-Ref: ' . $ref);
             }
@@ -241,6 +248,9 @@ final class ErrorPages
             header('Cache-Control: no-store');
             header('X-Robots-Tag: noindex, nofollow');
             header('X-Request-Id: ' . AppErrors::requestId());
+            if (AppErrors::cfRay() !== '') {
+                header('X-CF-Ray: ' . AppErrors::cfRay());
+            }
             if ($rec['ref'] !== '') {
                 header('X-Error-Ref: ' . $rec['ref']);
             }
@@ -652,11 +662,13 @@ final class ErrorPages
         $meta = Seo::forError($p['title']);
         $back = self::backUrl();
         $popular = $trending = [];
+        // (1.9.1: cached for a minute — every 404 used to pay both card queries; error pages are not
+        // page-cached, so this is the difference between a cheap 404 and a small database render.)
         if ($p['extras'] && $cfg['show_popular']) {
-            $popular = Articles::mostRead(4);
+            $popular = Cache::remember('error_popular_v1', 60, static fn (): array => Articles::mostRead(4));
         }
         if ($p['extras'] && $cfg['show_trending']) {
-            $trending = Articles::trending(5);
+            $trending = Cache::remember('error_trending_v1', 60, static fn (): array => Articles::trending(5));
         }
         ob_start();
         require APP_ROOT . '/includes/partials/header.php';

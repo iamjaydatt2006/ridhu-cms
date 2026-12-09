@@ -28,10 +28,34 @@ final class Pages
 
     // ------------------------------------------------------------------ reading
 
-    /** A page by slug, whatever its status (built-in templates and the API use it). */
+    /** @var array<string,array<string,mixed>|null>|null slug → row map for this request (one query for every slug) */
+    private static ?array $slugMap = null;
+    private static ?string $slugMapRequest = null;
+
+    /** Forget the slug map (any write to the pages table calls this via Database::afterWrite). */
+    public static function forgetBySlugCache(): void
+    {
+        self::$slugMap = null;
+        self::$slugMapRequest = null;
+    }
+
+    /**
+     * A page by slug, whatever its status (built-in templates and the API use it).
+     * (1.9.1: the whole table loads once per request into a slug map — Seo::organization() resolves three
+     * standards pages by slug on EVERY themed render and the footer more; distinct slugs defeated the statement
+     * memo, costing a query each on every cold page and 404.)
+     */
     public static function bySlug(string $slug): ?array
     {
-        return Database::selectOne('SELECT * FROM pages WHERE slug = :s LIMIT 1', [':s' => $slug]);
+        $req = AppErrors::requestId() . '|' . (string) ($_SERVER['REQUEST_TIME_FLOAT'] ?? '');
+        if (self::$slugMap === null || self::$slugMapRequest !== $req) {
+            self::$slugMapRequest = $req;
+            self::$slugMap = [];
+            foreach (Database::select('SELECT * FROM pages') as $row) {
+                self::$slugMap[(string) $row['slug']] = $row;
+            }
+        }
+        return self::$slugMap[$slug] ?? null;
     }
 
     public static function find(int $id): ?array

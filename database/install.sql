@@ -63,6 +63,7 @@ CREATE TABLE `article_tag` (
   `tag_id` bigint(20) unsigned NOT NULL,
   PRIMARY KEY (`article_id`,`tag_id`),
   KEY `fk_at_tag` (`tag_id`),
+  KEY `idx_at_tag_article` (`tag_id`,`article_id`),
   CONSTRAINT `fk_at_article` FOREIGN KEY (`article_id`) REFERENCES `articles` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_at_tag` FOREIGN KEY (`tag_id`) REFERENCES `tags` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

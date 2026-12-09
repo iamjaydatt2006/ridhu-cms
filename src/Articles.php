@@ -397,12 +397,26 @@ final class Articles
         );
     }
 
+    /**
+     * Tag listing FROM clause, driven from article_tag. The old `a.id IN (SELECT …)` form let the optimizer
+     * scan articles by category and filter, ignoring the tag index at scale (EXPLAIN-verified); driving from
+     * article_tag bounds the work by the tag's own rows, served index-only by idx_at_tag_article.
+     */
+    private static function fromTag(): string
+    {
+        return "FROM article_tag at
+                JOIN articles a   ON a.id = at.article_id
+                JOIN categories c ON c.id = a.category_id
+                JOIN users u      ON u.id = a.author_id
+                WHERE at.tag_id = :t";
+    }
+
     /** Published stories carrying a tag, newest first. */
     public static function byTag(int $tagId, int $limit = 12, int $offset = 0): array
     {
         return Database::select(
-            "SELECT " . self::CARD_COLS . " " . self::from() .
-            " AND a.id IN (SELECT article_id FROM article_tag WHERE tag_id = :t)
+            "SELECT " . self::CARD_COLS . " " . self::fromTag() .
+            " AND a.status = 'published' AND a.published_at <= NOW()
               ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(0, $limit) . " OFFSET " . max(0, $offset),
             [':t' => $tagId]
         );
@@ -411,7 +425,7 @@ final class Articles
     public static function countByTag(int $tagId): int
     {
         return (int) Database::scalar(
-            "SELECT COUNT(*) " . self::from() . " AND a.id IN (SELECT article_id FROM article_tag WHERE tag_id = :t)",
+            "SELECT COUNT(*) " . self::fromTag() . " AND a.status = 'published' AND a.published_at <= NOW()",
             [':t' => $tagId]
         );
     }

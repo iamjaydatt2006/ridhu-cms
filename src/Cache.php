@@ -89,9 +89,24 @@ final class Cache
     public static function forget(string $key): void
     {
         self::drop($key);
-        if (!str_starts_with($key, 'health_')) {
-            PageCache::flush('cache:' . $key);       // whatever this entry fed (menus, ticker, snippets, widgets) is on cached pages too
+        if (str_starts_with($key, 'health_')) {
+            return;
         }
+        // (1.9.1: known fragments invalidate only their scope — freshness is bounded by the page TTL
+        // and the entry itself is gone, so the next render is fresh; a menu forget no longer stales
+        // every cached page. Unknown keys keep the safe global flush.)
+        $known = [
+            'nav_v2' => ['nav'], 'nav' => ['nav'],
+            'breaking_ticker_v3' => ['ticker'], 'ticker' => ['ticker'],
+            'home_data' => ['home'], 'stories' => ['stories'], 'web_stories' => ['stories'],
+        ];
+        foreach ($known as $prefix => $scopes) {
+            if ($key === $prefix || str_starts_with($key, $prefix . '_') || str_starts_with($key, $prefix . ':')) {
+                PageCache::invalidate($scopes, 'cache:' . $key);
+                return;
+            }
+        }
+        PageCache::flush('cache:' . $key);       // whatever this entry fed (menus, ticker, snippets, widgets) is on cached pages too
     }
 
     private static function drop(string $key): void
