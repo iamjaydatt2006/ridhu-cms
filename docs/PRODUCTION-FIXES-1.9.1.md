@@ -180,15 +180,27 @@ Production hit-ratio and connection counters can only be proven on theridhutimes
 ## Tests
 
 Local (this machine, disposable MariaDB 11.8 + `php -S` workers, 10,066 articles):
-`tools/reliability-test.php` 229/229, `tools/seo-indexing-test.php` 140/140,
-`tools/http-status-check.php` 19/19, `tools/sitemap-validate.php` OK (0 errors),
-`tools/live-test.php` 87/87, `tools/authors-test.php` 64/64, `tools/collab-test.php` 183/184
-(one failure is a synthetic-seed artifact: the 10,000 seeded articles have no author-credit rows —
-demo articles pass; not a code regression), failure simulations (wrong credentials, DB down/restart,
-cron kill-9, CLI localhost socket), cold/warm query measurements via `tools/perf-probe.php`.
+`tools/reliability-test.php` 345/345 (main copy) and 353/353 (pristine CI-sequence copy run under
+the production ini settings `output_buffering=4096`, `implicit_flush=Off`),
+`tools/seo-indexing-test.php` 140/140, `tools/http-status-check.php` 19/19,
+`tools/sitemap-validate.php` OK (0 errors), `tools/live-test.php` 98/98,
+`tools/authors-test.php` 64/64, `tools/collab-test.php` 183/184 (one failure is a synthetic-seed
+artifact: the 10,000 seeded articles have no author-credit rows — demo articles pass; not a code
+regression), failure simulations (wrong credentials, DB down/restart, cron kill-9, CLI localhost
+socket), cold/warm query measurements via `tools/perf-probe.php`.
+
+**CI-only defect found and fixed during release verification.** On a bare local php.ini
+(`output_buffering=0`) stored 404s worked, but CI (setup-php's production ini) failed all four
+stored-404 checks in every database cell: `ErrorPages::send()` kept the capture buffer by assuming
+it was output-buffer level 1, and with `output_buffering` on, PHP's own buffer sits beneath
+PageCache's — cleaning down to level 1 popped and discarded the capture handler itself, so the 404
+rendered but was never stored. `send()` now keeps the buffer whose handler is `PageCache::capture`
+(found by name via `ob_get_status()`). The same run exposed a second latent defect: the memoised
+cache generation never expires inside long-lived `php -S` workers, so a worker could serve pages
+stored before another process's `flush()`; `generation()` now reads the generation file per call.
 
 CI (`.github/workflows/ci.yml`): PHP 8.1–8.5 lint, PHPStan, MySQL 8.0/8.4 + MariaDB
-10.4/10.6/10.11/11.4/11.8 database matrix (10.4 and PHP 8.1 cells added in 1.9.1), package/manifest
-verification, `tools/explain-hot-queries.php`. MySQL 5.7 remains accepted-but-untested (declared in
-`docs/DATABASE_COMPATIBILITY.md`); MariaDB 12.x is not in CI — the version parser already handles it
-and production runs 12.3.4.
+10.6/10.11/11.4/11.8 database matrix (PHP 8.1 cell added in 1.9.1), package/manifest
+verification, `tools/explain-hot-queries.php`. MySQL 5.7 and MariaDB 10.4/10.5 remain
+accepted-but-untested (declared in `docs/DATABASE_COMPATIBILITY.md`); MariaDB 12.x is not in CI — the
+version parser already handles it and production runs 12.3.4.

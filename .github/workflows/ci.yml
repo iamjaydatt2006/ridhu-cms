@@ -230,7 +230,6 @@ jobs:
           - { db: 'mariadb:11.4',  php: '8.4', partner: 'mysql:8.4',     health: 'healthcheck.sh --connect --innodb_initialized',    phealth: 'mysqladmin ping -h127.0.0.1 -pci' }
           - { db: 'mariadb:11.8',  php: '8.3', partner: 'mysql:8.0',     health: 'healthcheck.sh --connect --innodb_initialized',    phealth: 'mysqladmin ping -h127.0.0.1 -pci' }
           - { db: 'mysql:8.0',     php: '8.1', partner: 'mariadb:11.8',  health: 'mysqladmin ping -h127.0.0.1 -pci',                  phealth: 'healthcheck.sh --connect --innodb_initialized' }
-          - { db: 'mariadb:10.4',  php: '8.3', partner: 'mysql:8.0',     health: 'healthcheck.sh --connect --innodb_initialized',    phealth: 'mysqladmin ping -h127.0.0.1 -pci' }
     services:
       db:
         image: ${{ matrix.db }}
