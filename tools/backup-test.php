@@ -264,7 +264,9 @@ $http = static function (string $method, string $path, array|string|null $body =
     $opt = [CURLOPT_CUSTOMREQUEST => $method, CURLOPT_RETURNTRANSFER => $saveTo === null, CURLOPT_TIMEOUT => 900, CURLOPT_HTTPHEADER => $headers, CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use (&$head): int { $head .= $line; return strlen($line); }];
     if ($cookies !== null) { $opt[CURLOPT_COOKIEFILE] = $cookies; $opt[CURLOPT_COOKIEJAR] = $cookies; }
-    if ($body !== null) { $opt[CURLOPT_POSTFIELDS] = $body; }
+    // An array body goes urlencoded, never raw: PHP 8.1's curl stringifies nested arrays
+    // (parts=Array, with a warning) instead of encoding parts[0]=..., which the API then refuses.
+    if ($body !== null) { $opt[CURLOPT_POSTFIELDS] = is_array($body) ? http_build_query($body) : $body; }
     if ($fh !== null) { $opt[CURLOPT_FILE] = $fh; }
     curl_setopt_array($c, $opt);
     $raw = curl_exec($c);
