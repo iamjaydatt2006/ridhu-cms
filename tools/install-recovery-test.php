@@ -35,6 +35,7 @@ if ($root === '' || !is_file($root . '/install.php')) {
 $db = ['host' => $args['db-host'] ?? '127.0.0.1', 'port' => (int) ($args['db-port'] ?? 3306), 'user' => $args['db-user'] ?? 'root', 'pass' => $args['db-pass'] ?? '', 'name' => $args['db-name'] ?? 'ridhu_recovery_test'];
 
 require $root . '/src/PasswordPolicy.php';
+require $root . '/src/Infrastructure/Fs.php';
 require $root . '/src/Installer.php';
 require $root . '/src/DbCompat.php';
 require $root . '/src/InstallDb.php';

@@ -8,6 +8,13 @@ use App\Infrastructure\Fs;
 use PDO;
 use Throwable;
 
+// Standalone by design (see the class docblock): tools/db-migrate.php and the test tools require
+// this file directly with no autoloader, so load the shared filesystem layer here rather than
+// rely on every loader remembering it. Guarded: with the autoloader active this is a no-op.
+if (!class_exists('App\\Infrastructure\\Fs', false)) {
+    require __DIR__ . '/Infrastructure/Fs.php';
+}
+
 /**
  * Database export, import and migration between MySQL and MariaDB servers (either direction, same engine too).
  * Standalone (PDO only): works before the CMS is configured and on any host. Used by tools/db-migrate.php.
