@@ -7,6 +7,13 @@ namespace App;
 use PDO;
 use Throwable;
 
+// Standalone by design (see the class docblock): install.php and the test tools require this file
+// directly with no autoloader, so load the shared filesystem layer here rather than rely on every
+// loader remembering it. Guarded: with the autoloader active this is a no-op.
+if (!class_exists('App\\Infrastructure\\Fs', false)) {
+    require __DIR__ . '/Infrastructure/Fs.php';
+}
+
 /**
  * Database inspection, recovery and backup for install.php. Runs before the site is configured: no bootstrap, no
  * autoloader, no App\Database; only a PDO connection handed in by App\Installer.
@@ -498,8 +505,8 @@ final class InstallDb
         if (!is_writable($dir)) {
             return ['ok' => false, 'message' => 'The backup folder storage/install-backups/ is not writable. Fix its permission (755), then retry. Nothing was changed.'];
         }
-        @file_put_contents($dir . '/.htaccess', "Require all denied\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n");
-        @file_put_contents($dir . '/index.html', '');
+        \App\Infrastructure\Fs::putFile($dir . '/.htaccess', "Require all denied\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n");
+        \App\Infrastructure\Fs::putFile($dir . '/index.html', '');
         $name = 'pre-install-' . date('Ymd-His') . '-' . bin2hex(random_bytes(8)) . '.sql';
         $file = $dir . '/' . $name;
         $h = @fopen($file, 'xb');
@@ -509,31 +516,14 @@ final class InstallDb
         @chmod($file, 0640);
         $rows = 0;
         $written = 0;
-        // fwrite() may write fewer bytes than asked (or 0 for a transient stall): loop until every
-        // byte is out, with bounded no-progress retries, instead of failing the backup on the first
-        // short call (the same failure that aborted 1.9.1 updates at extract with "disk is full").
-        // Duplicated here because the installer loads no Archive class (see the class docblock).
+        // The one write loop (App\Infrastructure\Fs, loaded explicitly by install.php — the installer
+        // still loads no CMS classes): short and zero-progress writes are retried, a genuine failure
+        // (full disk, quota) throws and the partial backup file is discarded by the catch below.
         $put = static function (string $s) use ($h, &$written): void {
-            $left = $s;
-            $idle = 0;
-            while ($left !== '') {
-                if (!is_resource($h)) {
-                    throw new \RuntimeException('write failed');
-                }
-                $w = @fwrite($h, $left);
-                if ($w === false) {
-                    throw new \RuntimeException('write failed');
-                }
-                if ($w === 0) {
-                    if (++$idle > 5) {
-                        throw new \RuntimeException('write failed');
-                    }
-                    usleep(20000 * $idle);
-                    continue;
-                }
-                $left = substr($left, (int) $w);
-                $written += $w;
+            if (!\App\Infrastructure\Fs::writeAll($h, $s)) {
+                throw new \RuntimeException('write failed: ' . (\App\Infrastructure\Fs::lastError()['message'] ?? 'filesystem refused the write'));
             }
+            $written += strlen($s);
         };
         try {
             $src = $this->openUnbuffered($db);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Backup;
 
 use App\Database;
+use App\Infrastructure\Fs;
 use App\SeoLog;
 use App\Settings;
 use ZipArchive;
@@ -128,8 +129,9 @@ final class Restore
     {
         self::$journal[$key] = $value;
         self::$journal['updated'] = time();
-        $tmp = self::$journalFile . '.tmp';
-        if (file_put_contents($tmp, json_encode(self::$journal, JSON_UNESCAPED_SLASHES), LOCK_EX) === false || !rename($tmp, self::$journalFile)) {
+        // checked atomic write (Infrastructure\Fs): a short write or failed rename fails here and
+        // leaves the previous journal intact, so rollback always reads a complete record
+        if (!Fs::putJson(self::$journalFile, self::$journal)) {
             throw new BackupException('The restore journal could not be written; nothing further is changed.');
         }
     }
@@ -402,10 +404,13 @@ final class Restore
                 if (!@rename($staged[$prefix], $t['path'])) { throw new BackupException('The restored folder ' . $t['label'] . ' could not be put in place.'); }
                 $swapped[count($swapped) - 1]['state'] = 'done';
                 self::journal('files_swapped', $swapped);
-                // the CMS's own protection files stay (never taken from a backup)
+                // the CMS's own protection files stay (never taken from a backup); a failed copy is
+                // reported, not silently skipped (the swapped folder would lose its protection file)
                 if ($existed) {
                     foreach (Catalog::CONTROL_FILES as $cf) {
-                        if (is_file($old . '/' . $cf)) { @copy($old . '/' . $cf, $t['path'] . '/' . $cf); }
+                        if (is_file($old . '/' . $cf) && is_dir($t['path']) && !Fs::copyVerified($old . '/' . $cf, $t['path'] . '/' . $cf)) {
+                            throw new BackupException('The protection file ' . $cf . ' could not be kept in ' . $t['label'] . '.');
+                        }
                     }
                 }
                 self::fail('files-' . trim($prefix, '/'));
@@ -413,12 +418,10 @@ final class Restore
             if ($brandPhp !== null) {                            // config/brand.php, regenerated from the backup's data
                 $dst = APP_ROOT . '/config/brand.php';
                 $saved = $work . '/brand.php.saved';
-                if (is_file($dst) && !@copy($dst, $saved)) { throw new BackupException('The current config/brand.php could not be saved for rollback.'); }
+                if (is_file($dst) && !Fs::copyVerified($dst, $saved)) { throw new BackupException('The current config/brand.php could not be saved for rollback.'); }
                 $swapped[] = ['prefix' => 'configuration/brand.json', 'file' => $dst, 'saved' => is_file($dst) ? $saved : null];
                 self::journal('files_swapped', $swapped);
-                $tmp = $dst . '.' . bin2hex(random_bytes(4)) . '.tmp';
-                if (@file_put_contents($tmp, $brandPhp, LOCK_EX) === false || !@rename($tmp, $dst)) {
-                    @unlink($tmp);
+                if (!Fs::putAtomic($dst, $brandPhp, true)) {
                     throw new BackupException('config/brand.php could not be written.');
                 }
                 if (function_exists('opcache_invalidate')) { @opcache_invalidate($dst, true); }
@@ -623,7 +626,7 @@ final class Restore
             try {
                 if (isset($f['file'])) {
                     if ($f['saved'] !== null && is_file($f['saved'])) {
-                        if (!@copy($f['saved'], $f['file'])) { $problems[] = 'could not put back ' . basename($f['file']); }
+                        if (!Fs::copyVerified((string) $f['saved'], (string) $f['file'])) { $problems[] = 'could not put back ' . basename($f['file']); }
                         elseif (function_exists('opcache_invalidate')) { @opcache_invalidate($f['file'], true); }
                     } elseif ($f['saved'] === null && is_file($f['file'])) {
                         @unlink($f['file']);
@@ -792,7 +795,7 @@ final class Restore
                 throw new BackupException('A folder for the saved application files could not be created.');
             }
             $tmp = $p['saved'] . '.part';
-            if (!@copy($src, $tmp) || !hash_equals((string) $p['sha_before'], (string) hash_file('sha256', $tmp)) || !@rename($tmp, $p['saved'])) {
+            if (!Fs::copyVerified($src, $tmp, (string) $p['sha_before']) || !@rename($tmp, $p['saved'])) {
                 @unlink($tmp);
                 throw new BackupException('The current file ' . $p['rel'] . ' could not be saved for the rollback; nothing was changed.');
             }
@@ -807,10 +810,11 @@ final class Restore
                 if (!is_dir(dirname($dst)) && !@mkdir(dirname($dst), 0755, true) && !is_dir(dirname($dst))) {
                     throw new BackupException('The folder for ' . $p['rel'] . ' could not be created.');
                 }
-                $tmp = dirname($dst) . '/.' . basename($dst) . '.rsapp-' . bin2hex(random_bytes(4)) . '.tmp';
-                if (!@copy((string) $p['staged'], $tmp)) { @unlink($tmp); throw new BackupException('The application file ' . $p['rel'] . ' could not be written.'); }
-                @chmod($tmp, (fileperms((string) $p['staged']) & 0111) !== 0 ? 0755 : 0644);
-                if (!@rename($tmp, $dst)) { @unlink($tmp); throw new BackupException('The application file ' . $p['rel'] . ' could not be put in place.'); }
+                $mode = (fileperms((string) $p['staged']) & 0111) !== 0 ? 0755 : 0644;
+                if (!Fs::copyAtomic((string) $p['staged'], $dst, (string) $p['sha_after'], $mode)) {
+                    $cause = Fs::lastError()['message'] ?? '';
+                    throw new BackupException('The application file ' . $p['rel'] . ' could not be written' . ($cause !== '' ? ' (' . $cause . ')' : '') . '.');
+                }
             }
             if (\App\Http::callable('opcache_invalidate')) { @opcache_invalidate($dst, true); }
         }
@@ -831,9 +835,7 @@ final class Restore
                     $now = is_file($dst) ? (string) hash_file('sha256', $dst) : '';
                     if ($now === $p['sha_before']) { continue; }                     // never changed (or already back)
                     if (!is_file((string) $p['saved'])) { $problems[] = 'no saved copy of ' . $p['rel']; continue; }
-                    if (!is_dir(dirname($dst))) { @mkdir(dirname($dst), 0755, true); }
-                    $tmp = dirname($dst) . '/.' . basename($dst) . '.rsapp-' . bin2hex(random_bytes(4)) . '.tmp';
-                    if (!@copy((string) $p['saved'], $tmp) || !@rename($tmp, $dst)) { @unlink($tmp); $problems[] = 'could not put back ' . $p['rel']; continue; }
+                    if (!Fs::copyAtomic((string) $p['saved'], $dst, (string) $p['sha_before'])) { $problems[] = 'could not put back ' . $p['rel']; continue; }
                 } elseif (is_file($dst)) {
                     @unlink($dst);                                                    // a file the restore added
                 }
@@ -854,6 +856,7 @@ final class Restore
     private static function preloadClasses(): void
     {
         foreach (glob(APP_ROOT . '/src/Backup/*.php') ?: [] as $f) { class_exists('App\\Backup\\' . basename($f, '.php')); }
+        foreach (glob(APP_ROOT . '/src/Infrastructure/*.php') ?: [] as $f) { class_exists('App\\Infrastructure\\' . basename($f, '.php')); }
         foreach (['App\\Http', 'App\\SeoLog', 'App\\Settings', 'App\\Database', 'App\\Cms', 'App\\ErrorPages', 'App\\SitemapStore', 'App\\Collab\\Notify', 'App\\Collab\\Config'] as $c) {
             class_exists($c);
         }

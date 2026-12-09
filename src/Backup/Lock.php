@@ -134,8 +134,7 @@ final class Lock
 
     private static function write(array $s): void
     {
-        $tmp = self::stateFile() . '.tmp';
-        file_put_contents($tmp, json_encode($s), LOCK_EX);
-        rename($tmp, self::stateFile());
+        // checked atomic write: a torn state file would make a crashed job look like a finished one
+        \App\Infrastructure\Fs::putJson(self::stateFile(), $s);
     }
 }

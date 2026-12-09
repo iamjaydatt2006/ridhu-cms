@@ -22,6 +22,8 @@ ini_set('log_errors', '1');
 
 $ROOT = __DIR__;
 require $ROOT . '/src/PasswordPolicy.php';
+require $ROOT . '/src/Infrastructure/Fs.php';
+require $ROOT . '/src/Infrastructure/Storage.php';
 require $ROOT . '/src/Installer.php';
 require $ROOT . '/src/DbCompat.php';
 require $ROOT . '/src/InstallDb.php';

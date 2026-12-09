@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Backup;
 
+use App\Infrastructure\Fs;
+use App\Infrastructure\Storage;
+
 /**
  * Where the backup system keeps its files: storage/backups/ (outside the public part of the site: the PHP router,
  * .htaccess and the folder's own deny file all refuse web access). Archive names are random; the readable name only
@@ -68,7 +71,9 @@ final class Paths
             self::protect();
             $k = bin2hex(random_bytes(32));
             $tmp = $f . '.' . bin2hex(random_bytes(4)) . '.tmp';
-            if (@file_put_contents($tmp, $k . "\n", LOCK_EX) === false || !@chmod($tmp, 0600) || !@rename($tmp, $f)) {
+            // checked write + rename (Fs), never a torn key: failed write keeps the previous key untouched
+            $written = Fs::putFile($tmp, $k . "\n", true) && @chmod($tmp, 0600) && @rename($tmp, $f);
+            if (!$written) {
                 @unlink($tmp);
                 throw new BackupException('The installation key (storage/backups/installation.key) could not be written. Make storage/ writable.');
             }
@@ -99,17 +104,16 @@ final class Paths
         return hash_equals(self::signature((string) ($m['backup_id'] ?? ''), Catalog::manifestParts($m), (string) ($m['integrity']['checksums_sha256'] ?? '')), $sig);
     }
 
-    /** Test hook (CLI tests only): pretend the disk has this many free bytes. */
+    /**
+     * Test hook (CLI tests only): pretend the disk has this many free bytes.
+     * Storage::free() checks this property too, so every caller sees the same value.
+     */
     public static ?int $freeOverride = null;
 
-    /** Free bytes on the disk that holds $path (null when unknown). */
+    /** Free bytes on the disk that holds $path (null when unknown) — one implementation (Storage). */
     public static function free(string $path): ?int
     {
-        if (self::$freeOverride !== null && PHP_SAPI === 'cli') {
-            return self::$freeOverride;
-        }
-        $f = @disk_free_space(is_dir($path) ? $path : dirname($path));
-        return $f === false ? null : (int) $f;
+        return Storage::free($path);
     }
 
     /** Recursively delete a directory that lies inside storage/backups/ or is a restore staging folder. */
@@ -119,12 +123,8 @@ final class Paths
         if ($real === false || !is_dir($real)) {
             return;
         }
-        $allowed = [realpath(self::root()), realpath(APP_ROOT . '/assets'), realpath(APP_ROOT . '/storage')];
-        $ok = false;
-        foreach ($allowed as $a) {
-            if ($a !== false && str_starts_with($real, $a . '/')) { $ok = true; }
-        }
-        if (!$ok) {
+        $allowed = [self::root(), APP_ROOT . '/assets', APP_ROOT . '/storage'];
+        if (!Fs::inside($real, $allowed)) {
             throw new BackupException('Refusing to delete a folder outside the backup areas.');
         }
         $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($real, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);

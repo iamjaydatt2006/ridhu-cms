@@ -91,7 +91,7 @@ final class SitemapStore
             }
             ftruncate($h, 0);
             rewind($h);
-            fwrite($h, (string) json_encode($map));
+            \App\Infrastructure\Fs::writeAll($h, (string) json_encode($map));
             fflush($h);
         } finally {
             flock($h, LOCK_UN);
@@ -235,7 +235,7 @@ final class SitemapStore
             $m[$name] = $info;
             ftruncate($h, 0);
             rewind($h);
-            fwrite($h, (string) json_encode($m, JSON_UNESCAPED_SLASHES));
+            \App\Infrastructure\Fs::writeAll($h, (string) json_encode($m, JSON_UNESCAPED_SLASHES));
             fflush($h);
         } finally {
             flock($h, LOCK_UN);
@@ -263,7 +263,7 @@ final class SitemapStore
                 unset($m[$k]);
             }
         }
-        @file_put_contents(self::dir() . '/manifest.json', (string) json_encode($m, JSON_UNESCAPED_SLASHES), LOCK_EX);
+        \App\Infrastructure\Fs::putJson(self::dir() . '/manifest.json', $m);
         return $n;
     }
 

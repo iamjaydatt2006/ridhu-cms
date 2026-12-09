@@ -7,6 +7,7 @@ namespace App\Update;
 use App\Backup\Archive;
 use App\Cms;
 use App\Database;
+use App\Infrastructure\Fs;
 use ZipArchive;
 
 /**
@@ -250,8 +251,9 @@ final class Package
             foreach ($files as $p => $sha) {
                 $dest = $dir . '/' . $p;
                 $d = dirname($dest);
-                if (!is_dir($d) && !@mkdir($d, 0775, true) && !is_dir($d)) {
-                    throw new UpdateException('A temporary folder could not be created (disk full or no permission).');
+                if (!Fs::ensureDir($d, 0775)) {
+                    $cause = Fs::lastError()['message'] ?? '';
+                    throw new UpdateException('A temporary folder could not be created (disk full or no permission' . ($cause !== '' ? ': ' . $cause : '') . ').');
                 }
                 try {
                     Archive::extract($z, (string) $p, $dest, (string) $sha, 50 * 1024 * 1024);

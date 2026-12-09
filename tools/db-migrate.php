@@ -28,6 +28,8 @@ foreach (array_slice($argv, 1) as $a) {
 }
 $cmd = (string) ($args['_cmd'] ?? '');
 $root = dirname(__DIR__);
+require $root . '/src/Infrastructure/Fs.php';
+require $root . '/src/Infrastructure/Storage.php';
 require $root . '/src/Installer.php';
 require $root . '/src/InstallDb.php';
 require $root . '/src/DbCompat.php';

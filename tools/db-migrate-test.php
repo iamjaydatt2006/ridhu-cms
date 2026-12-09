@@ -25,6 +25,7 @@ foreach (array_slice($argv, 1) as $a) {
     if (preg_match('/^--([a-z0-9-]+)(?:=(.*))?$/s', $a, $m)) { $args[$m[1]] = $m[2] ?? '1'; }
 }
 $root = dirname(__DIR__);
+require $root . '/src/Infrastructure/Fs.php';
 require $root . '/src/Installer.php';
 require $root . '/src/InstallDb.php';
 require $root . '/src/DbCompat.php';

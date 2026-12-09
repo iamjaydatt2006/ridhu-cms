@@ -145,7 +145,7 @@ final class Releases
     {
         $dir = APP_ROOT . '/storage/updates/tmp';
         if (!is_dir($dir)) {
-            @mkdir($dir, 0775, true);
+            \App\Infrastructure\Fs::ensureDir($dir, 0775);
         }
         $f = $dir . '/asset-' . bin2hex(random_bytes(6));
         $r = Http::download((string) $asset['url'], $f, $max, [Config::class, 'trustedUrl'], ['Accept: application/octet-stream'], 30);
