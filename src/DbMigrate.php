@@ -45,6 +45,38 @@ final class DbMigrate
     {
     }
 
+    /**
+     * Write every byte of $data to $o, retrying after short and empty writes. PHP's fwrite() is
+     * allowed to write fewer bytes than requested and can return 0 for a transient stall, so one
+     * call is never enough (the same fix as App\Backup\Archive::writeAll(); duplicated here because
+     * this class is standalone and must not load the Backup classes). Bounded retries: a genuinely
+     * full disk or broken handle still fails.
+     * @param resource $o
+     */
+    private static function writeAll($o, string $data): bool
+    {
+        $left = $data;
+        $idle = 0;
+        while ($left !== '') {
+            if (!is_resource($o)) {
+                return false;
+            }
+            $w = @fwrite($o, $left);
+            if ($w === false) {
+                return false;
+            }
+            if ($w === 0) {
+                if (++$idle > 5) {
+                    return false;
+                }
+                usleep(20000 * $idle);
+                continue;
+            }
+            $left = substr($left, $w);
+        }
+        return true;
+    }
+
     // ------------------------------------------------------------------ connections and metadata
 
     /** @param array{host:string,port?:int,name:string,user:string,pass:string} $c */
@@ -199,7 +231,7 @@ final class DbMigrate
             $data->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
         }
         $put = static function (string $x) use ($out): void {
-            if (!\App\Backup\Archive::writeAll($out, $x)) {
+            if (!self::writeAll($out, $x)) {
                 throw new \RuntimeException('Writing the export file failed (disk full or over quota).');
             }
         };
