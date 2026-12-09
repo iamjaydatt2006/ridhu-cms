@@ -161,7 +161,7 @@ final class Scheduler
         if (Settings::raw('backup_storage_warned') === $day) {
             return;
         }
-        $free = Paths::free(APP_ROOT . '/storage');
+        $free = \App\Infrastructure\Storage::free(APP_ROOT . '/storage');
         $used = (int) Database::scalar("SELECT COALESCE(SUM(bytes), 0) FROM backups WHERE status = 'completed'");
         $cap = (float) (Settings::get('backup_max_storage_gb', '0') ?: 0) * 1073741824;
         $need = DatabaseDump::size() + Manager::folderBytes();

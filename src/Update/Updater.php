@@ -13,6 +13,8 @@ use App\Backup\Restore;
 use App\Cms;
 use App\Database;
 use App\Http;
+use App\Infrastructure\Fs;
+use App\Infrastructure\Storage;
 use App\Migrations;
 use App\SeoLog;
 use App\Settings;
@@ -174,13 +176,9 @@ final class Updater
     {
         self::$journal[$key] = $value;
         self::$journal['updated'] = time();
-        $f = self::$work . '/journal.json';
-        $json = (string) json_encode(self::$journal, JSON_UNESCAPED_SLASHES);
-        // file_put_contents() returning the byte count is the only proof the journal landed; a
-        // short write here would leave recover() reading a torn journal mid-update.
-        $bytes = @file_put_contents($f . '.tmp', $json, LOCK_EX);
-        if ($bytes !== strlen($json) || !@rename($f . '.tmp', $f)) {
-            @unlink($f . '.tmp');
+        // checked atomic write (Infrastructure\Fs): the byte count is proved before the rename, so
+        // a short write can never leave recover() reading a torn journal mid-update.
+        if (!Fs::putJson(self::$work . '/journal.json', self::$journal)) {
             throw new UpdateException('The update journal could not be written (disk full or no permission); nothing further is changed.');
         }
     }
@@ -261,24 +259,24 @@ final class Updater
             $unpacked = (int) ($man['unpacked_bytes'] ?? $zipBytes * 3);
             $backupBytes = (int) ((\App\Backup\DatabaseDump::size() * 1.5 + Manager::folderBytes()) * 1.2);
             $need = $zipBytes + $unpacked * 2 + $backupBytes + 50 * 1024 * 1024;
-            $free = Config::fault('disk_free') !== null ? (int) Config::fault('disk_free') : (Paths::free(self::$work) ?? null);
-            if ($free !== null && $free < $need) {
-                throw new UpdateException('Not enough free disk space: the backup and the update need about ' . self::human($need) . ', ' . self::human($free) . ' is free. Delete old backups or ask your host for more space.');
+            // Shared storage diagnostics (Infrastructure\Storage): the measured free space when the OS knows
+            // it, never a fabricated number. The test fault overrides the measurement (CLI fault switch).
+            $free = Config::fault('disk_free') !== null ? (int) Config::fault('disk_free') : Storage::free(self::$work);
+            $fits = $free !== null && $free < $need
+                ? ['ok' => false, 'free' => $free]
+                : ['ok' => true, 'free' => $free];
+            if (!$fits['ok']) {
+                throw new UpdateException('Not enough free disk space: the backup and the update need about ' . Fs::human($need) . ', ' . Fs::human((int) $fits['free']) . ' is free. Delete old backups or ask your host for more space.');
             }
             // disk_free_space() reports the filesystem, not the hosting account: a per-account quota or an
             // inode limit can still refuse writes on a "disk" with terabytes free (the 1.9.1 update died at
-            // extract with exactly that contradiction). Prove the work folder takes a real write now — and
-            // that the bytes read back — before anything is backed up, downloaded or changed.
-            $probe = self::$work . '/.write-probe';
-            $probeData = str_repeat("ridhu-cms write probe\n", 4096);
-            $ph = @fopen($probe, 'wb');
-            $probeOk = $ph !== false && Archive::writeAll($ph, $probeData);
-            if ($ph !== false) { fclose($ph); }
-            if (!$probeOk || !is_file($probe) || hash_file('sha256', $probe) !== hash('sha256', $probeData)) {
-                @unlink($probe);
-                throw new UpdateException('This server reports free disk space, but it refuses to write a test file in storage/updates (account quota, inode limit or a filesystem error). Free space in your hosting account or fix the storage folder permissions, then try again.');
+            // extract with exactly that contradiction). Prove the work folder takes a real write now — write,
+            // read back, compare — before anything is backed up, downloaded or changed.
+            $probe = Storage::probe(self::$work);
+            if (!$probe['ok']) {
+                throw new UpdateException('This server reports free disk space, but it refuses to write a test file in ' . self::$work . ' (account quota, inode limit or a filesystem error: ' . $probe['error'] . '). Free space in your hosting account or fix the storage folder permissions, then try again.');
             }
-            @unlink($probe);
+            $report['storage'] = Storage::info(self::$work) + ['need' => $need];
             $perm = self::permissionProblems(array_keys((array) $man['files']));
             if ($perm !== []) {
                 throw new UpdateException('The web server cannot write these files or folders: ' . implode(', ', array_slice($perm, 0, 6)) . (count($perm) > 6 ? ' and ' . (count($perm) - 6) . ' more' : '') . '. Fix their permissions (folders 755, files 644, owned by your hosting account) and try again.');
@@ -619,7 +617,7 @@ final class Updater
             if ($policy === 'merge') {
                 $merged = self::mergeHtaccess((string) file_get_contents($staged), $exists ? (string) file_get_contents($dst) : null);
                 $staged = $new . '/.htaccess.merged';
-                if (@file_put_contents($staged, $merged) !== strlen($merged)) {
+                if (!Fs::putFile($staged, $merged)) {
                     throw new UpdateException('The merged .htaccess could not be written to the staging folder (disk full or no permission); nothing was changed.');
                 }
                 $sha = hash('sha256', $merged);
@@ -718,7 +716,7 @@ final class Updater
                 throw new UpdateException('A folder for the saved copies could not be created (disk full?); nothing was changed.');
             }
             $tmp = $p['saved'] . '.part';
-            if (!@copy($src, $tmp) || !hash_equals((string) $p['sha_before'], (string) hash_file('sha256', $tmp)) || !@rename($tmp, (string) $p['saved'])) {
+            if (!Fs::copyVerified($src, $tmp, (string) $p['sha_before']) || !@rename($tmp, (string) $p['saved'])) {
                 @unlink($tmp);
                 throw new UpdateException('The current file ' . $p['rel'] . ' could not be saved for a rollback; nothing was changed.');
             }
@@ -742,15 +740,10 @@ final class Updater
                 if (!is_dir($d) && !@mkdir($d, 0755, true) && !is_dir($d)) {
                     throw new UpdateException('The folder for ' . $p['rel'] . ' could not be created.');
                 }
-                $tmp = $d . '/.' . basename($dst) . '.rsapp-' . bin2hex(random_bytes(4)) . '.tmp';
-                if (!@copy((string) $p['staged'], $tmp) || !hash_equals((string) $p['sha_after'], (string) hash_file('sha256', $tmp))) {
-                    @unlink($tmp);
-                    throw new UpdateException('The file ' . $p['rel'] . ' could not be written (disk full or no permission).');
-                }
-                @chmod($tmp, $p['existed'] ? (fileperms($dst) & 0777) : 0644);
-                if (!@rename($tmp, $dst)) {
-                    @unlink($tmp);
-                    throw new UpdateException('The file ' . $p['rel'] . ' could not be put in place.');
+                $mode = $p['existed'] ? (fileperms($dst) & 0777) : 0644;
+                if (!Fs::copyAtomic((string) $p['staged'], $dst, (string) $p['sha_after'], $mode)) {
+                    $cause = Fs::lastError()['message'] ?? '';
+                    throw new UpdateException('The file ' . $p['rel'] . ' could not be written (disk full or no permission' . ($cause !== '' ? ': ' . $cause : '') . ').');
                 }
             }
             if (Http::callable('opcache_invalidate')) { @opcache_invalidate($dst, true); }
@@ -776,9 +769,7 @@ final class Updater
                     $now = is_file($dst) ? (string) hash_file('sha256', $dst) : '';
                     if ($now === $p['sha_before']) { continue; }
                     if (!is_file((string) $p['saved'])) { $problems[] = 'no saved copy of ' . $p['rel']; continue; }
-                    if (!is_dir(dirname($dst))) { @mkdir(dirname($dst), 0755, true); }
-                    $tmp = dirname($dst) . '/.' . basename($dst) . '.rsapp-' . bin2hex(random_bytes(4)) . '.tmp';
-                    if (!@copy((string) $p['saved'], $tmp) || !@rename($tmp, $dst)) { @unlink($tmp); $problems[] = 'could not put back ' . $p['rel']; continue; }
+                    if (!Fs::copyAtomic((string) $p['saved'], $dst, (string) $p['sha_before'])) { $problems[] = 'could not put back ' . $p['rel']; continue; }
                 } elseif (is_file($dst)) {
                     @unlink($dst);                            // a file the update added
                 }
@@ -800,14 +791,12 @@ final class Updater
     private static function saveInstalled(string $version, array $files): void
     {
         $f = APP_ROOT . '/storage/updates/installed.json';
-        $json = (string) json_encode(['version' => $version, 'installed_at' => date('c'), 'files' => $files], JSON_UNESCAPED_SLASHES);
         // The next update's plan() prunes files from this list, so a torn write would prune (or
         // keep) the wrong set. Never rename a partial file — but by the time this runs the update
         // is verified and applied, so a record failure must NOT roll it back: log it, leave the
         // previous record untouched, and let the next update rebuild it (plan() tolerates a
         // missing/stale record by pruning nothing).
-        if (@file_put_contents($f . '.tmp', $json) !== strlen($json) || !@rename($f . '.tmp', $f)) {
-            @unlink($f . '.tmp');
+        if (!Fs::putJson($f, ['version' => $version, 'installed_at' => date('c'), 'files' => $files])) {
             error_log('[update] installed-file record could not be written for ' . $version . ' (storage/updates/installed.json); the update itself is complete');
             self::note('Warning: the installed-file record could not be refreshed (' . $f . '); the next update rebuilds it.');
         }
@@ -957,7 +946,7 @@ final class Updater
     /** Load every class the update and its rollback use before their files may be replaced. */
     private static function preload(): void
     {
-        foreach (['Update', 'Backup'] as $ns) {
+        foreach (['Update', 'Backup', 'Infrastructure'] as $ns) {
             foreach (glob(APP_ROOT . '/src/' . $ns . '/*.php') ?: [] as $f) { class_exists('App\\' . $ns . '\\' . basename($f, '.php')); }
         }
         foreach (['App\\Http', 'App\\SeoLog', 'App\\Settings', 'App\\Database', 'App\\Cms', 'App\\ErrorPages', 'App\\SitemapStore', 'App\\Migrations', 'App\\Upgrade',

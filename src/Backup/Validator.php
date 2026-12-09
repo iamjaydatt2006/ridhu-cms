@@ -218,10 +218,10 @@ final class Validator
             if (!extension_loaded((string) $ext)) { $r['errors'][] = 'The PHP extension ' . $ext . ' is required for restoring.'; }
         }
         $need = (int) ($r['uncompressed'] * 1.1) + (int) ($m['database']['bytes'] ?? 0) * 2 + (int) ($m['estimated_current_bytes'] ?? 0);
-        $free = Paths::free(APP_ROOT . '/storage');
-        $r['space'] = ['need' => $need, 'free' => $free];
-        if ($free !== null && $free < $need) {
-            $r['errors'][] = 'Not enough free disk space: restoring needs about ' . self::human($need) . ', ' . self::human($free) . ' is free.';
+        $fits = \App\Infrastructure\Storage::fits(APP_ROOT . '/storage', $need);
+        $r['space'] = ['need' => $need, 'free' => $fits['free']];
+        if (!$fits['ok']) {
+            $r['errors'][] = 'Not enough free disk space: restoring needs about ' . self::human($need) . ', ' . self::human((int) $fits['free']) . ' is free.';
         }
         foreach ([APP_ROOT . '/assets', APP_ROOT . '/assets/uploads', APP_ROOT . '/storage', APP_ROOT . '/config'] as $d) {
             if (is_dir($d) && !is_writable($d)) { $r['errors'][] = 'The folder ' . substr($d, strlen(APP_ROOT) + 1) . ' is not writable.'; }

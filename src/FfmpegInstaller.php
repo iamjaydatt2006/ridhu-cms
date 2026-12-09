@@ -151,7 +151,7 @@ final class FfmpegInstaller
                 }
             }
             $version = $ready['ffmpeg'][1];
-            file_put_contents($dir . '/ffmpeg.json', (string) json_encode(['release' => self::RELEASE, 'arch' => $arch, 'version' => $version, 'installed_at' => date('c')], JSON_UNESCAPED_SLASHES));
+            \App\Infrastructure\Fs::putJson($dir . '/ffmpeg.json', ['release' => self::RELEASE, 'arch' => $arch, 'version' => $version, 'installed_at' => date('c')]);
             ImageEngine::reset();
             Media::log(null, 'settings', 'ffmpeg installed in storage/bin: ' . $version);
             return ['ok' => true, 'message' => 'ffmpeg and ffprobe are installed: ' . $version . '.', 'version' => $version];
@@ -212,7 +212,7 @@ final class FfmpegInstaller
         }
         while (!gzeof($in)) {
             $chunk = gzread($in, 1048576);
-            if ($chunk === false || !\App\Backup\Archive::writeAll($out, $chunk)) {
+            if ($chunk === false || !\App\Infrastructure\Fs::writeAll($out, $chunk)) {
                 gzclose($in);
                 fclose($out);
                 return false;

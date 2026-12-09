@@ -46,7 +46,7 @@ final class Checker
             return ['ok' => false, 'error' => 'GitHub\'s rate limit is reached until ' . date('H:i', (int) $s['rate_reset']) . '.', 'status' => $s];
         }
         $dir = APP_ROOT . '/storage/updates';
-        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+        if (!\App\Infrastructure\Fs::ensureDir($dir, 0775)) {
             return ['ok' => false, 'error' => 'storage/updates is not writable.', 'status' => $s];
         }
         self::protect($dir);

@@ -102,7 +102,7 @@ final class Manager
             Database::execute("UPDATE backups SET status = 'running', started_at = NOW(), encrypted = :e WHERE id = :id", [':e' => $password !== null ? 1 : 0, ':id' => $id]);
             self::progress($id, 'prepare', 2, 'Checking free space');
             $work = Paths::dir('work') . '/b' . $b['uid'];
-            if (!@mkdir($work, 0700)) {
+            if (!\App\Infrastructure\Fs::ensureDir($work, 0700)) {
                 throw new BackupException('The work folder could not be created.');
             }
             $parts = self::parts($b);
@@ -205,7 +205,8 @@ final class Manager
             }
             $final = Paths::randomName();
             if (!@rename($tmpZip, Paths::dir('archives') . '/' . $final)) {
-                throw new BackupException('The finished archive could not be moved into the backup folder.');
+                $e = error_get_last();
+                throw new BackupException('The finished archive could not be moved into the backup folder' . ($e !== null ? ' (' . preg_replace('/^rename\([^)]*\):\s*/', '', (string) $e['message']) . ')' : '.'));
             }
             @chmod(Paths::dir('archives') . '/' . $final, 0600);
             $report = self::creationReport($check, $withDb, $dump, count($files['files']) + count($app['files']));
@@ -413,7 +414,8 @@ final class Manager
         $final = Paths::randomName();
         $dest = Paths::dir('archives') . '/' . $final;
         if (!@rename($tmpFile, $dest)) {
-            throw new BackupException('The uploaded archive could not be moved into the backup folder.');
+            $e = error_get_last();
+            throw new BackupException('The uploaded archive could not be moved into the backup folder' . ($e !== null ? ' (' . preg_replace('/^rename\([^)]*\):\s*/', '', (string) $e['message']) . ')' : '.'));
         }
         @chmod($dest, 0600);
         $verified = $inspect['encrypted'] && $inspect['password_ok'] !== true ? 'unverified' : 'ok';

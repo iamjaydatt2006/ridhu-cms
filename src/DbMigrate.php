@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App;
 
+use App\Infrastructure\Fs;
 use PDO;
 use Throwable;
 
@@ -46,35 +47,13 @@ final class DbMigrate
     }
 
     /**
-     * Write every byte of $data to $o, retrying after short and empty writes. PHP's fwrite() is
-     * allowed to write fewer bytes than requested and can return 0 for a transient stall, so one
-     * call is never enough (the same fix as App\Backup\Archive::writeAll(); duplicated here because
-     * this class is standalone and must not load the Backup classes). Bounded retries: a genuinely
-     * full disk or broken handle still fails.
+     * Write every byte of $data to $o. One implementation in App\Infrastructure\Fs (this tool loads
+     * that file explicitly — it must never pull in the CMS backup classes, see tools/db-migrate.php).
      * @param resource $o
      */
     private static function writeAll($o, string $data): bool
     {
-        $left = $data;
-        $idle = 0;
-        while ($left !== '') {
-            if (!is_resource($o)) {
-                return false;
-            }
-            $w = @fwrite($o, $left);
-            if ($w === false) {
-                return false;
-            }
-            if ($w === 0) {
-                if (++$idle > 5) {
-                    return false;
-                }
-                usleep(20000 * $idle);
-                continue;
-            }
-            $left = substr($left, $w);
-        }
-        return true;
+        return Fs::writeAll($o, $data);
     }
 
     // ------------------------------------------------------------------ connections and metadata
@@ -310,7 +289,7 @@ final class DbMigrate
             }
         }
         $sha = (string) hash_file('sha256', $file);
-        @file_put_contents($file . '.sha256', $sha . '  ' . basename($file) . "\n");
+        Fs::putFile($file . '.sha256', $sha . '  ' . basename($file) . "\n");
         @chmod($file . '.sha256', 0600);
         $this->scan($file);        // the file must read back as a complete dump
         return ['ok' => true, 'file' => $file, 'tables' => $counts, 'rows' => $total, 'bytes' => (int) filesize($file), 'sha256' => $sha, 'source_changed' => $changed, 'server' => $server, 'notes' => $notes];
@@ -822,14 +801,11 @@ final class DbMigrate
     /** A folder for backups that the web server never serves. */
     public static function ensureDir(string $dir): bool
     {
-        if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+        if (!Fs::ensureDir($dir, 0700)) {
             return false;
         }
-        if (!is_writable($dir)) {
-            return false;
-        }
-        @file_put_contents($dir . '/.htaccess', "Require all denied\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n");
-        @file_put_contents($dir . '/index.html', '');
+        Fs::putFile($dir . '/.htaccess', "Require all denied\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n");
+        Fs::putFile($dir . '/index.html', '');
         return true;
     }
 

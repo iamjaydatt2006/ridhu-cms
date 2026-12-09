@@ -4,6 +4,50 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.9.4] - 2026-12-10
+
+Centralized the update/backup/restore filesystem layer in `App\Infrastructure\Fs` and
+`App\Infrastructure\Storage` so every update, backup, restore, install and standalone-DB path
+shares one checked implementation instead of its own copy. Before this release there were
+three separate copies of the write-all loop (archive extraction, database dump, standalone
+migration) plus unchecked single-`fwrite()` writers in the journal, installed-record, lock
+state, sitemap manifest and Http download paths, and ad-hoc `mkdir`/`copy`/`rename` calls
+whose failures were silent or mislabelled. Now:
+
+- `Fs::writeAll()` is the only write loop (partial writes retried with backoff, a permanent
+  stall fails bounded instead of hanging). `Fs::putFile()` proves the byte count before a
+  file is trusted; `Fs::putAtomic()`/`putJson()` write to a temp file and rename, so readers
+  never see a half-written journal, lock state, installed record or manifest.
+- `Fs::copyVerified()` (SHA-256 + size proof after copying) and `Fs::copyAtomic()` (copy to a
+  temp file in the destination folder, then rename — the previous file survives a failed
+  copy) replace every raw `copy()` in the updater and restore engine. Notably,
+  `Restore::applyApplication()` previously deployed application files with a bare `copy()`
+  and no verification; rollback copies in the restore engine are verified too, and control
+  files (`journal.json`, `backup.json`, …) now raise an error instead of silently proceeding.
+- `Fs::ensureDir()` reports the real filesystem error (`mkdir` errno) instead of a generic
+  failure, and extraction errors name both the entry and the cause. `Fs::inside()` guards
+  recursive deletes so a backup area can never delete outside its folder.
+- `Storage` gives the diagnostics one home: `free()` (honouring the legacy test override),
+  `info()`, `fits()` (space checks that quote both numbers), and `probe()` — a write/readback
+  test in the target folder, which sees per-account quotas and inode limits that
+  `disk_free_space()` cannot. The updater's requirements stage and the backup validator use
+  these instead of byte-count-only checks.
+
+The update state machine, backup engine, restore engine and their journals are unchanged in
+behaviour — this is the reliability layer underneath them, not a rewrite. Verified locally:
+new `tools/infrastructure-test.php` (29 checks, including the stalled-write reproduction of
+the 1.9.0 extraction failure), backup-test 342/342, update-test 224/224, lint clean on all
+tracked files. No database changes, no migrations.
+
+**Sites still on 1.9.0:** the installed (old) extractor still runs the extract stage, so
+update directly to 1.9.4 would fail the same way until it is replaced. Replace exactly two
+files on the site with the ones from this release (checksum-verified):
+`src/Infrastructure/Fs.php` (new folder — the extractor delegates to it) and
+`src/Backup/Archive.php`. Then retry *Admin → System → Updates*. The alternative remains a
+manual install: extract `ridhu-cms-v1.9.4.zip` over the site keeping `config/`, `storage/`
+and `assets/uploads/`, and delete `install.php`. **Sites on 1.9.1/1.9.2/1.9.3 update to 1.9.4
+directly by one-click.**
+
 ## [1.9.3] - 2026-12-10
 
 Hardened follow-up to 1.9.2's extraction fix. Two facts from the field shaped it: an update's

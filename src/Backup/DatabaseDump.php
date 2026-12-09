@@ -82,9 +82,10 @@ final class DatabaseDump
         $pdo->exec('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');   // one point in time for every table
         // a failed write (disk full, quota) stops the export instead of producing a short file that looks complete;
-        // writeAll retries partial writes (a single fwrite() may write fewer bytes than asked)
+        // the shared write loop (Infrastructure\Fs via Archive::writeAll): a short write is retried,
+        // a genuine failure stops the export instead of producing a short file that looks complete
         $put = static function (string $x) use ($out): void {
-            if (!Archive::writeAll($out, $x)) {
+            if (!\App\Infrastructure\Fs::writeAll($out, $x)) {
                 throw new BackupException('Writing the database export failed (the disk is full or over its quota).');
             }
         };

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Backup;
 
+use App\Infrastructure\Fs;
 use ZipArchive;
 
 /**
@@ -133,36 +134,14 @@ final class Archive
     }
 
     /**
-     * Write every byte of $data to $o, retrying after short and empty writes. PHP's fwrite() is
-     * allowed to write fewer bytes than requested, and a single call that makes no progress at all
-     * is not proof the disk is full (it can be an interrupted write on a network or FUSE mount), so
-     * one call is never enough: 1.9.1 compared the byte counts once and reported "The disk is full"
-     * on a server with terabytes free, aborting the 1.9.1 update at the extract stage. Retries are
-     * bounded so a genuinely full disk, an exceeded account quota or a broken handle still fails.
+     * Write every byte of $data to $o — the one implementation lives in App\Infrastructure\Fs
+     * (kept here as the name backup code has always used). See Fs::writeAll() for the semantics:
+     * short and zero-progress writes are retried (bounded), never mistaken for a full disk.
      * @param resource $o
      */
     public static function writeAll($o, string $data): bool
     {
-        $left = $data;
-        $idle = 0;
-        while ($left !== '') {
-            if (!is_resource($o)) {
-                return false;                    // a closed handle would only warn; fail cleanly instead
-            }
-            $w = @fwrite($o, $left);
-            if ($w === false) {
-                return false;
-            }
-            if ($w === 0) {
-                if (++$idle > 5) {
-                    return false;
-                }
-                usleep(20000 * $idle);           // give a transient stall a moment to clear
-                continue;
-            }
-            $left = substr($left, $w);
-        }
-        return true;
+        return Fs::writeAll($o, $data);
     }
 
     /** Copy one entry to a file, checking its SHA-256 on the way. */
@@ -172,14 +151,17 @@ final class Archive
         if ($s === false) {
             throw new BackupException('An entry of the backup cannot be read: ' . $entry);
         }
-        if (!is_dir(dirname($dest)) && !@mkdir(dirname($dest), 0755, true) && !is_dir(dirname($dest))) {
+        $dir = dirname($dest);
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
             fclose($s);
-            throw new BackupException('A folder could not be created while unpacking.');
+            $e = error_get_last();
+            throw new BackupException('The folder for ' . $entry . ' could not be created while unpacking' . ($e !== null ? ' (' . preg_replace('/^mkdir\([^)]*\):\s*/', '', (string) $e['message']) . ')' : ' (disk full, quota or permission).'));
         }
         $o = fopen($dest, 'xb');
         if ($o === false) {
             fclose($s);
-            throw new BackupException('A file could not be written while unpacking: ' . $entry);
+            $e = error_get_last();
+            throw new BackupException('The file ' . $entry . ' could not be created while unpacking' . ($e !== null ? ' (' . preg_replace('/^fopen\([^)]*\):\s*/', '', (string) $e['message']) . ')' : ' (disk full, quota or permission).'));
         }
         $h = hash_init('sha256');
         $n = 0;
@@ -192,11 +174,12 @@ final class Archive
                 throw new BackupException('An entry is larger than its declared size: ' . $entry);
             }
             hash_update($h, $c);
-            if (!self::writeAll($o, $c)) {
+            if (!Fs::writeAll($o, $c)) {
                 fclose($s); fclose($o); @unlink($dest);
-                // Name the entry: a bare "disk full" on a server with terabytes free sent an
-                // administrator chasing disk space for a write that never reached the disk.
-                throw new BackupException('Could not write ' . $entry . ' while unpacking (the disk is full, the account quota is reached, or the filesystem refused the write).');
+                // Name the entry and the cause: a bare "disk full" on a server with terabytes free
+                // sent an administrator chasing disk space for a write that never reached the disk.
+                $cause = Fs::lastError()['message'] ?? '';
+                throw new BackupException('Could not write ' . $entry . ' while unpacking (the disk is full, the account quota is reached, or the filesystem refused the write' . ($cause !== '' ? ': ' . $cause : '') . ').');
             }
         }
         fclose($s);
