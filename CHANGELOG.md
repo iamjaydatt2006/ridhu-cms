@@ -4,6 +4,35 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-12-09
+
+One-click updates could fail at the extract stage with "The disk is full", although the server had
+terabytes free and the backup before it verified. Root cause: the streaming writers compared a
+single `fwrite()` result with the full buffer length. PHP's `fwrite()` is allowed to write fewer
+bytes than asked (an interrupted write, some network and FUSE mounts), and can also return 0 with
+no progress for a transient stall, so one short call aborted the whole update. The fix is one
+shared writer, `Archive::writeAll()`, which keeps writing until every byte is out and retries a
+no-progress write a few times before failing; the package extractor, the database dump, the
+db-migrate export, the chunked backup upload, the stream downloader and the ffmpeg gunzip all use
+it now. The requirements stage of the updater also proves a real write+readback in
+`storage/updates` before anything is downloaded or changed, because `disk_free_space()` reports the
+filesystem, not a per-account quota or inode limit.
+
+Sites on 1.9.0 install 1.9.2 directly (*Admin → System → Updates*); sites that already took 1.9.1
+by ZIP extraction update to 1.9.2 the same way. No database changes, no migrations. Rollback: put
+the previous files back.
+
+### Fixed
+- **Updater falsely reported "The disk is full" while unpacking.** `Archive::extract()` (and the
+  dump/upload/download writers) treated one short `fwrite()` as ENOSPC. All streaming writes now
+  go through `Archive::writeAll()`: partial writes are completed, no-progress writes are retried
+  (bounded), and a genuinely full disk or exceeded quota still fails with a precise message.
+- **Requirements check now proves writability**, not just free space: a probe file is written and
+  read back in the update work folder before the backup, so quota/inode problems surface at stage 1
+  with the real cause named instead of a misleading late failure.
+- Extraction failures now say "Could not write while unpacking (the disk is full, the account quota
+  is reached, or the filesystem refused the write)" instead of blaming the disk alone.
+
 ## [1.9.1] - 2026-12-09
 
 Reliability, HTTP correctness, and page-cache release. See `docs/RELIABILITY-1.9.1.md` and `docs/PRODUCTION-FIXES-1.9.1.md` for root causes, measurements to take after deployment, and the verification checklist. Includes additive database migrations `database/migrations/202612070002_reliability_query_indexes.php` (adds `idx_articles_status_created (status, created_at, id)` and `idx_articles_type_status_pub (type, status, published_at, id)` on `articles`) and `database/migrations/202612090001_tag_index.php` (adds `idx_at_tag_article (tag_id, article_id)` on `article_tag`). Upgrade like 1.9.0 (*Admin → System → Updates*, or extract the ZIP over the site and keep `config/`, `storage/` and `assets/uploads/`). Rollback: put the previous files back; added indexes are backward-compatible and `storage/cache/pages/inv/` is a cache folder.

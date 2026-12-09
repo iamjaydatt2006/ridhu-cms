@@ -212,7 +212,7 @@ final class FfmpegInstaller
         }
         while (!gzeof($in)) {
             $chunk = gzread($in, 1048576);
-            if ($chunk === false || fwrite($out, $chunk) === false) {
+            if ($chunk === false || !\App\Backup\Archive::writeAll($out, $chunk)) {
                 gzclose($in);
                 fclose($out);
                 return false;
