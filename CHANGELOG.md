@@ -4,9 +4,9 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [1.9.1] - 2026-12-07
+## [1.9.1] - 2026-12-09
 
-Reliability, HTTP correctness, and page-cache release. See `docs/RELIABILITY-1.9.1.md` for root causes, measurements to take after deployment, and the verification checklist. Includes additive database migration `database/migrations/202612070002_reliability_query_indexes.php` (adds `idx_articles_status_created (status, created_at, id)` and `idx_articles_type_status_pub (type, status, published_at, id)` on `articles`). Upgrade like 1.9.0 (*Admin → System → Updates*, or extract the ZIP over the site and keep `config/`, `storage/` and `assets/uploads/`). Rollback: put the previous files back; added indexes are backward-compatible and `storage/cache/pages/inv/` is a cache folder.
+Reliability, HTTP correctness, and page-cache release. See `docs/RELIABILITY-1.9.1.md` and `docs/PRODUCTION-FIXES-1.9.1.md` for root causes, measurements to take after deployment, and the verification checklist. Includes additive database migrations `database/migrations/202612070002_reliability_query_indexes.php` (adds `idx_articles_status_created (status, created_at, id)` and `idx_articles_type_status_pub (type, status, published_at, id)` on `articles`) and `database/migrations/202612090001_tag_index.php` (adds `idx_at_tag_article (tag_id, article_id)` on `article_tag`). Upgrade like 1.9.0 (*Admin → System → Updates*, or extract the ZIP over the site and keep `config/`, `storage/` and `assets/uploads/`). Rollback: put the previous files back; added indexes are backward-compatible and `storage/cache/pages/inv/` is a cache folder.
 
 ### Fixed (Audit & End-to-End Verification)
 - **PageCache spurious flushes**: `Database::afterWrite()` now treats `WITH [RECURSIVE] ... SELECT` CTEs (such as `Comments::VIS`) as reads and ignores `media_trash`, `media_folders`, `media_categories`, and `media_category_map` mutations; `WebStories::publishDue()` checks for due scheduled stories before running an `UPDATE`.
@@ -30,8 +30,17 @@ Reliability, HTTP correctness, and page-cache release. See `docs/RELIABILITY-1.9
   rendering started.
 - Temporary files left by an interrupted cache write were never removed.
 
+### Fixed (union additions)
+- **Tag listings scanned by category.** `Articles::byTag()`/`countByTag()` used `a.id IN (SELECT …)`; at 10k articles the optimizer ignored the tag index. They are now JOINs driven from `article_tag`, backed by `idx_at_tag_article (tag_id, article_id)`.
+- **Per-slug lookups on every cold render.** `Seo::organization()` resolves three standards pages by slug and the homepage seventeen categories by slug; `Pages::bySlug` and `Categories::findBySlug` now load one request-scoped map (cleared by any write to their table). Measured: cold home 58→32 queries, cold tag page 15→9.
+- **Unparsed writes were silent.** Anything the write classifier cannot place now logs caller + redacted statement to `storage/logs/unparsed-writes.log` before the safe global flush; qualified/aliased/`DELETE x FROM` shapes and leading comments are understood.
+- **Fragment forgets flushed the site.** `Cache::forget('nav_v2')` (menu/ticker/home bundles) now invalidates only its scope; unknown keys still flush globally.
+- **Error events carried no Cloudflare correlation.** Every `AppErrors` record now stores `cf_ray`, and error responses (404/500/503) echo `X-Request-Id`/`X-CF-Ray`. Error-page popular/trending lists are cached 60 s, so a 404 costs a handful of queries.
+- **SEO indexing policy (merged from main).** One authoritative robots resolver: page 2+ everywhere `noindex, follow`; tag archives and directory listings `noindex, follow`; homepage, articles, live blogs, Web Stories and category page 1s indexable; sitemaps list only valid indexable canonical URLs.
+
 ### Added
 - Scoped invalidation (`App\StoryInvalidation`, `PageCache::invalidate()`, `PageCache::depend()`).
+- `tools/perf-probe.php`: per-URL-type SQL/connection/status measurement against a running copy.
 - `cache.page_max_mb` (default 256): above it, the oldest cached pages are removed by the cron.
 - *Reliability*: whole-cache and scoped invalidations counted apart, HTTP 500/503 rate, slow requests (1.5 s and over),
   the addresses behind "other" requests, Googlebot and Bingbot answers by kind of address. Request statistics gain two
