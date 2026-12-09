@@ -256,7 +256,22 @@ final class Package
                 try {
                     Archive::extract($z, (string) $p, $dest, (string) $sha, 50 * 1024 * 1024);
                 } catch (\Throwable $e) {
-                    throw new UpdateException('A file in the package failed its check while unpacking (' . $e->getMessage() . ').');
+                    // One retry on a fresh destination: a transient filesystem stall mid-extract
+                    // (the failure that aborted 1.9.0/1.9.1 updates with a misleading "disk full")
+                    // must not kill the whole update if a second attempt lands cleanly. Only a
+                    // write-side failure is retried — a checksum mismatch means corrupt data.
+                    $isWrite = preg_match('/Could not write|disk is full|while unpacking/', $e->getMessage()) === 1
+                        && !str_contains($e->getMessage(), 'Checksum mismatch');
+                    if ($isWrite) {
+                        @unlink($dest);
+                        try {
+                            Archive::extract($z, (string) $p, $dest, (string) $sha, 50 * 1024 * 1024);
+                        } catch (\Throwable $e2) {
+                            throw new UpdateException('A file in the package failed its check while unpacking (' . $e2->getMessage() . ').');
+                        }
+                    } else {
+                        throw new UpdateException('A file in the package failed its check while unpacking (' . $e->getMessage() . ').');
+                    }
                 }
             }
         } finally {

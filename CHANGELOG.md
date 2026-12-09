@@ -4,6 +4,41 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.9.3] - 2026-12-10
+
+Hardened follow-up to 1.9.2's extraction fix. Two facts from the field shaped it: an update's
+requirements and extract stages always run under the *installed* code (the new version's code only
+takes over after the apply stage), so 1.9.2 alone cannot repair a 1.9.0 site whose old extractor
+is the one failing; and that old extractor reported any short write as "The disk is full" without
+naming the file. Extraction write failures now name the entry, and `Package::extract()` retries a
+write-side failure once on a fresh destination (a checksum mismatch is never retried — that means
+corrupt data). The remaining single-call writers in the update/install paths check their byte
+counts before renaming: the update journal, the merged `.htaccess` staging write, the
+installed-file record (`storage/updates/installed.json`), and the installer's pre-install backup
+dump (`InstallDb::backup()` now loops with bounded retries like `Archive::writeAll()`). The
+updater's `copy()` deployment paths already verified each file's SHA-256 after copying, so a short
+copy aborts the update instead of deploying a corrupt file; that behaviour is unchanged.
+
+**Sites still on 1.9.0:** their installed extractor is the failing stage, so one-click updates to
+1.9.2/1.9.3 fail identically until it is replaced. Replace only `src/Backup/Archive.php` on the
+site with the file from this release (checksum-verified), then retry *Admin → System → Updates* —
+the patched extractor retries short writes and names the entry on failure. The alternative is a
+manual install: extract `ridhu-cms-v1.9.3.zip` over the site keeping `config/`, `storage/` and
+`assets/uploads/`, and delete `install.php`. Sites already on 1.9.2 update to 1.9.3 directly by
+one-click. No database changes, no migrations (the 1.9.1 index migrations remain
+additive/idempotent). Rollback: put the previous files back.
+
+### Fixed
+- **Extraction failures name the entry that could not be written** instead of a bare "disk full"
+  (a bare message sent a real administrator chasing disk space on a server with terabytes free).
+- **One whole-entry retry on a fresh destination** in `Package::extract()` for write-side failures
+  only; a checksum mismatch still fails on the first attempt.
+- **Journal and merged-`.htaccess` writes verify their byte count** before rename, so a torn
+  write can never be mistaken for a complete record by crash recovery; the installed-file record
+  never renames a partial file either (a failure there is logged as a warning, since the update
+  itself is already verified and applied by then).
+- **Installer backup dump loops on short writes** with bounded no-progress retries.
+
 ## [1.9.2] - 2026-12-09
 
 One-click updates could fail at the extract stage with "The disk is full", although the server had

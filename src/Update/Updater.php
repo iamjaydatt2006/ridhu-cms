@@ -175,7 +175,12 @@ final class Updater
         self::$journal[$key] = $value;
         self::$journal['updated'] = time();
         $f = self::$work . '/journal.json';
-        if (file_put_contents($f . '.tmp', json_encode(self::$journal, JSON_UNESCAPED_SLASHES), LOCK_EX) === false || !@rename($f . '.tmp', $f)) {
+        $json = (string) json_encode(self::$journal, JSON_UNESCAPED_SLASHES);
+        // file_put_contents() returning the byte count is the only proof the journal landed; a
+        // short write here would leave recover() reading a torn journal mid-update.
+        $bytes = @file_put_contents($f . '.tmp', $json, LOCK_EX);
+        if ($bytes !== strlen($json) || !@rename($f . '.tmp', $f)) {
+            @unlink($f . '.tmp');
             throw new UpdateException('The update journal could not be written (disk full or no permission); nothing further is changed.');
         }
     }
@@ -614,7 +619,9 @@ final class Updater
             if ($policy === 'merge') {
                 $merged = self::mergeHtaccess((string) file_get_contents($staged), $exists ? (string) file_get_contents($dst) : null);
                 $staged = $new . '/.htaccess.merged';
-                file_put_contents($staged, $merged);
+                if (@file_put_contents($staged, $merged) !== strlen($merged)) {
+                    throw new UpdateException('The merged .htaccess could not be written to the staging folder (disk full or no permission); nothing was changed.');
+                }
                 $sha = hash('sha256', $merged);
             }
             $before = $exists ? (string) hash_file('sha256', $dst) : null;
@@ -793,8 +800,17 @@ final class Updater
     private static function saveInstalled(string $version, array $files): void
     {
         $f = APP_ROOT . '/storage/updates/installed.json';
-        @file_put_contents($f . '.tmp', json_encode(['version' => $version, 'installed_at' => date('c'), 'files' => $files], JSON_UNESCAPED_SLASHES));
-        @rename($f . '.tmp', $f);
+        $json = (string) json_encode(['version' => $version, 'installed_at' => date('c'), 'files' => $files], JSON_UNESCAPED_SLASHES);
+        // The next update's plan() prunes files from this list, so a torn write would prune (or
+        // keep) the wrong set. Never rename a partial file — but by the time this runs the update
+        // is verified and applied, so a record failure must NOT roll it back: log it, leave the
+        // previous record untouched, and let the next update rebuild it (plan() tolerates a
+        // missing/stale record by pruning nothing).
+        if (@file_put_contents($f . '.tmp', $json) !== strlen($json) || !@rename($f . '.tmp', $f)) {
+            @unlink($f . '.tmp');
+            error_log('[update] installed-file record could not be written for ' . $version . ' (storage/updates/installed.json); the update itself is complete');
+            self::note('Warning: the installed-file record could not be refreshed (' . $f . '); the next update rebuilds it.');
+        }
     }
 
     // ------------------------------------------------------------------ the new version's side (self-requests)
