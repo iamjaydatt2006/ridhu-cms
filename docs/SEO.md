@@ -19,16 +19,21 @@ Ridhu CMS generates all search and social metadata in one place: [`src/Seo.php`]
 |---|---|---|---|
 | Home | index | `/` | NewsMediaOrganization, WebSite, WebPage |
 | Article | index (or `noindex` if set in the editor; previews `noindex, nofollow`) | permanent article URL, or the editor's canonical for syndicated stories | + NewsArticle, Person/Organization (author), ImageObject, VideoObject (YouTube only), BreadcrumbList |
-| Category | index; `noindex` when empty | self, `?page=N` from page 2 | CollectionPage, ItemList, BreadcrumbList |
-| Tag | index only with ≥ `Seo::TAG_MIN_ARTICLES` (2) stories | self, `?page=N` | CollectionPage, ItemList, BreadcrumbList |
-| Author | index; `noindex` without stories | self, `?page=N` | ProfilePage, Person (or Organization for desk accounts), ItemList |
+| Category page 1 | index when it clears the minimum-stories threshold (`seo_index_category_min`, default 3); `noindex, follow` when empty or below it | self, `?page=N` from page 2 | CollectionPage, ItemList, BreadcrumbList |
+| Tag (every tag page, every page) | `noindex, follow` | self, `?page=N` | CollectionPage, ItemList, BreadcrumbList |
+| Author page 1 | index; `noindex` without stories or when author indexing is off | self, `?page=N` | ProfilePage, Person (or Organization for desk accounts), ItemList |
+| `/live/` and `/web-stories/` page 1 | index (when the section's indexing switch is on) | self, `?page=N` | CollectionPage, ItemList |
+| `/article/`, `/category/`, `/tag/` listings | `noindex, follow` (every page) | self, `?page=N` | CollectionPage, ItemList, BreadcrumbList |
+| Any page 2+ (`?page=N`) | `noindex, follow` | self (never page 1) | — |
 | About / Contact / policy pages | index | self | AboutPage / ContactPage / WebPage, BreadcrumbList |
 | Search | `noindex, follow` (crawlable on purpose so the tag is seen) | `/search` | SearchResultsPage |
-| Web stories index / story | index | self | CollectionPage + ItemList / Article |
+| Web story | index (or `noindex` if set in the editor; previews `noindex, nofollow`) | self, or the editor's canonical | Article |
 | 404 | `noindex, follow` | none | none |
 | Admin, login | `noindex, nofollow` (meta + `X-Robots-Tag` header) | none | none |
 
 Indexable pages use `index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1`. The large image preview is needed for Discover-style previews.
+
+**One resolver.** `Seo::resolveRobots()` is the only code that decides the printed robots value. `Seo::normalize()` — called by the shared header for every page — applies it last, whatever a page builder proposed, so no template hand-writes, overrides or duplicates the tag (exactly one `<meta name="robots">` is emitted). In order it keeps previews private and never undoes an explicit `noindex`, makes every `?page=2+` URL `noindex, follow`, sends the `/article/`, `/category/`, `/tag/` listings and every `/tag/{slug}` archive to `noindex, follow`, and keeps `/search` and the login/utility routes out — everything else keeps the builder's decision. The resolver reads only the in-memory request URI: no extra query, connection, filesystem or network work. `?page=1`, `?page=0`, negative and non-numeric values do not trigger the pagination rule on their own.
 
 **Entity IDs** are stable: `{origin}/#organization`, `{origin}/#website`, `{author-url}#person` (or `#organization` for desk accounts), `{article-url}#article`, `#webpage`, `#breadcrumb`, `#primaryimage`. Entities reference each other with `{"@id": …}`. The graph is de-duplicated by `@id`, so the publisher, website and breadcrumb appear exactly once.
 
@@ -69,7 +74,7 @@ Indexable pages use `index, follow, max-snippet:-1, max-image-preview:large, max
 
 ## Sitemaps and feeds
 
-Sitemaps, feeds and robots.txt have their own document: [SITEMAPS.md](SITEMAPS.md). In short: `/sitemap.xml` indexes `post-`, `page-`, `category-`, `tag-`, `author-`, `story-`, `image-`, `video-` and `news-sitemap.xml`; only indexable, self-canonical, published URLs are listed; `lastmod` is the editorial `modified_at`.
+Sitemaps, feeds and robots.txt have their own document: [SITEMAPS.md](SITEMAPS.md). In short: `/sitemap.xml` indexes `post-`, `page-`, `category-`, `author-`, `story-`, `image-`, `video-` and `news-sitemap.xml` (there is no tag sitemap any more — tag archives are noindex); only indexable, self-canonical, published URLs are listed, never a paginated, tag, search or utility URL; `lastmod` is the editorial `modified_at`.
 
 ## Editor
 

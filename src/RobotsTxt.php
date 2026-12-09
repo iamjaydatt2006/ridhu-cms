@@ -21,6 +21,15 @@ final class RobotsTxt
     /** Paths that must stay crawlable for the news site to be indexed. */
     public const IMPORTANT = ['/', '/article/', '/category/', '/author/', '/tag/', '/web-stories/', '/assets/', '/sitemap.xml', '/news-sitemap.xml'];
 
+    /**
+     * Pages that carry "noindex, follow" (all paginated URLs, every tag archive, the directory
+     * listings, search). They must stay crawlable so crawlers can read the noindex — blocking
+     * them in robots.txt would hide the directive and keep the URLs indexed. A Disallow that
+     * covers any of these is an error, unless it is the whole-site block of a named crawler
+     * group (e.g. a training crawler set to "block", which opts out deliberately).
+     */
+    public const NOINDEX_DISCOVER = ['/article/', '/category/', '/tag/', '/search', '/search.php', '?page='];
+
     /** The generated default for this site (uses placeholders). */
     public static function defaultText(): string
     {
@@ -37,7 +46,9 @@ final class RobotsTxt
             'Disallow: /newsletter.php',
             'Disallow: /*?preview=',
             'Disallow: /*?ap_preview=',
-            '# Search result pages are crawlable on purpose: they carry "noindex, follow".',
+            '# Search result pages, tag archives, directory listings and paginated (?page=) pages are',
+            '# crawlable on purpose: they carry "noindex, follow", and a crawler must be able to read it.',
+            '# Never Disallow /tag/, /article/, /category/ or ?page= URLs.',
             '',
             'Sitemap: {{sitemap}}',
             'Sitemap: {{origin}}/news-sitemap.xml',
@@ -230,6 +241,22 @@ final class RobotsTxt
                                 $warnings[] = "Line $n: “Disallow: {$val}” blocks {$imp}, which search engines need to index the news.";
                                 break;
                             }
+                        }
+                        // A block of a noindex page type hides the noindex itself: the URL stays
+                        // indexed with no content. Error for the general group; a named crawler
+                        // blocked wholesale (e.g. a training bot) is a deliberate warning.
+                        $hits = [];
+                        foreach (self::NOINDEX_DISCOVER as $probe) {
+                            if (self::matches($val, $probe) || str_contains($val, '?page=')) {
+                                $hits[] = $probe;
+                            }
+                        }
+                        if ($hits !== [] && !in_array('*', $agents, true)) {
+                            $warnings[] = "Line $n: “Disallow: {$val}” blocks " . implode(', ', $hits) . " for " . implode(', ', $agents)
+                                . '; those pages say noindex, follow and must stay crawlable so the directive is read.';
+                        } elseif ($hits !== [] && in_array('*', $agents, true)) {
+                            $errors[] = "Line $n: “Disallow: {$val}” blocks " . implode(', ', $hits)
+                                . '; paginated, tag, directory and search pages must stay crawlable so crawlers can read their noindex.';
                         }
                     }
                     break;

@@ -22,9 +22,9 @@ Managed in **Admin → SEO Management** (right: *SEO management*; robots.txt edi
 |---|---|
 | `/sitemap.xml` | Index of every non-empty file below, with `lastmod` |
 | `/post-sitemap-{k}.xml` | Articles. File *k* holds article ids (*k*−1)×N+1 … *k*×N (N = *URLs per file*); `/post-sitemap.xml` redirects to the first file |
-| `/page-sitemap.xml` | Home, static pages, web story index |
-| `/category-sitemap.xml` | Active categories that have published stories |
-| `/tag-sitemap.xml` | Tags with at least 2 stories (the same rule that makes tag pages indexable) |
+| `/page-sitemap.xml` | Home, static pages, the `/live/` index and the web story index (never the `/article/`, `/category/` or `/tag/` listings) |
+| `/category-sitemap.xml` | Active categories that clear the thin threshold (`seo_index_category_min`), page 1 only |
+| — | *No tag sitemap: every tag archive is `noindex, follow`, so listing one would contradict the page itself. An old `/tag-sitemap.xml` answers 404.* |
 | `/author-sitemap.xml` | Active authors with published stories |
 | `/story-sitemap.xml` | Web stories |
 | `/image-sitemap.xml` | Lead image and images in the text of each article (numbered like the article files when it needs more than one) |
@@ -36,6 +36,7 @@ A section without URLs has no file and is not in the index. Older addresses (`/s
 ### Rules
 
 - **Eligible articles** (`Sitemap::ELIGIBLE`, also used by the feeds): `status = published`, publish time reached, not `noindex`, no canonical to another URL. Drafts, pending, approved, scheduled, rejected, archived, trashed and deleted stories never appear. Old slugs are only redirects and are never listed.
+- **Never listed:** tag archives (there is no tag sitemap), the `/article/`, `/category/` and `/tag/` directory listings, paginated (`?page=2+`) URLs, search results, login and utility pages, and anything the page itself marks `noindex`. A sitemap URL always matches the robots value of the page it names.
 - **URLs** come from `Seo::canonical()` on `Seo::origin()`: absolute, production domain, no tracking parameters. On a public domain a development address is never used.
 - **`lastmod`** is `articles.modified_at`, which changes only with editorial edits (text, headline, image, category, author). Views, likes, comments and logins do not change it. Format ISO 8601 with the site offset, e.g. `2026-11-18T10:30:00+05:30`.
 - **`changefreq` / `priority`** are not written; Google ignores them and the protocol makes them optional. The stylesheet shows them only if present.
@@ -52,7 +53,7 @@ A section without URLs has no file and is not in the index. Older addresses (`/s
 ### Caching and freshness
 
 - Generated files live in `storage/cache/seo/{host}/` (one folder per domain, so a staging host never shares files with production).
-- **Incremental:** a story change (`SitemapStore::dirtyArticle()`: create, update, status, categories, delete, every workflow action, scheduled publishing) marks only that story's article / image / video file, plus Google News, feeds, the index and the small page/category/tag/author files. Other article files stay cached. Categories, tags, authors, pages, web stories and media deletions mark their own sections; settings that appear in the output (site URL, name, language, logo, any `seo_*` option) mark everything.
+- **Incremental:** a story change (`SitemapStore::dirtyArticle()`: create, update, status, categories, delete, every workflow action, scheduled publishing) marks only that story's article / image / video file, plus Google News, feeds, the index and the small page/category/author files. Other article files stay cached. Categories, tags, authors, pages, web stories and media deletions mark their own sections; settings that appear in the output (site URL, name, language, logo, any `seo_*` option) mark everything.
 - A request serves the cached file only when its generation started after its sections' last change and it is younger than the rebuild interval (Sitemap Manager, default 6 hours); otherwise it regenerates it. One generator runs at a time per file (`flock`), others wait and reuse the result.
 - **Failures:** a failed generation is retried once (with a database reconnect). If it fails again, the previous file keeps being served, the error is stored in the manifest, shown on the SEO Overview and written to the activity log, and the next request or cron run tries again.
 - Files are written to a temporary name and renamed into place, so a crawler never receives half-written XML.
@@ -60,7 +61,7 @@ A section without URLs has no file and is not in the index. Older addresses (`/s
 
 ## Central configuration
 
-Admin → SEO → **Canonical URL settings** (`SeoConfig`): production URL (the `site_url` setting, also used by `base_url()`), preferred hostname (as entered / www / without www), HTTPS in canonicals, an optional 301 redirect of other hosts and http:// to that origin (never for `/admin/`, `/api/` or development hosts; it can only be switched on from the production address), publisher name and logo (structured data, feeds), default language. **Indexing controls**: tag page threshold, author and web story indexing (a noindex page type is never put in a sitemap), which optional sitemaps are published. **Sitemap Manager**: URLs per file, rebuild interval. **Feeds**: items, full text, copyright, editor addresses. **Google News**: on/off, publication name. Every generator reads these through `SeoConfig` / `Seo::origin()`; no production URL is written in code.
+Admin → SEO → **Canonical URL settings** (`SeoConfig`): production URL (the `site_url` setting, also used by `base_url()`), preferred hostname (as entered / www / without www), HTTPS in canonicals, an optional 301 redirect of other hosts and http:// to that origin (never for `/admin/`, `/api/` or development hosts; it can only be switched on from the production address), publisher name and logo (structured data, feeds), default language. **Indexing controls**: the category thin threshold, author and web story indexing (a noindex page type is never put in a sitemap), which optional sitemaps are published. **Sitemap Manager**: URLs per file, rebuild interval. **Feeds**: items, full text, copyright, editor addresses. **Google News**: on/off, publication name. Every generator reads these through `SeoConfig` / `Seo::origin()`; no production URL is written in code.
 
 ## Activity log
 
