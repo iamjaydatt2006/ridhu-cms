@@ -28,7 +28,8 @@ final class SeoConfig
         'seo_sitemap_per_file' => '10000',
         'seo_regen_hours'      => '6',
         'seo_feed_items'       => '30',
-        'seo_index_tag_min'    => '2',
+        'seo_index_tag_min'    => '2',   // deprecated: tag archives are always noindex now (kept so saved settings survive)
+        'seo_index_category_min' => '3',
         'seo_index_authors'    => '1',
         'seo_index_stories'    => '1',
     ];
@@ -100,9 +101,16 @@ final class SeoConfig
         return trim(self::get('seo_news_name')) ?: self::publisherName();
     }
 
+    /** @deprecated tag archives are always noindex now; kept so old settings and callers keep working. */
     public static function tagMin(): int
     {
         return max(1, min(50, (int) self::get('seo_index_tag_min')));
+    }
+
+    /** Minimum published stories for a category page 1 to stay indexable (0 = always index). */
+    public static function categoryMin(): int
+    {
+        return max(0, min(50, (int) self::get('seo_index_category_min')));
     }
 
     public static function indexAuthors(): bool

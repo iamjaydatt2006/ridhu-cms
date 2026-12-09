@@ -48,8 +48,8 @@ $settingForms = [
     'feeds'    => ['seo_feed_items' => ['int', '30', 5, 100], 'seo_feed_full' => ['bool', '0'], 'seo_feed_copyright' => ['text', '', 0, 200],
                    'seo_feed_editor' => ['person', ''], 'seo_feed_webmaster' => ['person', '']],
     'news'     => ['seo_sm_news' => ['bool', '1'], 'seo_news_name' => ['text', '', 0, 120]],
-    'indexing' => ['seo_index_tag_min' => ['int', '2', 1, 50], 'seo_index_authors' => ['bool', '1'], 'seo_index_stories' => ['bool', '1'],
-                   'seo_sm_tag' => ['bool', '1'], 'seo_sm_author' => ['bool', '1'], 'seo_sm_story' => ['bool', '1'], 'seo_sm_video' => ['bool', '1']],
+    'indexing' => ['seo_index_tag_min' => ['int', '2', 1, 50], 'seo_index_category_min' => ['int', '3', 0, 50], 'seo_index_authors' => ['bool', '1'], 'seo_index_stories' => ['bool', '1'],
+                   'seo_sm_author' => ['bool', '1'], 'seo_sm_story' => ['bool', '1'], 'seo_sm_video' => ['bool', '1']],
 ];
 
 // Download a sitemap file (GET; same file the crawlers get).
@@ -693,19 +693,20 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror6/ridhu-codemirro
 <?php
   $noindex = App\Database::select("SELECT id, title, status FROM articles WHERE robots = 'noindex' ORDER BY id DESC LIMIT 50");
   $canon   = App\Database::select("SELECT id, title, canonical_url FROM articles WHERE canonical_url IS NOT NULL AND canonical_url <> '' ORDER BY id DESC LIMIT 50");
-  $thinTags = (int) App\Database::scalar('SELECT COUNT(*) FROM tags') - $sectionCount('tag');
+  $thinTags = (int) App\Database::scalar('SELECT COUNT(*) FROM tags');
 ?>
 <div class="grid2">
   <section class="panel ae-sec">
     <h2 class="panel-title"><i class="fa-solid fa-sliders" aria-hidden="true"></i>Default indexing policy</h2>
     <form method="post" class="form-stack">
       <?= csrf_field() ?><input type="hidden" name="action" value="settings"><input type="hidden" name="form" value="indexing">
-      <div class="field"><label for="iTag">Index tag pages with at least this many stories</label><input id="iTag" type="number" name="seo_index_tag_min" min="1" max="50" value="<?= App\SeoConfig::tagMin() ?>">
-        <p class="hint">Tag pages below it get <code>noindex</code> and stay out of the tag sitemap (thin pages).</p></div>
+      <p class="hint">Tag pages are always <code>noindex, follow</code> and never appear in a sitemap, whatever their story count; the old “minimum stories” setting is kept only for compatibility. Paginated pages (<code>?page=2</code> and up), the <code>/article/</code>, <code>/category/</code> and <code>/tag/</code> listings and search results are likewise <code>noindex, follow</code>.</p>
+      <div class="field"><label for="iCat">Minimum published stories for a category page to be indexed</label><input id="iCat" type="number" name="seo_index_category_min" min="0" max="50" value="<?= App\SeoConfig::categoryMin() ?>">
+        <p class="hint">Category pages below it get <code>noindex, follow</code> and stay out of the category sitemap. 0 indexes every category.</p></div>
       <label class="check"><input type="checkbox" name="seo_index_authors" value="1"<?= App\SeoConfig::indexAuthors() ? ' checked' : '' ?>> Index author pages</label>
       <label class="check"><input type="checkbox" name="seo_index_stories" value="1"<?= App\SeoConfig::indexStories() ? ' checked' : '' ?>> Index web stories</label>
       <h3 class="sub-h">Sitemaps to publish</h3>
-      <?php foreach (['tag' => 'Tag sitemap', 'author' => 'Author sitemap', 'story' => 'Web story sitemap', 'video' => 'Video sitemap (video stories with a YouTube link)'] as $k => $l): ?>
+      <?php foreach (['author' => 'Author sitemap', 'story' => 'Web story sitemap', 'video' => 'Video sitemap (video stories with a YouTube link)'] as $k => $l): ?>
       <label class="check"><input type="checkbox" name="seo_sm_<?= $k ?>" value="1"<?= setting('seo_sm_' . $k, '1') !== '0' ? ' checked' : '' ?>> <?= e($l) ?></label>
       <?php endforeach; ?>
       <p class="hint">Pages set to noindex are never put in a sitemap, whatever is ticked here. Article, page, category, image and news sitemaps are configured on their own pages.</p>
@@ -717,7 +718,7 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror6/ridhu-codemirro
     <ul class="plain-list">
       <li>Drafts, pending, approved-but-unpublished, scheduled, rejected, archived and deleted stories.</li>
       <li>Admin, login, API, preview, search result and internal pages.</li>
-      <li><?= number_format(max(0, $thinTags)) ?> tag page<?= $thinTags === 1 ? '' : 's' ?> with fewer than <?= App\SeoConfig::tagMin() ?> stories.</li>
+      <li>Every tag page (<?= number_format($thinTags) ?>), the <code>/article/</code>, <code>/category/</code> and <code>/tag/</code> listings, and pages 2 and up of every listing — all <code>noindex, follow</code>.</li>
       <li><?= count($noindex) ?> stor<?= count($noindex) === 1 ? 'y' : 'ies' ?> marked noindex and <?= count($canon) ?> with a canonical to another site<?= $noindex !== [] || $canon !== [] ? ':' : '.' ?></li>
     </ul>
     <?php if ($noindex !== [] || $canon !== []): ?>

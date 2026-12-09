@@ -24,7 +24,7 @@ final class SitemapStore
     public const MAX_AGE = 21600;
 
     /** Sections that content changes can mark dirty. */
-    public const SECTIONS = ['post', 'page', 'category', 'tag', 'author', 'story', 'image', 'video', 'news', 'feed', 'index'];
+    public const SECTIONS = ['post', 'page', 'category', 'author', 'story', 'image', 'video', 'news', 'feed', 'index'];
 
     public static function dir(): string
     {
@@ -107,7 +107,7 @@ final class SitemapStore
      */
     public static function dirtyArticle(int $id): void
     {
-        $keys = ['news', 'page', 'category', 'tag', 'author'];
+        $keys = ['news', 'page', 'category', 'author'];
         foreach (Sitemap::RANGED as $s) {
             $keys[] = $id > 0 ? $s . '#' . Sitemap::chunkOf($s, $id) : $s;
         }
