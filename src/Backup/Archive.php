@@ -194,7 +194,9 @@ final class Archive
             hash_update($h, $c);
             if (!self::writeAll($o, $c)) {
                 fclose($s); fclose($o); @unlink($dest);
-                throw new BackupException('Could not write while unpacking (the disk is full, the account quota is reached, or the filesystem refused the write).');
+                // Name the entry: a bare "disk full" on a server with terabytes free sent an
+                // administrator chasing disk space for a write that never reached the disk.
+                throw new BackupException('Could not write ' . $entry . ' while unpacking (the disk is full, the account quota is reached, or the filesystem refused the write).');
             }
         }
         fclose($s);

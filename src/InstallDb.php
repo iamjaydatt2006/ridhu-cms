@@ -509,12 +509,31 @@ final class InstallDb
         @chmod($file, 0640);
         $rows = 0;
         $written = 0;
+        // fwrite() may write fewer bytes than asked (or 0 for a transient stall): loop until every
+        // byte is out, with bounded no-progress retries, instead of failing the backup on the first
+        // short call (the same failure that aborted 1.9.1 updates at extract with "disk is full").
+        // Duplicated here because the installer loads no Archive class (see the class docblock).
         $put = static function (string $s) use ($h, &$written): void {
-            $w = fwrite($h, $s);
-            if ($w === false || $w !== strlen($s)) {
-                throw new \RuntimeException('write failed');
+            $left = $s;
+            $idle = 0;
+            while ($left !== '') {
+                if (!is_resource($h)) {
+                    throw new \RuntimeException('write failed');
+                }
+                $w = @fwrite($h, $left);
+                if ($w === false) {
+                    throw new \RuntimeException('write failed');
+                }
+                if ($w === 0) {
+                    if (++$idle > 5) {
+                        throw new \RuntimeException('write failed');
+                    }
+                    usleep(20000 * $idle);
+                    continue;
+                }
+                $left = substr($left, (int) $w);
+                $written += $w;
             }
-            $written += $w;
         };
         try {
             $src = $this->openUnbuffered($db);

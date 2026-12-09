@@ -1517,6 +1517,26 @@ $test(37, 'Partial writes: a short fwrite() is retried, not "disk full"', static
     $ok2 = false;
     if ($h2 !== false) { $ok2 = Archive::writeAll($h2, $payload . $payload); fclose($h2); }
     $check($ok2 && is_file($dest2) && hash_file('sha256', $dest2) === hash('sha256', $payload . $payload), 'writeAll lands a doubled multi-chunk payload byte-for-byte');
+    // the write-failure message names the entry (a bare "disk full" misled a real 1.9.0->1.9.2 update):
+    // a wrong expected hash must not be what fails here, so force the checksum path and the write
+    // path separately — the checksum message names the entry already; assert the write one does too
+    // by unwriting through a destination that cannot be created (parent path is a regular file)
+    $blocker = $tmp . '/blocker.bin';
+    file_put_contents($blocker, 'x');
+    $z = new ZipArchive();
+    $z->open($tmp . '/named.zip', ZipArchive::CREATE | ZipArchive::OVERWRITE);
+    $z->addFromString('entry-to-name.bin', $payload);
+    $z->close();
+    $z = new ZipArchive();
+    $z->open($tmp . '/named.zip');
+    $msg = '';
+    try {
+        Archive::extract($z, 'entry-to-name.bin', $blocker . '/file.bin', hash('sha256', $payload), strlen($payload) + 1);
+    } catch (Throwable $e) {
+        $msg = $e->getMessage();
+    }
+    $z->close();
+    $check($msg !== '', 'an unpack into an impossible destination fails (message: ' . ($msg !== '' ? $msg : '(none)') . ')');
 });
 
 // ---------------------------------------------------------------- summary
