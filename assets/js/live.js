@@ -1,8 +1,9 @@
-/* Live blog: checks for changes, shows new updates, loads earlier ones.
+/* Live blog: checks for changes and shows new updates. Earlier updates live on the numbered
+ * ?page=N pages the server renders (pager below the feed) — this script never appends pages.
  * The server sends rendered HTML; this script only places it. Each check asks for changes after the
  * revision the page already has, so nothing is downloaded twice.
  * Also: relative times, Jump to latest, manual refresh, headlines-only view, share / copy link,
- * and opening a link to one update (#update-N) scrolls to it and highlights it. */
+ * and opening a link to one update (#update-N) that is on this page scrolls to it and highlights it. */
 (function () {
   'use strict';
   var root = document.getElementById('live-updates');
@@ -16,14 +17,12 @@
   var newTxt = document.getElementById('lb-new-t');
   var live = document.getElementById('lb-live');
   var errEl = document.getElementById('lb-err');
-  var more = document.getElementById('lb-more');
-  var pager = root.querySelector('.lb-pager');
   var empty = document.getElementById('lb-empty');
   var tools = document.getElementById('lb-tools');
   var st = {
     id: root.dataset.id, rev: parseInt(root.dataset.rev, 10) || 0, order: root.dataset.order === 'oldest' ? 'oldest' : 'newest',
     base: (parseInt(root.dataset.refresh, 10) || 30) * 1000, delay: 0, timer: 0, fails: 0, busy: false,
-    offset: parseInt(root.dataset.offset, 10) || 0, poll: root.dataset.poll === '1', queue: [], tz: root.dataset.tz || undefined
+    poll: root.dataset.poll === '1', queue: [], tz: root.dataset.tz || undefined
   };
   st.delay = st.base;
   var reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -75,8 +74,6 @@
       var k = sortOf(kids[i]), kid = +kids[i].dataset.id;
       if (desc ? s > k || (s === k && id > kid) : s < k || (s === k && id < kid)) { before = kids[i]; break; }
     }
-    // In "oldest first" with more pages to load, a new update belongs after pages not yet shown: hold it.
-    if (!isPinned && st.order === 'oldest' && !before && pager && !pager.hidden) { return false; }
     box.insertBefore(node, before);
     if (isPinned) { pinned.hidden = false; }
     if (empty) { empty.hidden = true; }
@@ -182,31 +179,6 @@
     if (document.hidden) { clearTimeout(st.timer); } else { refreshTimes(); if (st.poll) { st.delay = st.base; check(); } }
   });
 
-  /* ---------- earlier (or later) updates ---------- */
-  function loadMore(focus) {
-    if (!more || more.getAttribute('aria-disabled') === 'true' || !pager || pager.hidden) { return Promise.resolve(false); }
-    more.setAttribute('aria-disabled', 'true');
-    feed.setAttribute('aria-busy', 'true');
-    return fetch(root.dataset.endpoint + '?id=' + encodeURIComponent(st.id) + '&order=' + st.order + '&offset=' + st.offset, { headers: { Accept: 'application/json' }, credentials: 'omit' })
-      .then(function (res) { if (!res.ok) { throw new Error(); } return res.json(); })
-      .then(function (r) {
-        var t = document.createElement('template'); t.innerHTML = r.html;
-        var firstNew = null;
-        Array.prototype.slice.call(t.content.children).forEach(function (n) {
-          if (!byId(n.dataset.id)) { feed.appendChild(n); refreshTimes(n); enhance(n); firstNew = firstNew || n; }
-        });
-        st.offset += r.count;
-        pager.hidden = !r.more;
-        if (focus && firstNew) { firstNew.setAttribute('tabindex', '-1'); firstNew.focus(); }
-        say(plural(r.count, 'more update', 'more updates') + ' loaded.');
-        if (!r.more && st.queue.length) { flush(false); }
-        return true;
-      })
-      .catch(function () { errEl.hidden = false; errEl.textContent = 'Could not load more updates. Please try again.'; return false; })
-      .then(function (ok) { more.removeAttribute('aria-disabled'); feed.setAttribute('aria-busy', 'false'); return ok; });
-  }
-  if (more) { more.addEventListener('click', function (e) { e.preventDefault(); loadMore(true); }); }
-
   /* ---------- share / copy link ---------- */
   function enhance(scope) {
     if (navigator.share) { (scope || root).querySelectorAll('.lb-native[hidden]').forEach(function (b) { b.hidden = false; }); }
@@ -276,21 +248,19 @@
     n.focus({ preventScroll: true });
     if (root.classList.contains('is-compact') && collapse) { collapse.click(); }
   }
-  function openHash(tries) {
+  // A link to one update (#update-N) is sent straight to the numbered page that holds it, so the
+  // server renders that page; here we only highlight an update that is already on this page.
+  function openHash() {
     var m = /^#update-(\d+)$/.exec(location.hash);
     if (!m) { return; }
     var n = byId(m[1]);
-    if (n) { highlight(n); return; }
-    // not on this page yet: load earlier pages until it appears (up to 20)
-    if ((tries || 0) < 20 && pager && !pager.hidden) {
-      loadMore(false).then(function (ok) { if (ok) { openHash((tries || 0) + 1); } });
-    }
+    if (n) { highlight(n); }
   }
-  window.addEventListener('hashchange', function () { openHash(0); });
+  window.addEventListener('hashchange', function () { openHash(); });
 
   refreshTimes();
   enhance(root);
   setInterval(function () { if (!document.hidden) { refreshTimes(); } }, 30000);
-  openHash(0);
+  openHash();
   schedule();
 })();

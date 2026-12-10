@@ -31,15 +31,13 @@ if (!csrf_verify($_POST['_csrf'] ?? null)) {
     exit;
 }
 
-// Rate-limit: at most 60 share pings per minute per session.
-$now = time();
-$_SESSION['_share_hits'] = array_values(array_filter((array) ($_SESSION['_share_hits'] ?? []), static fn ($t): bool => $t > $now - 60));
-if (count($_SESSION['_share_hits']) >= 60) {
+// Rate-limit: at most 60 share pings per minute per session (one implementation: App\Api\RateLimit).
+if (!App\Api\RateLimit::hit('web_share', (string) session_id(), 60, 60, $retry)) {
     http_response_code(429);
+    header('Retry-After: ' . max(1, $retry));
     echo json_encode(['ok' => false, 'error' => 'rate']);
     exit;
 }
-$_SESSION['_share_hits'][] = $now;
 
 $id = (int) ($_POST['id'] ?? 0);
 if ($id <= 0 || !Articles::exists($id)) {

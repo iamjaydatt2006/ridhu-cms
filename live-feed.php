@@ -5,7 +5,8 @@ declare(strict_types=1);
 /**
  * JSON for the live blog page.
  *   ?id=N&rev=R           what changed after revision R (new, edited, removed updates, coverage state)
- *   ?id=N&order=&offset=  next page of older (or later) updates
+ * Older updates are navigated by the numbered ?page=N pages on the article page itself, never by
+ * client-side appending, so this endpoint only reports changes a polling page has not shown yet.
  * Only published live blogs and published updates are ever returned.
  */
 define('NO_SESSION', true);
@@ -16,6 +17,17 @@ use App\LiveView;
 
 header('Content-Type: application/json; charset=utf-8');
 header('X-Robots-Tag: noindex');
+header('Access-Control-Allow-Origin: *');
+
+// Polling reads are cheap when unchanged (ETag/revision), but an unbounded poller still costs a DB lookup per
+// hit: the same per-IP limit as the public API's live read, applied only after the cheap param check.
+if ((int) ($_GET['id'] ?? 0) > 0 && !App\Api\RateLimit::hit('live_feed_read', client_ip(), 240, 60, $retry)) {
+    http_response_code(429);
+    header('Retry-After: ' . max(1, $retry));
+    header('Cache-Control: no-store');
+    echo '{"ok":false,"error":{"code":429,"message":"Too many requests — please slow down."}}';
+    exit;
+}
 
 $id = (int) ($_GET['id'] ?? 0);
 $a  = $id > 0 ? App\Database::selectOne("SELECT id, type, status FROM articles WHERE id = :id AND type = 'live_blog' AND status = 'published' AND published_at <= NOW()", [':id' => $id]) : null;
@@ -23,14 +35,6 @@ if ($a === null) {
     http_response_code(404);
     header('Cache-Control: no-store');
     echo '{"ok":false,"error":{"code":404,"message":"Live blog not found."}}';
-    exit;
-}
-
-if (isset($_GET['offset'])) {
-    $order = ($_GET['order'] ?? '') === 'oldest' ? 'oldest' : 'newest';
-    $f = LiveBlogs::feed($id, $order, max(0, (int) $_GET['offset']));
-    header('Cache-Control: public, max-age=15');
-    echo json_encode(['ok' => true, 'html' => implode('', array_map([LiveView::class, 'update'], $f['items'])), 'count' => count($f['items']), 'more' => $f['more']], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     exit;
 }
 

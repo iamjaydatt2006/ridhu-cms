@@ -34,7 +34,7 @@ $url     = tag_slug_url((string) $tag['slug']);
 $pageUrl = static fn (int $p): string => $url . ($p > 1 ? '?page=' . $p : '');
 $page    = App\Archive::page($pages, $pageUrl);   // ?page=1 → 301, past the end or malformed → 404
 $results = Articles::byTag((int) $tag['id'], $perPage, ($page - 1) * $perPage);
-feed_partial($page, $pages, static function () use ($results): void { foreach ($results as $a) { card($a); } });
+listing_partial_redirect();
 
 $meta = App\Seo::forTag($name, $url, array_map(static fn (array $a): string => article_url((string) $a['slug']), $results), $page, $pages, $total);
 
@@ -55,10 +55,9 @@ require __DIR__ . '/includes/partials/header.php';
   <?php if ($results === []): ?>
     <div class="dyn-empty"><h2>No articles in this tag yet</h2><p>Articles will appear here soon.</p></div>
   <?php else: ?>
-    <div class="dyn-grid" data-feed>
+    <div class="dyn-grid">
       <?php foreach ($results as $a) { card($a); } ?>
     </div>
-    <?= load_more($page, $pages, $pageUrl, 'stories', $total, $perPage) ?>
     <?= pager($page, $pages, $pageUrl) ?>
   <?php endif; ?>
 </div>

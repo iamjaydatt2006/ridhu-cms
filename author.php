@@ -58,7 +58,7 @@ $renderRows = static function (array $items): void {
     </a>
 <?php endforeach;
 };
-feed_partial($page, $pages, static function () use ($renderRows, $items): void { $renderRows($items); });
+listing_partial_redirect();
 $meta = App\Seo::forAuthor($author, array_map(static fn (array $a): string => article_url((string) $a['slug']), $items), $page, $pages, $total);
 
 $feedSection = ['author', (string) $author['author_slug'], (string) $author['name']];   // feed autodiscovery for this author
@@ -94,11 +94,10 @@ require __DIR__ . '/includes/partials/header.php';
   <?php if ($items === []): ?>
     <div class="dyn-empty"><h2>No articles yet</h2><p><?= e((string) $author['name']) ?> hasn't published any articles yet.</p></div>
   <?php else: ?>
-  <div class="author-list" data-feed>
+  <div class="author-list">
     <?php $renderRows($items); ?>
   </div>
 
-  <?= load_more($page, $pages, $pageUrl) ?>
   <?= pager($page, $pages, $pageUrl) ?>
   <?php endif; ?>
 

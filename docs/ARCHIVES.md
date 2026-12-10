@@ -19,11 +19,12 @@ SEO: `Seo::forArchive()` — CollectionPage + ItemList + BreadcrumbList, self-re
 - Filtered and searched views are `noindex, follow`; numbered pages are indexable.
 - A tag that no published article uses is a 404. Renamed categories and renamed/merged tags keep their old address as a 301 (`taxonomy_redirects`).
 
-## Load More
+## Numbered pagination only
 
-`load_more()` + `assets/js/main.js`: fetches `?page=N&partial=1`, skips items whose `data-key` is already on the page,
-shows placeholders while loading, the number left, and "Try again" on errors. The numbered pager stays in the HTML
-(crawlable `<a href>` links) and is shown again when everything is loaded or JavaScript is off.
+Listings (homepage sections do not paginate), category/tag/author/search archives and the article archive navigate
+with server-side numbered pages (`?page=N`). There is no Load More, infinite scroll or fragment loading: a leftover
+`?partial=1` request redirects (301) to the equivalent numbered page. The same rule covers the live-blog timeline
+(`?page=N`) and top-level comments (`?cpage=N`).
 
 ## Settings
 

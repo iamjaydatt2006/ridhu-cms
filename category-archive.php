@@ -41,7 +41,7 @@ $renderCard = static function (array $c): void { ?>
     </div>
   </article>
 <?php };
-feed_partial($page, $pages, static function () use ($cats, $renderCard): void { foreach ($cats as $c) { $renderCard($c); } });
+listing_partial_redirect();
 
 $site = site_name();
 $meta = App\Seo::forArchive([
@@ -70,10 +70,9 @@ require __DIR__ . '/includes/partials/header.php';
     <div class="arc-empty" role="status"><h2>No categories found</h2><p><?= $q !== '' ? 'No category name contains “' . e($q) . '”.' : 'No categories have been published yet.' ?></p><a class="btn btn-secondary" href="<?= e($base) ?>">Show all categories</a></div>
   <?php else: ?>
     <?= pager_summary(['total' => $total, 'from' => ($page - 1) * $per + 1, 'to' => min($total, $page * $per)], 'categories') ?>
-    <div class="cc-grid" data-feed>
+    <div class="cc-grid">
       <?php foreach ($cats as $c) { $renderCard($c); } ?>
     </div>
-    <?= load_more($page, $pages, $pageUrl, 'categories', $total, $per) ?>
     <?= pager($page, $pages, $pageUrl, 'Category pages') ?>
   <?php endif; ?>
 </div>

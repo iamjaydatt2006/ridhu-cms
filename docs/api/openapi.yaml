@@ -1,0 +1,622 @@
+openapi: 3.1.0
+info:
+  title: Ridhu CMS Public API
+  version: v1
+  description: >-
+    Stateless JSON API for the Ridhu CMS mobile apps and public clients. Success:
+    {ok:true, data, meta:{request_id}}; error: {ok:false, error:{code,message}, meta}.
+    Session/admin AJAX endpoints (like.php, share.php, comment-action.php, admin/*-api.php) and
+    non-JSON endpoints (sitemaps, feeds, downloads) are documented in docs/engineering/API_INVENTORY.md
+    and keep their legacy shapes for backward compatibility.
+servers:
+  - url: https://theridhutimes.com
+tags:
+  - name: public
+    description: Credential-less; writes are rate-limited per IP.
+paths:
+  /api/v1/:
+    get:
+      operationId: get_api_v1
+      summary: Endpoint index
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/config:
+    get:
+      operationId: get_api_v1_config
+      summary: Site configuration (name, logo, colours, contact, social, live TV)
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/categories:
+    get:
+      operationId: get_api_v1_categories
+      summary: Menu categories
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/home:
+    get:
+      operationId: get_api_v1_home
+      summary: Home screen bundle
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/articles:
+    get:
+      operationId: get_api_v1_articles
+      summary: List articles (filters category/tag/type/list, page/per_page up to 50)
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/articles/{slugOrId}:
+    get:
+      operationId: get_api_v1_articles_slugOrId
+      summary: Full article by slug or numeric id
+      parameters:
+        - { name: slugOrId, in: path, required: true, schema: { type: string } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/articles/{id}/comments:
+    get:
+      operationId: get_api_v1_articles_id_comments
+      summary: Approved comments for an article
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/search:
+    get:
+      operationId: get_api_v1_search
+      summary: Search articles (?q=, min 2 chars)
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/tags:
+    get:
+      operationId: get_api_v1_tags
+      summary: Popular tags (optional ?q=)
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/web-stories:
+    get:
+      operationId: get_api_v1_web-stories
+      summary: Web stories list
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/web-stories/{slug}:
+    get:
+      operationId: get_api_v1_web-stories_slug
+      summary: One web story with slides
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/videos:
+    get:
+      operationId: get_api_v1_videos
+      summary: Live-TV video id + latest YouTube videos
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/pages/{slug}:
+    get:
+      operationId: get_api_v1_pages_slug
+      summary: Static page by allow-listed slug
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/ads:
+    get:
+      operationId: get_api_v1_ads
+      summary: Ads for a placement (?placement=)
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/live/{id}:
+    get:
+      operationId: get_api_v1_live_id
+      summary: Live blog updates (page/per_page)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/push/key:
+    get:
+      operationId: get_api_v1_push_key
+      summary: Web Push public key
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/articles/{id}/view:
+    post:
+      operationId: post_api_v1_articles_id_view
+      summary: Count a view (optional Idempotency-Key)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, description: 'Counters only (/view|like|unlike|share): replaying the same key within 10 minutes returns the stored result without recounting.', schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json: { schema: { type: object } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/articles/{id}/like:
+    post:
+      operationId: post_api_v1_articles_id_like
+      summary: Like an article (optional Idempotency-Key)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, description: 'Counters only (/view|like|unlike|share): replaying the same key within 10 minutes returns the stored result without recounting.', schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json: { schema: { type: object } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/articles/{id}/unlike:
+    post:
+      operationId: post_api_v1_articles_id_unlike
+      summary: Remove a like (optional Idempotency-Key)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, description: 'Counters only (/view|like|unlike|share): replaying the same key within 10 minutes returns the stored result without recounting.', schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json: { schema: { type: object } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/articles/{id}/share:
+    post:
+      operationId: post_api_v1_articles_id_share
+      summary: Count a share (optional Idempotency-Key)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, description: 'Counters only (/view|like|unlike|share): replaying the same key within 10 minutes returns the stored result without recounting.', schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json: { schema: { type: object } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/articles/{id}/comments:
+    post:
+      operationId: post_api_v1_articles_id_comments
+      summary: Add a comment {name,email,body,parent_id?}
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, description: 'Counters only (/view|like|unlike|share): replaying the same key within 10 minutes returns the stored result without recounting.', schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json: { schema: { type: object } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/contact:
+    post:
+      operationId: post_api_v1_contact
+      summary: Contact form {name,email,subject,body}
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, description: 'Counters only (/view|like|unlike|share): replaying the same key within 10 minutes returns the stored result without recounting.', schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json: { schema: { type: object } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/push/subscribe:
+    post:
+      operationId: post_api_v1_push_subscribe
+      summary: Subscribe a browser (Web Push subscription object)
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, description: 'Counters only (/view|like|unlike|share): replaying the same key within 10 minutes returns the stored result without recounting.', schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json: { schema: { type: object } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/push/unsubscribe:
+    post:
+      operationId: post_api_v1_push_unsubscribe
+      summary: Unsubscribe a browser {endpoint}
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, description: 'Counters only (/view|like|unlike|share): replaying the same key within 10 minutes returns the stored result without recounting.', schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json: { schema: { type: object } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/push/event:
+    post:
+      operationId: post_api_v1_push_event
+      summary: Notification shown/clicked receipt {d,type,k}
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, description: 'Counters only (/view|like|unlike|share): replaying the same key within 10 minutes returns the stored result without recounting.', schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json: { schema: { type: object } }
+      responses:
+          '200':
+            description: OK
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/SuccessEnvelope'
+          '400': { $ref: '#/components/responses/BadRequest' }
+          '404': { $ref: '#/components/responses/NotFound' }
+          '405': { $ref: '#/components/responses/MethodNotAllowed' }
+          '413': { $ref: '#/components/responses/PayloadTooLarge' }
+          '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+          '422': { $ref: '#/components/responses/ValidationFailed' }
+          '429': { $ref: '#/components/responses/RateLimited' }
+          '503': { $ref: '#/components/responses/ServiceUnavailable' }
+components:
+  schemas:
+    SuccessEnvelope:
+      type: object
+      required: [ok, data, meta]
+      properties:
+        ok: { const: true }
+        data: {}
+        meta:
+          type: object
+          properties:
+            request_id: { type: string }
+            page: { type: integer }
+            per_page: { type: integer }
+            total: { type: integer }
+            pages: { type: integer }
+    ErrorEnvelope:
+      type: object
+      required: [ok, error, meta]
+      properties:
+        ok: { const: false }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, examples: [not_found, method_not_allowed, invalid_json, payload_too_large, unsupported_media_type, invalid, rate_limited, service_unavailable, server_error, bad_request, disabled] }
+            message: { type: string }
+        meta:
+          type: object
+          properties:
+            request_id: { type: string }
+  responses:
+    BadRequest:
+      description: Malformed request or invalid parameter (400)
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    NotFound:
+      description: Unknown endpoint or resource not found (404)
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    MethodNotAllowed:
+      description: Method not allowed for this endpoint; see Allow header (405)
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    PayloadTooLarge:
+      description: Request body exceeds 1 MiB (413)
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    UnsupportedMediaType:
+      description: Content-Type is not application/json or form data (415)
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    ValidationFailed:
+      description: Syntactically valid but semantically invalid data (422)
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    RateLimited:
+      description: Too many requests; see Retry-After (429)
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+    ServiceUnavailable:
+      description: Transient database failure; retry later (503)
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } }
+

@@ -402,6 +402,8 @@ jobs:
         run: php tools/cron.php --quiet
       - name: Error pages answer with the right HTTP status and headers
         run: php tools/http-status-check.php http://127.0.0.1:8099
+      - name: API contract and reliability (envelope, status codes, validation, payload limits, rate limiting, idempotent counters)
+        run: php tools/api-test.php --yes --base=http://127.0.0.1:8099
       - name: Seed a live blog and a web story
         run: php tools/ci-seed.php --yes
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

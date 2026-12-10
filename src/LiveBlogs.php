@@ -304,6 +304,16 @@ final class LiveBlogs
         return (int) Database::scalar("SELECT COUNT(*) FROM live_updates WHERE article_id = :a AND status = 'published'", [':a' => $articleId]);
     }
 
+    /**
+     * Published updates that sit in the paged timeline. Pinned updates are shown separately on
+     * page 1 (see feed()), so the numbered pages are counted over the unpinned ones only —
+     * otherwise a blog with pinned updates would claim a last page that doesn't exist.
+     */
+    public static function countPaged(int $articleId): int
+    {
+        return (int) Database::scalar("SELECT COUNT(*) FROM live_updates WHERE article_id = :a AND status = 'published' AND is_pinned = 0", [':a' => $articleId]);
+    }
+
     /** Most recent published updates for structured data (newest first). */
     public static function forSchema(int $articleId): array
     {

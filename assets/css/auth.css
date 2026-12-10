@@ -14,7 +14,7 @@
 /* ---- page frame ---- */
 .auth-body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; background: var(--fill); }
 .auth-top { border-bottom: var(--bw) solid var(--line); background: var(--bg); }
-.auth-top-in, .auth-foot-in { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4); flex-wrap: wrap; max-width: 1120px; margin: 0 auto; padding: var(--sp-3) var(--sp-4); }
+.auth-top-in, .auth-foot-in { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4); flex-wrap: wrap; max-width: var(--wrap); margin: 0 auto; padding: var(--sp-3) var(--sp-4); }
 .auth-logo { display: inline-flex; align-items: center; min-height: var(--tap); min-width: 0; color: var(--ink); text-decoration: none; }
 .auth-logo img { display: block; width: auto; max-width: min(220px, 60vw); height: auto; max-height: 40px; }
 .auth-logo .wordmark { font-size: var(--fs-h4); }

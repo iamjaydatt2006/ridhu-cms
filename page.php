@@ -51,7 +51,7 @@ if (str_starts_with($img, '/assets/uploads/') && !str_contains($img, '..') && is
     $imgDim = ' width="' . (int) $d[0] . '" height="' . (int) $d[1] . '"';   // its box is reserved before it loads
 }
 ?>
-<div class="page-body">
+<div class="wrap page-body">
   <?php if ($preview): ?><p class="page-preview-note" role="status"><?= $state === 'scheduled' ? 'Scheduled for ' . e(fmt_date((string) $page['published_at'], 'j M Y, g:i A')) : ($state === 'draft' ? 'Draft' : 'Preview') ?> · only editors see this preview.</p><?php endif; ?>
   <?= breadcrumb_html($meta['breadcrumbs']) ?>
   <h1 class="page-h1"><?= e((string) $page['title']) ?></h1>

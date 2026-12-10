@@ -53,7 +53,7 @@ for (const PATH of PATHS) for (const w of WIDTHS) {
     const art = q('.dyn-article'), side = q('.dyn-side-col'), lay = q('.dyn-layout');
     const rel = q('.bv-related'), adj = q('.art-adjacent'), tiles = [...document.querySelectorAll('.bv-related .tile')];
     const imgs = [...document.querySelectorAll('.dyn-article img, .dyn-side-col img')].filter(i => i.getBoundingClientRect().width > 0);
-    const cards = [...document.querySelectorAll('.art-adjacent .adj:not(.adj-empty)')];
+    const cards = [...document.querySelectorAll('.art-adjacent .adj')];
     const form = q('.cm-new'), fields = form ? [...form.querySelectorAll('input:not([type=hidden]):not([type=checkbox]), textarea')].filter(x => x.getBoundingClientRect().width > 0 && x.getBoundingClientRect().left > -1000) : [];   // (the off-screen spam trap is not a field)
     const lastTile = tiles[tiles.length - 1];
     // the headline: its lines (as drawn), what stands beside it, the gap to the standfirst

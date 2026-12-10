@@ -113,7 +113,7 @@ final class Appearance
             'ap_heading_weight' => ['typography', 'select', '700', 'Headline weight', ['options' => ['600' => 'Semibold', '700' => 'Bold', '800' => 'Extra bold']]],
             'ap_prose_size'     => ['typography', 'select', 'normal', 'Article text size', ['options' => ['normal' => 'Normal (17–18px)', 'large' => 'Large (19–20px)']]],
             // Layout
-            'ap_wrap'           => ['layout', 'range', '1200', 'Page width (px)', ['min' => 1080, 'max' => 1440, 'step' => 40]],
+            'ap_wrap'           => ['layout', 'range', '1600', 'Page width (px)', ['min' => 1080, 'max' => 1920, 'step' => 40]],
             'ap_side_w'         => ['layout', 'select', '300', 'Right column width', ['options' => ['300' => '300px (standard ad)', '336' => '336px (large rectangle ad)']]],
             // Theme colours
             'brand_color'       => ['theme', 'color', '', 'Brand colour (accents, labels, links)', []],
@@ -416,7 +416,7 @@ final class Appearance
         if ($head !== 'faustina' && isset(self::FONTS[$head])) { $d[] = '--font-editorial:' . self::FONTS[$head][1]; }
         if (in_array(self::get('ap_heading_weight'), ['600', '800'], true)) { $d[] = '--fw-headline:' . (int) self::get('ap_heading_weight'); }
         $wrap = (int) self::get('ap_wrap');
-        if ($wrap !== 1200) { $d[] = '--wrap:' . $wrap . 'px'; }
+        if ($wrap !== 1600) { $d[] = '--wrap:' . $wrap . 'px'; }
         if (self::get('ap_side_w') === '336') { $d[] = '--side-w:336px'; }
         if (self::get('ap_prose_size') === 'large') { $d[] = '--fs-prose:clamp(1.1875rem, 1.1rem + 0.3vw, 1.25rem)'; }
         foreach (['ap_text_color' => '--ink-2', 'ap_bg_color' => '--bg', 'ap_line_color' => '--line', 'ap_header_bg' => '--header-bg', 'ap_nav_text' => '--menu-fg', 'ap_menu_bg' => '--ap-menu-bg', 'ap_footer_bg' => '--ap-footer-bg', 'ap_footer_text' => '--ap-footer-text', 'ap_footer_link' => '--ap-footer-link'] as $k => $var) {

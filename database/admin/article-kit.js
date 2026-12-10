@@ -100,7 +100,9 @@
       var v = q.value.trim();
       if (v.length < 2) { box.hidden = true; return; }
       timer = setTimeout(function () {
-        fetch('article-lookup.php?q=' + encodeURIComponent(v), { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+        if (window.__ridhuLookupCtl) { try { window.__ridhuLookupCtl.abort(); } catch (e) {} }
+        var ctl = window.AbortController ? new AbortController() : null; window.__ridhuLookupCtl = ctl;
+        fetch('article-lookup.php?q=' + encodeURIComponent(v), { credentials: 'same-origin', signal: ctl ? ctl.signal : undefined }).then(function (r) { return r.json(); }).then(function (d) {
           box.innerHTML = '';
           (d.items || []).forEach(function (it) {
             var li = document.createElement('li'); li.setAttribute('role', 'option'); li.tabIndex = 0; li.dataset.id = it.id;

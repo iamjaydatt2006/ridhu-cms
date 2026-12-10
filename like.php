@@ -32,14 +32,13 @@ if (!csrf_verify($_POST['_csrf'] ?? null)) {
 }
 
 // Rate-limit: at most 40 like actions per minute per session (anti-abuse).
-$now = time();
-$_SESSION['_like_hits'] = array_values(array_filter((array) ($_SESSION['_like_hits'] ?? []), static fn ($t): bool => $t > $now - 60));
-if (count($_SESSION['_like_hits']) >= 40) {
+// One implementation for every endpoint: App\Api\RateLimit (principal = this session).
+if (!App\Api\RateLimit::hit('web_like', (string) session_id(), 40, 60, $retry)) {
     http_response_code(429);
+    header('Retry-After: ' . max(1, $retry));
     echo json_encode(['ok' => false, 'error' => 'rate']);
     exit;
 }
-$_SESSION['_like_hits'][] = $now;
 
 $id = (int) ($_POST['id'] ?? 0);
 if ($id <= 0 || !Articles::exists($id)) {

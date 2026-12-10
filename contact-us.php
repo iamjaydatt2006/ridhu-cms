@@ -50,7 +50,7 @@ $cAddr  = App\Organization::displayAddress();
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
-<article class="page-body">
+<article class="wrap page-body">
       <?= breadcrumb_html($meta['breadcrumbs']) ?>
       <h1 class="page-h1"><?= e($page['title'] ?? 'Contact Us') ?></h1>
       <?= page_body($page['body'] ?? '<h2>Get in Touch</h2><p>We welcome your news tips, questions, suggestions, and partnership inquiries.</p>') ?>

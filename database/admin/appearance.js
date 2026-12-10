@@ -153,7 +153,9 @@
       clearTimeout(qt);
       if (q.length < 2) { res.innerHTML = ''; return; }
       qt = setTimeout(function () {
-        fetch('article-lookup.php?q=' + encodeURIComponent(q), { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+        if (window.__ridhuBlkCtl) { try { window.__ridhuBlkCtl.abort(); } catch (e) {} }
+        var ctl = window.AbortController ? new AbortController() : null; window.__ridhuBlkCtl = ctl;
+        fetch('article-lookup.php?q=' + encodeURIComponent(q), { credentials: 'same-origin', signal: ctl ? ctl.signal : undefined }).then(function (r) { return r.json(); }).then(function (d) {
           res.innerHTML = (d.items || []).map(function (it) { return '<li><button type="button" data-act="add-id" data-id="' + it.id + '">' + esc(it.title) + ' <small>#' + it.id + ' · ' + esc(it.date) + '</small></button></li>'; }).join('') || '<li class="muted">No published story found.</li>';
         }).catch(function () { res.innerHTML = '<li class="muted">Search failed. Try again.</li>'; });
       }, 300);

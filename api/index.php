@@ -213,33 +213,34 @@ function api_page_meta(int $page, int $per, int $total): array
     return ['page' => $page, 'per_page' => $per, 'total' => $total, 'pages' => max(1, (int) ceil($total / $per))];
 }
 
-/** Simple per-IP rate limit for write endpoints, e.g. 20 actions / 60 s. */
+/** Simple per-IP rate limit for write endpoints, e.g. 20 actions / 60 s. (One implementation: App\Api\RateLimit.) */
 function api_rate_limit(string $action, int $max, int $seconds): void
 {
-    $ip  = client_ip();
-    $key = 'api_rl_' . md5($action . '|' . $ip);
-    $now = time();
-    $hits = array_values(array_filter((array) (App\Cache::get($key) ?? []), static fn ($t): bool => $t > $now - $seconds));
-    if (count($hits) >= $max) {
-        header('Retry-After: ' . max(1, $seconds - ($now - (int) min($hits))));
+    if (!App\Api\RateLimit::hit('api_' . $action, client_ip(), $max, $seconds, $retry)) {
+        header('Retry-After: ' . max(1, $retry));
         api_error(429, 'rate_limited', 'Too many requests — please slow down.');
     }
-    $hits[] = $now;
-    App\Cache::put($key, $hits, $seconds);
 }
 
-/** POST body as an array (JSON body or form fields). */
+/** POST body as an array (JSON body or form fields). Bodies are size-bounded before decoding (413). */
 function api_input(): array
 {
     static $parsed = null;
     if ($parsed !== null) {
         return $parsed;
     }
+    $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
     $type = strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))[0]));
-    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $type !== '' && !in_array($type, ['application/json', 'application/x-www-form-urlencoded', 'multipart/form-data'], true)) {
+    if ($method === 'POST' && $type !== '' && !in_array($type, ['application/json', 'application/x-www-form-urlencoded', 'multipart/form-data'], true)) {
         api_error(415, 'unsupported_media_type', 'Send JSON (application/json) or form data.');
     }
-    $raw = (string) file_get_contents('php://input');
+    if ($type === 'multipart/form-data') {
+        return $parsed = $_POST;   // files/fields already parsed by PHP; never read php://input here
+    }
+    $raw = App\Api\Json::rawBody();
+    if (App\Api\Json::tooLarge($raw)) {
+        api_error(413, 'payload_too_large', 'Request body is too large.');
+    }
     if ($type === 'application/json' && trim($raw) !== '') {
         $j = json_decode($raw, true);
         if (!is_array($j)) {
@@ -624,6 +625,25 @@ function api_article_action(string $key, string $action): never
     api_rate_limit('act', 60, 60);
     $a = api_find_article($key) ?? api_error(404, 'not_found', 'Story not found.');
     $id = (int) $a['id'];
+    // Idempotency: a retried view/like/share (same Idempotency-Key, same caller) counts once for 10 minutes.
+    // Callers that send no key keep today's behaviour; a key never lets one caller inflate counts for others.
+    $idem = trim((string) ($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? ''));
+    if ($idem !== '' && preg_match('/^[A-Za-z0-9._-]{8,128}$/', $idem)) {
+        $idemKey = 'api_idem_' . md5($action . '|' . $id . '|' . client_ip() . '|' . $idem);
+        if (($prev = Cache::get($idemKey)) !== null) {
+            api_send($prev + ['idempotent_replay' => true]);
+        }
+        match ($action) {
+            'view'   => Articles::incrementViews($id),
+            'like'   => Articles::addLike($id),
+            'unlike' => Articles::removeLike($id),
+            'share'  => Articles::addShare($id),
+        };
+        $row = Database::selectOne('SELECT views, likes FROM articles WHERE id = :id', [':id' => $id]) ?? [];
+        $result = ['id' => $id, 'views' => (int) ($row['views'] ?? 0), 'likes' => (int) ($row['likes'] ?? 0)];
+        Cache::put($idemKey, $result, 600);
+        api_send($result);
+    }
     match ($action) {
         'view'   => Articles::incrementViews($id),
         'like'   => Articles::addLike($id),

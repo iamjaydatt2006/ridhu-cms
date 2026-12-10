@@ -87,7 +87,24 @@ if (!$isPreview && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && isset($_P
 /* ---- Comments shown on first load (also feeds the schema.org markup, so they always match) ---- */
 $cmtCfg  = App\Comments::cfg();
 $cmtSort = (string) ($_GET['csort'] ?? '');
-$cmtPage = ($cmtCfg['enabled'] && !$isPreview && $articleId > 0) ? App\Comments::page($articleId, $cmtActor, $cmtSort) : null;
+// Numbered server pagination only (?cpage=N; ?page= belongs to the live timeline on the same URL).
+// The page count covers top-level threads — the units page() actually slices — never replies.
+$cmtPerPage = max(1, (int) $cmtCfg['per_page']);
+$cmtPages   = max(1, (int) ceil(($cmtCfg['enabled'] && !$isPreview && $articleId > 0 ? App\Comments::countThreads($articleId) : 0) / $cmtPerPage));
+$cmtPageNo  = filter_var($_GET['cpage'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+$cmtPageNo  = min($cmtPageNo === false ? 1 : (int) $cmtPageNo, $cmtPages);
+$cmtPage    = ($cmtCfg['enabled'] && !$isPreview && $articleId > 0) ? App\Comments::page($articleId, $cmtActor, $cmtSort, ($cmtPageNo - 1) * $cmtPerPage, $cmtPerPage) : null;
+$cmtPageUrl = static function (int $n) use ($cmtSort, $article): string {
+    $q = [];
+    // Preserve the live timeline's own state (?page=/?order=): both pagers share this article URL,
+    // and changing comment pages must not silently reset the reader to timeline page 1.
+    if (in_array($_GET['order'] ?? '', ['oldest', 'newest'], true)) { $q['order'] = (string) $_GET['order']; }
+    if (filter_var($_GET['page'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) !== false) { $q['page'] = (int) $_GET['page']; }
+    if ($cmtSort !== '') { $q['csort'] = $cmtSort; }
+    if ($n > 1) { $q['cpage'] = $n; }
+    // Pager links land inside the comment section; the article body is above it.
+    return article_url((string) $article['slug']) . ($q !== [] ? '?' . http_build_query($q) : '') . '#comments';
+};
 $commentLd = null;
 if ($cmtPage !== null && $cmtPage['total'] > 0) {
     $ldItems = App\CommentView::jsonLd($cmtPage['nodes'], App\Seo::canonical(article_url((string) $article['slug'])), App\Seo::inLanguage());
@@ -140,7 +157,14 @@ if ($isLive) {
         $liveDefaultOrder = 'oldest';                     // Settings: completed coverage reads from the start
     }
     $liveOrder = in_array($_GET['order'] ?? '', ['oldest', 'newest'], true) ? (string) $_GET['order'] : $liveDefaultOrder;
-    $liveOffset = max(0, (int) ($_GET['offset'] ?? 0));
+    // Numbered pages only (no Load More, no offset appending): ?page=N selects the Nth page of updates,
+    // with pinned updates shown on page 1. An out-of-range page is clamped to the last page of updates.
+    $lvPer   = App\LiveBlogs::settings()['page_size'];
+    $lvPages = max(1, (int) ceil(App\LiveBlogs::countPaged($articleId) / max(1, $lvPer)));
+    $livePage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $livePage = min($livePage === false ? 1 : (int) $livePage, $lvPages);
+    $liveOffset = ($livePage - 1) * $lvPer;
+    $liveFeedPage = $livePage; $liveFeedPages = $lvPages;
     $liveFeed  = App\LiveBlogs::feed($articleId, $liveOrder, $liveOffset);
     $liveSchema = ['meta' => $liveMeta, 'updates' => App\LiveBlogs::forSchema($articleId), 'last' => App\LiveBlogs::lastChange($articleId)];
 }
@@ -356,7 +380,7 @@ require __DIR__ . '/includes/partials/header.php';
             <span class="adj-lbl"><?= $k === 'prev' ? icon($ic) : '' ?><?= $lbl ?><?= $k === 'next' ? icon($ic) : '' ?></span>
             <span class="adj-title"><?= e((string) $adj['title']) ?></span>
           </a>
-          <?php else: ?><span class="adj adj-empty" aria-hidden="true"></span><?php endif; ?>
+          <?php endif; ?>
         <?php endforeach; ?>
       </nav>
       <?php endif; ?>

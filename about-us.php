@@ -13,7 +13,7 @@ $team = array_slice(App\TeamMembers::active(), 0, 4);
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
-<div class="page-body"><?= breadcrumb_html($meta['breadcrumbs']) ?><h1 class="page-h1"><?= e($page['title'] ?? 'About Us') ?></h1><?= page_body($page['body'] ?? '<p>This page is not available.</p>') ?></div>
+<div class="wrap page-body"><?= breadcrumb_html($meta['breadcrumbs']) ?><h1 class="page-h1"><?= e($page['title'] ?? 'About Us') ?></h1><?= page_body($page['body'] ?? '<p>This page is not available.</p>') ?></div>
 
 <?php if ($team !== []): ?>
 <section class="team-section wrap">

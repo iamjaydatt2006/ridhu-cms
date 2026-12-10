@@ -46,15 +46,11 @@ if ($method === 'POST') {
         $fail('Your session expired. Reload the page.', 419);
     }
     // at most 60 changes a minute per person: generous for live coverage, stops a runaway script
-    $key = 'live_rl_' . (int) Auth::id();
-    $now = time();
-    $hits = array_values(array_filter((array) (App\Cache::get($key) ?? []), static fn ($t): bool => $t > $now - 60));
-    if (count($hits) >= 60) {
-        header('Retry-After: 30');
+    // (one implementation for every endpoint: App\Api\RateLimit)
+    if (!App\Api\RateLimit::hit('admin_live', 'u' . (int) Auth::id(), 60, 60, $retry)) {
+        header('Retry-After: ' . max(1, $retry));
         $fail('Too many changes in a minute. Please wait a moment.', 429);
     }
-    $hits[] = $now;
-    App\Cache::put($key, $hits, 60);
 }
 
 $id = (int) ($in['article_id'] ?? 0);

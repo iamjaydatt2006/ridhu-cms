@@ -4,6 +4,41 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.9.5] - 2026-12-10
+
+API reliability hardening and a site-wide headline layout correction. No database changes, no
+migrations; existing sites update directly by one-click, and the public API contract is unchanged.
+
+**API layer (`src/Api/`):**
+- One shared rate limiter (`App\Api\RateLimit`) now backs the public API, `like.php`, `share.php`,
+  the live-blog admin and the live feed — replacing five separate implementations. Every refusal
+  carries a correct `Retry-After` computed from the oldest hit in the window.
+- Public API request bodies are bounded (1 MiB, rejected with 413 before decoding instead of being
+  buffered whole); malformed JSON still answers 400 `invalid_json`.
+- `live-feed.php` (the polling endpoint) now has the same per-IP limit as `/api/v1/live/{id}`
+  (240/min) and a CORS allow-origin header — it previously had no abuse limit at all.
+- `POST /api/v1/articles/{id}/view|like|unlike|share` honours an optional `Idempotency-Key`:
+  a replay within 10 minutes returns the stored result without double-counting.
+- Story-lookup searches in the admin (article kit, appearance homepage sections) now cancel
+  obsolete in-flight requests instead of racing their responses.
+- New `tools/api-test.php` contract suite (envelope, status codes, validation, payload limits,
+  idempotency, CSRF/auth rejections) runs in CI against the seeded demo site. Full inventory and
+  the reliability/security/performance reports are in `docs/engineering/`; `docs/api/openapi.yaml`
+  documents the v1 endpoints.
+
+**Headline widths (site-wide):** removed `text-wrap: balance`/`pretty` from headlines, which forced
+equal-length lines and left headlines visibly narrower than the featured image below them (the
+homepage lead headline filled only ~65% of its column). All headings now fill their parent container
+through one centralized rule (`--headline-max-width`, §6 of `site.css`), headline links never restrict
+their heading, and the homepage centre column keeps its proportion at narrower desktop widths.
+Verified at 320px–2560px across home, article, category, tag, search, author, live, web-stories and
+archive templates: no horizontal overflow anywhere.
+
+**Sites on 1.9.4 (and earlier supported releases) update to 1.9.5 directly by one-click.**
+Manual alternative: extract `ridhu-cms-v1.9.5.zip` over the site keeping `config/`, `storage/` and
+`assets/uploads/`, and delete `install.php`. Create a backup before updating (Admin → Backup &
+Restore); the updater also snapshots automatically.
+
 ## [1.9.4] - 2026-12-10
 
 Centralized the update/backup/restore filesystem layer in `App\Infrastructure\Fs` and

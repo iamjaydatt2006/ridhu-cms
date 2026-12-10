@@ -14,6 +14,10 @@ if (!$cmtCfg['enabled'] || $cmtPage === null) {
 }
 $cmtCtx = ['article' => ['id' => $articleId, 'author_id' => (int) ($article['author_id'] ?? 0), 'slug' => (string) $article['slug']], 'url' => $cmtUrl, 'actor' => $cmtActor];
 $cmtTotal = (int) $cmtPage['total'];
+$cmtPagesN = max(1, (int) ($cmtPages ?? 1));
+$cmtPageN  = max(1, min($cmtPageN ?? 1, $cmtPagesN));
+// Numbered server pages are the only way through old comments: the pager below is a real link
+// list (works without JavaScript, crawlable), built by article.php's $cmtPageUrl.
 $_SESSION['_cmt_t'] ??= time();
 $cmtClosed = (int) ($article['comments_closed'] ?? 0) === 1;   // closed for this story (All News → Disable Comments)
 $canPost = !$cmtClosed && ($cmtActor['staff'] || $cmtCfg['guests']);
@@ -21,8 +25,8 @@ $cmtCtx['closed'] = $cmtClosed;
 $sorts = ['newest' => 'Newest first', 'oldest' => 'Oldest first'] + ($cmtCfg['likes'] ? ['liked' => 'Most liked'] : []);
 ?>
 <section class="comments cm-section" id="comments" aria-labelledby="comments-title"
-         data-endpoint="<?= e(base_url('comment-action.php')) ?>" data-csrf="<?= e(csrf_token()) ?>" data-article="<?= (int) $articleId ?>"
-         data-sort="<?= e((string) $cmtPage['sort']) ?>" data-next="<?= (int) $cmtPage['next'] ?>" data-more="<?= $cmtPage['more'] ? '1' : '0' ?>">
+         data-endpoint="<?= e(base_url('comment-action.php')) ?>" data-csrf="<?= e(csrf_token()) ?>"
+         data-sort="<?= e((string) $cmtPage['sort']) ?>">
   <?= CommentView::sprite() ?>
   <h2 class="comments-title" id="comments-title"><?= icon('comment') ?>Comments<span class="cm-total"> (<span id="cm-total-n"><?= number_format($cmtTotal) ?></span>)</span></h2>
 
@@ -47,6 +51,11 @@ $sorts = ['newest' => 'Newest first', 'oldest' => 'Oldest first'] + ($cmtCfg['li
 
   <div class="cm-bar"<?= $cmtTotal === 0 ? ' hidden' : '' ?>>
     <form class="cm-sort" method="get" action="<?= e($cmtUrl) ?>#comments">
+      <?php // The form either carries the timeline's ?page= (no-JS path), or the JS sort handler
+            // navigates via history state and preserves the current query itself. ?cpage= is not
+            // carried: changing the sort always returns to comment page 1, by design. ?>
+      <?php if (filter_var($_GET['page'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) !== false): ?><input type="hidden" name="page" value="<?= (int) $_GET['page'] ?>"><?php endif; ?>
+      <?php if (in_array($_GET['order'] ?? '', ['oldest', 'newest'], true)): ?><input type="hidden" name="order" value="<?= e((string) $_GET['order']) ?>"><?php endif; ?>
       <label for="cm-sort">Sort by</label>
       <select id="cm-sort" name="csort" class="input">
         <?php foreach ($sorts as $k => $lbl): ?><option value="<?= e($k) ?>"<?= $cmtPage['sort'] === $k ? ' selected' : '' ?>><?= e($lbl) ?></option><?php endforeach; ?>
@@ -63,12 +72,13 @@ $sorts = ['newest' => 'Newest first', 'oldest' => 'Oldest first'] + ($cmtCfg['li
       <p class="cm-empty-s">Share what you think about this story.</p>
       <?php if ($canPost): ?><button type="button" class="btn" data-act="write"><?= icon('pen') ?>Write a comment</button><?php endif; ?>
     </div>
-    <p class="cm-loading" id="cm-loading" hidden><?= icon('spinner') ?>Loading comments&hellip;</p>
     <p class="cm-error" id="cm-error" role="alert" hidden></p>
   </div>
-  <div class="cm-pager"<?= $cmtPage['more'] ? '' : ' hidden' ?>>
-    <button type="button" class="btn cm-load" id="cm-load" data-act="load"><?= icon('chevron-down') ?>Load more comments</button>
+  <?php if ($cmtPagesN > 1 && isset($cmtPageUrl)): ?>
+  <div class="cm-pager">
+    <?= pager($cmtPageN, $cmtPagesN, $cmtPageUrl, 'Comment pages') ?>
   </div>
+  <?php endif; ?>
 
   <?php if ($cmtCfg['replies'] && $canPost): ?>
   <template id="cm-reply-tpl"><?= CommentView::form($cmtCtx, ['suffix' => '__P__', 'old' => ['name' => '', 'email' => '', 'body' => '']]) ?></template>

@@ -424,7 +424,7 @@ final class SeoValidator
             if (!$this->isoOk($pd)) {
                 $this->add('error', $name, 'Bad news:publication_date “' . $pd . '”: ' . $loc);
             } elseif (strtotime($pd) < time() - Sitemap::NEWS_HOURS * 3600) {
-                $this->add('warning', $name, 'Older than 48 hours (shown only because nothing newer exists; Google News ignores it): ' . $loc);
+                $this->add('warning', $name, 'Older than 48 hours (outside the Google News window; the entry is ignored there): ' . $loc);
             }
         }
     }

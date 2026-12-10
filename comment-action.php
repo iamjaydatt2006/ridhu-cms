@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 /**
- * JSON endpoint for the comment section (load, post, reply, like, report, edit, delete).
+ * JSON endpoint for the comment section (post, reply, like, report, edit, delete, more replies).
  * Every state-changing call is POST, needs the session CSRF token, and is checked again on the
  * server (permissions, parent, depth, rate limits). The browser script only displays the result.
+ * Reading older top-level comments is the numbered ?cpage=N pager on the article page — there is
+ * no append-a-page action here any more; per-thread reply expansion stays (it is not a listing).
  */
 require __DIR__ . '/includes/bootstrap.php';
 
@@ -54,13 +56,6 @@ $ctxForComment = static function (int $commentId) use ($ctxFor): ?array {
 };
 
 /* ---------------- reading ---------------- */
-if ($act === 'page') {
-    $ctx = $ctxFor((int) ($_GET['article'] ?? 0)) ?? $fail('Story not found.', 404);
-    $p   = Comments::page($ctx['article']['id'], $actor, (string) ($_GET['sort'] ?? ''), max(0, (int) ($_GET['offset'] ?? 0)));
-    $out(['ok' => true, 'html' => CommentView::list($p['nodes'], $ctx), 'ids' => array_map(static fn ($n) => (int) $n['id'], $p['nodes']),
-          'more' => $p['more'], 'next' => $p['next'], 'total' => $p['total'], 'sort' => $p['sort']]);
-}
-
 if ($act === 'replies') {
     $root = (int) ($_GET['root'] ?? 0);
     $ctx  = $ctxForComment($root) ?? $fail('Thread not found.', 404);

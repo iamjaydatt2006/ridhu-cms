@@ -62,6 +62,10 @@ vendor/
 .claude/
 .kiro/
 mobile_app/
+# Serena (project.yml is committed; cache/memories/local overrides are handled by .serena/.gitignore)
+.serena/cache/
+.serena/memories/
+.serena/project.local.yml
 
 # Keys
 *.pem

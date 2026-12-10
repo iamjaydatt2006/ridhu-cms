@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * /tag/ — every tag used by at least one published article: tag cloud, trending (real counts from
- * the last 14 days), recently used, A–Z bar, search, sorting, numbered pages and Load More.
+ * the last 14 days), recently used, A–Z bar, search, sorting, numbered pages.
  */
 require __DIR__ . '/includes/bootstrap.php';
 
@@ -29,7 +29,7 @@ $renderTag = static function (array $t): void { ?>
     <a class="tc-btn" href="<?= e(tag_slug_url((string) $t['slug'])) ?>">View articles<span class="sr-only"> tagged <?= e((string) $t['name']) ?></span><?= icon('arrow-right') ?></a>
   </article>
 <?php };
-feed_partial($page, $pages, static function () use ($tags, $renderTag): void { foreach ($tags as $t) { $renderTag($t); } });
+listing_partial_redirect();
 
 $hl      = $query === [] && $page === 1 ? Archive::tagHighlights() : ['cloud' => [], 'trending' => [], 'recent' => []];
 $letters = Archive::tagLetters();
@@ -93,10 +93,9 @@ $maxN = max(1, ...array_map(static fn ($t) => (int) $t['n'], $hl['cloud'] ?: [['
     <div class="arc-empty" role="status"><h2>No tags found</h2><p><?= $f['q'] !== '' ? 'No tag in use contains “' . e($f['q']) . '”.' : 'No tags match.' ?></p><a class="btn btn-secondary" href="<?= e($base) ?>">Show all tags</a></div>
   <?php else: ?>
     <?= pager_summary(['total' => $total, 'from' => ($page - 1) * $per + 1, 'to' => min($total, $page * $per)], 'tags') ?>
-    <div class="tc-grid" data-feed>
+    <div class="tc-grid">
       <?php foreach ($tags as $t) { $renderTag($t); } ?>
     </div>
-    <?= load_more($page, $pages, $pageUrl, 'tags', $total, $per) ?>
     <?= pager($page, $pages, $pageUrl, 'Tag pages') ?>
   <?php endif; ?>
 </div>

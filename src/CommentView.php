@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App;
 
 /**
- * HTML for the comment section. The page, the "load more" responses and a just-posted
- * comment all use the same functions, so what the server sends is always what the page shows.
+ * HTML for the comment section. The page, a just-posted comment and expanded replies
+ * all use the same functions, so what the server sends is always what the page shows.
  */
 final class CommentView
 {

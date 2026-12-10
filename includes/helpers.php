@@ -685,21 +685,20 @@ function admin_pager_bar(array $pg, string $base, string $noun = 'items', array 
 }
 
 /**
- * Answer a Load More request (?partial=1) with just the list items and stop.
- * Normal page loads fall through. The partial is never indexed or shared-cached.
+ * Listing pagination is numbered and server-rendered only: ?page=N always returns a full page
+ * (see pager() above). A leftover request asking for a partial fragment (?partial=1, from an old
+ * Load More bookmark or a cached page) is answered with a redirect to the equivalent numbered page,
+ * so it still lands on real content instead of a fragment or an error page.
  */
-function feed_partial(int $page, int $pages, callable $render): void
+function listing_partial_redirect(): void
 {
     if (($_GET['partial'] ?? '') !== '1') {
         return;
     }
-    header('Content-Type: text/html; charset=utf-8');
+    $next = $_GET;
+    unset($next['partial']);
+    header('Location: ?' . http_build_query($next), true, 302);
     header('X-Robots-Tag: noindex, nofollow');
-    header('Cache-Control: private, max-age=60');
-    header('Vary: X-Requested-With');
-    header('X-Page: ' . $page);
-    header('X-Pages: ' . $pages);
-    $render();
     exit;
 }
 
@@ -714,21 +713,8 @@ function pager_summary(array $pg, string $noun = 'items'): string
         . ' of ' . number_format($pg['total']) . ' ' . e($noun) . ($pages > 1 ? ' · page ' . number_format((int) $pg['page']) . ' of ' . number_format($pages) : '') . '</p>';
 }
 
-/**
- * Load More button for public lists: progressive enhancement over the numbered pager.
- * JS fetches $nextUrl with partial=1 and appends the returned items to [data-feed] (items carry
- * data-key, so a row is never added twice). $noun names the items ("stories", "categories", "tags");
- * $total and $perPage let the button say how many are left.
- */
-function load_more(int $page, int $pages, callable $url, string $noun = 'stories', int $total = 0, int $perPage = 0): string
-{
-    if ($page >= $pages) {
-        return '';
-    }
-    return '<div class="load-more" data-load-more hidden><button type="button" class="btn-more" data-next="' . e($url($page + 1)) . '" data-page="' . $page . '" data-pages="' . $pages . '"'
-        . ' data-noun="' . e($noun) . '"' . ($total > 0 ? ' data-total="' . $total . '"' : '') . ($perPage > 0 ? ' data-per="' . $perPage . '"' : '') . '>'
-        . '<span class="lm-tx">Load more ' . e($noun) . '</span></button><p class="lm-status sr-only" role="status" aria-live="polite"></p></div>';
-}
+// Removed with the Load More button: every public listing navigates by the numbered pager()
+// above, which works without JavaScript and is fully crawlable.
 
 /** Public page of a tag by its stored slug (the slug in the tags table is the source of truth). */
 function tag_slug_url(string $slug): string

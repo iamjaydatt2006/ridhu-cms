@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * /live/ — Live Updates: every public live blog (App\LiveBlogs::PUBLIC_SQL: published, never drafts). Without filters
  * the first page shows the coverage that is live now, what is scheduled and what ended recently, then every live
- * blog; search, a status filter, sorting, numbered pages (/live/?page=2) and Load More on top of them.
+ * blog; search, a status filter, sorting, numbered pages (/live/?page=2) .
  */
 require __DIR__ . '/includes/bootstrap.php';
 
@@ -59,7 +59,7 @@ $card = static function (array $r, bool $eager = false) use ($badge, $time): voi
     </article>
 <?php
 };
-feed_partial($page, $pages, static function () use ($items, $card): void { foreach ($items as $r) { $card($r); } });
+listing_partial_redirect();
 
 $sections = [];
 if (!$filtered && $page === 1) {
@@ -114,8 +114,7 @@ $sel = static fn (string $v, string $cur): string => $v === $cur ? ' selected' :
       </div>
     <?php else: ?>
       <?= pager_summary(['total' => $total, 'from' => ($page - 1) * $per + 1, 'to' => min($total, $page * $per)], 'live blogs') ?>
-      <div class="lv-grid" data-feed><?php foreach ($items as $r) { $card($r); } ?></div>
-      <?= load_more($page, $pages, $pageUrl, 'live blogs', $total, $per) ?>
+      <div class="lv-grid"><?php foreach ($items as $r) { $card($r); } ?></div>
       <?= pager($page, $pages, $pageUrl, 'Live blog pages') ?>
     <?php endif; ?>
   </section>

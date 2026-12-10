@@ -86,10 +86,13 @@
 /* the float of the last image never sticks out of the text */
 :is(.prose, .dyn-article-body, .page-body, .rt-content)::after { content: ""; display: block; clear: both; }
 
-/* ---------- headings ---------- */
+/* ---------- headings ----------
+   Headings fill the prose/container width and wrap plainly (site.css §6 headline width system):
+   text-wrap balance/pretty would shorten lines below the available width, so it is never used here. */
 :is(.prose, .dyn-article-body, .page-body, .rt-content) :is(h1:not(.page-h1), h2, h3, h4, h5, h6) {
+  width: 100%; max-width: none; min-width: 0; box-sizing: border-box;
   margin-top: var(--ty-head-before); color: var(--ty-head-ink); font-family: var(--ty-font-head); font-weight: var(--ty-w-head);
-  line-height: var(--ty-lh-head); letter-spacing: var(--ty-ls-head); text-wrap: balance; overflow-wrap: break-word; hyphens: manual;
+  line-height: var(--ty-lh-head); letter-spacing: var(--ty-ls-head); text-wrap: wrap; overflow-wrap: break-word; hyphens: manual;
 }
 :is(.prose, .dyn-article-body, .page-body, .rt-content) > :is(h1:not(.page-h1), h2, h3, h4, h5, h6):first-child { margin-top: 0; }
 :is(.prose, .dyn-article-body, .page-body, .rt-content) :is(h1:not(.page-h1), h2, h3, h4, h5, h6) + * { margin-top: var(--ty-head-after); }

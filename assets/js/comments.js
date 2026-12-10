@@ -1,6 +1,7 @@
-/* Comment section: replies, likes, reports, edit/delete, sorting and loading more.
- * The server renders every comment and re-checks every action; this script only sends the
- * request and shows the result. */
+/* Comment section: replies, likes, reports, edit/delete and sorting.
+ * Older comments are reached through the numbered ?cpage=N pages the server renders (pager
+ * below the list) — this script never appends pages. The server renders every comment shown
+ * and re-checks every action; this script only sends the request and shows the result. */
 (function () {
   'use strict';
   var root = document.getElementById('comments');
@@ -9,17 +10,14 @@
 
   var endpoint = root.dataset.endpoint;
   var csrf = root.dataset.csrf;
-  var articleId = root.dataset.article;
   var list = document.getElementById('cm-list');
   var live = document.getElementById('cm-live');
-  var loadingEl = document.getElementById('cm-loading');
   var errorEl = document.getElementById('cm-error');
   var wrap = document.getElementById('cm-list-wrap');
   var emptyEl = document.getElementById('cm-empty');
-  var pager = root.querySelector('.cm-pager');
   var bar = root.querySelector('.cm-bar');
   var sortSel = document.getElementById('cm-sort');
-  var state = { sort: root.dataset.sort, next: parseInt(root.dataset.next, 10) || 0, more: root.dataset.more === '1', busy: false };
+  var state = { sort: root.dataset.sort, busy: false };
 
   /* ---------- helpers ---------- */
   function announce(msg) {
@@ -52,7 +50,6 @@
   function setBusy(on) {
     state.busy = on;
     wrap.setAttribute('aria-busy', on ? 'true' : 'false');
-    loadingEl.hidden = !on;
   }
   function showError(msg) {
     errorEl.textContent = msg || '';
@@ -64,7 +61,6 @@
     var has = list.children.length > 0;
     emptyEl.hidden = has;
     if (bar) { bar.hidden = !has; }
-    if (pager) { pager.hidden = !state.more; }
   }
   function setTotal(n) {
     var t = document.getElementById('cm-total-n');
@@ -218,9 +214,15 @@
       var li = null;
       if (r.html) {
         li = el(r.html);
-        var allowed = parent || state.sort !== 'oldest' || !state.more;
-        if (allowed) {
-          if (!parent && state.sort !== 'oldest') { list.insertBefore(li, list.firstChild); } else { place(li); }
+        // A fresh reply always belongs under its parent. A fresh top-level comment is shown in
+        // place only where it renders first (newest / most-liked order, or a one-page thread);
+        // under oldest-first with more pages it would sit past the numbered pager, so it waits
+        // for the next server page — the server flash above already told the reader it posted.
+        var placed = false;
+        if (parent) { placed = place(li); }
+        else if (state.sort !== 'oldest') { list.insertBefore(li, list.firstChild); placed = true; }
+        else if (!root.querySelector('.cm-pager .pg-num')) { placed = place(li); }
+        if (placed) {
           if (parent && r.parent_html) {
             var pli = liById(parent);
             if (pli) {
@@ -547,7 +549,7 @@
         if (!r.ok) { formMessage(form, r.message, true); ta.focus(); return; }
         setTotal(r.total);
         announce(r.message);
-        if (r.hidden) { var pid = parseInt(li.dataset.parent, 10); li.remove(); if (pid) { adjustToggle(pid, -1); } syncChrome(); showError(''); var n = document.createElement('p'); n.className = 'notice notice--ok comment-note'; n.setAttribute('role', 'status'); n.textContent = r.message; root.querySelector('.cm-bar').before(n); return; }
+        if (r.hidden) { var pid = parseInt(li.dataset.parent, 10); li.remove(); if (pid) { adjustToggle(pid, -1); } syncChrome(); showError(''); var n = document.createElement('p'); n.className = 'notice notice--ok comment-note'; n.setAttribute('role', 'status'); n.textContent = r.message; var barEl = root.querySelector('.cm-bar'); if (barEl) { barEl.before(n); } return; }
         if (r.html) { swapBody(li, r.html); var m2 = li.querySelector(':scope > .cm-body .cm-more'); if (m2) { m2.focus(); } }
       });
     });
@@ -563,28 +565,7 @@
     btn.querySelector('.cm-toggle-t').textContent = (open ? 'Show ' : 'Hide ') + plural(n, 'reply', 'replies');
   }
 
-  /* ---------- loading more ---------- */
-  function loadPage(replace) {
-    if (state.busy) { return Promise.resolve(); }
-    setBusy(true); showError('');
-    var offset = replace ? 0 : state.next;
-    return api('GET', { a: 'page', article: articleId, sort: state.sort, offset: offset }).then(function (r) {
-      setBusy(false);
-      if (!r.ok) { showError(r.message || 'Could not load comments.'); return; }
-      var frag = document.createElement('ol');
-      frag.innerHTML = r.html;
-      if (replace) { list.innerHTML = ''; }
-      var firstNew = null, added = 0;
-      Array.prototype.slice.call(frag.children).forEach(function (li) {
-        if (!liById(li.dataset.id)) { list.appendChild(li); added++; if (!firstNew) { firstNew = li; } }
-      });
-      state.next = r.next; state.more = r.more; state.sort = r.sort;
-      setTotal(r.total);
-      syncChrome();
-      if (!replace && firstNew) { focusComment(firstNew); }
-      announce(replace ? 'Comments sorted: ' + (sortSel ? sortSel.options[sortSel.selectedIndex].text : r.sort) + '.' : added + (added === 1 ? ' more comment loaded.' : ' more comments loaded.'));
-    });
-  }
+  /* ---------- more replies inside one thread (unchanged: not a listing) ---------- */
   function moreReplies(btn) {
     if (state.busy) { return; }
     btn.disabled = true;
@@ -626,19 +607,22 @@
       case 'delete': { var mb = b.closest('.cm').querySelector(':scope > .cm-body .cm-more'); closeMenus(); openModal('delete-confirmation', mb || b); break; }
       case 'toggle': toggleReplies(b); break;
       case 'more-replies': moreReplies(b); break;
-      case 'load': loadPage(false); break;
       case 'write': var ta = root.querySelector('.cm-new textarea'); if (ta) { ta.focus(); ta.scrollIntoView({ block: 'center' }); } break;
       default: break;
     }
   });
 
   if (sortSel) {
+    // Sorting is a plain server navigation (?csort=…, back to comment page 1): it works without
+    // JavaScript (the noscript Apply button) and keeps the visible list and the announced order
+    // in sync. ?page= is deliberately kept — on a live blog it belongs to the timeline, not here.
     sortSel.addEventListener('change', function () {
       state.sort = sortSel.value;
       var u = new URL(location.href);
       u.searchParams.set('csort', state.sort);
-      history.replaceState(null, '', u.pathname + u.search + '#comments');
-      loadPage(true);
+      u.searchParams.delete('cpage');
+      u.hash = 'comments';
+      location.href = u.toString();
     });
   }
 

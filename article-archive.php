@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * /article/ — every published article, newest first, with search, filters, sorting,
- * crawlable numbered pages (/article/?page=2) and Load More on top of them.
+ * crawlable numbered pages (/article/?page=2) .
  */
 require __DIR__ . '/includes/bootstrap.php';
 
@@ -22,7 +22,7 @@ $pageUrl  = static fn (int $p): string => archive_page_url($base, $query, $p);
 Archive::cleanQuery($base, $query);
 $page     = Archive::page($pages, $pageUrl);
 $items    = Archive::articles($f, $per, ($page - 1) * $per);
-feed_partial($page, $pages, static function () use ($items): void { foreach ($items as $a) { archive_card($a); } });
+listing_partial_redirect();
 
 $all      = $filtered ? Archive::countArticles(Archive::articleFilters([])) : $total;
 $featured = !$filtered && $page === 1 && $f['sort'] === 'new' ? Archive::featured(3) : [];
@@ -88,10 +88,9 @@ $sel = static fn (string $k, string $v): string => $f[$k] === $v ? ' selected' :
       </div>
     <?php else: ?>
       <?= pager_summary(['total' => $total, 'from' => ($page - 1) * $per + 1, 'to' => min($total, $page * $per)], 'articles') ?>
-      <div class="arc-grid" data-feed>
+      <div class="arc-grid">
         <?php foreach ($items as $i => $a) { archive_card($a, $featured === [] && $page === 1 && $i === 0); } ?>
       </div>
-      <?= load_more($page, $pages, $pageUrl, 'articles', $total, $per) ?>
       <?= pager($page, $pages, $pageUrl, 'Article pages') ?>
     <?php endif; ?>
   </section>

@@ -9,6 +9,7 @@ namespace App;
  * video and news extensions).
  *
  *   /sitemap.xml                       index of every non-empty file below
+ *                                         (the Google News file is always listed — see plan())
  *   /post-sitemap.xml                  articles (post-sitemap-1.xml, -2.xml… when split)
  *   /page-sitemap.xml                  home, static pages, live index, web story index
  *   /category-sitemap.xml              active categories clearing the thin threshold (page 1)
@@ -165,9 +166,12 @@ final class Sitemap
                 continue;
             }
             $c = self::count($s);
-            if ($c === 0) {
+            if ($c === 0 && $s !== 'news') {
                 continue;                                    // no file for an empty section
             }
+            // The Google News file is the one exception: it is a stable, submitted address, so it
+            // stays in the plan (and the index) even in a quiet 48-hour window, serving a valid
+            // empty <urlset> instead of a 404. Outside the window it simply lists nothing.
             $per   = $s === 'news' ? self::NEWS_MAX : self::perFile($s);
             $files = max(1, (int) ceil($c / $per));
             for ($n = 1; $n <= $files; $n++) {
@@ -579,8 +583,8 @@ final class Sitemap
 
     /**
      * Google News rows: stories first published in the last 48 hours, newest first, at most 1,000.
-     * When none is that recent the newest single story is listed, because a <urlset> without any
-     * <url> does not validate; Google News ignores entries older than two days.
+     * When none is that recent the sitemap is legitimately empty — an empty <urlset> is valid XML
+     * and is what Google News expects; an older story listed instead would simply be ignored.
      */
     public static function newsRows(): array
     {
@@ -588,11 +592,10 @@ final class Sitemap
         if ($rows !== null) {
             return $rows;
         }
-        $sql  = 'SELECT a.id, a.slug, a.title, a.published_at FROM articles a WHERE ' . self::ELIGIBLE;
-        $rows = Database::select($sql . ' AND a.published_at >= NOW() - INTERVAL ' . self::NEWS_HOURS . ' HOUR ORDER BY a.published_at DESC, a.id DESC LIMIT ' . self::NEWS_MAX);
-        if ($rows === []) {
-            $rows = Database::select($sql . ' ORDER BY a.published_at DESC, a.id DESC LIMIT 1');
-        }
+        $rows = Database::select(
+            'SELECT a.id, a.slug, a.title, a.published_at FROM articles a WHERE ' . self::ELIGIBLE
+            . ' AND a.published_at >= NOW() - INTERVAL ' . self::NEWS_HOURS . ' HOUR ORDER BY a.published_at DESC, a.id DESC LIMIT ' . self::NEWS_MAX
+        );
         return $rows;
     }
 

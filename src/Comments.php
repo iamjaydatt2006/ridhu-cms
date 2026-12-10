@@ -161,6 +161,23 @@ final class Comments
     }
 
     /**
+     * Top-level threads a reader can see: approved roots, plus removed roots that still have an
+     * approved descendant (the same rule page() uses to pick its roots). This — not the count of
+     * every approved comment — is what the numbered comment pager is counted in, so the page
+     * count never overstates the threads actually reachable.
+     */
+    public static function countThreads(int $articleId): int
+    {
+        return (int) Database::scalar(
+            "SELECT COUNT(*) FROM comments c
+              WHERE c.article_id = :aid AND c.parent_id IS NULL
+                AND (c.status = 'approved'
+                     OR (c.status = 'deleted' AND EXISTS (SELECT 1 FROM comments d WHERE d.root_id = c.id AND d.id <> c.id AND d.status = 'approved')))",
+            [':aid' => $articleId]
+        );
+    }
+
+    /**
      * Columns safe for the public page. The body and the author of a removed comment are never
      * selected, and neither the email nor the IP address is ever selected.
      */

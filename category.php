@@ -31,7 +31,7 @@ $page    = App\Archive::page($pages, $pageUrl);   // ?page=1 → 301, past the e
 $offset  = ($page - 1) * $perPage;
 
 $items    = Articles::byCategory($catId, $perPage, $offset);
-feed_partial($page, $pages, static function () use ($items): void { foreach ($items as $a) { card($a); } });
+listing_partial_redirect();
 $vids     = Articles::byType('video', 4);
 
 $catParents = [];
@@ -72,11 +72,10 @@ require __DIR__ . '/includes/partials/header.php';
       <?php if ($items === []): ?>
       <div class="dyn-empty"><h2>No articles yet</h2><p>Check back soon for the latest <?= e($category['name']) ?> news, or <a href="<?= e(articles_archive_url()) ?>">browse all articles</a>.</p></div>
       <?php else: ?>
-      <div class="dyn-grid" data-feed>
+      <div class="dyn-grid">
         <?php foreach ($items as $a) { card($a); } ?>
       </div>
 
-      <?= load_more($page, $pages, $pageUrl, 'stories', $total, $perPage) ?>
       <?= pager($page, $pages, $pageUrl) ?>
       <?php endif; ?>
     </div>

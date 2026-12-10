@@ -10,5 +10,5 @@ $meta = App\Seo::forStatic('privacy-policy', (string) ($page['title'] ?? 'Privac
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
-<div class="page-body"><?= breadcrumb_html($meta['breadcrumbs']) ?><h1 class="page-h1"><?= e($page['title'] ?? 'Privacy Policy') ?></h1><?= page_body($page['body'] ?? '<p>This page is not available.</p>') ?></div>
+<div class="wrap page-body"><?= breadcrumb_html($meta['breadcrumbs']) ?><h1 class="page-h1"><?= e($page['title'] ?? 'Privacy Policy') ?></h1><?= page_body($page['body'] ?? '<p>This page is not available.</p>') ?></div>
 <?php require __DIR__ . '/includes/partials/footer.php';
