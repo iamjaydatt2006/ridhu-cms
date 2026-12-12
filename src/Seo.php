@@ -199,13 +199,17 @@ final class Seo
         $base = rtrim(base_url(), '/');
         $host = (string) parse_url($base, PHP_URL_HOST);
         if (self::isLocalHost($host) && !self::isLocalHost()) {
-            $base = 'https://' . (site_domain() ?: strtolower(explode(':', (string) ($_SERVER['HTTP_HOST'] ?? 'localhost'))[0]));
+            $base = 'https://' . (site_domain() ?: strtolower(explode(':', (string) ($_SERVER['HTTP_HOST'] ?? 'localhost'))[0])) . Url::installPath();
         }
         // Preferred hostname and HTTPS from Admin → SEO → Canonical URL settings.
         return $origin = SeoConfig::normalize($base);
     }
 
-    /** Absolute URL for a path, root-relative URL or absolute URL (protocol-relative → https). */
+    /**
+     * Absolute URL for a path, root-relative URL or absolute URL (protocol-relative → https). A root-relative URL that
+     * already starts with the installation folder (e.g. "/cms/tag/x" from base_url()) gets only the scheme and host;
+     * any other path is taken relative to the installation, so the folder is never missing or doubled.
+     */
     public static function abs(string $url): string
     {
         $url = trim($url);
@@ -219,11 +223,21 @@ final class Seo
             // our own pages built from a dev base URL are re-pointed at the production origin
             $p = parse_url($url);
             if (self::isLocalHost((string) ($p['host'] ?? '')) && !self::isLocalHost()) {
-                return self::origin() . ($p['path'] ?? '/') . (isset($p['query']) ? '?' . $p['query'] : '');
+                $local = rtrim((string) parse_url(base_url(), PHP_URL_PATH), '/');
+                $path = (string) ($p['path'] ?? '/');
+                if ($local !== '' && ($path === $local || str_starts_with($path, $local . '/'))) {
+                    $path = substr($path, strlen($local)) ?: '/';
+                }
+                return self::origin() . '/' . ltrim($path, '/') . (isset($p['query']) ? '?' . $p['query'] : '');
             }
             return $url;
         }
-        return self::origin() . '/' . ltrim($url, '/');
+        $origin = self::origin();
+        $folder = rtrim((string) parse_url($origin, PHP_URL_PATH), '/');
+        if ($folder !== '' && ($url === $folder || str_starts_with($url, $folder . '/') || str_starts_with($url, $folder . '?'))) {
+            return substr($origin, 0, strlen($origin) - strlen($folder)) . $url;
+        }
+        return $origin . '/' . ltrim($url, '/');
     }
 
     /** Canonical form of a URL: absolute, no fragment, tracking parameters removed, remaining params sorted. */

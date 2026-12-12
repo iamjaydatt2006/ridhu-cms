@@ -1199,6 +1199,22 @@ final class Upgrade
         } catch (\Throwable $e) {
             self::failed('integrity_keys_2026_11', $e);
         }
+        // A site installed in a subfolder: its .htaccess error pages point into that folder (Url::errorDocuments; an
+        // update keeps them so). Sites at the domain root are not touched.
+        try {
+            if (Settings::get('htaccess_folder_2026_12') === null) {
+                $f = APP_ROOT . '/.htaccess';
+                $old = is_file($f) ? (string) file_get_contents($f) : '';
+                $new = Url::errorDocuments($old, Url::path());
+                if ($old === $new || Infrastructure\Fs::putAtomic($f, $new)) {
+                    Settings::set('htaccess_folder_2026_12', date('c'));
+                } else {
+                    throw new \RuntimeException('.htaccess could not be written: ' . (Infrastructure\Fs::lastError()['message'] ?? 'unknown cause'));
+                }
+            }
+        } catch (\Throwable $e) {
+            self::failed('htaccess_folder_2026_12', $e);
+        }
     }
 
     /** True when $table.$column exists (schema migrations must be safe to re-run). */

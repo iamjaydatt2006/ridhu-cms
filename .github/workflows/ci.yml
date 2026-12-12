@@ -40,6 +40,8 @@ jobs:
             count=$((count + 1))
           done < <(git ls-files -z '*.php')
           echo "Linted $count PHP files"
+      - name: Preferred address of every route and the installation folder (App\Url, no database)
+        run: php tools/url-test.php
 
   static-analysis:
     name: Static analysis (PHPStan level 0, checksum verified)
@@ -408,6 +410,8 @@ jobs:
         run: php tools/http-status-check.php http://127.0.0.1:8099
       - name: Seed a live blog and a web story
         run: php tools/ci-seed.php --yes
+      - name: Canonical addresses and redirects (development server, with the seeded live blog and web story; one self-referencing canonical per page, one 301 per wrong slash, query kept)
+        run: php tools/canonical-test.php --base=http://127.0.0.1:8099 --require-content
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
@@ -863,6 +867,17 @@ jobs:
           php -r 'exit(0);'
           curl -s -I http://127.0.0.1:8080/ | grep -i '^server\|^x-powered' || true
           probe php-fpm
+      - name: Canonical addresses and redirects on Apache (.htaccess; the site at the domain root, and a copy with demo content in a subfolder)
+        run: |
+          set -e
+          php tools/canonical-test.php --base=http://127.0.0.1:8080
+          sudo mkdir -p /var/www/ridhu/sub
+          sudo unzip -q "$(ls dist/ridhu-cms-*.zip)" -d /var/www/ridhu/sub
+          sudo chown -R www-data:www-data /var/www/ridhu/sub
+          php tools/install-test.php http://127.0.0.1:8080/sub --root=/var/www/ridhu/sub --db-host=127.0.0.1 --db-port=3306 --db-user=root --db-pass=ci \
+            --db-name=ridhu_apache_sub --site-name='Subfolder Test' --admin=owner --admin-pass='Apache-Install-1!' --demo
+          php tools/canonical-test.php --base=http://127.0.0.1:8080/sub --require-content
+          if sudo grep -E 'Invalid command|RewriteRule|PHP (Fatal|Parse|Warning)' /var/log/apache2/ridhu-error.log; then echo "::error::errors in the Apache log"; exit 1; fi
 
   upgrade:
     # An existing site of the previous published release (installed from its own ZIP, with the demo content) is

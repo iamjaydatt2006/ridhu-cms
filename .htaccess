@@ -55,6 +55,26 @@ ErrorDocument 504 /errors/504.html
 <IfModule mod_rewrite.c>
   RewriteEngine On
 
+  # --- The address every page answers on: the installation folder and the preferred form of the route ---
+  # RIDHU_BASE is the folder this file is in, as seen in the address ("/" at the domain root, "/cms/" in a subfolder),
+  # so every redirect below works in any folder without RewriteBase. RIDHU_URI is the address of this request in its
+  # preferred form (the same table as App\Url::preferred): listing folders end with a slash (/article/, /category/,
+  # /tag/, /live/, /author/, /web-stories/, /sitemap/), single pages do not (/article/x, /tag/x, /web-stories/x,
+  # /web-stories/tag/x, /gallery/x, /page/x, /search), author profiles keep theirs (/author/x/). The host and https
+  # redirects below go straight to it, so an address with a wrong host and a wrong slash takes one 301, not two; the
+  # query string always goes along unchanged.
+  RewriteRule ^ - [E=RIDHU_URI:%{REQUEST_URI}]
+  RewriteCond %{REQUEST_URI}::$1 ^(.*?/)(.*)::\2$
+  RewriteRule ^(.*)$ - [E=RIDHU_BASE:%1]
+  RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$
+  RewriteRule ^ - [S=5]
+  RewriteRule ^(article|category|tag|live|author|web-stories|sitemap)$ - [E=RIDHU_URI:%{ENV:RIDHU_BASE}$1/,E=RIDHU_FIX:1]
+  RewriteRule ^(web-stories/(?:category|tag)/[A-Za-z0-9][A-Za-z0-9_.-]*)/$ - [E=RIDHU_URI:%{ENV:RIDHU_BASE}$1,E=RIDHU_FIX:1]
+  RewriteCond $1 !^web-stories/(?:category|tag)$
+  RewriteRule ^((?:article|category|tag|live|gallery|page|web-stories)/[A-Za-z0-9][A-Za-z0-9_.-]*)/$ - [E=RIDHU_URI:%{ENV:RIDHU_BASE}$1,E=RIDHU_FIX:1]
+  RewriteRule ^(author/[A-Za-z0-9][A-Za-z0-9_.-]*)$ - [E=RIDHU_URI:%{ENV:RIDHU_BASE}$1/,E=RIDHU_FIX:1]
+  RewriteRule ^search/$ - [E=RIDHU_URI:%{ENV:RIDHU_BASE}search,E=RIDHU_FIX:1]
+
   # --- One canonical address: https, and one host name ---
   # Default (any domain): https and no "www". tools/deploy/cpanel-deploy.sh replaces this block with a fixed host
   # when .cpanel.yml sets CANONICAL_HOST (e.g. www.example.com). Skipped on localhost; certificate checks
@@ -75,16 +95,17 @@ ErrorDocument 504 /errors/504.html
   RewriteRule ^index\.php$ https://%{HTTP_HOST}/ [R=301,L,NE]
   RewriteCond %{REQUEST_URI} !^/\.well-known/
   RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
-  RewriteRule ^ https://%1%{REQUEST_URI} [R=301,L,NE]
+  RewriteRule ^ https://%1%{ENV:RIDHU_URI} [R=301,L,NE]
   RewriteCond %{REQUEST_URI} !^/\.well-known/
   RewriteCond %{HTTPS} off
   RewriteCond %{HTTP:X-Forwarded-Proto} !https
   RewriteCond %{HTTP:CF-Visitor} !"scheme":"https"
   RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
-  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L,NE]
+  RewriteRule ^ https://%{HTTP_HOST}%{ENV:RIDHU_URI} [R=301,L,NE]
   # END canonical host
-  # If the site lives in a subfolder, set this to "/subfolder/".
-  # RewriteBase /
+  # the right host and scheme, the wrong trailing slash: one 301 to the preferred address
+  RewriteCond %{ENV:RIDHU_FIX} =1
+  RewriteRule ^ %{ENV:RIDHU_URI} [R=301,L,NE]
 
   # Canonical homepage: /index.php (and /sub/index.php at install root) -> / (and /sub/) without touching /admin/index.php
   RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
@@ -94,7 +115,8 @@ ErrorDocument 504 /errors/504.html
   # --- Never serve hidden folders (.git …) or internal code/data folders ---
   # Duplicate slashes ("//article//") answer 301 to the single-slash address (Apache already merges them in $1).
   RewriteCond %{THE_REQUEST} ^\S+\s[^?\s]*//
-  RewriteRule ^(.*)$ /$1 [R=301,L,NE]
+  RewriteCond %{ENV:RIDHU_BASE} ^/
+  RewriteRule ^(.*)$ %{ENV:RIDHU_BASE}$1 [R=301,L,NE]
   RewriteRule (^|/)\.(?!well-known/) - [F,L]
   RewriteRule ^(src|includes|database|config|storage|lib|tools|docs|reference|vendor|node_modules|dist|composer\.(json|lock))(/|$) - [F,L]
   RewriteRule ^(_diag\.php|ok\.txt|lcj|.*\.sql)$ - [F,L]
@@ -125,13 +147,11 @@ ErrorDocument 504 /errors/504.html
   RewriteRule ^feed/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ feed.php?legacy=$1 [L,QSA]
 
   # /article/{slug}
-  # Archive directories (/article/, /category/, /tag/) resolve before the detail pages; the bare
-  # names get their trailing slash and detail pages lose theirs, so every page has one address.
-  RewriteRule ^(article|category|tag|live)$ /$1/ [R=301,L]
-  RewriteRule ^(article|category|tag|live)/([A-Za-z0-9][A-Za-z0-9_.-]*)/$ /$1/$2 [R=301,L]
+  # Archive directories (/article/, /category/, /tag/) resolve before the detail pages. The trailing slash of every
+  # route is set at the top of this file (RIDHU_URI), so each page has one address.
   # /live/ (Live Updates: every public live blog) and /live/{slug} (one live blog; only live blogs resolve here)
   RewriteRule ^live/$ live.php [L,QSA]
-  RewriteRule ^live/([A-Za-z0-9][A-Za-z0-9_-]*)$ article.php?slug=$1&live=1 [L,QSA]
+  RewriteRule ^live/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ article.php?slug=$1&live=1 [L,QSA]
   RewriteRule ^article/$ article-archive.php [L,QSA]
   RewriteRule ^category/$ category-archive.php [L,QSA]
   RewriteRule ^tag/$ tag-archive.php [L,QSA]
@@ -139,14 +159,11 @@ ErrorDocument 504 /errors/504.html
 
   # /web-story (index grid), /web-stories (alias), and /web-story/{slug} (viewer)
   # one address for the discovery page: /web-stories/ (the older /web-story and /web-stories answer a 301)
-  RewriteRule ^web-story/?$ /web-stories/ [R=301,L]
-  RewriteRule ^web-stories$ /web-stories/ [R=301,L]
+  RewriteRule ^web-story/?$ %{ENV:RIDHU_BASE}web-stories/ [R=301,L]
   RewriteRule ^web-stories/$ web-stories.php [L,QSA]
   RewriteRule ^web-stories/category/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-stories.php?category=$1 [L,QSA]
   RewriteRule ^web-stories/tag/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-stories.php?tag=$1 [L,QSA]
-  RewriteCond %{REQUEST_URI} !^/web-stories/(?:category|tag)(/|$)
-  RewriteRule ^web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)/$ /web-stories/$1 [R=301,L]
-  RewriteRule ^web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)$ web-story.php?slug=$1&canonical=1 [L,QSA]
+  RewriteRule ^web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-story.php?slug=$1&canonical=1 [L,QSA]
   # old story address: web-story.php answers a 301 to /web-stories/{slug}
   RewriteRule ^web-story/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ web-story.php?slug=$1 [L,QSA]
   RewriteRule ^feed/breaking\.(xml|atom|json)$ feed.php?type=breaking&key=all&ext=$1 [L]
@@ -165,7 +182,6 @@ ErrorDocument 504 /errors/504.html
   RewriteRule ^category/([A-Za-z0-9][A-Za-z0-9_-]*)/?$ category.php?slug=$1 [L,QSA]
 
   # /author/ (directory; /author answers a 301) and /author/{slug}/ (profile; an old address answers a 301)
-  RewriteRule ^author$ /author/ [R=301,L]
   RewriteRule ^author/$ authors.php [L,QSA]
   RewriteRule ^author/([A-Za-z0-9][A-Za-z0-9_.-]*)/?$ author.php?author=$1 [L,QSA]
 
@@ -173,7 +189,7 @@ ErrorDocument 504 /errors/504.html
   RewriteRule ^search/?$ search.php [L,QSA]
 
   # /team page was removed — send old links to About Us
-  RewriteRule ^team(\.php)?/?$ /about-us.php [R=301,L]
+  RewriteRule ^team(\.php)?/?$ %{ENV:RIDHU_BASE}about-us.php [R=301,L]
 </IfModule>
 
 # ---- Types some shared hosts do not know yet (otherwise WebP / AVIF images and web fonts get the wrong type) ----

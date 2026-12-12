@@ -130,11 +130,11 @@ $ampPill = static function (array $s): string {
 
 <?php elseif ($tab === 'tags'): $tl = WebStories::tagsInUse(200); ?>
 <div class="panel"><div class="panel-head"><h2 class="panel-title">Story tags</h2></div>
-  <div class="panel-body"><p class="hint">Tags are typed on each story (Story information → Tags). Each tag has a public page at /web-stories/tag/{tag}/. Only published stories are counted.</p>
+  <div class="panel-body"><p class="hint">Tags are typed on each story (Story information → Tags). Each tag has a public page at /web-stories/tag/{tag}. Only published stories are counted.</p>
   <div class="tbl-wrap"><table><caption class="sr-only">Tags used by published stories</caption>
     <thead><tr><th scope="col">Tag</th><th scope="col">Published stories</th><th scope="col">Public page</th></tr></thead>
     <tbody><?php if ($tl === []): ?><tr><td colspan="3" class="muted" style="text-align:center;padding:24px">No tags yet.</td></tr><?php endif; foreach ($tl as $t): ?>
-      <tr><td>#<?= e($t['name']) ?></td><td><?= (int) $t['n'] ?></td><td><a href="<?= e(base_url('web-stories/tag/' . rawurlencode($t['slug']) . '/')) ?>" target="_blank" rel="noopener">Open<span class="sr-only"> #<?= e($t['name']) ?> (new tab)</span></a></td></tr><?php endforeach; ?>
+      <tr><td>#<?= e($t['name']) ?></td><td><?= (int) $t['n'] ?></td><td><a href="<?= e(base_url('web-stories/tag/' . rawurlencode($t['slug']))) ?>" target="_blank" rel="noopener">Open<span class="sr-only"> #<?= e($t['name']) ?> (new tab)</span></a></td></tr><?php endforeach; ?>
     </tbody></table></div></div></div>
 
 <?php elseif ($tab === 'analytics'):
