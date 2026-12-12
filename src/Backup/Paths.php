@@ -72,7 +72,7 @@ final class Paths
             $k = bin2hex(random_bytes(32));
             $tmp = $f . '.' . bin2hex(random_bytes(4)) . '.tmp';
             // checked write + rename (Fs), never a torn key: failed write keeps the previous key untouched
-            $written = Fs::putFile($tmp, $k . "\n", true) && @chmod($tmp, 0600) && @rename($tmp, $f);
+            $written = Fs::putFile($tmp, $k . "\n", true) && @chmod($tmp, 0600) && Fs::move($tmp, $f);
             if (!$written) {
                 @unlink($tmp);
                 throw new BackupException('The installation key (storage/backups/installation.key) could not be written. Make storage/ writable.');
@@ -116,12 +116,15 @@ final class Paths
         return Storage::free($path);
     }
 
-    /** Recursively delete a directory that lies inside storage/backups/ or is a restore staging folder. */
-    public static function rmTree(string $dir): void
+    /**
+     * Delete $dir and everything below it; only inside the backup, update and media areas (Fs::inside), and never
+     * through a symbolic link (links are removed, never followed). True when the folder is gone afterwards.
+     */
+    public static function rmTree(string $dir): bool
     {
         $real = realpath($dir);
         if ($real === false || !is_dir($real)) {
-            return;
+            return !is_dir($dir);
         }
         $allowed = [self::root(), APP_ROOT . '/assets', APP_ROOT . '/storage'];
         if (!Fs::inside($real, $allowed)) {
@@ -129,9 +132,11 @@ final class Paths
         }
         $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($real, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::CHILD_FIRST);
         foreach ($it as $f) {
-            $f->isDir() && !$f->isLink() ? @rmdir($f->getPathname()) : @unlink($f->getPathname());
+            $f->isDir() && !$f->isLink() ? @rmdir($f->getPathname()) : Fs::remove($f->getPathname());
         }
         @rmdir($real);
+        clearstatcache();
+        return !is_dir($real);
     }
 
     /** Remove abandoned temporary files (older than $hours) from work/ and incoming/. */

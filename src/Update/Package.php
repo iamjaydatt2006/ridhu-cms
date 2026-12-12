@@ -138,6 +138,14 @@ final class Package
             if ($total > self::MAX_UNPACKED) {
                 return $fail('The package is too large when unpacked.');
             }
+            // a path that is a file and also the folder of another entry cannot be unpacked (a/b and a/b/c)
+            foreach ($entries as $n => $isDir) {
+                for ($d = dirname($n); $d !== '.' && $d !== ''; $d = dirname($d)) {
+                    if (($entries[$d] ?? true) === false) {
+                        return $fail('The package uses ' . $d . ' both as a file and as a folder.');
+                    }
+                }
+            }
             foreach (self::REQUIRED as $req) {
                 if (!isset($entries[$req]) || $entries[$req]) {
                     return $fail('The package is incomplete (' . $req . ' is missing).');
@@ -202,9 +210,14 @@ final class Package
      * Can this server run that release, and may this installation upgrade to it?
      * @return array{ok:bool,problems:list<string>}
      */
-    public static function compatibility(array $m, ?string $installed = null): array
+    public static function compatibility(array $m, ?string $installed = null, ?array $runtime = null): array
     {
         $installed ??= Cms::VERSION;
+        // $runtime: the PHP the website runs on (from the updater's ping), when this check runs elsewhere (the cron's
+        // command-line PHP can be another version with other extensions)
+        $php = (string) ($runtime['php'] ?? PHP_VERSION);
+        $where = $runtime !== null ? 'the website runs PHP ' : 'this server runs ';
+        $loaded = $runtime !== null ? array_map('strtolower', (array) ($runtime['extensions'] ?? [])) : null;
         $p = [];
         $req = (array) ($m['requires'] ?? []);
         $v = (string) ($m['version'] ?? '');
@@ -213,11 +226,12 @@ final class Package
         } elseif (Version::compare($v, $installed) <= 0) {
             $p[] = 'Version ' . $v . ' is not newer than the installed ' . $installed . ' (downgrades are not offered).';
         }
-        if (!empty($req['php']) && version_compare(PHP_VERSION, (string) $req['php'], '<')) {
-            $p[] = 'Needs PHP ' . $req['php'] . ' or newer; this server runs ' . PHP_VERSION . '.';
+        if (!empty($req['php']) && version_compare($php, (string) $req['php'], '<')) {
+            $p[] = 'Needs PHP ' . $req['php'] . ' or newer; ' . $where . $php . '.';
         }
         foreach ((array) ($req['extensions'] ?? []) as $ext) {
-            if (!extension_loaded((string) $ext) || Config::fault('missing_extension') === $ext) {
+            $has = $loaded !== null ? in_array(strtolower((string) $ext), $loaded, true) : extension_loaded((string) $ext);
+            if (!$has || Config::fault('missing_extension') === $ext) {
                 $p[] = 'Needs the PHP extension "' . $ext . '", which is not enabled.';
             }
         }
@@ -237,8 +251,14 @@ final class Package
         return ['ok' => $p === [], 'problems' => $p];
     }
 
-    /** Unpack every listed file into $dir (empty), checking each file's SHA-256 against the manifest. */
-    public static function extract(string $zipFile, string $dir, array $files): void
+    /**
+     * Unpack every listed file into $dir (a fresh folder of this update), checking each file's SHA-256 while it is
+     * written, then prove the result: every listed file is on disk with its size and hash, and nothing else is.
+     * $tick(done, total) reports progress. Never returns with a file missing or altered.
+     * @param array<string,string> $files manifest path => sha256
+     * @param (callable(int,int):void)|null $tick
+     */
+    public static function extract(string $zipFile, string $dir, array $files, ?callable $tick = null): void
     {
         if (Config::fault('extract')) {
             throw new UpdateException('Extraction failed (simulated).');
@@ -247,37 +267,68 @@ final class Package
         if ($z->open($zipFile) !== true) {
             throw new UpdateException('The package could not be opened for extraction.');
         }
+        $total = count($files);
+        $done = 0;
         try {
             foreach ($files as $p => $sha) {
                 $dest = $dir . '/' . $p;
-                $d = dirname($dest);
-                if (!Fs::ensureDir($d, 0775)) {
-                    $cause = Fs::lastError()['message'] ?? '';
-                    throw new UpdateException('A temporary folder could not be created (disk full or no permission' . ($cause !== '' ? ': ' . $cause : '') . ').');
+                if (!Fs::ensureDir(dirname($dest), 0775)) {
+                    throw new UpdateException('A folder for ' . $p . ' could not be created while unpacking (' . (Fs::lastError()['message'] ?? 'unknown cause') . ').');
                 }
                 try {
                     Archive::extract($z, (string) $p, $dest, (string) $sha, 50 * 1024 * 1024);
                 } catch (\Throwable $e) {
-                    // One retry on a fresh destination: a transient filesystem stall mid-extract
-                    // (the failure that aborted 1.9.0/1.9.1 updates with a misleading "disk full")
-                    // must not kill the whole update if a second attempt lands cleanly. Only a
-                    // write-side failure is retried — a checksum mismatch means corrupt data.
-                    $isWrite = preg_match('/Could not write|disk is full|while unpacking/', $e->getMessage()) === 1
-                        && !str_contains($e->getMessage(), 'Checksum mismatch');
-                    if ($isWrite) {
-                        @unlink($dest);
-                        try {
-                            Archive::extract($z, (string) $p, $dest, (string) $sha, 50 * 1024 * 1024);
-                        } catch (\Throwable $e2) {
-                            throw new UpdateException('A file in the package failed its check while unpacking (' . $e2->getMessage() . ').');
-                        }
-                    } else {
+                    // One retry on a fresh destination for a write-side failure; a checksum mismatch means corrupt data.
+                    // Interrupted writes are already retried inside Fs::writeAll(), so a second failure here is real.
+                    if (str_contains($e->getMessage(), 'Checksum mismatch') || !preg_match('/Could not write|could not be created/', $e->getMessage())) {
                         throw new UpdateException('A file in the package failed its check while unpacking (' . $e->getMessage() . ').');
                     }
+                    Fs::remove($dest);
+                    try {
+                        Archive::extract($z, (string) $p, $dest, (string) $sha, 50 * 1024 * 1024);
+                    } catch (\Throwable $e2) {
+                        throw new UpdateException('A file in the package could not be written while unpacking, also on a second attempt (' . $e2->getMessage() . ').');
+                    }
+                }
+                if ($tick !== null && (++$done % 100 === 0 || $done === $total)) {
+                    $tick($done, $total);
                 }
             }
         } finally {
             $z->close();
         }
+        $problems = self::verifyExtracted($dir, $files);
+        if ($problems !== []) {
+            throw new UpdateException('The unpacked files do not match the release (' . implode('; ', array_slice($problems, 0, 5)) . (count($problems) > 5 ? '; ' . (count($problems) - 5) . ' more' : '') . ').');
+        }
+    }
+
+    /**
+     * Problems of an unpacked release in $dir against its manifest ([] = exactly the listed files, each with its hash).
+     * @param array<string,string> $files
+     * @return list<string>
+     */
+    public static function verifyExtracted(string $dir, array $files): array
+    {
+        $problems = [];
+        clearstatcache();
+        foreach ($files as $p => $sha) {
+            $f = $dir . '/' . $p;
+            if (!is_file($f) || is_link($f)) {
+                $problems[] = $p . ' is missing';
+            } elseif (!hash_equals((string) $sha, (string) @hash_file('sha256', $f))) {
+                $problems[] = $p . ' differs from the release';
+            }
+        }
+        $n = 0;
+        if (is_dir($dir)) {
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)) as $f) {
+                if (!$f->isDir()) { $n++; }
+            }
+        }
+        if ($n !== count($files)) {
+            $problems[] = $n . ' files on disk, ' . count($files) . ' in the release';
+        }
+        return $problems;
     }
 }

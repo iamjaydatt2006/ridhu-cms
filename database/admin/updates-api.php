@@ -7,7 +7,9 @@ declare(strict_types=1);
  *
  *   status    [id]          installed version, last check, the offered release, the running or given update job
  *   check                   ask GitHub now (at most once every 30 seconds)
- *   start     version, confirm="UPDATE"   start the update; the answer comes at once, the job continues on the server
+ *   start     version, confirm="UPDATE"   start the update; the answer comes at once, the job continues on the server:
+ *                           in the command-line cron when it works (Updater::cronRunsUpdates), else in this request
+ *   status    [id]          (also: a manual update the cron has not started within Updater::CRON_PICKUP s is run here)
  *   settings  auto_check, channel, hours, auto_install, notify
  *   recover                 roll back an interrupted update / close jobs whose process is gone
  *
@@ -106,10 +108,33 @@ $status = static function () use ($job): array {
     ];
 };
 
+/** Answer the browser now, then install update $id in this process (it goes on when the browser goes away). */
+$answerThenRun = static function (int $id, array $answer): never {
+    session_write_close();
+    @set_time_limit(0);
+    @ignore_user_abort(true);
+    $body = (string) json_encode($answer, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    while (ob_get_level() > 0) { ob_end_clean(); }
+    http_response_code(202);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Content-Length: ' . strlen($body));
+    header('Connection: close');
+    echo $body;
+    flush();
+    if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
+    elseif (function_exists('litespeed_finish_request')) { litespeed_finish_request(); }
+    Updater::run($id);
+    exit;
+};
+
 try {
     switch ($action) {
         case 'status':
             $id = (int) ($_POST['id'] ?? 0);
+            if ($id > 0 && Updater::overdue($id)) {
+                SeoLog::add('warning', 'update', 'Update #' . $id . ' was not started by the scheduled task within ' . Updater::CRON_PICKUP . ' s; the web server runs it', ['by' => $uid]);
+                $answerThenRun($id, ['ok' => true] + $status() + ['job' => $job(Updater::find($id))]);
+            }
             $out(['ok' => true] + $status() + ['job' => $id > 0 ? $job(Updater::find($id)) : null]);
 
         case 'check':
@@ -131,23 +156,13 @@ try {
             } catch (UpdateException $e) {
                 $out(['ok' => false, 'error' => $e->getMessage()], 409);
             }
-            SeoLog::add('info', 'update', 'Update to ' . $version . ' started (#' . $id . ')', ['by' => $uid]);
-            // answer now; the update continues in this process even when the browser goes away
-            session_write_close();
-            @set_time_limit(0);
-            @ignore_user_abort(true);
-            $body = (string) json_encode(['ok' => true, 'id' => $id]);
-            while (ob_get_level() > 0) { ob_end_clean(); }
-            http_response_code(202);
-            header('Content-Type: application/json; charset=utf-8');
-            header('Content-Length: ' . strlen($body));
-            header('Connection: close');
-            echo $body;
-            flush();
-            if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
-            elseif (function_exists('litespeed_finish_request')) { litespeed_finish_request(); }
-            Updater::run($id);
-            exit;
+            if (Updater::cronRunsUpdates()) {
+                Updater::queueForCron($id);
+                SeoLog::add('info', 'update', 'Update to ' . $version . ' started (#' . $id . '); the scheduled task installs it', ['by' => $uid]);
+                $out(['ok' => true, 'id' => $id, 'runner' => 'cron'], 202);
+            }
+            SeoLog::add('info', 'update', 'Update to ' . $version . ' started (#' . $id . '); this web request installs it (no working command-line cron)', ['by' => $uid]);
+            $answerThenRun($id, ['ok' => true, 'id' => $id, 'runner' => 'web']);
 
         case 'settings':
             Config::save($_POST);

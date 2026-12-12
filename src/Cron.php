@@ -275,8 +275,14 @@ final class Cron
         // CMS updates (Admin → Updates): roll back an interrupted update, check GitHub when due, install when the
         // administrator allowed this kind of release (never a major version) and there is time for it. A GitHub outage
         // is not an application failure: Checker::tick postpones the next check itself.
-        $step('updates', static function () use ($long, $log): void {
+        $step('updates', static function () use ($long, $log, $web): void {
             Update\Updater::recoverStale();
+            if (!$web) {                                // a manual update waiting for the command line (Updater::cronRunsUpdates)
+                $q = Update\Updater::runQueued();
+                if ($q !== null) {
+                    $log('update started from Admin → Updates: ' . ($q['ok'] ? 'installed' : 'not installed: ' . $q['error']));
+                }
+            }
             $up = Update\Checker::tick($long());
             if ($up['checked']) {
                 $log('update check: ' . ($up['error'] !== '' ? 'failed: ' . $up['error'] : 'ok'));

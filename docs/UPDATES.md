@@ -39,14 +39,23 @@ only) and **Update now**.
 ## What "Update now" does
 
 Each update is a job in the table `cms_updates`. The page polls it once or twice a second, so the progress shown is
-the server's real stage and message, and during the backup it shows the backup's own progress. The job runs in the
-request that started it: the answer goes back to the browser at once, then the server carries on, so closing or
-reloading the page does not stop it. After a reload, the page shows the running job again.
+the server's real stage and message, and during the backup it shows the backup's own progress. After a reload, the
+page shows the running job again. Closing or reloading the page never stops an update.
+
+**Where it runs.** When the command-line cron job works (a completed `tools/cron.php` tick in the last 150 seconds),
+the update is handed to it and starts on its next tick, normally within a minute; the page says it is waiting for
+the scheduled task. On the command line no web server can stop, time-limit or signal the process. Without a working
+cron job, or when the cron job has not started it within 120 seconds (`Updater::CRON_PICKUP`), the update runs in the
+web request instead: the answer goes back to the browser at once, then the server carries on. A job is claimed with
+one database update (`status queued → running`), so the cron job and a web request never both run it. The update log
+names where it ran (`Running in the scheduled task (command-line PHP …)` or `Running in the web server (PHP …)`).
 
 1. **Requirements.** The release is still published. Its `release.json` is compatible with this server: PHP version,
    extensions, MySQL/MariaDB version, and whether this version may update to it directly (`upgrade_from`). There is
    enough free disk space for the backup and the package. Every file and folder the update writes is writable. The
-   site can reach its own address, which is needed for step 8.
+   site can reach its own address, which is needed for step 8. When the cron job runs the update, the requirements
+   are also checked against the PHP the website runs on (its version and extensions, reported by the site), since the
+   command-line PHP can be another version.
 2. **Backup.** A full backup (database, media, configuration, application code), verified and signed by this
    installation. It is listed under Backup & Restore as "Before an update". The newest verified full backup is never
    deleted by retention.
@@ -59,9 +68,15 @@ reloading the page does not stop it. After a reload, the page shows the running 
      nothing less, and the code version equal to the manifest.
    - These are refused: absolute paths, `..`, backslashes, control characters, links and device files, oversized or
      suspiciously compressed files, and configuration, secrets, dumps or site data inside the package.
-5. **Extract.** The files are unpacked into `storage/updates/work/<id>/new`, and each file's hash is checked again.
+5. **Extract.** The files are unpacked into `storage/updates/work/<id>/new` (a folder of this job only), with the
+   progress shown per 100 files. Each file's hash is checked while it is written. A write that a signal interrupted
+   (EINTR) is retried; a write the filesystem refuses (disk full, quota, permission) stops the update with that cause.
+   Afterwards every file is checked again on disk: each listed file present with its hash, and no other file. A
+   package that uses one path both as a file and as a folder is refused at step 4.
 6. **Maintenance mode.** Visitors get the 503 maintenance page. The Updates and Backup pages, the sign-in page and
-   the updater's own checks still get through.
+   the updater's own checks still get through. Requests that were already running when it started still run the old
+   code, so the update waits until they have finished (the database sessions of this account that are busy or ran a
+   query in the last 3 seconds; at most 30 seconds) before it writes any file.
 7. **Install files.** Only files that differ are written. Each current file is saved first, then each new file is
    written to a temporary name and renamed into place. The files the rollback needs are written last.
 8. **Database.** A request to the site runs the **new** version's upgrade steps and migrations, so the new files are
@@ -108,6 +123,10 @@ create one update.
   failed attempts, the site stays in maintenance mode and the page asks for the pre-update backup to be restored in
   Backup & Restore.
 - `cms_updates` is not part of database backups, so the record of a failed update survives the restore.
+- **Leftovers:** when no update, backup or restore holds the lock, the cron job and the Updates page remove work
+  folders of jobs that are no longer queued or running and release-asset downloads older than an hour
+  (`Updater::sweep()`, only below `storage/updates/work` and `storage/updates/tmp`). The pre-update backups follow the
+  backup retention (`backup_keep`, 7 of each automatic type by default); `installed.json` is kept.
 - Error messages never show server paths or credentials. Details go to the update log on the page and to the PHP
   error log.
 
@@ -195,8 +214,12 @@ SHA-256 of every file). To mark a security release, set `RELEASE_SECURITY=1`. To
 - The site must be able to reach its own address, because the new version's migrations run in a request to the site.
   If a host blocks this, the update stops at the requirements check and nothing changes.
 - Free disk space is needed for the backup plus about three times the package size.
-- Long updates need `max_execution_time` to be adjustable (`set_time_limit`). They also need the web server to keep
-  running a request after the browser disconnects: PHP-FPM, LiteSpeed and Apache with mod_php do.
+- A command-line cron job every minute is recommended ([HOSTINGER_CRON_SETUP.md](../HOSTINGER_CRON_SETUP.md)): the
+  update then runs outside the web server. LiteSpeed's PHP installs signal handlers without `SA_RESTART`, so in a
+  web request a signal can interrupt a file write half-way; this is how the 1.10.1 update failed on Hostinger
+  ("Could not write src/ImageEngine.php while unpacking"). Interrupted writes are retried either way.
+- Without the cron job, long updates need `max_execution_time` to be adjustable (`set_time_limit`) and the web
+  server to keep running a request after the browser disconnects: PHP-FPM, LiteSpeed and Apache with mod_php do.
 - With `opcache.validate_timestamps=0`, the updater resets OPcache through a request to the site after the files
   change. Automatic installs from the cron job run in the CLI, where OPcache is separate.
 - A process killed during the few seconds the files are replaced can leave mixed files until the next request rolls
@@ -215,6 +238,9 @@ builds packages of newer versions. Then it runs the scenarios over HTTP as an ad
 - low disk space, a missing extension, unwritable folders;
 - failures during the backup, download (cut off), extraction, migration, file installation and verification;
 - browser disconnect, three simultaneous starts, a process killed after the files changed;
+- a request still running when maintenance mode starts (the files wait for it);
+- the update handed to the cron job and run there, a second start while it waits, and the web request taking over a
+  job the cron job did not start;
 - the maintenance page during the update, the success page, the CSRF/token/sign-in checks, a browser run of the page
   (`tools/a11y/updates-ui.mjs`).
 
@@ -224,6 +250,12 @@ Each failure scenario checks the following:
 - content rows, credentials and API keys are unchanged;
 - no lock or maintenance mode is left behind;
 - the message names no server path.
+
+`php tools/update-package-test.php --yes` runs in an installed test copy without the network: path conflicts,
+traversal and links in a package; extraction into nested folders, over a file already in the way, against a folder in
+the way, with writes interrupted half-way (as on Hostinger); files missing, altered or added after unpacking; the
+check against the website's PHP; the leftover sweep; and the hand-over rules. `tools/infrastructure-test.php` covers
+the write layer (`App\Infrastructure\Fs`) with short, stalled, interrupted and refused writes. Both run in CI.
 
 Fault switches (`storage/updates/test-faults.json`) exist only when the copy's config sets `update.test_mode`. They
 are used for the faults a dev machine cannot produce for real: disk full, missing extension, backup, extraction or

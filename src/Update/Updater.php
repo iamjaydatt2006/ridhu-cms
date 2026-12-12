@@ -107,6 +107,50 @@ final class Updater
         return $age < 600 ? $r : null;               // e.g. the database restore of a rollback (the restore holds the lock)
     }
 
+    /** Seconds a manual update waits for the scheduled task before a request of the Updates page runs it itself. */
+    public const CRON_PICKUP = 120;
+
+    /**
+     * Where a manual update runs: in the command-line cron when it works (a completed tick in the last 150 s), else in
+     * the web request that started it. On the command line no web server can stop the process, cut it off by time or
+     * signal it: LiteSpeed's PHP installs SIGPIPE / SIGUSR1 handlers without SA_RESTART, so a signal stops a write on
+     * the account's filesystem half-way (EINTR), which is how the 1.10.1 update failed while unpacking.
+     */
+    public static function cronRunsUpdates(): bool
+    {
+        try {
+            return (bool) Database::scalar("SELECT 1 FROM cron_ticks WHERE source = 'cli' AND status IN ('ok','partial') AND started_at > NOW() - INTERVAL 150 SECOND LIMIT 1");
+        } catch (\Throwable) {
+            return false;                            // no tick table yet: the web request runs it
+        }
+    }
+
+    /**
+     * Scheduled task (command line only): run the manual update that waits for it, at most one per tick.
+     * @return array{ok:bool,error:string}|null null when none was waiting
+     */
+    public static function runQueued(): ?array
+    {
+        self::ensure();
+        $id = (int) Database::scalar("SELECT id FROM cms_updates WHERE status = 'queued' AND source = 'manual' AND created_at > NOW() - INTERVAL 15 MINUTE ORDER BY id LIMIT 1");
+        return $id > 0 ? self::run($id) : null;
+    }
+
+    /** The manual update $id still waits CRON_PICKUP seconds after it was started: the scheduled task did not take it. */
+    public static function overdue(int $id): bool
+    {
+        self::ensure();
+        return !Lock::active() && (bool) Database::scalar("SELECT 1 FROM cms_updates WHERE id = :id AND status = 'queued' AND TIMESTAMPDIFF(SECOND, created_at, NOW()) >= :s",
+            [':id' => $id, ':s' => self::CRON_PICKUP]);
+    }
+
+    /** Record that the update waits for the scheduled task (shown on the Updates page while it waits). */
+    public static function queueForCron(int $id): void
+    {
+        Database::execute("UPDATE cms_updates SET message = :m WHERE id = :id AND status = 'queued'",
+            [':m' => 'Waiting for the scheduled task to start the update (normally within a minute)', ':id' => $id]);
+    }
+
     /** The newest attempt to install $version failed (automatic installs never retry it on their own). */
     public static function lastFailedFor(string $version): bool
     {
@@ -166,6 +210,67 @@ final class Updater
         }
     }
 
+    /** Seconds without a query after which a database session no longer counts as a request that is still running. */
+    private const DRAIN_IDLE = 3;
+    /** The longest the update waits for running requests before it writes the files anyway. */
+    private const DRAIN_MAX = 30;
+
+    /**
+     * Wait for the requests that were already running when maintenance mode was switched on. They passed the 503 check
+     * before it existed and still run the previous code; files written under them mix versions (12 Dec 2026, 1.9.4 to
+     * 1.10.0: three tag pages answered 500 "Call to undefined method App\Theme::fontLink()", the new header.php ran
+     * with the old Theme class already loaded). A request opens its database session at its first query and closes it
+     * when it ends (no persistent connections), and new requests get the 503 page without one, so the sessions of
+     * this account that are busy or ran a query in the last DRAIN_IDLE seconds are the running requests. A session
+     * idle for longer (a tool or a cron worker holding its connection) is not waited for. Bounded by DRAIN_MAX.
+     * @return string the line for the update log
+     */
+    private static function drainRequests(): string
+    {
+        usleep(1_000_000);                               // a request past the check has opened its session by now
+        $running = static function (): ?array {
+            try {
+                $rows = Database::select("SELECT ID, COMMAND, TIME, ID = CONNECTION_ID() AS self FROM information_schema.PROCESSLIST
+                                          WHERE USER = SUBSTRING_INDEX(CURRENT_USER(), '@', 1)");
+            } catch (\Throwable) {
+                return null;
+            }
+            $ids = [];
+            $seen = false;
+            foreach ($rows as $r) {
+                if ((int) $r['self'] === 1) { $seen = true; continue; }
+                if ((string) $r['COMMAND'] !== 'Sleep' || (int) $r['TIME'] < self::DRAIN_IDLE) { $ids[] = (int) $r['ID']; }
+            }
+            return $seen ? $ids : null;                  // without this session in the list, the list is hidden here
+        };
+        $wait = $running();
+        if ($wait === null) {
+            sleep(self::DRAIN_IDLE);
+            return 'Running requests cannot be seen on this database server; waited ' . self::DRAIN_IDLE . ' s for them to finish';
+        }
+        $count = count($wait);
+        $t0 = microtime(true);
+        while ($wait !== [] && microtime(true) - $t0 < self::DRAIN_MAX) {
+            usleep(250_000);
+            $now = $running() ?? [];
+            $wait = array_values(array_intersect($wait, $now));
+        }
+        $s = round(microtime(true) - $t0, 1);
+        if ($count === 0) {
+            return 'No requests were running when maintenance mode started';
+        }
+        return $wait === []
+            ? 'Waited ' . $s . ' s for ' . $count . ' running request(s) to finish'
+            : count($wait) . ' of ' . $count . ' running request(s) still active after ' . self::DRAIN_MAX . ' s; installing anyway';
+    }
+
+    /** Progress inside a stage (the bar, the status line and the heartbeat; not the log). */
+    private static function progress(int $pct, string $msg): void
+    {
+        Database::execute('UPDATE cms_updates SET progress = :p, message = :m, heartbeat_at = NOW() WHERE id = :id',
+            [':p' => max(0, min(100, $pct)), ':m' => mb_substr($msg, 0, 255), ':id' => self::$id]);
+    }
+
     private static function note(string $msg): void
     {
         Database::execute("UPDATE cms_updates SET heartbeat_at = NOW(), log = CONCAT(COALESCE(log, ''), :l) WHERE id = :id",
@@ -192,6 +297,11 @@ final class Updater
         if ($u === null || $u['status'] !== 'queued') {
             return ['ok' => false, 'error' => 'This update is not waiting to start.'];
         }
+        // Claim the job: of two runners (the scheduled task and a web request, or two clicks) exactly one gets it; the
+        // other leaves the job alone instead of failing it while it runs.
+        if (Database::execute("UPDATE cms_updates SET status = 'running', heartbeat_at = NOW() WHERE id = :id AND status = 'queued'", [':id' => $id]) !== 1) {
+            return ['ok' => false, 'error' => 'This update has been started by another process.'];
+        }
         @set_time_limit(0);
         @ignore_user_abort(true);
         self::$id = $id;
@@ -204,6 +314,7 @@ final class Updater
             return ['ok' => false, 'error' => $e->getMessage()];
         }
         Database::execute("UPDATE cms_updates SET status = 'running', started_at = NOW(), heartbeat_at = NOW() WHERE id = :id", [':id' => $id]);
+        self::note('Running in ' . (PHP_SAPI === 'cli' ? 'the scheduled task (command-line PHP ' : 'the web server (PHP ') . PHP_VERSION . ', process ' . getmypid() . ')');
         $to = (string) $u['to_version'];
         $report = ['from' => Cms::VERSION, 'to' => $to, 'checks' => [], 'warnings' => []];
         try {
@@ -285,6 +396,13 @@ final class Updater
             if (!($ping['ok'] ?? false)) {
                 throw new UpdateException('This server could not reach its own address (' . ($ping['error'] ?? 'no answer') . '). The update needs this to run the new version\'s database migrations; check the Site URL in Settings.');
             }
+            if (PHP_SAPI === 'cli' && isset($ping['php'])) {
+                // run by the scheduled task: the release must also suit the PHP the website runs on
+                $web = Package::compatibility($man, null, ['php' => (string) $ping['php'], 'extensions' => (array) ($ping['extensions'] ?? [])]);
+                if (!$web['ok']) {
+                    throw new UpdateException('The website cannot run ' . $to . ': ' . implode(' ', $web['problems']));
+                }
+            }
             $configSha = self::configHash();
             self::journal('tables_before', self::tableList());
             $report['requirements'] = ['php' => PHP_VERSION, 'free' => $free, 'need' => $need, 'transport' => Http::transport(base_url())];
@@ -350,8 +468,11 @@ final class Updater
             // ---------------------------------------------------------- 5 extract
             self::step('extract', 50, 'Extracting ' . count($pkg['files']) . ' files into a private folder');
             $new = self::$work . '/new';
-            Package::extract($zip, $new, $pkg['files']);
-            @unlink($zip);
+            Package::extract($zip, $new, $pkg['files'], static function (int $done, int $total): void {
+                self::progress(50 + (int) (5 * $done / max(1, $total)), 'Extracting files: ' . $done . ' of ' . $total);
+            });
+            self::note('Extracted and verified ' . count($pkg['files']) . ' files (each one\'s size and SHA-256 against the release)');
+            Fs::remove($zip);
             $plan = self::plan($pkg['files'], $new);
             $writes = count(array_filter($plan['ops'], static fn ($p) => $p['action'] === 'write'));
             $removes = count($plan['ops']) - $writes;
@@ -363,6 +484,7 @@ final class Updater
             self::step('maintenance', 56, 'Enabling maintenance mode (visitors see a short maintenance page)');
             Lock::setMaintenance(true);
             self::journal('state', 'maintenance');
+            self::note(self::drainRequests());
 
             // ---------------------------------------------------------- 7 apply
             self::step('apply', 58, 'Installing new files: ' . $writes . ' written, ' . $removes . ' removed');
@@ -578,8 +700,10 @@ final class Updater
             return 1;
         }
         $n = 0;
-        foreach (Database::select("SELECT id, to_version FROM cms_updates WHERE status IN ('queued','running') AND COALESCE(heartbeat_at, created_at) < NOW() - INTERVAL 15 MINUTE") as $r) {
-            if ((string) (Settings::raw('cms_version_installed') ?? '') === (string) $r['to_version']) {
+        foreach (Database::select("SELECT id, to_version, status FROM cms_updates WHERE status IN ('queued','running') AND COALESCE(heartbeat_at, created_at) < NOW() - INTERVAL 15 MINUTE") as $r) {
+            if ($r['status'] === 'queued') {
+                Database::execute("UPDATE cms_updates SET status = 'failed', stage = 'failed', error = 'The update never started: the scheduled task did not run it and the Updates page was closed before it took over. Nothing was changed.', finished_at = NOW() WHERE id = :id", [':id' => $r['id']]);
+            } elseif ((string) (Settings::raw('cms_version_installed') ?? '') === (string) $r['to_version']) {
                 // the process stopped in the last moments of a finished update (after the new version was recorded and maintenance ended)
                 Database::execute("UPDATE cms_updates SET status = 'completed', stage = 'done', progress = 100, finished_at = COALESCE(finished_at, NOW()) WHERE id = :id", [':id' => (int) $r['id']]);
             } else {
@@ -588,6 +712,42 @@ final class Updater
             $w = APP_ROOT . '/storage/updates/work/' . (int) $r['id'];
             if (is_dir($w)) { Paths::rmTree($w); }
             $n++;
+        }
+        self::sweep();
+        return $n;
+    }
+
+    /**
+     * Remove what earlier updates left behind when their own cleanup could not finish (a stopped process, a file the
+     * filesystem refused to delete): work folders of jobs that are no longer queued or running, and release-asset
+     * downloads older than an hour. Only below storage/updates/work and storage/updates/tmp, only while no update,
+     * backup or restore holds the lock. installed.json, the pre-update backups (kept by Backup retention,
+     * backup_keep) and everything outside these two folders are never touched.
+     * @return int entries removed
+     */
+    public static function sweep(): int
+    {
+        if (Lock::active() || Lock::state() !== null) {
+            return 0;
+        }
+        $n = 0;
+        $work = APP_ROOT . '/storage/updates/work';
+        $live = array_map('intval', array_column(Database::select("SELECT id FROM cms_updates WHERE status IN ('queued','running')"), 'id'));
+        foreach (is_dir($work) ? (scandir($work) ?: []) : [] as $e) {
+            if (!preg_match('/^\d+$/', $e) || in_array((int) $e, $live, true) || !is_dir($work . '/' . $e) || is_link($work . '/' . $e)) {
+                continue;
+            }
+            if (Paths::rmTree($work . '/' . $e)) {
+                $n++;
+            } else {
+                error_log('[update] could not remove the leftover work folder storage/updates/work/' . $e . '; it is tried again on the next run');
+            }
+        }
+        $tmp = APP_ROOT . '/storage/updates/tmp';
+        foreach (glob($tmp . '/asset-*') ?: [] as $f) {
+            if (is_file($f) && !is_link($f) && (int) @filemtime($f) < time() - 3600 && Fs::remove($f)) {
+                $n++;
+            }
         }
         return $n;
     }
@@ -716,7 +876,7 @@ final class Updater
                 throw new UpdateException('A folder for the saved copies could not be created (disk full?); nothing was changed.');
             }
             $tmp = $p['saved'] . '.part';
-            if (!Fs::copyVerified($src, $tmp, (string) $p['sha_before']) || !@rename($tmp, (string) $p['saved'])) {
+            if (!Fs::copyVerified($src, $tmp, (string) $p['sha_before']) || !Fs::move($tmp, (string) $p['saved'])) {
                 @unlink($tmp);
                 throw new UpdateException('The current file ' . $p['rel'] . ' could not be saved for a rollback; nothing was changed.');
             }
@@ -832,7 +992,7 @@ final class Updater
     {
         switch ($action) {
             case 'ping':
-                return ['ok' => true, 'version' => Cms::VERSION];
+                return ['ok' => true, 'version' => Cms::VERSION, 'php' => PHP_VERSION, 'sapi' => PHP_SAPI, 'extensions' => get_loaded_extensions()];
             case 'refresh':
                 $ok = Http::callable('opcache_reset') ? (bool) @opcache_reset() : false;
                 return ['ok' => true, 'opcache' => $ok];

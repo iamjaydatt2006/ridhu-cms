@@ -88,6 +88,72 @@ final class RdStall
 }
 stream_wrapper_register('rdstall', RdStall::class);
 
+/**
+ * A stream wrapper whose writes fail: the first $silent ones without a notice (what PHP does for EINTR),
+ * every one with a notice while $notice is set (what PHP does for ENOSPC, EDQUOT, EIO ...).
+ */
+final class RdFail
+{
+    public $context;
+    public static int $silent = 0;
+    public static bool $notice = false;
+    public static string $sink = '';
+    private int $pos = 0;
+    private bool $reading = false;
+
+    public function stream_open($p, $m, $o, &$op): bool
+    {
+        $this->reading = str_contains($m, 'r');
+        if (!$this->reading) {
+            self::$sink = '';
+        }
+        return true;
+    }
+
+    public function stream_read($n): string
+    {
+        $r = substr(self::$sink, $this->pos, $n);
+        $this->pos += strlen($r);
+        return $r;
+    }
+
+    public function stream_eof(): bool
+    {
+        return $this->pos >= strlen(self::$sink);
+    }
+
+    public function url_stat($p, $f): array
+    {
+        return ['mode' => 0100644, 'size' => strlen(self::$sink)];
+    }
+
+    public function unlink($p): bool
+    {
+        self::$sink = '';
+        return true;
+    }
+
+    public function stream_write($data): int|false
+    {
+        if (self::$notice) {
+            trigger_error('Write of ' . strlen($data) . ' bytes failed with errno=28 No space left on device', E_USER_NOTICE);
+            return false;
+        }
+        if (self::$silent > 0) {
+            self::$silent--;
+            return false;
+        }
+        self::$sink .= $data;
+        return strlen($data);
+    }
+
+    public function stream_stat(): array
+    {
+        return [];
+    }
+}
+stream_wrapper_register('rdfail', RdFail::class);
+
 try {
     // ---- writeAll
     $payload = str_repeat("Ridhu CMS partial-write probe.\n", 60000);
@@ -130,6 +196,57 @@ try {
     if ($w3 !== false) {
         fclose($w3);
     }
+    // a write that fails without a notice (EINTR) after an unrelated warning: retried, never reported with that warning
+    @unlink($pool . '/does-not-exist.bin');
+    RdFail::$silent = 2;
+    $f1 = @fopen('rdfail://a', 'wb');
+    $check($f1 !== false && Fs::writeAll($f1, $payload) === true && hash('sha256', RdFail::$sink) === hash('sha256', $payload), 'writeAll retries a write interrupted without an error (EINTR) and lands it byte-identical');
+    if ($f1 !== false) {
+        fclose($f1);
+    }
+    @unlink($pool . '/does-not-exist.bin');
+    RdFail::$silent = PHP_INT_MAX;
+    $f2 = @fopen('rdfail://b', 'wb');
+    $t = microtime(true);
+    $r2 = $f2 !== false ? Fs::writeAll($f2, 'abc') : true;
+    $m2 = (string) (Fs::lastError()['message'] ?? '');
+    $check($r2 === false && microtime(true) - $t < 5 && str_contains($m2, 'EINTR') && !str_contains($m2, 'unlink'), 'endless interruptions fail bounded, named as such, not with an earlier warning: ' . $m2);
+    if ($f2 !== false) {
+        fclose($f2);
+    }
+    RdFail::$silent = 0;
+    RdFail::$notice = true;
+    $f3 = @fopen('rdfail://c', 'wb');
+    $t = microtime(true);
+    $r3 = $f3 !== false ? Fs::writeAll($f3, 'abc') : true;
+    $m3 = (string) (Fs::lastError()['message'] ?? '');
+    $check($r3 === false && microtime(true) - $t < 1 && str_contains($m3, 'No space left on device'), 'a write refused with an error fails at once with that error: ' . $m3);
+    RdFail::$notice = false;
+    if ($f3 !== false) {
+        fclose($f3);
+    }
+    // copies go through writeAll() too (copy() reported interrupted writes without a cause)
+    file_put_contents($pool . '/src.bin', $payload);
+    RdFail::$silent = 2;
+    $check(Fs::copyVerified($pool . '/src.bin', 'rdfail://copy', hash('sha256', $payload)) && hash('sha256', RdFail::$sink) === hash('sha256', $payload), 'copyVerified survives interrupted writes and proves the copy by its hash');
+    RdFail::$silent = PHP_INT_MAX;
+    @unlink($pool . '/does-not-exist.bin');
+    $c2 = Fs::copyVerified($pool . '/src.bin', 'rdfail://copy2', hash('sha256', $payload));
+    $m4 = (string) (Fs::lastError()['message'] ?? '');
+    RdFail::$silent = 0;
+    $check(!$c2 && str_contains($m4, 'EINTR') && !str_contains($m4, 'unlink'), 'a copy that cannot be written fails with its own cause: ' . $m4);
+    $check(!Fs::copyVerified($pool . '/missing-source.bin', $pool . '/x.bin') && str_contains((string) (Fs::lastError()['message'] ?? ''), 'missing-source.bin'), 'a missing source is named: ' . (Fs::lastError()['message'] ?? ''));
+    RdFail::$silent = 2;
+    $check(Fs::putFile('rdfail://whole', $payload) && RdFail::$sink === $payload, 'putFile survives interrupted writes');
+    RdFail::$silent = 0;
+    // rename, delete and folders
+    file_put_contents($pool . '/m1.txt', 'move me');
+    $check(Fs::move($pool . '/m1.txt', $pool . '/m2.txt') && !is_file($pool . '/m1.txt') && file_get_contents($pool . '/m2.txt') === 'move me', 'move renames a file');
+    $check(!Fs::move($pool . '/m1.txt', $pool . '/m3.txt') && str_contains((string) (Fs::lastError()['message'] ?? ''), 'No such file'), 'a failed move names the cause: ' . (Fs::lastError()['message'] ?? ''));
+    $check(Fs::remove($pool . '/m2.txt') && !is_file($pool . '/m2.txt') && Fs::remove($pool . '/m2.txt'), 'remove deletes a file; a file already gone counts as removed');
+    file_put_contents($pool . '/a-file', 'x');
+    $check(!Fs::ensureDir($pool . '/a-file') && str_contains((string) (Fs::lastError()['message'] ?? ''), 'a-file'), 'ensureDir refuses a path that is a file: ' . (Fs::lastError()['message'] ?? ''));
+    $check(Fs::ensureDir($pool . '/n1/n2/n3') && is_dir($pool . '/n1/n2/n3'), 'ensureDir creates missing parent folders');
 
     // ---- checked whole-file and atomic writes
     $check(Fs::putFile($pool . '/f.txt', 'hello') && file_get_contents($pool . '/f.txt') === 'hello', 'putFile writes and proves the byte count');
