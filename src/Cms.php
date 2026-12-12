@@ -8,7 +8,7 @@ namespace App;
 final class Cms
 {
     /** Semantic version of the code. Backups record it; a backup from a newer version is not restored. */
-    public const VERSION = '1.10.0';
+    public const VERSION = '1.10.1';
 
     /** Product id written into backups (independent of the white-label name, config cms.name). */
     public const PRODUCT = 'ridhu-cms';

@@ -30,6 +30,8 @@ final class Render
     private static bool $adsenseLoader = false;
     /** @var array<string,true> placements switched off for this page (a story's own choice, Article Experience) */
     private static array $off = [];
+    /** @var array<string,true> placements already shown on this page: one placement is one ad, never two (see ad()) */
+    private static array $shown = [];
 
     public const MEDIA = ['mobile' => '(max-width: 767.98px)', 'tablet' => '(min-width: 768px) and (max-width: 1023.98px)', 'desktop' => '(min-width: 1024px)'];
 
@@ -39,10 +41,37 @@ final class Render
         foreach ($placements as $p) { self::$off[(string) $p] = true; }
     }
 
+    /**
+     * The advertisements a placement may show on this page, best first ([] when advertising is off here, for this
+     * story or category, or nothing is booked). One query per request for all placements (Ads::eligible).
+     * @return list<array<string,mixed>>
+     */
+    private static function candidates(string $placement): array
+    {
+        if (isset(self::$off[$placement]) || self::$ctx['preview'] || !self::adsAllowed()) {
+            return [];
+        }
+        return array_values(array_filter(Ads::eligible($placement),
+            static fn ($a) => $a['ad_type'] !== 'adsense' || (Config::adsenseOn() && trim((string) $a['ad_slot']) !== '')));
+    }
+
+    /** True when this placement will show an advertisement on this page if it is asked for (nothing is printed). */
+    public static function available(string $placement): bool
+    {
+        return !isset(self::$shown[$placement]) && self::candidates($placement) !== [];
+    }
+
+    /** True when this placement has already shown an advertisement on this page (ad()). */
+    public static function shown(string $placement): bool
+    {
+        return isset(self::$shown[$placement]);
+    }
+
     /** Forget what this request has printed (tests, previews). */
     public static function reset(): void
     {
         self::$off = [];
+        self::$shown = [];
         self::$loaded = [];
         self::$needJs = self::$adsenseUnits = self::$adsenseLoader = false;
         self::$ctx = ['type' => 'other', 'article_id' => 0, 'category_ids' => [], 'preview' => false, 'ads_off' => false];
@@ -312,11 +341,13 @@ final class Render
         if (self::$ctx['preview']) {
             return self::previewBox($placement);                // previews never request a real ad
         }
-        if (!self::adsAllowed()) {
+        // A placement is shown once per page. A template that asks again (another include, a second code path) gets
+        // nothing, so two banners of one placement never stand side by side; only a placement repeated on purpose
+        // (in-article units between paragraphs) passes $repeat. Checked before the database is asked.
+        if (!$repeat && isset(self::$shown[$placement])) {
             return '';
         }
-        $rows = Ads::eligible($placement);
-        $rows = array_values(array_filter($rows, static fn ($a) => $a['ad_type'] !== 'adsense' || (Config::adsenseOn() && trim((string) $a['ad_slot']) !== '')));
+        $rows = self::candidates($placement);
         if ($rows === []) {
             return '';
         }
@@ -332,6 +363,7 @@ final class Render
             if ($slides === []) {
                 return '';
             }
+            self::$shown[$placement] = true;
             return self::unit(ad_build_slider($slides), $placement, implode(',', array_unique($devices)), max(array_map(static fn ($a) => (int) $a['min_height'], $img)), (int) $img[0]['id']);
         }
         if ($repeat && !in_array($top['ad_type'], ['adsense'], true)) {
@@ -349,6 +381,7 @@ final class Render
         $media = self::media((string) $top['devices']);
         $cap = (int) $top['session_cap'];
         $inner = $consent !== '' || $media !== '' || $cap > 0 ? self::gate($code, $consent, $media, $cap, 'ad' . (int) $top['id']) : $code;
+        self::$shown[$placement] = true;
         return self::unit($inner, $placement, (string) $top['devices'], (int) $top['min_height'], (int) $top['id']);
     }
 

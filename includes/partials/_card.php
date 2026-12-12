@@ -13,7 +13,7 @@ declare(strict_types=1);
 $variant = $variant ?? '';
 $isVideo = ($a['type'] ?? 'article') === 'video';
 ?>
-<article class="dyn-card">
+<article class="dyn-card" data-key="a<?= (int) ($a['id'] ?? 0) ?>">
   <div class="dyn-card-body">
     <a class="dyn-tag" href="<?= e(category_url($a['category_slug'])) ?>"><?= e($a['category_name']) ?></a>
     <h2 class="dyn-card-title"><a href="<?= e(article_url($a['slug'])) ?>"><?= e($a['title']) ?></a></h2>

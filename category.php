@@ -25,13 +25,12 @@ if ($category === null) {
 $catId   = (int) $category['id'];
 $perPage = max(4, (int) setting('posts_per_page', '12'));
 $total   = Articles::countByCategory($catId);
-$pages   = max(1, (int) ceil($total / $perPage));
-$pageUrl  = static fn (int $p): string => category_url($category['slug']) . ($p > 1 ? '?page=' . $p : '');
-$page    = App\Archive::page($pages, $pageUrl);   // ?page=1 → 301, past the end or malformed → 404
-$offset  = ($page - 1) * $perPage;
+$pg      = App\Pagination::request($total, $perPage, static fn (int $p): string => category_url($category['slug']) . ($p > 1 ? '?page=' . $p : ''));
+$page    = $pg->page;
+$pages   = $pg->pages;
+$offset  = $pg->offset;
 
 $items    = Articles::byCategory($catId, $perPage, $offset);
-feed_partial($page, $pages, static function () use ($items): void { foreach ($items as $a) { card($a); } });
 $vids     = Articles::byType('video', 4);
 
 $catParents = [];
@@ -72,12 +71,11 @@ require __DIR__ . '/includes/partials/header.php';
       <?php if ($items === []): ?>
       <div class="dyn-empty"><h2>No articles yet</h2><p>Check back soon for the latest <?= e($category['name']) ?> news, or <a href="<?= e(articles_archive_url()) ?>">browse all articles</a>.</p></div>
       <?php else: ?>
-      <div class="dyn-grid" data-feed>
+      <div class="dyn-grid" data-listing>
         <?php foreach ($items as $a) { card($a); } ?>
       </div>
 
-      <?= load_more($page, $pages, $pageUrl, 'stories', $total, $perPage) ?>
-      <?= pager($page, $pages, $pageUrl) ?>
+      <?= $pg->nav('stories', $category['name'] . ' pages') ?>
       <?php endif; ?>
     </div>
 
@@ -121,7 +119,12 @@ require __DIR__ . '/includes/partials/header.php';
       </div>
       <?php endif; ?>
 
-      <?php if ($adHtml = ad_slot('sidebar_300x250', '300x250')): ?>
+      <?php
+      // the box would stand directly under the top banner, or (with no videos after it) end the sidebar right above the
+      // footer banner: then it is left out (one banner per spot)
+      $sbBoxOk = ($widgets !== [] || $sbEmbed !== '' || !ad_shown('sidebar_top')) && ($vids !== [] || !ad_available('footer'));
+      ?>
+      <?php if ($sbBoxOk && ($adHtml = ad_slot('sidebar_300x250', '300x250'))): ?>
       <div class="dyn-widget ad-slot">
         <span class="ad-tag">Advertisement</span>
         <?= $adHtml ?>
@@ -138,7 +141,7 @@ require __DIR__ . '/includes/partials/header.php';
         </ol>
       </div>
       <?php endif; ?>
-      <?= ad_block('sidebar_bottom', 'Advertisement at the bottom of the sidebar', 'dyn-widget ad-slot') ?>
+      <?= ($vids !== [] || !ad_shown('sidebar_300x250')) && !ad_available('footer') ? ad_block('sidebar_bottom', 'Advertisement at the bottom of the sidebar', 'dyn-widget ad-slot') : '' /* never directly under another banner, nor right above the footer banner */ ?>
     </aside>
   </div>
 </div>

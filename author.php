@@ -33,11 +33,11 @@ if ($author === null) {
 $authorId = (int) $author['id'];
 $perPage  = max(4, (int) setting('posts_per_page', '12'));
 $total    = (int) $author['stories'];
-$pages    = max(1, (int) ceil($total / $perPage));
 $base     = Authors::url((string) $author['author_slug']);
-$pageUrl  = static fn (int $p): string => $base . ($p > 1 ? '?page=' . $p : '');
-$page     = App\Archive::page($pages, $pageUrl);   // ?page=1 → 301, past the end or malformed → 404
-$offset   = ($page - 1) * $perPage;
+$pg       = App\Pagination::request($total, $perPage, static fn (int $p): string => $base . ($p > 1 ? '?page=' . $p : ''));
+$page     = $pg->page;
+$pages    = $pg->pages;
+$offset   = $pg->offset;
 
 $items   = $total > 0 ? Articles::byAuthor($authorId, $perPage, $offset) : [];
 $desig   = trim((string) ($author['designation'] ?? ''));
@@ -46,19 +46,6 @@ $topics  = array_values(array_filter(array_map('trim', explode(',', (string) ($a
 $stories = $page === 1 ? Authors::webStories($authorId, 8) : [];
 $related = $page === 1 ? Authors::related($authorId, 4) : [];
 
-$renderRows = static function (array $items): void {
-    foreach ($items as $a): ?>
-    <a class="author-row" href="<?= e(article_url((string) $a['slug'])) ?>">
-      <div class="author-row-img"><img loading="lazy" decoding="async" src="<?= e(article_image($a, '300/200')) ?>" width="480" height="270" alt=""></div>
-      <div class="author-row-body">
-        <h3><?= e((string) $a['title']) ?></h3>
-        <?php if (!empty($a['subtitle'])): ?><p><?= e(excerpt((string) $a['subtitle'], 22)) ?></p><?php endif; ?>
-        <span class="author-row-meta"><?= e((string) ($a['category_name'] ?? '')) ?><?php if (!empty($a['published_at'])): ?> &middot; <time datetime="<?= e(date('c', (int) strtotime((string) $a['published_at']))) ?>"><?= e(date('M j, Y', (int) strtotime((string) $a['published_at']))) ?></time><?php endif; ?></span>
-      </div>
-    </a>
-<?php endforeach;
-};
-feed_partial($page, $pages, static function () use ($renderRows, $items): void { $renderRows($items); });
 $meta = App\Seo::forAuthor($author, array_map(static fn (array $a): string => article_url((string) $a['slug']), $items), $page, $pages, $total);
 
 $feedSection = ['author', (string) $author['author_slug'], (string) $author['name']];   // feed autodiscovery for this author
@@ -94,12 +81,20 @@ require __DIR__ . '/includes/partials/header.php';
   <?php if ($items === []): ?>
     <div class="dyn-empty"><h2>No articles yet</h2><p><?= e((string) $author['name']) ?> hasn't published any articles yet.</p></div>
   <?php else: ?>
-  <div class="author-list" data-feed>
-    <?php $renderRows($items); ?>
+  <div class="author-list" data-listing>
+    <?php foreach ($items as $a): ?>
+    <a class="author-row" data-key="a<?= (int) $a['id'] ?>" href="<?= e(article_url((string) $a['slug'])) ?>">
+      <div class="author-row-img"><img loading="lazy" decoding="async" src="<?= e(article_image($a, '300/200')) ?>" width="480" height="270" alt=""></div>
+      <div class="author-row-body">
+        <h3><?= e((string) $a['title']) ?></h3>
+        <?php if (!empty($a['subtitle'])): ?><p><?= e(excerpt((string) $a['subtitle'], 22)) ?></p><?php endif; ?>
+        <span class="author-row-meta"><?= e((string) ($a['category_name'] ?? '')) ?><?php if (!empty($a['published_at'])): ?> &middot; <time datetime="<?= e(date('c', (int) strtotime((string) $a['published_at']))) ?>"><?= e(date('M j, Y', (int) strtotime((string) $a['published_at']))) ?></time><?php endif; ?></span>
+      </div>
+    </a>
+<?php endforeach; ?>
   </div>
 
-  <?= load_more($page, $pages, $pageUrl) ?>
-  <?= pager($page, $pages, $pageUrl) ?>
+  <?= $pg->nav('stories', 'Pages of ' . $author['name']) ?>
   <?php endif; ?>
 
   <?php if ($stories !== []): $stripStories = $stories; $stripTitle = 'Web Stories by ' . $author['name']; $stripId = 'sec-author-stories'; require __DIR__ . '/includes/partials/story-strip.php'; endif; ?>

@@ -287,6 +287,10 @@ jobs:
         run: cd /tmp/site && php tools/ops-test.php --yes --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!'
       - name: Admin routes, sidebar, removed features and permissions (every sidebar link opens, removed pages answer 404, reporters are kept out, appearance → menus migration)
         run: cd /tmp/site && php tools/admin-routes-test.php --yes --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!'
+      - name: Pagination of every public list (each eligible story once, in order, on every page; 301/404 page guards; no Load More; cache follows story changes)
+        run: cd /tmp/site && php tools/pagination-test.php --yes --any-db --base=http://127.0.0.1:8099
+      - name: Advertisements on every page type (one banner per placement, never two banners in a row, no empty boxes)
+        run: cd /tmp/site && php tools/ads-test.php --yes --any-db --base=http://127.0.0.1:8099
       - name: Reliability (job queue claims and overlapping workers, missed ticks, retries and dead letters, duplicate-free publishing, circuit breaker, cache stampede, database failures, sign-in outcomes, concurrent requests)
         run: cd /tmp/site && php tools/reliability-test.php --yes --base=http://127.0.0.1:8099 --admin=owner --pass='Matrix-Install-1!'
       - name: EXPLAIN of the hot public queries (tag, category, story, comments) runs on ${{ matrix.db }}

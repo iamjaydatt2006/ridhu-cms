@@ -148,6 +148,9 @@ foreach (['home_box_1', 'home_box_2'] as $slot) {
     }
 }
 $midAds = array_filter([1 => ad_slot('home_mid_1'), 4 => ad_slot('home_mid_2')], static fn (string $h): bool => $h !== '');
+// An advertisement "between sections" stands between two sections: after the last one it would sit right above the next
+// banner (above web stories, above the footer) and two advertisements would follow each other.
+$sectionFollows = static fn (int $i): bool => $i < count($mainSecs) - 1;
 $mainH = 0.0;
 foreach ($mainSecs as $i => $grp) {
     $mainH += ($grp['type'] === 'beats' ? App\Layout\Fit::beats($grp['secs']) : App\Layout\Fit::homeSection($grp['type'], $grp['secs'][0]['items'])) + (isset($midAds[$i]) ? 160 : 0);
@@ -221,7 +224,7 @@ require __DIR__ . '/includes/partials/header.php';
         <?php else: ?>
           <?php home_part('section', ['cat' => $grp['secs'][0]['cat'], 'items' => $grp['secs'][0]['items'], 'layout' => $grp['type']]); ?>
         <?php endif; ?>
-        <?php if (isset($midAds[$i])): ?><aside class="tp-ad" aria-label="<?= $i === 1 ? 'Advertisement between sections' : 'Second advertisement between sections' ?>"><div class="lbl" aria-hidden="true">Advertisement</div><?= $midAds[$i] ?></aside><?php endif; ?>
+        <?php if (isset($midAds[$i]) && ($sectionFollows($i) || $tailBeats !== [])): ?><aside class="tp-ad" aria-label="<?= $i === 1 ? 'Advertisement between sections' : 'Second advertisement between sections' ?>"><div class="lbl" aria-hidden="true">Advertisement</div><?= $midAds[$i] ?></aside><?php endif; ?>
       <?php endforeach; ?>
     </div>
     <?php if ($hasSide) { home_part('sidebar', ['widgets' => $sideWidgets, 'ads' => $sideAds]); } ?>
@@ -232,16 +235,22 @@ require __DIR__ . '/includes/partials/header.php';
 <div class="wrap">
   <?php foreach ($tailBeats as $ti => $grp): ?>
     <?php home_part('beats', ['beats' => $grp['secs'], 'title' => $grp['title']]); ?>
-    <?php if ($ti === 0 && count($mainSecs) <= 4 && isset($midAds[4])): ?><aside class="tp-ad" aria-label="Second advertisement between sections"><div class="lbl" aria-hidden="true">Advertisement</div><?= $midAds[4] ?></aside><?php endif; ?>
+    <?php if ($ti === 0 && count($mainSecs) <= 4 && isset($midAds[4]) && count($tailBeats) > 1): ?><aside class="tp-ad" aria-label="Second advertisement between sections"><div class="lbl" aria-hidden="true">Advertisement</div><?= $midAds[4] ?></aside><?php endif; ?>
   <?php endforeach; ?>
 </div>
-<?php elseif (count($mainSecs) <= 4 && isset($midAds[4])): ?>
-<aside class="wrap tp-ad" aria-label="Second advertisement between sections"><div class="lbl" aria-hidden="true">Advertisement</div><?= $midAds[4] ?></aside>
 <?php endif; ?>
+<?php
+/* WEB STORIES: published Web Stories only (never articles). The strip is left out with fewer than four stories; the
+   advertisement placed above it ("home_mid_3") and the wrapper go with it, so no banner lands on the footer banner and
+   no empty block is left. */
+ob_start();
+home_part('visual_stories');
+$storiesHtml = trim((string) ob_get_clean());
+?>
+<?php if ($storiesHtml !== ''): ?>
 <?php if ($a = ad_slot('home_mid_3')): ?><aside class="wrap tp-ad" aria-label="Advertisement above web stories"><div class="lbl" aria-hidden="true">Advertisement</div><?= $a ?></aside><?php endif; ?>
-
-<!-- WEB STORIES -->
 <div class="wrap">
-  <?php home_part('visual_stories'); /* published Web Stories only (never articles) */ ?>
+  <?= $storiesHtml ?>
 </div>
+<?php endif; ?>
 <?php require __DIR__ . '/includes/partials/footer.php';

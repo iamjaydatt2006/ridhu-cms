@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * /tag/ — every tag used by at least one published article: tag cloud, trending (real counts from
- * the last 14 days), recently used, A–Z bar, search, sorting, numbered pages and Load More.
+ * the last 14 days), recently used, A–Z bar, search, sorting and numbered pages (App\Pagination).
  */
 require __DIR__ . '/includes/bootstrap.php';
 
@@ -15,11 +15,11 @@ $query   = array_filter(['q' => $f['q'], 'letter' => $f['letter'], 'sort' => $f[
 $base    = tags_url();
 $per     = Archive::perPage('archive_tags_per_page', 24);
 $total   = Archive::countTags($f);
-$pages   = max(1, (int) ceil($total / $per));
-$pageUrl = static fn (int $p): string => archive_page_url($base, $query, $p);
 Archive::cleanQuery($base, $query);
-$page    = Archive::page($pages, $pageUrl);
-$tags    = Archive::tags($f, $per, ($page - 1) * $per);
+$pg      = App\Pagination::request($total, $per, static fn (int $p): string => archive_page_url($base, $query, $p));
+$page    = $pg->page;
+$pages   = $pg->pages;
+$tags    = Archive::tags($f, $per, $pg->offset);
 
 $renderTag = static function (array $t): void { ?>
   <article class="tc" data-key="t<?= (int) $t['id'] ?>">
@@ -29,7 +29,6 @@ $renderTag = static function (array $t): void { ?>
     <a class="tc-btn" href="<?= e(tag_slug_url((string) $t['slug'])) ?>">View articles<span class="sr-only"> tagged <?= e((string) $t['name']) ?></span><?= icon('arrow-right') ?></a>
   </article>
 <?php };
-feed_partial($page, $pages, static function () use ($tags, $renderTag): void { foreach ($tags as $t) { $renderTag($t); } });
 
 $hl      = $query === [] && $page === 1 ? Archive::tagHighlights() : ['cloud' => [], 'trending' => [], 'recent' => []];
 $letters = Archive::tagLetters();
@@ -92,12 +91,10 @@ $maxN = max(1, ...array_map(static fn ($t) => (int) $t['n'], $hl['cloud'] ?: [['
   <?php if ($tags === []): ?>
     <div class="arc-empty" role="status"><h2>No tags found</h2><p><?= $f['q'] !== '' ? 'No tag in use contains “' . e($f['q']) . '”.' : 'No tags match.' ?></p><a class="btn btn-secondary" href="<?= e($base) ?>">Show all tags</a></div>
   <?php else: ?>
-    <?= pager_summary(['total' => $total, 'from' => ($page - 1) * $per + 1, 'to' => min($total, $page * $per)], 'tags') ?>
-    <div class="tc-grid" data-feed>
+    <div class="tc-grid" data-listing>
       <?php foreach ($tags as $t) { $renderTag($t); } ?>
     </div>
-    <?= load_more($page, $pages, $pageUrl, 'tags', $total, $per) ?>
-    <?= pager($page, $pages, $pageUrl, 'Tag pages') ?>
+    <?= $pg->nav('tags', 'Tag pages') ?>
   <?php endif; ?>
 </div>
 <?php require __DIR__ . '/includes/partials/footer.php';

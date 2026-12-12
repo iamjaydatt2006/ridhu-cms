@@ -8,7 +8,7 @@ namespace App;
  * Public archives: /article/ (every published article), /category/ (category directory) and /tag/
  * (tag directory). Every filter is validated here, so the pages only pass raw $_GET in. Lists are
  * ordered with the row id as the last sort key, so offset pages never repeat or skip a row.
- * Only published articles whose publication time has passed are counted or shown.
+ * Only published articles whose publication time has passed are counted or shown. Page numbers: App\Pagination.
  */
 final class Archive
 {
@@ -112,13 +112,6 @@ final class Archive
         };
         return Database::select("SELECT " . self::COLS . " FROM articles a JOIN categories c ON c.id = a.category_id JOIN users u ON u.id = a.author_id
                                   WHERE $w ORDER BY $order LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset), $p);
-    }
-
-    /** Featured stories for the top of the unfiltered archive. */
-    public static function featured(int $limit = 3): array
-    {
-        return Database::select("SELECT " . self::COLS . " FROM articles a JOIN categories c ON c.id = a.category_id JOIN users u ON u.id = a.author_id
-                                  WHERE " . self::PUB . " AND a.is_featured = 1 ORDER BY a.published_at DESC, a.id DESC LIMIT " . max(1, $limit));
     }
 
     /** Filter choices: only values that have published articles. */
@@ -332,7 +325,7 @@ final class Archive
      */
     public static function cleanQuery(string $base, array $query): void
     {
-        if (($_GET['partial'] ?? '') === '1' || !in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
+        if (!in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
             return;
         }
         $have = $_GET;
@@ -380,35 +373,5 @@ final class Archive
         }
         $t = Database::selectOne('SELECT slug FROM tags WHERE id = :id', [':id' => $id]);
         return $t !== null && $t['slug'] !== $slug ? tag_slug_url((string) $t['slug']) : null;
-    }
-
-    // ================================================================== pagination guard
-
-    /**
-     * The requested page number. "?page=1" answers 301 to the clean URL; a malformed page or one past the
-     * end answers a real 404 (never a soft 404 or a redirect to page 1).
-     * @param callable(int):string $url absolute or root-relative URL of a page (page 1 = clean URL)
-     */
-    public static function page(int $pages, callable $url): int
-    {
-        // the script file itself (/article-archive.php) is not a second address for the archive
-        if (preg_match('#/[a-z]+-archive\.php$#', (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH))) {
-            header('Location: ' . $url(isset($_GET['page']) && is_string($_GET['page']) && ctype_digit($_GET['page']) ? (int) $_GET['page'] : 1), true, 301);
-            exit;
-        }
-        if (!isset($_GET['page'])) {
-            return 1;
-        }
-        $raw = $_GET['page'];
-        if (!is_string($raw) || !preg_match('/^[1-9]\d{0,5}$/', $raw) || (int) $raw > max(1, $pages)) {
-            http_response_code(404);
-            require APP_ROOT . '/404.php';
-            exit;
-        }
-        if ($raw === '1' && ($_GET['partial'] ?? '') !== '1') {
-            header('Location: ' . $url(1), true, 301);
-            exit;
-        }
-        return (int) $raw;
     }
 }

@@ -15,7 +15,7 @@ sitemap and feed entries. Its updates live in their own table.
 - **`/live/`:** the **Live Updates** page. It lists every public live blog (published, publication time reached,
   never drafts), with the counts of live, scheduled and completed coverage. The first page shows Currently live,
   Scheduled (soonest first) and Recently completed, then All live blogs with search, a status filter
-  (Live now / Scheduled / Completed), sorting (recently updated, newest, oldest, title), numbered pages and Load More.
+  (Live now / Scheduled / Completed), sorting (recently updated, newest, oldest, title) and numbered pages.
   Each card has the image, status badge, title, description, primary author, editorial teams, start time, last
   update (or end time) and the number of updates. A page beyond the last answers 404, and `?page=1` redirects.
   `/live/` is in the page sitemap.

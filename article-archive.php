@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * /article/ — every published article, newest first, with search, filters, sorting,
- * crawlable numbered pages (/article/?page=2) and Load More on top of them.
+ * crawlable numbered pages (/article/?page=2, App\Pagination).
  */
 require __DIR__ . '/includes/bootstrap.php';
 
@@ -17,19 +17,16 @@ $query    = array_filter(['q' => $f['q'], 'cat' => $f['cat'], 'tag' => $f['tag']
 $base     = articles_archive_url();
 $per      = Archive::perPage('archive_articles_per_page', 12);
 $total    = Archive::countArticles($f);
-$pages    = max(1, (int) ceil($total / $per));
-$pageUrl  = static fn (int $p): string => archive_page_url($base, $query, $p);
 Archive::cleanQuery($base, $query);
-$page     = Archive::page($pages, $pageUrl);
-$items    = Archive::articles($f, $per, ($page - 1) * $per);
-feed_partial($page, $pages, static function () use ($items): void { foreach ($items as $a) { archive_card($a); } });
+$pg       = App\Pagination::request($total, $per, static fn (int $p): string => archive_page_url($base, $query, $p));
+$page     = $pg->page;
+$items    = Archive::articles($f, $per, $pg->offset);
 
 $all      = $filtered ? Archive::countArticles(Archive::articleFilters([])) : $total;
-$featured = !$filtered && $page === 1 && $f['sort'] === 'new' ? Archive::featured(3) : [];
 $opts     = Archive::filterOptions();
 $site     = site_name();
 $meta = App\Seo::forArchive([
-    'path' => $base, 'title' => $filtered ? ($f['q'] !== '' ? 'Articles matching “' . $f['q'] . '”' : 'Filtered articles') : 'All Articles', 'crumb' => 'All Articles', 'page' => $page, 'pages' => $pages, 'total' => $total, 'filtered' => $filtered,
+    'path' => $base, 'title' => $filtered ? ($f['q'] !== '' ? 'Articles matching “' . $f['q'] . '”' : 'Filtered articles') : 'All Articles', 'crumb' => 'All Articles', 'page' => $page, 'pages' => $pg->pages, 'total' => $total, 'filtered' => $filtered,
     'query' => $query, 'urls' => array_map(static fn (array $a): string => article_url((string) $a['slug']), $items),
     'desc' => 'Every article published on ' . $site . ', newest first: ' . number_format($all) . ' stories across national, world, sports, business, entertainment and local news.',
 ]);
@@ -69,15 +66,6 @@ $sel = static fn (string $k, string $v): string => $f[$k] === $v ? ' selected' :
     </div>
   </form>
 
-  <?php if ($featured !== []): ?>
-  <section class="arc-featured" aria-labelledby="arcFeatH">
-    <h2 class="arc-sec-title" id="arcFeatH">Featured</h2>
-    <div class="arc-feat-grid">
-      <?php foreach ($featured as $i => $a) { archive_card($a, $i === 0, $i === 0 ? 'lead' : 'side'); } ?>
-    </div>
-  </section>
-  <?php endif; ?>
-
   <section aria-labelledby="arcListH">
     <h2 class="arc-sec-title" id="arcListH"><?= $filtered ? 'Results' : ($f['sort'] === 'old' ? 'Oldest articles first' : ($f['sort'] === 'updated' ? 'Recently updated' : 'Latest articles')) ?></h2>
     <?php if ($items === []): ?>
@@ -87,12 +75,10 @@ $sel = static fn (string $k, string $v): string => $f[$k] === $v ? ' selected' :
         <a class="btn btn-secondary" href="<?= e($base) ?>">Show all articles</a>
       </div>
     <?php else: ?>
-      <?= pager_summary(['total' => $total, 'from' => ($page - 1) * $per + 1, 'to' => min($total, $page * $per)], 'articles') ?>
-      <div class="arc-grid" data-feed>
-        <?php foreach ($items as $i => $a) { archive_card($a, $featured === [] && $page === 1 && $i === 0); } ?>
+      <div class="arc-grid" data-listing>
+        <?php foreach ($items as $i => $a) { archive_card($a, $page === 1 && $i === 0); } ?>
       </div>
-      <?= load_more($page, $pages, $pageUrl, 'articles', $total, $per) ?>
-      <?= pager($page, $pages, $pageUrl, 'Article pages') ?>
+      <?= $pg->nav('articles', 'Article pages') ?>
     <?php endif; ?>
   </section>
 </div>

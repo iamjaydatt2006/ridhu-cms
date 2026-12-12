@@ -28,13 +28,12 @@ if ($total === 0) {                       // a tag only used on drafts or delete
     require __DIR__ . '/404.php';
     exit;
 }
-$pages   = max(1, (int) ceil($total / $perPage));
 $name    = (string) $tag['name'];
 $url     = tag_slug_url((string) $tag['slug']);
-$pageUrl = static fn (int $p): string => $url . ($p > 1 ? '?page=' . $p : '');
-$page    = App\Archive::page($pages, $pageUrl);   // ?page=1 → 301, past the end or malformed → 404
-$results = Articles::byTag((int) $tag['id'], $perPage, ($page - 1) * $perPage);
-feed_partial($page, $pages, static function () use ($results): void { foreach ($results as $a) { card($a); } });
+$pg      = App\Pagination::request($total, $perPage, static fn (int $p): string => $url . ($p > 1 ? '?page=' . $p : ''));
+$page    = $pg->page;
+$pages   = $pg->pages;
+$results = Articles::byTag((int) $tag['id'], $perPage, $pg->offset);
 
 $meta = App\Seo::forTag($name, $url, array_map(static fn (array $a): string => article_url((string) $a['slug']), $results), $page, $pages, $total);
 
@@ -55,11 +54,10 @@ require __DIR__ . '/includes/partials/header.php';
   <?php if ($results === []): ?>
     <div class="dyn-empty"><h2>No articles in this tag yet</h2><p>Articles will appear here soon.</p></div>
   <?php else: ?>
-    <div class="dyn-grid" data-feed>
+    <div class="dyn-grid" data-listing>
       <?php foreach ($results as $a) { card($a); } ?>
     </div>
-    <?= load_more($page, $pages, $pageUrl, 'stories', $total, $perPage) ?>
-    <?= pager($page, $pages, $pageUrl) ?>
+    <?= $pg->nav('stories', '#' . $name . ' pages') ?>
   <?php endif; ?>
 </div>
 <?php require __DIR__ . '/includes/partials/footer.php';

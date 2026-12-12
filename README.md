@@ -32,7 +32,7 @@ Ridhu CMS carries no website brand of its own. A fresh install is a neutral, emp
 **Public website**
 
 - Editorial home page: lead story, headline rows, "Just In" timeline, category blocks, numbered "Most Read" and a web stories rail
-- Category pages with sub-categories, tag pages, author pages and full-text search, with numbered pagination and a *Load more* button (the pager stays in the HTML for crawlers and no-JS readers)
+- Category pages with sub-categories, tag pages, author pages and full-text search, with numbered pagination (plain links: no JavaScript needed, crawlable; one engine, `App\Pagination`)
 - Article pages with a header (categories, headline, summary, author avatar, published/updated time, reading time, share), reading progress bar, table of contents, related and latest stories, previous/next story, likes and moderated reader comments
 - Web Stories: a full-screen, swipeable photo story player and an index page
 - About, Contact (with a spam honeypot and rate limit), Advertise and legal pages, all editable in the admin

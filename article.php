@@ -175,7 +175,7 @@ require __DIR__ . '/includes/partials/header.php';
 <?php endif; ?>
 <?php if ($kit['progress']): ?><div class="read-progress" aria-hidden="true"><span></span></div><?php endif; ?>
 <div class="wrap dyn">
-  <?php if ($adTop = ad_slot('article_top', '970x90')): ?><aside class="tp-ad ad-slot-leaderboard" aria-label="Advertisement above the story"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adTop ?></aside><?php endif; ?>
+  <?php if (!ad_shown('header_leaderboard') && ($adTop = ad_slot('article_top', '970x90'))): /* directly under the header banner: one of the two */ ?><aside class="tp-ad ad-slot-leaderboard" aria-label="Advertisement above the story"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adTop ?></aside><?php endif; ?>
   <div class="dyn-layout">
     <article class="dyn-article">
       <?= breadcrumb_html($meta['breadcrumbs']) ?>
@@ -273,7 +273,7 @@ require __DIR__ . '/includes/partials/header.php';
         <?php if ($figCap !== '' || $figCredit !== ''): ?><figcaption><?= e($figCap) ?><?php if ($figCredit !== ''): ?> <span class="credit">Photo: <?= e($figCredit) ?></span><?php endif; ?></figcaption><?php endif; ?>
       </figure>
       <?php endif; ?>
-      <?= ad_block('below_image', 'Advertisement below the photo', 'ad-slot ad-inline ad-slot-in-article') ?>
+      <?= !empty($article['featured_image']) ? ad_block('below_image', 'Advertisement below the photo', 'ad-slot ad-inline ad-slot-in-article') : '' /* no photo: it would stand on the banner below the headline */ ?>
       <?= $kit['takeaways'] && $kitX['takeaways_reviewed'] ? App\ArticleKit\View::takeaways($kitX['takeaways']) : '' ?>
 
       <?php if (($article['type'] ?? '') === 'video' && !empty($article['video_url'])): ?>
@@ -399,7 +399,7 @@ require __DIR__ . '/includes/partials/header.php';
       require __DIR__ . '/includes/partials/side-widgets.php';
       ?>
 
-      <?php if ($adHtml = ad_slot('sidebar_300x250', '300x250')): ?>
+      <?php if (($relatedSide !== [] || $widgets !== [] || !ad_shown('sidebar_top')) && ($adHtml = ad_slot('sidebar_300x250', '300x250'))): /* never directly under the top banner */ ?>
       <div class="dyn-widget ad-slot ad-slot-sidebar">
         <span class="ad-tag">Advertisement</span>
         <?= $adHtml ?>
@@ -421,7 +421,7 @@ require __DIR__ . '/includes/partials/header.php';
         <h2 class="widget-title">Follow Us</h2>
         <?= follow_icons() ?>
       </div>
-      <?= ad_block('sidebar_bottom', 'Advertisement at the bottom of the sidebar', 'dyn-widget ad-slot ad-slot-sidebar') ?>
+      <?= ad_available('footer') ? '' : ad_block('sidebar_bottom', 'Advertisement at the bottom of the sidebar', 'dyn-widget ad-slot ad-slot-sidebar') /* right above the footer banner otherwise */ ?>
     </aside>
   </div>
 </div>
