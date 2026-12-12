@@ -559,7 +559,7 @@ a.stat:hover,a.kpi:hover{background:var(--fill)}
 .jodit-popup,.jodit-dialog,.jodit-ui-tooltip{z-index:calc(var(--z-overlay) - 1)}
 /* the story text as it will look: the editing area has the class rt-content and gets the site's typography system
    (assets/css/typography.css, loaded by includes/head.php); the text runs at the published story's column width (--ed-measure: the article column at desktop widths) */
-.ed .jodit-wysiwyg.rt-content{padding:var(--sp-5) max(var(--sp-5),calc((100% - var(--ed-measure,804px)) / 2)) !important;color:var(--ty-ink)}
+.ed .jodit-wysiwyg.rt-content{padding:var(--sp-5) max(var(--sp-5),calc((100% - var(--ed-measure,var(--ty-measure,804px))) / 2)) !important;color:var(--ty-ink)}
 @media (max-width:575px){.ed .jodit-wysiwyg.rt-content{padding:var(--sp-4) var(--sp-4) !important}}
 /* media (embeds) and galleries are blocks, not text: the writer selects, edits (double-click) or deletes them */
 .ed .jodit-wysiwyg figure:is(.media,.gallery){position:relative;outline:1px dashed transparent;outline-offset:4px;cursor:default}
@@ -1087,6 +1087,39 @@ html[data-width="fixed"]{--content-max:1280px}
   .push-grid,.push-brand-row{grid-template-columns:minmax(0,1fr)}
   .push-dl,.push-summary-list{grid-template-columns:minmax(0,1fr)}
   .push-bars li{grid-template-columns:90px minmax(0,1fr) 70px}
+}
+/* ---- Reliability (reliability.php): summary cards, section links, reading lists, collapsible detail tables ---- */
+.rel-kpis .kn .pill{font-size:var(--fs-md);vertical-align:middle}
+.rel-kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.rel-kpis .kn{font-size:var(--fs-h3)}
+.rel-nav{flex-wrap:wrap;margin-top:calc(var(--sp-2) * -1);overflow-x:visible}
+.rel-nav > a{text-decoration:none;color:var(--muted)}
+.rel-nav > a:hover{color:var(--ink)}
+.panel[aria-labelledby]{scroll-margin-top:var(--sp-6)}
+.rel-body > * + *{margin-top:var(--sp-4)}
+.rel-body > h3{margin-top:var(--sp-6);font-size:var(--fs-md);font-weight:var(--fw-sb)}
+.rel-kv{display:grid;grid-template-columns:minmax(0,1fr);margin:0;border-top:1px solid var(--line)}
+.rel-kv > div{display:grid;grid-template-columns:minmax(10rem,17rem) minmax(0,1fr);gap:var(--sp-1) var(--sp-4);padding:var(--sp-2) 0;border-bottom:1px solid var(--line)}
+.rel-kv dt{font-size:var(--fs-sm);font-weight:var(--fw-m);color:var(--soft)}
+.rel-kv dd{min-width:0;margin:0;overflow-wrap:anywhere}
+.rel-kv-compact{grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));column-gap:var(--sp-6)}
+.rel-kv-compact > div{grid-template-columns:minmax(0,1fr) auto;align-items:baseline}
+.rel-kv-compact dd{text-align:right;font-variant-numeric:tabular-nums}
+.rel-tbl small.hint{display:block;margin-top:2px}
+.rel-tbl td.rel-detail{min-width:16rem}
+.rel-code{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.rel-more{border:1px solid var(--line)}
+.rel-more > summary{display:flex;align-items:center;min-height:var(--tap);padding:0 var(--sp-3);font-weight:var(--fw-sb);cursor:pointer}
+.rel-more > summary:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.rel-more[open] > summary{border-bottom:1px solid var(--line)}
+.rel-more > p{margin:var(--sp-3)}
+.rel-more + .rel-more{margin-top:var(--sp-2)}
+@media (max-width:768px){
+  .rel-kv > div{grid-template-columns:minmax(0,1fr);gap:2px}
+  .rel-kv-compact > div{grid-template-columns:minmax(0,1fr) auto}
+  .rel-tbl td.rel-detail{min-width:0;text-align:left}
+  .rel-tbl td.rel-detail::before{float:none;display:block;margin:0 0 2px}
+  .rel-tbl td .row-act{justify-content:flex-end;flex-wrap:wrap}
 }
 /* stacked card rows for tables marked .tbl-cards (labels come from data-label, set by admin.js) */
 @media (max-width:768px){

@@ -63,8 +63,11 @@ final class LiveView
         $img = trim((string) ($u['image'] ?? ''));
         if ($img !== '') {
             $src = preg_match('#^https?://#i', $img) ? $img : base_url(ltrim($img, '/'));
-            $h .= '<figure class="lb-fig"><img src="' . e($src) . '" alt="' . e((string) ($u['image_alt'] ?? '')) . '" loading="lazy" decoding="async">';
             $cap = trim((string) ($u['image_caption'] ?? ''));
+            // the editor's alt text, else the caption, else the update's heading, else its first words
+            $alt = trim((string) ($u['image_alt'] ?? '')) ?: $cap ?: trim((string) ($u['heading'] ?? ''))
+                ?: mb_strimwidth(trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags((string) ($u['body'] ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8'))), 0, 120, '…');
+            $h .= '<figure class="lb-fig"><img src="' . e($src) . '" alt="' . e($alt) . '" loading="lazy" decoding="async">';
             $cr  = trim((string) ($u['image_credit'] ?? ''));
             if ($cap !== '' || $cr !== '') {
                 $h .= '<figcaption>' . e($cap) . ($cr !== '' ? ' <span class="lb-credit">' . e($cr) . '</span>' : '') . '</figcaption>';

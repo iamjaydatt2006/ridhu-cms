@@ -409,7 +409,8 @@ $check($hdr($pre, 'X-Ridhu-Cache') === 'HIT' && in_array($clr['code'], [302, 303
 $fs = App\PageCache::flushSummary(1);
 $check(($fs['by_cause']['write:articles'] ?? 0) >= 1, 'every emptying of the cache is recorded with its cause (here: write:articles from the edit above)', implode(', ', array_keys($fs['by_cause'])));
 $relp = $http('GET', $base . '/admin/reliability.php', ['jar' => $jar]);
-$check($relp['code'] === 200 && str_contains($relp['body'], "This account's open sessions") && str_contains($relp['body'], 'Whole database server (every account on it)') && str_contains($relp['body'], 'Connectivity') && str_contains($relp['body'], 'Failed attempts'), 'the diagnostics show this account\'s sessions separately from the whole server, and attempts, successes and failures separately');
+$relText = html_entity_decode($relp['body'], ENT_QUOTES | ENT_HTML5, 'UTF-8');   // labels are HTML-escaped (This account&#039;s …)
+$check($relp['code'] === 200 && str_contains($relText, "This account's open sessions") && str_contains($relText, 'Whole database server (every account on it)') && str_contains($relText, 'Connectivity') && str_contains($relText, 'Failed attempts'), 'the diagnostics show this account\'s sessions separately from the whole server, and attempts, successes and failures separately');
 $hr = App\Health::report(true)['components']['database']['detail'] ?? '';
 $check(str_contains($hr, 'this account: ') && !preg_match('/\d+ of \d+ connections in use/', $hr), 'Health no longer compares the server-wide session count with this account\'s limit', $hr);
 

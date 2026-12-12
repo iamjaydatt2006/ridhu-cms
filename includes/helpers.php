@@ -335,16 +335,16 @@ function brand_asset_abs(string $settingKey, string $fallbackAsset): string
  * without it the live blog slugs are looked up once per request (live_slugs()).
  */
 /**
- * Alt text of a story thumbnail on a card, next to the story's headline link. The headline already names the link,
- * so repeating it as alt text only made screen readers and text extraction read every headline twice: the alt is
- * empty (decorative), unless the editor described the picture (Image alt text) with something the headline does
- * not already say.
+ * Alt text of a story's picture wherever the story is shown as a card or a thumbnail: the editor's description of
+ * the picture (Image alt text) when there is one, else the story's headline, which is what the picture illustrates.
+ * Never empty, so search engines and site audits get a description of every story image. Card image links are
+ * aria-hidden and out of the tab order (the headline link next to them names the story), so screen readers do not
+ * hear the text twice.
  */
 function card_image_alt(array $a): string
 {
     $alt = trim((string) ($a['image_alt'] ?? ''));
-    $title = trim((string) ($a['title'] ?? ''));
-    return $alt !== '' && mb_strtolower($alt) !== mb_strtolower($title) ? $alt : '';
+    return $alt !== '' ? $alt : trim((string) ($a['title'] ?? ''));
 }
 
 function article_url(string $slug, ?string $type = null): string
@@ -1051,10 +1051,11 @@ function setting(string $key, ?string $default = null): ?string
  * {{contact_ads_email}}, {{contact_general_email}}, {{contact_phone}}, {{contact_address}}, and the
  * generic {{setting:any_key}}. Injected values are HTML-escaped.
  */
-function page_body(?string $html): string
+function page_body(?string $html, string $title = ''): string
 {
-    // Page text is editable by editors, so it is cleaned like article content (no scripts/handlers).
-    $html = App\Html::clean((string) ($html ?? ''));
+    // Page text is editable by editors, so it is cleaned like article content (no scripts/handlers); pictures without
+    // alt text are described by their caption or the page title ($title)
+    $html = App\Html::clean((string) ($html ?? ''), $title);
     if ($html === '' || !str_contains($html, '{{')) {
         return $html;
     }
@@ -1106,7 +1107,7 @@ function newsroom_team_html(): string
         $n = (int) ($u['stories'] ?? 0);
         $desig = trim((string) ($u['designation'] ?? ''));
         $sub = array_filter([$role !== '' && strcasecmp($role, $desig) !== 0 ? $role : '', $desig, $n > 0 ? number_format($n) . ' ' . ($n === 1 ? 'story' : 'stories') : '']);
-        return '<li class="nt-p">' . ($av !== '' ? '<img src="' . e($av) . '" alt="" width="56" height="56" loading="lazy" decoding="async">' : '<span class="nt-i" aria-hidden="true">' . e(mb_strtoupper(mb_substr($name, 0, 1))) . '</span>')
+        return '<li class="nt-p">' . ($av !== '' ? '<img src="' . e($av) . '" alt="' . e($name) . '" width="56" height="56" loading="lazy" decoding="async">' : '<span class="nt-i" aria-hidden="true">' . e(mb_strtoupper(mb_substr($name, 0, 1))) . '</span>')
             . '<span class="nt-tx"><a href="' . e(App\Authors::url((string) $u['author_slug'])) . '">' . e($name) . '</a>'
             . ($sub !== [] ? '<small>' . e(implode(' · ', $sub)) . '</small>' : '') . '</span></li>';
     };

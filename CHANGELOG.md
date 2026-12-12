@@ -15,6 +15,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Cached HTML without a session sends `Cache-Control: private, no-cache`** (it sent none, so a shared cache could keep a
   page with a form token). Pages with a session keep PHP's `no-store`.
 
+- **Admin → Reliability is organised and responsive:** a summary row (overall state, database answer time, page
+  cache hit ratio, server errors, last cron tick, jobs that need attention; each links to its section), section links,
+  label / value lists instead of long run-on lines and two-column tables, the detailed tables (requests by kind,
+  unknown addresses, crawlers, per hour, slow statements, recent ticks, latest jobs) in collapsible blocks, every
+  table as stacked cards on phones, long SQL and paths wrapping instead of widening the page, and "Why the whole
+  cache was emptied" on its own line. No reading, action or permission changed.
+
 ### Fixed
 
 - **A page could be stored as fresh with content from before an edit**: when a story or a setting was saved while the page
@@ -22,6 +29,35 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Two cache flushes at the same moment could count as one** (read and write of `pages/generation` were not under one
   lock; in a test, 20 processes flushing 200 times each moved it by 65 instead of 4,000). The next request could then accept
   a page rendered between the two changes. The generation now moves under a lock and is renamed into place.
+- **Images without alt text** (site audits such as Ahrefs reported them): story thumbnails on every card and list
+  (home, categories, tags, authors, search, archive, related and sidebar stories, live blogs, category cards), Web
+  Stories covers, author pictures, the navigation logo and story-text images had `alt=""` or, for story-text images
+  without an alt, HTMLPurifier's default: the file name. Now, without anything stored changing:
+  - a story's picture is described by the editor's Image alt text, else by its headline (`card_image_alt`); card
+    image links stay `aria-hidden` and out of the tab order, so screen readers do not read it twice;
+  - pictures in story and page text: the editor's alt, else the figure's caption, else the headline or page title,
+    with "(image 2)", "(image 3)" for further pictures so no two share a description (`Html::fillAlt`; the
+    sanitiser no longer writes file names, `Attr.DefaultImageAlt`);
+  - Web Story slides: the editor's alt, else the slide's heading, else the story title and slide number; images
+    marked decorative keep `alt=""` (`StoryAmp::slideAlt`);
+  - author pictures carry the person's name, logos the site name, live-update pictures their caption or heading,
+    video thumbnails the video title. Error-page illustrations stay decorative (`alt=""`).
+- **Story pages were narrower than the home page** (≈ 977 px against ≈ 1182 px at 1920 px): a 1136 px cap on the
+  story grid. Story pages, and static pages, now use the one site frame (`.wrap`) like the header, home, lists and
+  footer; the story column and the sidebar fill it. The story text keeps its reading measure inside the column
+  (`--ty-measure`, 804 px, in `typography.css`, the same token as the editor's text column).
+
+### Tests
+
+- `tools/image-alt-test.php` (new, in CI after the seeded live blog and web story): every image in the
+  server-rendered HTML of every page kind has a real alt text (not empty, not a file name or address).
+- `tools/a11y/article-layout.mjs`: the story layout spans the header's frame and has the same outer edges as the home
+  page at every width from 992 px (it used to assert a 1200 px maximum).
+- `tools/reliability-test.php`: one `X-Robots-Tag: noindex, follow` on every sitemap (GET and HEAD, generated and from
+  the file); `STALE`, `MISS` and `HIT` around an expired page; `BYPASS` for a signed-in administrator; a
+  `Sec-Purpose: prefetch` request gets the normal 200; the `Cache-Control` of cached pages; a change during a render;
+  12 processes flushing at once. The concurrent page-write check now counts writers 10 and 11 (it failed about one
+  run in six when one of them wrote last).
 
 ### Documentation
 
@@ -138,7 +174,6 @@ a command-line cron job the update runs outside the web server.
   addresses, a forged Host header.
 - `tools/url-test.php` (new, in CI on PHP 8.1 to 8.5): the preferred form of every route, routes at a domain root, in
   a subfolder and in a nested folder.
-
 
 ## [1.10.2] - 2026-12-12
 
@@ -2195,7 +2230,6 @@ installation from the release ZIP are in README.md.
   - Media library: editable alt text, title, caption and description for each image.
   - Form field borders raised from 1.56:1 to 3.45:1 contrast; solid admin focus ring.
   - Not done: screen reader testing, Lighthouse/WAVE, optional preferences panel. This is not a WCAG conformance claim; see `docs/ACCESSIBILITY.md`.
-
 
 - **Footer redesign**: brand column (logo, about text, editorial identity line, bordered social buttons), category grid that adapts to width, company links, contact details with icons (mailto/tel, optional Google Maps link), editor and PRGI details, and a three-part bottom bar (copyright with the current year, legal links, developer credit). Four columns on desktop, two on tablets, one on phones with 40 px tap targets. Semantic `<footer>`, `<nav>`, `<section>`, `<address>`.
 - Footer options in Appearance → Footer: show/hide the columns, identity line, text and link colours, credit visibility. Site Settings: Telegram and LinkedIn URLs, office Google Maps link; social and map URLs must be https.

@@ -216,7 +216,7 @@ require __DIR__ . '/includes/partials/header.php';
               $n = (string) ($c['name'] ?? '');
               $src = avatar_url((string) ($c['avatar'] ?? ''));   // this person's own picture, or their initial
               return $src !== ''
-                  ? '<img src="' . e($src) . '" alt="" width="' . $size . '" height="' . $size . '" loading="lazy">'
+                  ? '<img src="' . e($src) . '" alt="' . e($n) . '" width="' . $size . '" height="' . $size . '" loading="lazy">'
                   : '<span>' . e(mb_strtoupper(mb_substr($n, 0, 1))) . '</span>';
           };
           $byName = static function (array $c): string {
@@ -269,7 +269,7 @@ require __DIR__ . '/includes/partials/header.php';
 
       <?php if (!empty($article['featured_image'])): $figCap = App\Seo::articleImageCaption($article); $figCredit = App\Seo::articleImageCredit($article); $figImg = App\Seo::image((string) $article['featured_image']); ?>
       <figure class="dyn-figure">
-        <img src="<?= e($article['featured_image']) ?>"<?= img_srcset((string) $article['featured_image'], '(max-width:900px) 100vw, 760px') ?> alt="<?= e(App\Seo::articleImageAlt($article)) ?>"<?= !empty($figImg['width']) ? ' width="' . (int) $figImg['width'] . '" height="' . (int) $figImg['height'] . '"' : '' ?> fetchpriority="high" decoding="async">
+        <img src="<?= e($article['featured_image']) ?>"<?= img_srcset((string) $article['featured_image'], '(max-width:900px) 100vw, 1008px') ?> alt="<?= e(App\Seo::articleImageAlt($article)) ?>"<?= !empty($figImg['width']) ? ' width="' . (int) $figImg['width'] . '" height="' . (int) $figImg['height'] . '"' : '' ?> fetchpriority="high" decoding="async">
         <?php if ($figCap !== '' || $figCredit !== ''): ?><figcaption><?= e($figCap) ?><?php if ($figCredit !== ''): ?> <span class="credit">Photo: <?= e($figCredit) ?></span><?php endif; ?></figcaption><?php endif; ?>
       </figure>
       <?php endif; ?>
@@ -375,7 +375,7 @@ require __DIR__ . '/includes/partials/header.php';
         <ul class="side-stories">
           <?php foreach ($relatedSide as $a): ?>
           <li><a href="<?= e(article_url($a['slug'])) ?>">
-            <span class="ss-img"><img loading="lazy" src="<?= e(article_image($a, '160/107')) ?>" alt="" width="96" height="64"></span>
+            <span class="ss-img"><img loading="lazy" src="<?= e(article_image($a, '160/107')) ?>" alt="<?= e(card_image_alt($a)) ?>" width="96" height="64"></span>
             <span class="ss-tx"><?php if (!empty($a['category_name'])): ?><span class="ss-cat"><?= e((string) $a['category_name']) ?></span><?php endif; ?><span class="ss-title"><?= e($a['title']) ?></span></span>
           </a></li>
           <?php endforeach; ?>

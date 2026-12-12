@@ -100,7 +100,7 @@ final class Html
         'ui-monospace', 'serif', 'sans-serif', 'monospace'];
 
     /** Bump when the allow-list or the render preparation changes, so cached definitions and output are rebuilt. */
-    private const DEFINITION_REV = 7;
+    private const DEFINITION_REV = 8;   // 8: Attr.DefaultImageAlt ''
 
     private static ?\HTMLPurifier $purifier = null;
 
@@ -230,6 +230,9 @@ final class Html
         $c->set('HTML.AllowedCommentsRegexp', '/^(?![\s\S]*\[(?:end)?if)[\s\S]{0,2000}$/i');
         $c->set('URI.AllowedSchemes', ['http' => true, 'https' => true, 'mailto' => true, 'tel' => true]);
         $c->set('Attr.AllowedFrameTargets', ['_blank']);
+        // an <img> without alt gets alt="", never the file name (HTMLPurifier's default): fillAlt() then describes it from
+        // its caption or the headline; a file name is no description (search engines and audits flag it)
+        $c->set('Attr.DefaultImageAlt', '');
         $c->set('Attr.AllowedRel', ['noopener', 'noreferrer', 'nofollow', 'sponsored', 'ugc']);
         $c->set('Attr.EnableID', true);
         $c->set('HTML.TargetNoopener', true);
@@ -273,14 +276,36 @@ final class Html
         return self::$purifier = new \HTMLPurifier($c);
     }
 
-    /** Gives every <img> that has no (or an empty) alt attribute the fallback text. */
+    /**
+     * Gives every <img> that has no (or an empty) alt attribute a description: the caption of its <figure> when it has
+     * one (the editor's words for that picture), else the fallback (the headline or page title); a second and later
+     * picture without a caption gets "(image 2)", "(image 3)" … so no two pictures of one story share a description.
+     * An alt the editor wrote always stays.
+     */
     private static function fillAlt(string $html, string $fallback): string
     {
-        $alt = htmlspecialchars(trim((string) preg_replace('/\s+/u', ' ', strip_tags($fallback))), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        if ($alt === '') {
+        $esc = static fn (string $s): string => htmlspecialchars(trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($s), ENT_QUOTES | ENT_HTML5, 'UTF-8'))), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $base = $esc($fallback);
+        if ($base === '') {
             return $html;
         }
-        return preg_replace_callback('#<img\b[^>]*>#i', static function (array $m) use ($alt): string {
+        $n = 0;
+        // pictures in a figure with a caption: the caption describes them
+        $html = (string) (preg_replace_callback('#<figure\b[^>]*>.*?</figure>#is', static function (array $f) use ($esc): string {
+            if (!preg_match('#<figcaption\b[^>]*>(.*?)</figcaption>#is', $f[0], $c) || ($cap = $esc($c[1])) === '') {
+                return $f[0];
+            }
+            return self::fillAltWith($f[0], static fn (): string => $cap);
+        }, $html) ?? $html);
+        return self::fillAltWith($html, static function () use ($base, &$n): string {
+            return ++$n === 1 ? $base : $base . ' (image ' . $n . ')';
+        });
+    }
+
+    /** Sets alt="$text()" on every <img> in $html without a real alt text (the text is already escaped). */
+    private static function fillAltWith(string $html, callable $text): string
+    {
+        return preg_replace_callback('#<img\b[^>]*>#i', static function (array $m) use ($text): string {
             $tag = $m[0];
             if (preg_match('#\salt\s*=\s*(?:"([^"]*)"|\'([^\']*)\')#i', $tag, $a)) {
                 if (trim(($a[1] ?? '') . ($a[2] ?? '')) !== '') {
@@ -290,7 +315,7 @@ final class Html
             } elseif (preg_match('#\salt\b#i', $tag)) {
                 return $tag;
             }
-            return (string) preg_replace('#\s*/?>$#', ' alt="' . $alt . '">', $tag, 1);
+            return (string) preg_replace('#\s*/?>$#', ' alt="' . $text() . '">', $tag, 1);
         }, $html) ?? $html;
     }
 

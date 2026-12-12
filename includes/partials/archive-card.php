@@ -16,7 +16,7 @@ $dek      = story_dek($a, 22);
 ?>
 <article class="ac" data-key="a<?= (int) $a['id'] ?>">
   <a class="ac-img media-frame" href="<?= e($aUrl) ?>" tabindex="-1" aria-hidden="true">
-    <img src="<?= e(article_image($a, '640/360')) ?>"<?= img_srcset($a, '(max-width:576px) 100vw, (max-width:992px) 50vw, 400px') ?> alt="" width="640" height="360"<?= $eager ? ' fetchpriority="high"' : ' loading="lazy"' ?> decoding="async">
+    <img src="<?= e(article_image($a, '640/360')) ?>"<?= img_srcset($a, '(max-width:576px) 100vw, (max-width:992px) 50vw, 400px') ?> alt="<?= e(card_image_alt($a)) ?>" width="640" height="360"<?= $eager ? ' fetchpriority="high"' : ' loading="lazy"' ?> decoding="async">
   </a>
   <div class="ac-body">
     <p class="ac-kicker">

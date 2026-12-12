@@ -123,7 +123,7 @@ echo App\Integrations\Render::head();
 <!-- ====================  PRIMARY NAV (dynamic categories)  ==================== -->
 <nav class="tp-nav" aria-label="Main menu">
   <div class="wrap tp-nav-inner">
-    <a class="tp-nav-logo" href="<?= e(base_url()) ?>" aria-label="<?= e($hdSite) ?> home" tabindex="-1"><?= $hdLogo !== '' ? '<img src="' . e($hdLogo) . '" alt="">' : '<span class="wordmark">' . e($hdSite) . '</span>' ?></a>
+    <a class="tp-nav-logo" href="<?= e(base_url()) ?>" aria-label="<?= e($hdSite) ?> home" tabindex="-1"><?= $hdLogo !== '' ? '<img src="' . e($hdLogo) . '" alt="' . e($hdSite) . '">' : '<span class="wordmark">' . e($hdSite) . '</span>' ?></a>
     <?php /* Admin → Navigation → Primary header. Whatever doesn't fit moves into "More" (assets/js/main.js → fitMenu). */ ?>
     <?= App\NavView::bar('primary', $navCtx) ?>
     <div class="tp-nav-right">

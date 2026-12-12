@@ -416,6 +416,8 @@ jobs:
         run: php tools/ci-seed.php --yes
       - name: Canonical addresses and redirects (development server, with the seeded live blog and web story; one self-referencing canonical per page, one 301 per wrong slash, query kept)
         run: php tools/canonical-test.php --base=http://127.0.0.1:8099 --require-content
+      - name: Image alt text in the server-rendered HTML of every page kind (cards, stories, avatars, logos, live updates, web story slides)
+        run: php tools/image-alt-test.php --base=http://127.0.0.1:8099
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
