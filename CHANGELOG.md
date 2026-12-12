@@ -4,6 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.10.5] - 2026-12-12
+
+Sitemaps say `noindex, follow`; the page cache reports what it did (`HIT`, `STALE`, `MISS`, `BYPASS`) and no longer
+stores a page as fresh when its content changed during the render. Every image has a real alt text, story pages use the
+site's full width, and Admin → Reliability is reorganised for every screen size.
+
 ### Changed
 
 - **Sitemaps send `X-Robots-Tag: noindex, follow`** (was `noindex`) on every sitemap answer: the index, the section, news
