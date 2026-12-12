@@ -97,7 +97,11 @@ final class SitemapStore
             flock($h, LOCK_UN);
             fclose($h);
         }
-        Cache::forgetHome();
+        // The data caches built from content (home blocks, menus, ticker) are dropped. Cached PAGES are not: the write
+        // that changed the content drops them itself (Database::afterWrite for every visible table, StoryInvalidation for
+        // a story: only that story's pages). Flushing every page here made each publish, edit, scheduled publication and
+        // upload empty the whole page cache, so readers' requests went to the database again.
+        Cache::dropHomeData();
     }
 
     /**

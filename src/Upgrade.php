@@ -44,6 +44,9 @@ final class Upgrade
         return ['ran' => self::$migrations !== null, 'failures' => self::$failures, 'migrations' => self::$migrations];
     }
 
+    /** Seconds before a failed upgrade run is tried again (see run()). */
+    private const RETRY_AFTER = 120;
+
     /**
      * Bring the database up to this version. Called on every request (includes/bootstrap.php) and after a restore.
      *
@@ -51,8 +54,8 @@ final class Upgrade
      *    nothing is checked again.
      *  - One request at a time: a MySQL named lock (GET_LOCK) makes concurrent first requests after an update wait
      *    their turn instead of running the same steps twice; a request that cannot get it serves the page as is.
-     *  - Every step is flag-guarded and has its own try/catch: a failing step is logged and retried later, it never
-     *    stops the steps after it. Only a run without failures records the fast-path signature.
+     *  - Every step is flag-guarded and has its own try/catch: a failing step is logged and retried after
+     *    RETRY_AFTER seconds, it never stops the steps after it. Only a run without failures records the fast-path signature.
      */
     public static function run(bool $force = false): void
     {
@@ -61,6 +64,11 @@ final class Upgrade
         $sig = Cms::VERSION . '|' . (int) @filesize(__FILE__) . '|' . (int) @filemtime(__FILE__)
             . '|' . substr(sha1(implode(',', array_map('basename', glob(APP_ROOT . Migrations::DIR . '/*.php') ?: []))), 0, 12);
         if (!$force && Settings::raw('upgrade_signature') === $sig) {
+            return;
+        }
+        // A run that failed for this code is tried again after a pause, not by every request: each run executes every
+        // step and the migrations, and the other requests wait for its lock while holding a database connection.
+        if (!$force && Settings::raw('upgrade_failed_signature') === $sig && (int) (Settings::raw('upgrade_failed_at') ?? 0) > time() - self::RETRY_AFTER) {
             return;
         }
         $lock = 'ridhu-upgrade:' . substr(md5((string) config('db.name', '')), 0, 12);
@@ -97,9 +105,16 @@ final class Upgrade
                 self::$migrations = ['ok' => false, 'applied' => [], 'failed' => '(runner)', 'error' => $e->getMessage()];
                 self::failed('migrations', $e);
             }
-            PageCache::flush('upgrade');                                   // pages cached by the previous code are not shown by the new one
+            self::stepsAfterMigrations();
+            if (Settings::raw('upgrade_flushed_signature') !== $sig) {      // once per code version, not again on a retry
+                PageCache::flush('upgrade');                               // pages cached by the previous code are not shown by the new one
+                Settings::set('upgrade_flushed_signature', $sig);
+            }
             if (self::$failures === 0 && Settings::get('integrity_keys_2026_11') !== null) {
                 Settings::set('upgrade_signature', $sig);
+            } elseif (self::$failures > 0) {
+                Settings::set('upgrade_failed_signature', $sig);
+                Settings::set('upgrade_failed_at', (string) time());
             }
         } finally {
             try { Database::scalar('SELECT RELEASE_LOCK(:l)', [':l' => $lock]); } catch (\Throwable) { }
@@ -109,7 +124,20 @@ final class Upgrade
     private static function failed(string $step, \Throwable $e): void
     {
         self::$failures++;
-        error_log('[Upgrade] step ' . $step . ' failed (retried on the next request): ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
+        error_log('[Upgrade] step ' . $step . ' failed (retried in ' . self::RETRY_AFTER . ' s): ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
+    }
+
+    /** Steps that need the migrations' columns (pages.version for Pages::save). */
+    private static function stepsAfterMigrations(): void
+    {
+        try {
+            if (self::demoSite() && Settings::get('hindi_content_2026_09') === null && is_file(APP_ROOT . '/database/seed/hindi-content-2026-09.json')) {
+                self::applyHindiContent(APP_ROOT . '/database/seed/hindi-content-2026-09.json');
+                Settings::set('hindi_content_2026_09', date('c'));
+            }
+        } catch (\Throwable $e) {
+            self::failed('hindi_content_2026_09', $e);
+        }
     }
 
     private static function steps(): void
@@ -653,14 +681,6 @@ final class Upgrade
             }
         } catch (\Throwable $e) {
             self::failed('logo_theme_2026_09', $e);
-        }
-        try {
-            if (self::demoSite() && Settings::get('hindi_content_2026_09') === null && is_file(APP_ROOT . '/database/seed/hindi-content-2026-09.json')) {
-                self::applyHindiContent(APP_ROOT . '/database/seed/hindi-content-2026-09.json');
-                Settings::set('hindi_content_2026_09', date('c'));
-            }
-        } catch (\Throwable $e) {
-            self::failed('hindi_content_2026_09', $e);
         }
         try {
             if (self::demoSite() && Settings::get('house_ads_2026_09') === null && is_file(APP_ROOT . '/assets/uploads/ads/mahekasansar-ad-box-v3.jpg')) {

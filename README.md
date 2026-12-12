@@ -227,7 +227,7 @@ For local testing you can add `config/config.local.php` (also git-ignored). If i
 There are no manual migration steps. `src/Upgrade.php` runs on the first request after new code arrives:
 
 - every step is guarded by a flag in `settings`, adds tables, columns or indexes only (`IF NOT EXISTS`, column checks) and never drops user data;
-- every step has its own error handling: a step that fails is logged (`[Upgrade] step … failed`) and retried on the next request without blocking the others;
+- every step has its own error handling: a step that fails is logged (`[Upgrade] step … failed`) and retried after two minutes (not by every request) without blocking the others; the page cache is flushed once per code version, not on each retry;
 - a MySQL named lock lets one request at a time run them; when a run completes without failures, later requests skip the checks entirely;
 - the demo-content steps run only on demo installs (install profile "demo", or an old install that still carries the demo name); a site with its own name in Settings, or with no name saved, is never rebranded or re-seeded.
 - after those steps, versioned migrations in `database/migrations/YYYYMMDDNNNN_name.php` run once each, in order, and are recorded in the `schema_migrations` table ([docs/UPDATES.md](docs/UPDATES.md#database-migrations)).
