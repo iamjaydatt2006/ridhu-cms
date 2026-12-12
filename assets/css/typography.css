@@ -13,6 +13,9 @@
    ========================================================================== */
 
 :is(.prose, .dyn-article-body, .page-body, .rt-content) {
+  /* the reading measure of story and page text (≈ 70 characters a line): the published text and the editor's text
+     column use it, so a story looks in the editor as it will on the site; wider page frames never widen the text */
+  --ty-measure: 804px;
   /* families */
   /* (the fallbacks are site.css's defaults, for the admin editor, which does not define the site's tokens) */
   --ty-font-text: var(--font-editorial, "Faustina", "Faustina Fallback", "Noto Serif Devanagari", Georgia, "Times New Roman", serif);
@@ -74,7 +77,7 @@
   min-width: 0;
 }
 /* the reader's text-size control (Article Experience) scales the story text */
-.dyn-article-body { font-size: calc(var(--ty-size) * var(--ak-fs, 1)); }
+.dyn-article-body { max-width: var(--ty-measure); font-size: calc(var(--ty-size) * var(--ak-fs, 1)); }
 /* live-blog updates are set a little smaller than a story */
 .lb-up-body.prose { --ty-size: var(--fs-base, 0.9375rem); }
 

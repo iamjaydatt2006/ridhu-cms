@@ -84,7 +84,7 @@ require __DIR__ . '/includes/partials/header.php';
   <div class="author-list" data-listing>
     <?php foreach ($items as $a): ?>
     <a class="author-row" data-key="a<?= (int) $a['id'] ?>" href="<?= e(article_url((string) $a['slug'])) ?>">
-      <div class="author-row-img"><img loading="lazy" decoding="async" src="<?= e(article_image($a, '300/200')) ?>" width="480" height="270" alt=""></div>
+      <div class="author-row-img"><img loading="lazy" decoding="async" src="<?= e(article_image($a, '300/200')) ?>" width="480" height="270" alt="<?= e(card_image_alt($a)) ?>"></div>
       <div class="author-row-body">
         <h3><?= e((string) $a['title']) ?></h3>
         <?php if (!empty($a['subtitle'])): ?><p><?= e(excerpt((string) $a['subtitle'], 22)) ?></p><?php endif; ?>
@@ -105,7 +105,7 @@ require __DIR__ . '/includes/partials/header.php';
     <ul class="au-grid au-grid--small">
       <?php foreach ($related as $r): $ra = avatar_url((string) ($r['avatar'] ?? '')); ?>
       <li class="au-card"><a class="au-link" href="<?= e(Authors::url((string) $r['author_slug'])) ?>">
-        <span class="au-av"><?php if ($ra !== ''): ?><img src="<?= e($ra) ?>" alt="" width="64" height="64" loading="lazy" decoding="async"><?php else: ?><span aria-hidden="true"><?= e(mb_strtoupper(mb_substr((string) $r['name'], 0, 1))) ?></span><?php endif; ?></span>
+        <span class="au-av"><?php if ($ra !== ''): ?><img src="<?= e($ra) ?>" alt="<?= e((string) ($r['name'] ?? '')) ?>" width="64" height="64" loading="lazy" decoding="async"><?php else: ?><span aria-hidden="true"><?= e(mb_strtoupper(mb_substr((string) $r['name'], 0, 1))) ?></span><?php endif; ?></span>
         <span class="au-tx"><b class="au-name"><?= e((string) $r['name']) ?></b><?php if (trim((string) $r['designation']) !== ''): ?><span class="au-desig"><?= e((string) $r['designation']) ?></span><?php endif; ?></span>
       </a></li>
       <?php endforeach; ?>

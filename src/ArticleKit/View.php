@@ -173,7 +173,7 @@ final class View
         }
         $url = !empty($a['author_username']) ? author_url((string) $a['author_username']) : '';
         $av = avatar_url((string) ($a['author_avatar'] ?? ''));
-        $img = $av !== '' ? '<img src="' . e($av) . '" alt="" width="72" height="72" loading="lazy" decoding="async">' : '<span aria-hidden="true">' . e(mb_strtoupper(mb_substr($name, 0, 1))) . '</span>';
+        $img = $av !== '' ? '<img src="' . e($av) . '" alt="' . e($name) . '" width="72" height="72" loading="lazy" decoding="async">' : '<span aria-hidden="true">' . e(mb_strtoupper(mb_substr($name, 0, 1))) . '</span>';
         $role = trim((string) ($a['author_designation'] ?? ''));
         $bio = trim((string) ($a['author_bio'] ?? ''));
         $exp = array_values(array_filter(array_map('trim', explode(',', (string) ($a['author_expertise'] ?? '')))));
@@ -246,7 +246,7 @@ final class View
         $thumb = strtolower($at['thumb'] ?? 'yes') !== 'no' && trim((string) $a['featured_image']) !== '';
         $url = article_url((string) $a['slug']);
         return '<aside class="ak-ra" aria-label="Read also"><a class="ak-ra-a" href="' . e($url) . '">'
-            . ($thumb ? '<span class="ak-ra-img"><img src="' . e(article_image($a, '320/180')) . '"' . img_srcset($a, '160px') . ' alt="" width="160" height="90" loading="lazy" decoding="async"></span>' : '')
+            . ($thumb ? '<span class="ak-ra-img"><img src="' . e(article_image($a, '320/180')) . '"' . img_srcset($a, '160px') . ' alt="' . e(card_image_alt($a)) . '" width="160" height="90" loading="lazy" decoding="async"></span>' : '')
             . '<span class="ak-ra-tx"><span class="ak-ra-k">Read also' . ($label !== '' ? ' · ' . e($label) : '') . '</span><span class="ak-ra-t">' . e($title) . '</span></span></a></aside>';
     }
 
@@ -263,7 +263,7 @@ final class View
             $prov = str_contains($host, 'youtube') ? 'YouTube' : (str_contains($host, 'vimeo') ? 'Vimeo' : 'Dailymotion');
             $thumb = '';
             if ($prov === 'YouTube' && preg_match('#/embed/([A-Za-z0-9_-]{6,20})#', $m[1], $id)) {
-                $thumb = '<img src="https://i.ytimg.com/vi/' . $id[1] . '/hqdefault.jpg" alt="" width="480" height="360" loading="lazy" decoding="async">';
+                $thumb = '<img src="https://i.ytimg.com/vi/' . $id[1] . '/hqdefault.jpg" alt="' . e($title) . '" width="480" height="360" loading="lazy" decoding="async">';
                 // play at once after the click, without cookies until then
                 $tag = str_replace($m[1], 'https://www.youtube-nocookie.com/embed/' . $id[1] . '?autoplay=1', $tag);
             }

@@ -26,7 +26,7 @@ $cats    = Archive::categories($order, $per, $pg->offset, $q);
 $renderCard = static function (array $c): void { ?>
   <article class="cc" data-key="c<?= (int) $c['id'] ?>">
     <a class="cc-img media-frame" href="<?= e(category_url((string) $c['slug'])) ?>" tabindex="-1" aria-hidden="true">
-      <?php if ($c['image'] !== null): ?><img src="<?= e(article_image($c['image'], '640/360')) ?>"<?= img_srcset((string) $c['image']['featured_image'], '(max-width:576px) 100vw, (max-width:992px) 50vw, 320px') ?> alt="" width="640" height="360" loading="lazy" decoding="async">
+      <?php if ($c['image'] !== null): ?><img src="<?= e(article_image($c['image'], '640/360')) ?>"<?= img_srcset((string) $c['image']['featured_image'], '(max-width:576px) 100vw, (max-width:992px) 50vw, 320px') ?> alt="<?= e(card_image_alt($c['image'])) ?>" width="640" height="360" loading="lazy" decoding="async">
       <?php else: ?><span class="cc-ph"><?= icon('folder') ?></span><?php endif; ?>
     </a>
     <div class="cc-body">
