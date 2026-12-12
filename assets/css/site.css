@@ -1188,7 +1188,11 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
 /* ==========================================================================
    §13  PAGES — static, author, team, web stories
    ========================================================================== */
-.page-body { max-width: calc(var(--prose-w) + 2 * var(--pad)); margin-inline: auto; padding: var(--sp-7) var(--pad) var(--sp-9); }
+/* static pages sit in the one site frame (the same edges as the header and every other page); the breadcrumb and
+   title span it, the text keeps the reading measure (--ty-measure, typography.css) */
+.page-body { width: 100%; max-width: var(--site-max, var(--wrap)); margin-inline: auto; padding: var(--sp-7) var(--pad) var(--sp-9);
+  padding-left: max(var(--pad), env(safe-area-inset-left)); padding-right: max(var(--pad), env(safe-area-inset-right)); }
+.page-body > :not(.dyn-breadcrumb, .page-h1, .page-preview-note) { max-width: var(--ty-measure, 804px); }
 .page-h1, .page-body h1 { margin-bottom: var(--sp-6); padding-bottom: var(--sp-3); border-bottom: var(--bw-2) solid var(--ink); font-size: var(--fs-h1); color: var(--heading); }
 .page-body .form { margin-top: var(--sp-4); font-size: var(--fs-base); line-height: var(--lh-normal); }
 /* {{newsroom_team}} (Editorial Team page): people with their picture, role and story count */
@@ -1413,22 +1417,9 @@ html.cm-modal-lock body { padding-right: var(--cm-scrollbar, 0); }
 /* ==========================================================================
    §15  RESPONSIVE · REDUCED MOTION · PRINT
    ========================================================================== */
-/* ultra-wide viewports: the ONE site frame (.wrap) widens in steps, so header,
-   home, listings, article and footer edges stay aligned at every width.
-   Article body text keeps its reading measure through typography.css
-   (font-size/line-height), not through a narrower page column. */
-/* Exception: on story pages the article grid keeps its reading width (≈ 70 characters per line, the same at 1440 px
-   and 2560 px, and the editor's text column matches it); tools/a11y layout checks hold it to that. */
-@media (min-width: 1200px) {
-  .dyn-layout:has(> .dyn-article),
-  .dyn:has(> .dyn-layout > .dyn-article) > .ad-slot-leaderboard {
-    --side-w: 300px;
-    --gap: var(--sp-7);
-    width: 100%;
-    max-width: 1136px;
-    margin-inline: auto;
-  }
-}
+/* ultra-wide viewports: the ONE site frame (.wrap) widens in steps, so header, navigation, ticker, home, listings,
+   story pages and footer share their left and right edges at every width. Story text keeps its reading measure
+   inside the story column (--ty-measure in typography.css, shared with the editor), never through a narrower page. */
 @media (min-width: 1440px) {
   :root { --wrap: 1344px; }
 }

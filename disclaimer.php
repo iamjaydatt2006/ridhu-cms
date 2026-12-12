@@ -10,5 +10,5 @@ $meta = App\Seo::forStatic('disclaimer', (string) ($page['title'] ?? 'Disclaimer
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
-<div class="page-body"><?= breadcrumb_html($meta['breadcrumbs']) ?><h1 class="page-h1"><?= e($page['title'] ?? 'Disclaimer') ?></h1><?= page_body($page['body'] ?? '<p>This page is not available.</p>') ?></div>
+<div class="page-body"><?= breadcrumb_html($meta['breadcrumbs']) ?><h1 class="page-h1"><?= e($page['title'] ?? 'Disclaimer') ?></h1><?= page_body($page['body'] ?? '<p>This page is not available.</p>', (string) ($page['title'] ?? 'Disclaimer')) ?></div>
 <?php require __DIR__ . '/includes/partials/footer.php';

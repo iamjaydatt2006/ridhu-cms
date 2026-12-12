@@ -53,7 +53,7 @@ require __DIR__ . '/includes/partials/header.php';
 <article class="page-body">
       <?= breadcrumb_html($meta['breadcrumbs']) ?>
       <h1 class="page-h1"><?= e($page['title'] ?? 'Contact Us') ?></h1>
-      <?= page_body($page['body'] ?? '<h2>Get in Touch</h2><p>We welcome your news tips, questions, suggestions, and partnership inquiries.</p>') ?>
+      <?= page_body($page['body'] ?? '<h2>Get in Touch</h2><p>We welcome your news tips, questions, suggestions, and partnership inquiries.</p>', (string) ($page['title'] ?? 'Contact Us')) ?>
       <?php
         // only addresses that are set and valid; one block when both are the same
         $okMail = static fn ($m): bool => filter_var(trim((string) $m), FILTER_VALIDATE_EMAIL) !== false;

@@ -559,7 +559,7 @@ a.stat:hover,a.kpi:hover{background:var(--fill)}
 .jodit-popup,.jodit-dialog,.jodit-ui-tooltip{z-index:calc(var(--z-overlay) - 1)}
 /* the story text as it will look: the editing area has the class rt-content and gets the site's typography system
    (assets/css/typography.css, loaded by includes/head.php); the text runs at the published story's column width (--ed-measure: the article column at desktop widths) */
-.ed .jodit-wysiwyg.rt-content{padding:var(--sp-5) max(var(--sp-5),calc((100% - var(--ed-measure,804px)) / 2)) !important;color:var(--ty-ink)}
+.ed .jodit-wysiwyg.rt-content{padding:var(--sp-5) max(var(--sp-5),calc((100% - var(--ed-measure,var(--ty-measure,804px))) / 2)) !important;color:var(--ty-ink)}
 @media (max-width:575px){.ed .jodit-wysiwyg.rt-content{padding:var(--sp-4) var(--sp-4) !important}}
 /* media (embeds) and galleries are blocks, not text: the writer selects, edits (double-click) or deletes them */
 .ed .jodit-wysiwyg figure:is(.media,.gallery){position:relative;outline:1px dashed transparent;outline-offset:4px;cursor:default}

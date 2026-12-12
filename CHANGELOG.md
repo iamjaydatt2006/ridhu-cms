@@ -4,6 +4,33 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Images without alt text** (site audits such as Ahrefs reported them): story thumbnails on every card and list
+  (home, categories, tags, authors, search, archive, related and sidebar stories, live blogs, category cards), Web
+  Stories covers, author pictures, the navigation logo and story-text images had `alt=""` or, for story-text images
+  without an alt, HTMLPurifier's default: the file name. Now, without anything stored changing:
+  - a story's picture is described by the editor's Image alt text, else by its headline (`card_image_alt`); card
+    image links stay `aria-hidden` and out of the tab order, so screen readers do not read it twice;
+  - pictures in story and page text: the editor's alt, else the figure's caption, else the headline or page title,
+    with "(image 2)", "(image 3)" for further pictures so no two share a description (`Html::fillAlt`; the
+    sanitiser no longer writes file names, `Attr.DefaultImageAlt`);
+  - Web Story slides: the editor's alt, else the slide's heading, else the story title and slide number; images
+    marked decorative keep `alt=""` (`StoryAmp::slideAlt`);
+  - author pictures carry the person's name, logos the site name, live-update pictures their caption or heading,
+    video thumbnails the video title. Error-page illustrations stay decorative (`alt=""`).
+- **Story pages were narrower than the home page** (≈ 977 px against ≈ 1182 px at 1920 px): a 1136 px cap on the
+  story grid. Story pages, and static pages, now use the one site frame (`.wrap`) like the header, home, lists and
+  footer; the story column and the sidebar fill it. The story text keeps its reading measure inside the column
+  (`--ty-measure`, 804 px, in `typography.css`, the same token as the editor's text column).
+
+### Tests
+
+- `tools/image-alt-test.php` (new, in CI after the seeded live blog and web story): every image in the
+  server-rendered HTML of every page kind has a real alt text (not empty, not a file name or address).
+- `tools/a11y/article-layout.mjs`: the story layout spans the header's frame and has the same outer edges as the home
+  page at every width from 992 px (it used to assert a 1200 px maximum).
+
 ## [1.10.4] - 2026-12-12
 
 Fixes from the first production run of 1.10.3 (a reinstall followed by a backup import).

@@ -55,7 +55,7 @@ if (str_starts_with($img, '/assets/uploads/') && !str_contains($img, '..') && is
   <?php if ($preview): ?><p class="page-preview-note" role="status"><?= $state === 'scheduled' ? 'Scheduled for ' . e(fmt_date((string) $page['published_at'], 'j M Y, g:i A')) : ($state === 'draft' ? 'Draft' : 'Preview') ?> · only editors see this preview.</p><?php endif; ?>
   <?= breadcrumb_html($meta['breadcrumbs']) ?>
   <h1 class="page-h1"><?= e((string) $page['title']) ?></h1>
-  <?php if ($img !== ''): ?><figure class="page-figure"><img src="<?= e($img) ?>" alt="<?= e((string) ($page['image_alt'] ?? '')) ?>"<?= $imgDim ?><?= str_starts_with($img, '/assets/uploads/') ? img_srcset($img, '(max-width: 760px) 100vw, 720px') : '' ?> fetchpriority="high" decoding="async"></figure><?php endif; ?>
-  <?= page_body((string) ($page['body'] ?? '')) ?>
+  <?php if ($img !== ''): ?><figure class="page-figure"><img src="<?= e($img) ?>" alt="<?= e(trim((string) ($page['image_alt'] ?? '')) ?: (string) $page['title']) ?>"<?= $imgDim ?><?= str_starts_with($img, '/assets/uploads/') ? img_srcset($img, '(max-width: 760px) 100vw, 720px') : '' ?> fetchpriority="high" decoding="async"></figure><?php endif; ?>
+  <?= page_body((string) ($page['body'] ?? ''), (string) $page['title']) ?>
 </div>
 <?php require __DIR__ . '/includes/partials/footer.php';

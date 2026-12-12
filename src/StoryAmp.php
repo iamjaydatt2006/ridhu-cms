@@ -97,6 +97,35 @@ final class StoryAmp
         return $e['anim'] === '' ? '' : ' animate-in="' . e($e['anim']) . '" animate-in-duration="' . self::px((float) $e['anim_dur']) . 's" animate-in-delay="' . self::px((float) $e['anim_delay']) . 's"';
     }
 
+    /**
+     * Alt text of a slide image: the editor's own text; else the slide's heading (the text on that slide); else the
+     * story title and the slide number, so no two images of one story share a description. An image marked as
+     * decorative keeps alt="".
+     */
+    private static function slideAlt(string $alt, bool $decorative, string $heading, array $s, int $i): string
+    {
+        if ($decorative) {
+            return '';
+        }
+        $alt = trim($alt);
+        if ($alt !== '') {
+            return $alt;
+        }
+        $heading = trim((string) preg_replace('/\s+/u', ' ', strip_tags($heading)));
+        return $heading !== '' ? $heading : trim((string) $s['title']) . ' (slide ' . ($i + 1) . ')';
+    }
+
+    /** The first text element of an element page (its heading), for the alt text of the page's images. */
+    private static function pageHeading(array $p): string
+    {
+        foreach ((array) ($p['elements'] ?? []) as $e) {
+            if (($e['type'] ?? '') === 'text' && trim((string) ($e['text'] ?? '')) !== '') {
+                return (string) $e['text'];
+            }
+        }
+        return '';
+    }
+
     /** An element page: a background layer and one layer that holds every element at its own position. */
     private static function pageV2(array $p, int $i, array $s, string $lang, bool &$hasVideo, int &$headings): string
     {
@@ -107,12 +136,13 @@ final class StoryAmp
         if ($live) { $attrs .= ' data-sort-time="' . (int) ($p['at'] !== '' ? strtotime($p['at']) : strtotime((string) ($s['published_at'] ?? 'now')) + $i) . '"'; }
         $h = '<amp-story-page' . $attrs . '><amp-story-grid-layer template="fill">';
         $bg = $p['bg'];
+        $heading = self::pageHeading($p);
         if ($bg['type'] === 'video' && $bg['src'] !== '') {
             $hasVideo = true;
             $h .= '<amp-video autoplay loop layout="fill" poster="' . e(WebStories::url($bg['poster'])) . '" aria-label="' . e($bg['alt'] ?: 'Video') . '"><source src="' . e(self::vurl($bg['src'])) . '" type="' . (str_ends_with(strtolower($bg['src']), '.webm') ? 'video/webm' : 'video/mp4') . '">'
                 . ($bg['captions'] !== '' ? '<track kind="captions" srclang="' . e(substr($lang, 0, 2)) . '" label="Captions" src="' . e(self::vurl($bg['captions'])) . '" default>' : '') . '</amp-video>';
         } elseif ($bg['type'] === 'image' && $bg['src'] !== '') {
-            $h .= '<amp-img src="' . e(WebStories::url($bg['src'])) . '" alt="' . e($bg['decorative'] ? '' : $bg['alt']) . '" layout="fill" object-fit="cover" object-position="' . self::objPos($bg['focal']) . '"></amp-img>';
+            $h .= '<amp-img src="' . e(WebStories::url($bg['src'])) . '" alt="' . e(self::slideAlt((string) $bg['alt'], (bool) $bg['decorative'], $heading, $s, $i)) . '" layout="fill" object-fit="cover" object-position="' . self::objPos($bg['focal']) . '"></amp-img>';
         } else {
             $h .= '<div class="' . self::cls('width:100%;height:100%;background-color:' . $bg['color']) . '"></div>';
         }
@@ -139,7 +169,7 @@ final class StoryAmp
                         $r = $e['radius'] > 0 ? ';border-radius:' . (int) $e['radius'] . '%' : '';
                         $cap = trim($e['caption'] . ($e['caption'] !== '' && $e['credit'] !== '' ? ' · ' : '') . ($e['credit'] !== '' ? $e['credit'] : ''));
                         $h .= '<div class="el im ' . self::cls($pos . $r) . '"' . self::anim($e) . '>' . $open
-                            . '<amp-img src="' . e(WebStories::url($e['src'])) . '" alt="' . e($e['decorative'] ? '' : $e['alt']) . '" layout="fill" object-fit="' . $e['fit'] . '" object-position="' . self::objPos($e['focal']) . '"></amp-img>'
+                            . '<amp-img src="' . e(WebStories::url($e['src'])) . '" alt="' . e(self::slideAlt((string) $e['alt'], (bool) $e['decorative'], $heading, $s, $i)) . '" layout="fill" object-fit="' . $e['fit'] . '" object-position="' . self::objPos($e['focal']) . '"></amp-img>'
                             . ($cap !== '' ? '<span class="cap">' . e($cap) . '</span>' : '') . $close . '</div>';
                         break;
                     case 'shape':
@@ -216,7 +246,7 @@ final class StoryAmp
                     . ($p['captions'] !== '' ? '<track kind="captions" srclang="' . e(substr($lang, 0, 2)) . '" label="Captions" src="' . e(self::vurl($p['captions'])) . '" default>' : '')
                     . '</amp-video>';
             } elseif ($p['bg_type'] === 'image' && $p['bg'] !== '') {
-                $h .= '<amp-img src="' . e(WebStories::url($p['bg'])) . '" alt="' . e($p['bg_alt']) . '" layout="fill" object-fit="cover"></amp-img>';
+                $h .= '<amp-img src="' . e(WebStories::url($p['bg'])) . '" alt="' . e(self::slideAlt((string) $p['bg_alt'], false, (string) $p['heading'], $s, $i)) . '" layout="fill" object-fit="cover"></amp-img>';
             } else {
                 $key = ltrim($p['bg_color'], '#');
                 $colors[$key] = true;
@@ -236,7 +266,7 @@ final class StoryAmp
                     $h .= ($i === 0 ? '<h1 class="hd">' : '<h2 class="hd">') . self::text($p['heading']) . ($i === 0 ? '</h1>' : '</h2>');
                 }
                 if ($p['image'] !== '') {
-                    $h .= '<div class="fg"><amp-img src="' . e(WebStories::url($p['image'])) . '" alt="' . e($p['image_alt']) . '" layout="fill" object-fit="cover"></amp-img></div>';
+                    $h .= '<div class="fg"><amp-img src="' . e(WebStories::url($p['image'])) . '" alt="' . e(self::slideAlt((string) $p['image_alt'], false, (string) $p['heading'], $s, $i)) . '" layout="fill" object-fit="cover"></amp-img></div>';
                     if ($p['caption'] !== '') {
                         $h .= '<p class="cap">' . self::text($p['caption']) . '</p>';
                     }

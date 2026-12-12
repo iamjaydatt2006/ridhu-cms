@@ -1,7 +1,8 @@
 /* Story page layout at 16 widths (320 … 1920, phones and tablets as touch screens): the header (the headline fills
  * the column with no gap beside it, nothing next to it, the standfirst right below it), Source and Tags as two bands
  * that share one line, labels and values in aligned columns (stacked under 480 px), compact tags that share rows, no doubled separator between Related stories and Previous / Next, column widths (full width on
- * phones, article + sidebar side by side from 992 px, centred with a maximum width), nothing wider than the screen,
+ * phones, article + sidebar side by side from 992 px, the story layout on the same frame as the header and the home
+ * page at every width), nothing wider than the screen,
  * related-story images and thumbnails, previous / next cards, the comment form, no broken images, no console errors.
  * Read-only:  node article-layout.mjs [SITE] [--path=/article/slug]
  */
@@ -22,6 +23,16 @@ if (!PATHS) {
   PATHS = await p0.evaluate(() => [...new Set([...document.querySelectorAll('main a[href*="/article/"]')].map(a => new URL(a.href).pathname).filter(x => /^\/article\/[^/]+$/.test(x)))].slice(0, 3));
   await p0.close();
   if (PATHS.length === 0) { console.log('FAIL no story linked from the home page'); process.exit(1); }
+}
+// the site frame (the header's .wrap content box) of the HOME page at each width: story pages must use the same one
+const frameOf = () => { const e = document.querySelector('.tp-nav-inner, .masthead-inner'); if (!e) return null; const r = e.getBoundingClientRect(), s = getComputedStyle(e); return [r.left + parseFloat(s.paddingLeft), r.right - parseFloat(s.paddingRight)]; };
+const HOME = {};
+for (const w of WIDTHS.filter(x => x >= 992)) {
+  const p = await b.newPage();
+  await p.setViewport({ width: w, height: 900 });
+  await p.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
+  HOME[w] = await p.evaluate(frameOf);
+  await p.close();
 }
 for (const PATH of PATHS) for (const w of WIDTHS) {
   const p = await b.newPage();
@@ -86,6 +97,7 @@ for (const PATH of PATHS) for (const w of WIDTHS) {
     return {
       head, tagInfo,
       vw, scrollW: document.documentElement.scrollWidth, wide: wide.slice(0, 5),
+      frame: (() => { const e = q('.tp-nav-inner, .masthead-inner'); if (!e) return null; const r = R(e), s = cs(e); return [r.left + parseFloat(s.paddingLeft), r.right - parseFloat(s.paddingRight)]; })(),
       lay: R(lay) && [R(lay).left, R(lay).width], art: [R(art).left, R(art).width], side: side && [R(side).left, R(side).width, R(side).top, R(art).bottom],
       src: src && { top: cs(src).borderTopWidth, bot: cs(src).borderBottomWidth, color: cs(src).borderTopColor, lblX: R(src.querySelector('.art-source-l')).left, valX: R(src.querySelector('.art-source-v')).left, y0: R(src).top, y1: R(src).bottom, w: R(src).width, lblBase: R(src.querySelector('.art-source-l')).bottom, valBase: R(src.querySelector('.art-source-v')).bottom, valTop: R(src.querySelector('.art-source-v')).top },
       tags: tags && { top: cs(tags).borderTopWidth, bot: cs(tags).borderBottomWidth, color: cs(tags).borderBottomColor, lblX: R(tags.querySelector('.dyn-tags-lbl')).left, valX: R(tags.querySelector('.dyn-tags-list') || tags.querySelector('.art-tag')).left, valTop: R(tags.querySelector('.dyn-tags-list') || tags.querySelector('.art-tag')).top, lblBase: R(tags.querySelector('.dyn-tags-lbl')).bottom, y0: R(tags).top, y1: R(tags).bottom, w: R(tags).width, adjacent: src && src.nextElementSibling === tags,
@@ -114,7 +126,8 @@ for (const PATH of PATHS) for (const w of WIDTHS) {
     ok(m.art[1] >= 600, `${t} story column is not narrow`, m.art[1]);
     const left = m.lay[0], right = m.vw - m.lay[0] - m.lay[1];
     ok(Math.abs(left - right) < 2, `${t} layout centred`, `${left} / ${right}`);
-    ok(m.lay[1] <= 1200, `${t} maximum width`, m.lay[1]);
+    ok(m.frame && Math.abs(m.lay[0] - m.frame[0]) < 1 && Math.abs(m.lay[0] + m.lay[1] - m.frame[1]) < 1, `${t} story layout spans the site frame (the header's edges)`, JSON.stringify([m.lay, m.frame]));
+    ok(HOME[w] && Math.abs(m.lay[0] - HOME[w][0]) < 1 && Math.abs(m.lay[0] + m.lay[1] - HOME[w][1]) < 1, `${t} same outer edges as the home page at this width`, JSON.stringify([[m.lay[0], m.lay[0] + m.lay[1]], HOME[w]]));
   }
   // the headline
   if (m.head) {

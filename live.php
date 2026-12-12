@@ -41,7 +41,7 @@ $card = static function (array $r, bool $eager = false) use ($badge, $time): voi
     $state = (string) $r['state'];
     ?>
     <article class="lv-card lv-<?= e($state) ?>" data-key="<?= (int) $r['id'] ?>">
-      <a class="lv-img" href="<?= e($url) ?>" tabindex="-1" aria-hidden="true"><img src="<?= e($img) ?>" alt="" width="640" height="360" <?= $eager ? 'fetchpriority="high"' : 'loading="lazy"' ?> decoding="async"></a>
+      <a class="lv-img" href="<?= e($url) ?>" tabindex="-1" aria-hidden="true"><img src="<?= e($img) ?>" alt="<?= e(card_image_alt($r)) ?>" width="640" height="360" <?= $eager ? 'fetchpriority="high"' : 'loading="lazy"' ?> decoding="async"></a>
       <div class="lv-body">
         <p class="lv-meta-top"><?= $badge($r) ?><?php if (!empty($r['location'])): ?><span class="lv-loc"><?= icon('location-dot') ?><?= e((string) $r['location']) ?></span><?php endif; ?></p>
         <h3 class="lv-title"><a href="<?= e($url) ?>"><?= e((string) $r['title']) ?></a></h3>
