@@ -43,7 +43,7 @@ asu php -r '
   $open = static function (string $f): PDO { $c = (require $f)["db"]; return new PDO("mysql:host={$c["host"]};port=" . (int) ($c["port"] ?? 3306) . ";dbname={$c["name"]};charset=utf8mb4", $c["user"], $c["pass"], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]); };
   $a = $open($argv[1] . "/config/config.php"); $b = $open($argv[2] . "/config/config.php");
   $tables = ["articles", "categories", "tags", "article_category", "article_tag", "article_authors", "users", "comments", "media", "pages", "nav_menus", "nav_items", "redirects", "web_stories", "advertisements", "settings"];
-  $skip = "/^(upgrade_signature|install_state|site_url|base_url|.*(_cron_|_token|_secret|_key|_tick|_last|_lock|_at)$)/";
+  $skip = "/^(upgrade_(failed_|flushed_)?signature|install_state|site_url|base_url|.*(_cron_|_token|_secret|_key|_tick|_last|_lock|_at)$)/";
   // credentials never travel in an unencrypted backup (App\Backup\Catalog::SECRET_PATTERN): the target keeps its own
   require $argv[1] . "/src/Backup/Catalog.php";
   $secret = App\Backup\Catalog::SECRET_PATTERN;
