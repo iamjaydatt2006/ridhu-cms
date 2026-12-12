@@ -4,6 +4,13 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The cron job logged a refused database login every minute while the site was being reinstalled**
+  (`Access denied for user 'root'@'127.0.0.1'`): without `config/config.php` the command line fell back to the sample
+  configuration. `tools/cron.php` now ends with exit code 0 and a short note until the installer has written the
+  configuration.
+
 ## [1.10.3] - 2026-12-12
 
 Updates no longer fail on Hostinger when a file write is interrupted, run outside the web server when a cron job
