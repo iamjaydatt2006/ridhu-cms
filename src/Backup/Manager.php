@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Backup;
 
+use App\Infrastructure\Fs;
 use App\Cms;
 use App\Database;
 use App\SeoLog;
@@ -204,9 +205,8 @@ final class Manager
                 throw new BackupException('The finished archive failed verification: ' . implode(' ', array_slice($check['errors'], 0, 3)));
             }
             $final = Paths::randomName();
-            if (!@rename($tmpZip, Paths::dir('archives') . '/' . $final)) {
-                $e = error_get_last();
-                throw new BackupException('The finished archive could not be moved into the backup folder' . ($e !== null ? ' (' . preg_replace('/^rename\([^)]*\):\s*/', '', (string) $e['message']) . ')' : '.'));
+            if (!Fs::move($tmpZip, Paths::dir('archives') . '/' . $final)) {
+                throw new BackupException('The finished archive could not be moved into the backup folder (' . (Fs::lastError()['message'] ?? 'unknown cause') . ').');
             }
             @chmod(Paths::dir('archives') . '/' . $final, 0600);
             $report = self::creationReport($check, $withDb, $dump, count($files['files']) + count($app['files']));
@@ -413,9 +413,8 @@ final class Manager
         }
         $final = Paths::randomName();
         $dest = Paths::dir('archives') . '/' . $final;
-        if (!@rename($tmpFile, $dest)) {
-            $e = error_get_last();
-            throw new BackupException('The uploaded archive could not be moved into the backup folder' . ($e !== null ? ' (' . preg_replace('/^rename\([^)]*\):\s*/', '', (string) $e['message']) . ')' : '.'));
+        if (!Fs::move($tmpFile, $dest)) {
+            throw new BackupException('The uploaded archive could not be moved into the backup folder (' . (Fs::lastError()['message'] ?? 'unknown cause') . ').');
         }
         @chmod($dest, 0600);
         $verified = $inspect['encrypted'] && $inspect['password_ok'] !== true ? 'unverified' : 'ok';

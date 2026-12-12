@@ -52,6 +52,8 @@ $duration = static function (array $h): string {
     return $s >= 60 ? intdiv($s, 60) . ' min ' . ($s % 60) . ' s' : $s . ' s';
 };
 $cronLast = (string) (App\Settings::raw('seo_cron_last') ?? '');
+$cronRuns = Updater::cronRunsUpdates();
+$diskFree = App\Infrastructure\Storage::free(APP_ROOT . '/storage');
 
 $adminTitle = 'Updates';
 $adminActive = 'updates';
@@ -148,6 +150,12 @@ require __DIR__ . '/includes/head.php';
     <?php endif; ?>
     <div class="up-notes" id="upNotes"><?= Markdown::render((string) ($latest['notes'] ?? '')) ?: '<p>No release notes were published.</p>' ?></div>
     <p class="hint"><a href="<?= e((string) $latest['url']) ?>" target="_blank" rel="noopener noreferrer">View this release on GitHub<span class="sr-only"> (opens in a new tab)</span></a></p>
+    <dl class="up-facts">
+      <div><dt>Installed version</dt><dd><?= e(Cms::VERSION) ?></dd></div>
+      <div><dt>Compatible</dt><dd><?= !empty($compat['ok']) ? 'Yes' : 'No (see above)' ?></dd></div>
+      <div><dt>Installs in</dt><dd><?= $cronRuns ? 'the scheduled task (command line), within a minute of starting' : 'this web request (no working command-line cron job)' ?></dd></div>
+      <div><dt>Free disk space</dt><dd><?= $diskFree !== null ? e(App\Infrastructure\Fs::human($diskFree)) . ' reported by the server; the hosting account quota can be lower and is checked with a test write when the update starts' : 'not reported by this server; a test write checks it when the update starts' ?></dd></div>
+    </dl>
     <div class="up-act">
       <button class="btn" type="button" data-up-open<?= empty($compat['ok']) || $running !== null || $interrupted ? ' disabled' : '' ?>><i class="fa-solid fa-download" aria-hidden="true"></i>Update now to <?= e((string) $latest['version']) ?></button>
     </div>

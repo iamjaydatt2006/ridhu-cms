@@ -4,6 +4,57 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+Updates no longer fail on Hostinger when a file write is interrupted, run outside the web server when a cron job
+works, and prove every unpacked file before anything on the site changes.
+
+### Fixed
+
+- **The 1.10.1 update failed while unpacking** ("Could not write src/ImageEngine.php … fwrite failed: unlink(…): No
+  such file or directory"). The update ran in a LiteSpeed web request after the answer was sent. LiteSpeed's PHP
+  installs its SIGPIPE and SIGUSR1 handlers without `SA_RESTART` (`sapi/litespeed/lsapilib.c`), so a signal stops a
+  file write half-way on a filesystem that can be interrupted (EINTR). PHP 8.3 reports every failed write with a
+  notice except EINTR, which `fwrite()` returns as `false` with nothing written. `Fs::writeAll()` treated that as
+  fatal, and the message showed an earlier, unrelated warning (the retry's own `unlink()` of the half-written file).
+  - Interrupted writes are retried with the same bound as stalled ones; a write refused with an error (full disk,
+    quota, I/O, permission) still fails at once and names that error.
+  - Every write of the update, backup and restore code goes through that one path: `Fs::copyVerified()` streams
+    through `writeAll()` instead of `copy()` (which reports a failed write without a cause), `Fs::putFile()` instead
+    of `file_put_contents()`; `rename()`, `mkdir()` and `unlink()` are retried when interrupted (`Fs::move()`,
+    `Fs::remove()`, `Fs::ensureDir()`). The rollback copies, the file installation and the rollback itself used
+    `copy()`, so an interruption there could also stop an update or a rollback.
+  - Each method clears PHP's last error before its own calls, so a message never shows an earlier warning.
+- **Pages answered 500 for a moment during an update** ("Call to undefined method App\Theme::fontLink()", three tag
+  pages while updating from 1.9.4 to 1.10.0). Requests that passed the maintenance check just before it was switched
+  on kept running the old code while the new files were written. The updater now waits for them (the database
+  sessions of this account that are busy or ran a query in the last 3 s; at most 30 s) before writing any file.
+- **A second runner could fail a running update:** `Updater::run()` checked "queued" and then took the lock, and a
+  runner that lost the lock marked the job failed. A job is now claimed with one `UPDATE … WHERE status = 'queued'`.
+- **Cron-installed updates checked the command-line PHP** instead of the website's: the requirements are now also
+  checked against the PHP version and extensions the site reports.
+
+### Changed
+
+- **Where an update runs:** with a working command-line cron job (a completed tick in the last 150 s), "Update now"
+  hands the update to it (normally within a minute); there no web server can stop, time-limit or signal the process.
+  Without one, or when the cron job has not started it within 120 s, the web request runs it as before. The update log
+  says where it ran.
+- **Extraction is proved:** after unpacking, every file is checked on disk against the release (present, SHA-256, and
+  no extra file) before maintenance mode starts; progress is shown per 100 files. A package using one path as a file
+  and as a folder is refused.
+- **Leftovers are removed:** `Updater::sweep()` (cron and the Updates page, never while a job holds the lock) removes
+  work folders of finished or unknown jobs and release-asset downloads older than an hour. `Paths::rmTree()` reports
+  whether the folder is gone.
+
+### Tests
+
+- `tools/update-package-test.php` (new, in CI on every database of the matrix): package path conflicts, traversal and
+  links; extraction into nested folders, over a file or against a folder in the way, with interrupted writes; files
+  missing, altered or added afterwards; the website PHP check; the sweep; the hand-over rules.
+- `tools/infrastructure-test.php` (now in CI on PHP 8.1 to 8.5): interrupted and refused writes, copies, whole-file
+  writes, moves, deletes and folders, with each failure naming its own cause.
+- `tools/update-test.php`: a request held open across the maintenance switch; the update run by the cron job; a
+  second start while it waits; the web request taking over a job the cron job did not start.
+
 ## [1.10.2] - 2026-12-12
 
 Fewer requests reach the database after an edit, and a failing upgrade step no longer slows every request.

@@ -152,15 +152,17 @@ final class Archive
             throw new BackupException('An entry of the backup cannot be read: ' . $entry);
         }
         $dir = dirname($dest);
+        error_clear_last();                               // the causes below must be these calls', not an earlier warning's
         if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
-            fclose($s);
             $e = error_get_last();
+            fclose($s);
             throw new BackupException('The folder for ' . $entry . ' could not be created while unpacking' . ($e !== null ? ' (' . preg_replace('/^mkdir\([^)]*\):\s*/', '', (string) $e['message']) . ')' : ' (disk full, quota or permission).'));
         }
+        error_clear_last();
         $o = fopen($dest, 'xb');
         if ($o === false) {
-            fclose($s);
             $e = error_get_last();
+            fclose($s);
             throw new BackupException('The file ' . $entry . ' could not be created while unpacking' . ($e !== null ? ' (' . preg_replace('/^fopen\([^)]*\):\s*/', '', (string) $e['message']) . ')' : ' (disk full, quota or permission).'));
         }
         $h = hash_init('sha256');
