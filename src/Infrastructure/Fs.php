@@ -60,10 +60,21 @@ final class Fs
             if (!is_resource($o)) {
                 return self::note('write target is not an open stream');
             }
+            error_clear_last();                   // so the cause below is this write's, never an earlier warning's
             $w = @fwrite($o, $left);
             if ($w === false) {
                 $e = error_get_last();
-                return self::note('fwrite failed' . ($e !== null ? ': ' . preg_replace('/^fwrite\([^)]*\):\s*/', '', (string) $e['message']) : ''));
+                if ($e !== null) {
+                    return self::note('fwrite failed: ' . preg_replace('/^fwrite\([^)]*\):\s*/', '', (string) $e['message']));
+                }
+                // PHP reports every failed write() with a notice except EINTR (main/streams/plain_wrapper.c): a
+                // signal stopped the call before it wrote a byte. That is transient, not a full disk; the 1.10.1
+                // update failed here on Hostinger. Retried like a stall, with the same bound.
+                if (++$idle > 5) {
+                    return self::note('the write was interrupted repeatedly without an error (EINTR: stopped by a signal before any byte was written)');
+                }
+                usleep(20_000 * $idle);
+                continue;
             }
             if ($w === 0) {
                 if (++$idle > 5) {
@@ -77,16 +88,93 @@ final class Fs
         return true;
     }
 
-    /** Write a whole string to $file and prove the byte count. False = nothing can be trusted at $file. */
+    /**
+     * The cause PHP reported for the call that just failed (its function prefix removed), '' when it reported none.
+     * Every method clears PHP's last error before its own calls, so this is never an earlier, unrelated warning.
+     */
+    private static function cause(): string
+    {
+        $e = error_get_last();
+        return $e !== null ? ': ' . (string) preg_replace('/^[a-z_]+\([^)]*\):\s*/i', '', (string) $e['message']) : '';
+    }
+
+    /**
+     * Run one filesystem call that returns false on failure, again when a signal interrupted it (EINTR: "Interrupted
+     * system call"). Web server PHP processes install signal handlers without SA_RESTART (LiteSpeed's lsapi does for
+     * SIGPIPE and SIGUSR1), so on a network filesystem a call can be stopped half-way. Any other failure is final.
+     * After a false return, cause() names the failure.
+     * @param callable():bool $op
+     */
+    private static function retried(callable $op): bool
+    {
+        for ($i = 1; ; $i++) {
+            error_clear_last();
+            if ($op()) {
+                return true;
+            }
+            $e = error_get_last();
+            if ($i > 5 || $e === null || stripos((string) $e['message'], 'Interrupted system call') === false) {
+                return false;
+            }
+            usleep(20_000 * $i);
+        }
+    }
+
+    /** Rename $from to $to (atomic on one filesystem), retried when interrupted. */
+    public static function move(string $from, string $to): bool
+    {
+        self::$lastError = null;
+        if (!self::retried(static fn (): bool => @rename($from, $to))) {
+            return self::note('could not move ' . basename($from) . ' to ' . basename($to) . self::cause());
+        }
+        return true;
+    }
+
+    /** Delete the file $file; a file that is already gone counts as deleted. */
+    public static function remove(string $file): bool
+    {
+        self::$lastError = null;
+        if (!is_file($file) && !is_link($file)) {
+            return true;
+        }
+        if (!self::retried(static fn (): bool => @unlink($file)) && (is_file($file) || is_link($file))) {
+            return self::note('could not delete ' . basename($file) . self::cause());
+        }
+        return true;
+    }
+
+    /**
+     * Write a whole string to $file and prove the byte count. False = nothing can be trusted at $file. Written through
+     * writeAll(), so short, stalled and interrupted writes are handled the same way everywhere ($lock: LOCK_EX while
+     * writing, as file_put_contents() does).
+     */
     public static function putFile(string $file, string $data, bool $lock = false): bool
     {
         self::$lastError = null;
-        $n = @file_put_contents($file, $data, $lock ? LOCK_EX : 0);
-        if ($n !== strlen($data)) {
-            $e = error_get_last();
-            return self::note('could not write ' . basename($file) . ($e !== null ? ': ' . preg_replace('/^file_put_contents\([^)]*\):\s*/', '', (string) $e['message']) : ''));
+        error_clear_last();
+        $h = @fopen($file, $lock ? 'cb' : 'wb');
+        if ($h === false) {
+            return self::note('could not write ' . basename($file) . self::cause());
         }
-        return true;
+        $ok = true;
+        if ($lock && (!flock($h, LOCK_EX) || !ftruncate($h, 0))) {
+            $ok = self::note('could not lock ' . basename($file) . ' for writing' . self::cause());
+        }
+        if ($ok && !self::writeAll($h, $data)) {
+            $ok = self::note('could not write ' . basename($file) . ': ' . (self::$lastError['message'] ?? 'unknown cause'));
+        }
+        if ($lock) {
+            flock($h, LOCK_UN);
+        }
+        error_clear_last();
+        if (!fclose($h) && $ok) {
+            $ok = self::note('could not finish writing ' . basename($file) . self::cause());
+        }
+        clearstatcache(true, $file);
+        if ($ok && !$lock && @filesize($file) !== strlen($data)) {
+            $ok = self::note('could not write ' . basename($file) . ': ' . (int) @filesize($file) . ' of ' . strlen($data) . ' bytes are on disk');
+        }
+        return $ok;
     }
 
     /**
@@ -102,10 +190,11 @@ final class Fs
             @unlink($tmp);
             return false;
         }
-        if (!@rename($tmp, $file)) {
-            $e = error_get_last();
+        if (!self::move($tmp, $file)) {
+            $why = self::$lastError;
             @unlink($tmp);
-            return self::note('could not move ' . basename($file) . ' into place' . ($e !== null ? ': ' . preg_replace('/^rename\([^)]*\):\s*/', '', (string) $e['message']) : ''));
+            self::$lastError = $why;
+            return false;
         }
         return true;
     }
@@ -121,27 +210,60 @@ final class Fs
     }
 
     /**
-     * Copy $src to $dest and prove the copy: with $expectedSha the copy must hash to it (a short copy
-     * from copy() is caught here, never silently accepted). Without a hash the copy must at least
-     * succeed and match the source size.
+     * Copy $src to $dest and prove the copy. Streamed in 1 MB chunks through writeAll() (PHP's copy() reports an
+     * interrupted or short write without a cause, and hides which side failed). With $expectedSha the file on disk
+     * must hash to it; without, its size must equal the bytes read and the source's size.
      */
     public static function copyVerified(string $src, string $dest, ?string $expectedSha = null): bool
     {
         self::$lastError = null;
-        if (!@copy($src, $dest)) {
-            return self::note('copy failed for ' . basename($src));
+        error_clear_last();
+        $in = @fopen($src, 'rb');
+        if ($in === false) {
+            return self::note('could not open ' . basename($src) . ' for copying' . self::cause());
         }
-        if ($expectedSha !== null) {
+        error_clear_last();
+        $out = @fopen($dest, 'wb');
+        if ($out === false) {
+            fclose($in);
+            return self::note('could not create ' . basename($dest) . self::cause());
+        }
+        $n = 0;
+        $ok = true;
+        $empty = 0;
+        while ($ok && !feof($in)) {
+            error_clear_last();
+            $c = @fread($in, 1048576);
+            if ($c === false || ($c === '' && ++$empty > 5)) {
+                $ok = self::note('could not read ' . basename($src) . self::cause());
+                break;
+            }
+            if ($c === '') {
+                continue;
+            }
+            $n += strlen($c);
+            if (!self::writeAll($out, $c)) {
+                $ok = self::note('could not write ' . basename($dest) . ': ' . (self::$lastError['message'] ?? 'unknown cause'));
+            }
+        }
+        fclose($in);
+        error_clear_last();
+        if (!fclose($out) && $ok) {
+            $ok = self::note('could not finish writing ' . basename($dest) . self::cause());
+        }
+        clearstatcache(true, $dest);
+        if ($ok && $expectedSha !== null) {
             $got = @hash_file('sha256', $dest);
             if ($got === false || !hash_equals($expectedSha, $got)) {
-                @unlink($dest);
-                return self::note('the copy of ' . basename($src) . ' does not match its expected checksum');
+                $ok = self::note('the copy of ' . basename($src) . ' does not match its expected checksum');
             }
-        } elseif (@filesize($src) !== @filesize($dest)) {
-            @unlink($dest);
-            return self::note('the copy of ' . basename($src) . ' is shorter than the original');
+        } elseif ($ok && (@filesize($dest) !== $n || @filesize($src) !== $n)) {
+            $ok = self::note('the copy of ' . basename($src) . ' does not have the size of the original');
         }
-        return true;
+        if (!$ok) {
+            @unlink($dest);
+        }
+        return $ok;
     }
 
     /**
@@ -163,10 +285,10 @@ final class Fs
         if ($mode !== null) {
             @chmod($tmp, $mode);
         }
-        if (!@rename($tmp, $dest)) {
-            $e = error_get_last();
+        if (!self::retried(static fn (): bool => @rename($tmp, $dest))) {
+            $why = 'could not move ' . basename($dest) . ' into place' . self::cause();
             @unlink($tmp);
-            return self::note('could not move ' . basename($dest) . ' into place' . ($e !== null ? ': ' . preg_replace('/^rename\([^)]*\):\s*/', '', (string) $e['message']) : ''));
+            return self::note($why);
         }
         return true;
     }
@@ -175,9 +297,11 @@ final class Fs
     public static function ensureDir(string $dir, int $mode = 0755): bool
     {
         self::$lastError = null;
-        if (!is_dir($dir) && !@mkdir($dir, $mode, true) && !is_dir($dir)) {
-            $e = error_get_last();
-            return self::note('the folder ' . basename($dir) . ' could not be created' . ($e !== null ? ': ' . preg_replace('/^mkdir\([^)]*\):\s*/', '', (string) $e['message']) : ''));
+        if (!is_dir($dir) && !self::retried(static fn (): bool => @mkdir($dir, $mode, true) || is_dir($dir))) {
+            return self::note('the folder ' . basename($dir) . ' could not be created' . self::cause());
+        }
+        if (!is_dir($dir)) {
+            return self::note('the path ' . basename($dir) . ' exists but is not a folder');
         }
         if (!is_writable($dir)) {
             return self::note('the folder ' . basename($dir) . ' is not writable');

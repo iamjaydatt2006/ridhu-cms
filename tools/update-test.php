@@ -455,7 +455,7 @@ $run('rate-limit', static function () use ($publish, $rel, $freshCheck, $check, 
     $r2 = $api('check');
     $check($r2['ok'] === false && str_contains((string) $r2['error'], 'rate limit'), 'no request to GitHub until the reset time', (string) $r2['error']);
 });
-$run('patch', static function () use ($publish, $rel, $freshCheck, $check, $update, $installed, $fingerprint, $dataKept, $http, $pdo, $lockState, $homeOk, $D) {
+$run('patch', static function () use ($publish, $rel, $freshCheck, $check, $update, $installed, $fingerprint, $dataKept, $http, $pdo, $lockState, $homeOk, $D, $T, $DBH, $DBP, $DB, $DBU, $DBW) {
     $publish([$rel('1.2.1'), $rel('1.2.0', ['assets' => []])]);
     $r = $freshCheck();
     $check(($r['latest']['version'] ?? '') === '1.2.1' && ($r['latest']['kind'] ?? '') === 'patch', 'patch 1.2.1 offered', (string) ($r['latest']['kind'] ?? ''));
@@ -466,9 +466,19 @@ $run('patch', static function () use ($publish, $rel, $freshCheck, $check, $upda
     $check((bool) preg_match(App_BADGE, $dash['body']), 'sidebar badge on Updates');
     $before = $fingerprint();
     $nb0 = (int) $pdo->query("SELECT COUNT(*) FROM backups WHERE type = 'pre-update'")->fetchColumn();
+    // a request that is still running when maintenance mode starts: a session that keeps querying until 3 s after it
+    $hold = $T . '/held-request.php';
+    file_put_contents($hold, '<?php $p = new PDO(' . var_export("mysql:host=$DBH;port=$DBP;dbname=$DB", true) . ', ' . var_export($DBU, true) . ', ' . var_export($DBW, true) . ');'
+        . '$f = ' . var_export($D . '/storage/backups/lock.json', true) . '; $end = null; $t0 = time();'
+        . 'while (time() - $t0 < 300) { $p->query("SELECT 1"); $s = is_file($f) ? json_decode((string) @file_get_contents($f), true) : null;'
+        . 'if ($end === null && !empty($s["maintenance"])) { $end = microtime(true) + 3; } if ($end !== null && microtime(true) >= $end) { break; } usleep(200000); }');
+    $holder = proc_open([PHP_BINARY, $hold], [1 => ['file', '/dev/null', 'w'], 2 => ['file', $T . '/held-request.log', 'w']], $holderPipes);
     $t = microtime(true);
     $j = $update('1.2.1');
+    if (is_resource($holder)) { proc_terminate($holder); proc_close($holder); }
     $check($j['status'] === 'completed', 'update completed', ($j['error'] ?? '') . sprintf(' (%.0f s)', microtime(true) - $t));
+    $check((bool) preg_match('/Waited (\d+(?:\.\d)?) s for \d+ running request\(s\) to finish/', (string) ($j['log'] ?? ''), $dm) && (float) $dm[1] >= 1.5,
+        'files are installed only after the requests that were running when maintenance mode started have finished', (string) ($dm[0] ?? 'no wait recorded'));
     $check($installed() === '1.2.1', 'the code is 1.2.1');
     $check(is_file($D . '/assets/update-test-marker.txt') && str_contains((string) file_get_contents($D . '/assets/update-test-marker.txt'), '1.2.1'), 'new files are in place');
     $log = (string) ($j['log'] ?? '');
@@ -534,6 +544,42 @@ $run('auto-minor', static function () use ($publish, $rel, $freshCheck, $check, 
     $check($installed() === '1.3.0', 'cron installed the allowed minor release automatically', trim(implode(' | ', array_filter(explode("\n", $out), static fn ($l) => str_contains($l, 'update')))));
     $src = (string) $pdo->query('SELECT source FROM cms_updates ORDER BY id DESC LIMIT 1')->fetchColumn();
     $check($src === 'auto', 'history records it as automatic', $src);
+});
+$run('cron-runner', static function () use ($publish, $rel, $freshCheck, $check, $api, $wait, $installed, $pdo, $D, $lockState) {
+    // a working command-line cron (a completed tick just now): the manual update waits for it and runs there, outside
+    // the web server (no LiteSpeed signals or process limits), and a second start is refused while it waits
+    $publish([$rel('1.2.1')]);
+    $freshCheck();
+    $pdo->exec("INSERT INTO cron_ticks (source, status, started_at, finished_at, seconds) VALUES ('cli', 'ok', NOW(), NOW(), 1.0)");
+    $r = $api('start', ['version' => '1.2.1', 'confirm' => 'UPDATE']);
+    $check(!empty($r['id']) && ($r['runner'] ?? '') === 'cron', 'with a working cron the update is handed to the scheduled task', json_encode($r));
+    $id = (int) ($r['id'] ?? 0);
+    $s = $api('status', ['id' => $id]);
+    $check(($s['job']['status'] ?? '') === 'queued' && str_contains((string) ($s['job']['message'] ?? ''), 'scheduled task'), 'the page says it waits for the scheduled task', (string) ($s['job']['message'] ?? ''));
+    $again = $api('start', ['version' => '1.2.1', 'confirm' => 'UPDATE']);
+    $check(empty($again['id']) && ($again['_code'] ?? 0) === 409, 'a second start while it waits is refused', (string) ($again['error'] ?? ''));
+    $out = (string) shell_exec('cd ' . escapeshellarg($D) . ' && php tools/cron.php 2>&1');
+    $j = $wait($id, 60);
+    $check($j['status'] === 'completed' && $installed() === '1.2.1', 'the scheduled task installed it', $j['status'] . ' ' . ($j['error'] ?? '') . ' | ' . trim(implode(' | ', array_filter(explode("\n", $out), static fn ($l) => str_contains($l, 'update')))));
+    $check(str_contains((string) ($j['log'] ?? ''), 'Running in the scheduled task (command-line PHP'), 'the log says it ran on the command line');
+    $check($lockState() === null && glob($D . '/storage/updates/work/*') === [], 'no lock and no work folder left behind');
+});
+$run('cron-fallback', static function () use ($publish, $rel, $freshCheck, $check, $api, $wait, $installed, $pdo) {
+    // the cron looked healthy but did not take the job: after Updater::CRON_PICKUP s the Updates page's request runs it
+    $publish([$rel('1.2.1')]);
+    $freshCheck();
+    $pdo->exec("INSERT INTO cron_ticks (source, status, started_at, finished_at, seconds) VALUES ('cli', 'ok', NOW(), NOW(), 1.0)");
+    $r = $api('start', ['version' => '1.2.1', 'confirm' => 'UPDATE']);
+    $id = (int) ($r['id'] ?? 0);
+    $check($id > 0 && ($r['runner'] ?? '') === 'cron', 'handed to the scheduled task', json_encode($r));
+    $s = $api('status', ['id' => $id]);
+    $check(($s['job']['status'] ?? '') === 'queued', 'before the pick-up time the page does not take it over', (string) ($s['job']['status'] ?? ''));
+    $pdo->exec('UPDATE cms_updates SET created_at = NOW() - INTERVAL 130 SECOND WHERE id = ' . $id);
+    $j = $wait($id, 120);
+    $check($j['status'] === 'completed' && $installed() === '1.2.1', 'the web request took the waiting update over and installed it', $j['status'] . ' ' . ($j['error'] ?? ''));
+    $check(str_contains((string) ($j['log'] ?? ''), 'Running in the web server'), 'the log says the web server ran it');
+    $check((int) $pdo->query("SELECT COUNT(*) FROM cms_updates WHERE id = $id AND status = 'completed'")->fetchColumn() === 1
+        && (int) $pdo->query("SELECT COUNT(*) FROM cms_updates WHERE status IN ('queued','running')")->fetchColumn() === 0, 'it ran exactly once (no second runner, no job left open)');
 });
 $run('invalid-package', static function () use ($publish, $rel, $freshCheck, $check, $update, $fingerprint, $failedClean, $T) {
     $publish([$rel('1.2.3')]);
@@ -782,6 +828,8 @@ foreach ($scenarios as $name => $fn) {
     $scenario = $name;
     echo "\n[" . ++$n . ' ' . $name . "]\n";
     $reset();
+    // no recent command-line cron tick: updates run in the web request unless a scenario sets one up (cron-runner)
+    try { $pdo->exec('DELETE FROM cron_ticks'); } catch (Throwable) { }
     if (!$login()) { $check(false, 'sign in'); continue; }
     $t = microtime(true);
     try {

@@ -398,10 +398,10 @@ final class Restore
                 $existed = is_dir($t['path']);
                 $swapped[] = ['prefix' => $prefix, 'dir' => $t['path'], 'old' => $existed ? $old : null, 'staged' => $staged[$prefix], 'state' => 'pending'];
                 self::journal('files_swapped', $swapped);
-                if ($existed && !@rename($t['path'], $old)) { throw new BackupException('The current folder ' . $t['label'] . ' could not be moved aside.'); }
+                if ($existed && !Fs::move($t['path'], $old)) { throw new BackupException('The current folder ' . $t['label'] . ' could not be moved aside (' . (Fs::lastError()['message'] ?? 'unknown cause') . ').'); }
                 $swapped[count($swapped) - 1]['state'] = 'moved';
                 self::journal('files_swapped', $swapped);
-                if (!@rename($staged[$prefix], $t['path'])) { throw new BackupException('The restored folder ' . $t['label'] . ' could not be put in place.'); }
+                if (!Fs::move($staged[$prefix], $t['path'])) { throw new BackupException('The restored folder ' . $t['label'] . ' could not be put in place (' . (Fs::lastError()['message'] ?? 'unknown cause') . ').'); }
                 $swapped[count($swapped) - 1]['state'] = 'done';
                 self::journal('files_swapped', $swapped);
                 // the CMS's own protection files stay (never taken from a backup); a failed copy is
@@ -634,10 +634,10 @@ final class Restore
                     continue;
                 }
                 $state = $f['state'] ?? 'pending';
-                if ($state === 'done' && is_dir($f['dir'])) { @rename($f['dir'], $f['staged'] . '.discard'); }
+                if ($state === 'done' && is_dir($f['dir'])) { Fs::move($f['dir'], $f['staged'] . '.discard'); }
                 if (in_array($state, ['moved', 'done'], true) && $f['old'] !== null && is_dir($f['old'])) {
-                    if (is_dir($f['dir'])) { @rename($f['dir'], $f['staged'] . '.discard2'); }
-                    if (!@rename($f['old'], $f['dir'])) { $problems[] = 'could not put back the folder ' . $f['dir']; }
+                    if (is_dir($f['dir'])) { Fs::move($f['dir'], $f['staged'] . '.discard2'); }
+                    if (!Fs::move($f['old'], $f['dir'])) { $problems[] = 'could not put back the folder ' . $f['dir']; }
                 }
             } catch (\Throwable $e) { $problems[] = $e->getMessage(); }
         }
@@ -795,7 +795,7 @@ final class Restore
                 throw new BackupException('A folder for the saved application files could not be created.');
             }
             $tmp = $p['saved'] . '.part';
-            if (!Fs::copyVerified($src, $tmp, (string) $p['sha_before']) || !@rename($tmp, $p['saved'])) {
+            if (!Fs::copyVerified($src, $tmp, (string) $p['sha_before']) || !Fs::move($tmp, $p['saved'])) {
                 @unlink($tmp);
                 throw new BackupException('The current file ' . $p['rel'] . ' could not be saved for the rollback; nothing was changed.');
             }

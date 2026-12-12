@@ -40,6 +40,8 @@ jobs:
             count=$((count + 1))
           done < <(git ls-files -z '*.php')
           echo "Linted $count PHP files"
+      - name: Filesystem write layer (short, stalled, interrupted and refused writes on this PHP version)
+        run: php tools/infrastructure-test.php
       - name: Preferred address of every route and the installation folder (App\Url, no database)
         run: php tools/url-test.php
 
@@ -309,6 +311,8 @@ jobs:
             --s1=primary,127.0.0.1,3306,root,ci,scratch_a,scratch_b --s2=partner,127.0.0.1,3307,root,ci,scratch_a,scratch_b
       - name: Backup & Restore end to end (backup, restore, rollback at every stage, interrupted jobs, malicious archives, access control)
         run: cd /tmp/site && php tools/backup-test.php --yes --any-db --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!'
+      - name: Update packages and runner (path conflicts, verified extraction with interrupted writes, website PHP check, leftover sweep, scheduled-task hand-over)
+        run: cd /tmp/site && php tools/update-package-test.php --yes --any-db
       - name: A backup restored on ${{ matrix.partner }}, and one from there restored here
         run: |
           php tools/install-test.php http://127.0.0.1:8095 --root=/tmp/cross --db-host=127.0.0.1 --db-port=3307 --db-user=root --db-pass=ci \
