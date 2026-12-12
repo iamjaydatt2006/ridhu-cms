@@ -317,6 +317,33 @@ final class Cron
             }
         });
 
+        // Ridhu CMS tables in another collation (a dump imported from MySQL 8, a table made by hand) compare with
+        // "Illegal mix of collations": converted once a verified database backup of the last 24 hours exists (the
+        // undo), checked at most once an hour and never while a backup, restore or update runs.
+        $step('collations', static function () use ($log): void {
+            if ((int) (Settings::raw('collation_check_last') ?? 0) > time() - 3600 || Backup\Lock::active()) {
+                return;
+            }
+            Settings::set('collation_check_last', (string) time());
+            $pdo = Database::pdo();
+            $r = DbCompat::collationReport($pdo, Backup\Catalog::tables(), Database::COLLATION);
+            $tables = array_values(array_unique(array_merge(array_column($r['tables'], 0), array_column($r['columns'], 0))));
+            if ($tables === []) {
+                return;
+            }
+            $b = Backup\Manager::recentDatabaseBackup();
+            if ($b === null) {
+                $log('collations: ' . count($tables) . ' table(s) use another collation than ' . Database::COLLATION . ' (' . implode(', ', $tables) . '); converted once a verified database backup of the last 24 hours exists');
+                return;
+            }
+            $res = DbCompat::convertCollation($pdo, $tables, Database::COLLATION);
+            $msg = 'Collations: ' . ($res['converted'] !== [] ? 'converted ' . implode(', ', $res['converted']) . ' to ' . Database::COLLATION : 'nothing converted')
+                . ' (undo: restore backup #' . (int) $b['id'] . ', database only)'
+                . ($res['failed'] !== [] ? '; left unchanged: ' . implode('; ', array_map(static fn ($t, $w) => $t . ' (' . $w . ')', array_keys($res['failed']), $res['failed'])) : '');
+            $log($msg);
+            SeoLog::add($res['failed'] !== [] ? 'warning' : 'info', 'database', $msg);
+        });
+
         // Media Trash retention, then old media job rows
         $step('media trash', static function () use ($log): void {
             if (MediaTrash::due()) {

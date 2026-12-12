@@ -65,38 +65,17 @@ if (!isset($o['fix'])) {
 // ---- the backup must exist, contain the database, be verified and recent
 $id = (int) ($o['backup'] ?? 0);
 $b = $id > 0 ? Manager::find($id) : null;
-$why = match (true) {
-    $b === null => 'backup #' . $id . ' does not exist (give --backup=ID)',
-    (string) $b['status'] !== 'completed' => 'backup #' . $id . ' is not completed (' . $b['status'] . ')',
-    (string) ($b['verify_status'] ?? '') !== 'ok' => 'backup #' . $id . ' has not passed its verification (Backup & Restore → Verify)',
-    !in_array('database', Catalog::manifestParts((array) json_decode((string) $b['manifest'], true)), true) => 'backup #' . $id . ' does not contain the database',
-    strtotime((string) $b['created_at']) < time() - 86400 => 'backup #' . $id . ' is older than 24 hours; make a new one',
-    default => '',
-};
+$why = $id > 0 ? Manager::unusableForDatabaseChange($b) : 'give --backup=ID';
 if ($why !== '') {
-    fwrite(STDERR, "Not converted: $why.\n");
+    fwrite(STDERR, 'Not converted: backup #' . $id . ': ' . $why . ".\n");
     exit(2);
 }
 echo "\nBackup #$id checked (completed, verified, contains the database, " . $b['created_at'] . "). Converting…\n";
 
-$failed = [];
-foreach ($tablesToFix as $t) {
-    if (!preg_match('/^[A-Za-z0-9_]+$/', $t)) { $failed[$t] = 'unexpected table name'; continue; }
-    $before = (int) Database::scalar('SELECT COUNT(*) FROM `' . $t . '`');
-    $t0 = microtime(true);
-    try {
-        $pdo->exec('ALTER TABLE `' . $t . '` CONVERT TO CHARACTER SET utf8mb4 COLLATE ' . Database::COLLATION);
-        $after = (int) Database::scalar('SELECT COUNT(*) FROM `' . $t . '`');
-        if ($after !== $before) {
-            $failed[$t] = "row count changed ($before → $after)";
-            continue;
-        }
-        printf("  converted %s (%d rows, %.1f s)\n", $t, $after, microtime(true) - $t0);
-    } catch (Throwable $e) {
-        $failed[$t] = mb_substr($e->getMessage(), 0, 200);
-        echo "  NOT converted $t: {$failed[$t]}\n";
-    }
-}
+$res = DbCompat::convertCollation($pdo, $tablesToFix, Database::COLLATION);
+foreach ($res['converted'] as $t) { echo "  converted $t\n"; }
+foreach ($res['failed'] as $t => $why) { echo "  NOT converted $t: $why\n"; }
+$failed = $res['failed'];
 $r = $report();
 echo "\n" . ($r['ok'] ? 'Every Ridhu CMS table and text column now uses ' . $r['collation'] . '.' : count($r['tables']) . ' tables and ' . count($r['columns']) . ' columns still differ.') . "\n";
 if ($failed !== []) {
