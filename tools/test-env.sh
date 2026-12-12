@@ -165,24 +165,39 @@ db_up() {
 db_drop() { dbuser "$1" -e "DROP DATABASE IF EXISTS \`$TEST_DB_NAME\`" 2> /dev/null || true; }
 
 # ---------------------------------------------------------------- website
+# The PHP server that listens on the website port and serves the test copy, or nothing. Found by port and working
+# directory, never by a remembered process id alone: a server left behind by an interrupted run is found too.
+web_pid() {
+  local pids pid
+  pids=" $(ss -Htlnp "sport = :$TEST_WEB_PORT" 2> /dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -un | tr '\n' ' ') "
+  for pid in $pids; do
+    # the master: serves the test copy, and its parent is not one of the listening processes (those are its workers)
+    if [ "$(readlink "/proc/$pid/cwd" 2> /dev/null)" = "$SITE" ] && [[ "$pids" != *" $(ps -o ppid= -p "$pid" | tr -d ' ') "* ]]; then
+      echo "$pid"; return 0
+    fi
+  done
+  return 1
+}
+
 web_start() {
-  if alive "$STATE/web.pid"; then return 0; fi
+  if web_pid > /dev/null; then return 0; fi              # the test copy is already served: reuse it
   if listening "$TEST_WEB_PORT"; then echo "port $TEST_WEB_PORT is held by another process; stop it (no second port is used)" >&2; exit 1; fi
   # OpenSSL: a configuration that can create EC keys (web push), whatever the distribution's default says
   printf '[req]\ndefault_bits = 2048\ndistinguished_name = dn\n[dn]\n' > "$STATE/openssl.cnf"
-  (cd "$SITE" && OPENSSL_CONF="$STATE/openssl.cnf" PHP_CLI_SERVER_WORKERS="$TEST_WORKERS" \
-    setsid php -S "$TEST_HOST:$TEST_WEB_PORT" router.php > "$STATE/web.log" 2>&1 < /dev/null & echo $! > "$STATE/web.pid")
+  # exec: the background job IS the server (no wrapper shell whose id would be remembered instead)
+  (cd "$SITE" || exit 1; OPENSSL_CONF="$STATE/openssl.cnf" PHP_CLI_SERVER_WORKERS="$TEST_WORKERS" \
+    exec setsid php -S "$TEST_HOST:$TEST_WEB_PORT" router.php) > "$STATE/web.log" 2>&1 < /dev/null &
   for _ in $(seq 1 50); do listening "$TEST_WEB_PORT" && break; sleep 0.1; done
   listening "$TEST_WEB_PORT" || { tail -20 "$STATE/web.log" >&2; exit 1; }
   say "website on $BASE (from $SITE)"
 }
 
 web_stop() {
-  alive "$STATE/web.pid" || { rm -f "$STATE/web.pid"; return 0; }
-  local pid; pid="$(cat "$STATE/web.pid")"
+  local pid
+  pid="$(web_pid)" || return 0
   pkill -P "$pid" 2> /dev/null || true                # the worker processes
   kill "$pid" 2> /dev/null || true
-  rm -f "$STATE/web.pid"
+  for _ in $(seq 1 50); do listening "$TEST_WEB_PORT" || break; sleep 0.1; done
 }
 
 # ---------------------------------------------------------------- commands
@@ -217,7 +232,7 @@ status() {
   for p in "website:$TEST_WEB_PORT" "mariadb:$TEST_MARIADB_PORT" "mysql:$TEST_MYSQL_PORT"; do
     if listening "${p#*:}"; then echo "${p%%:*} :${p#*:} listening"; else echo "${p%%:*} :${p#*:} -"; fi
   done
-  if alive "$STATE/web.pid"; then echo "website started by test-env (pid $(cat "$STATE/web.pid"))"; fi
+  if web_pid > /dev/null; then echo "website serves the test copy (pid $(web_pid))"; fi
   if alive "$STATE/mysql.pid"; then echo "mysql started by test-env (pid $(cat "$STATE/mysql.pid"))"; fi
   if [ -f "$STATE/engine" ]; then echo "test copy $SITE -> $(cat "$STATE/engine"):$(port_of "$(cat "$STATE/engine")")/$TEST_DB_NAME"; else echo "no test database"; fi
 }
