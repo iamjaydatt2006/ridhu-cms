@@ -4,6 +4,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.10.4] - 2026-12-12
+
+Fixes from the first production run of 1.10.3 (a reinstall followed by a backup import).
+
 ### Fixed
 
 - **The cron job logged a refused database login every minute while the site was being reinstalled**
