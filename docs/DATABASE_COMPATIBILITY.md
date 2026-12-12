@@ -64,7 +64,10 @@ not affected. Queries also avoid comparing a parameter with a literal in SQL.
 A column compared with a parameter or a literal is always safe: the column's collation wins. A comparison between two
 *columns* of different collations is not (a `JOIN` or `IN (subquery)` on text). Tables made by the CMS all use
 `utf8mb4_unicode_ci`; tables created by hand or imported without their `COLLATE` clauses take the server default.
-*Admin → Hosting & Server* lists such tables and columns, and:
+A restore or import of a Ridhu CMS backup gives the CMS tables `utf8mb4_unicode_ci` whatever the dump says (a dump
+from MySQL 8 carries `utf8mb4_0900_ai_ci`, which MariaDB 11.4+ accepts as is). *Admin → Hosting & Server* lists the
+tables and columns that still differ. The cron job converts them on its own, at most once an hour, when a verified
+database backup of the last 24 hours exists (the undo); the result is in the SEO log. By hand:
 
 ```
 php tools/db-collation.php                     # report, changes nothing

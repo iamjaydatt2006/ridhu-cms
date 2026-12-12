@@ -36,6 +36,33 @@ final class Manager
     }
 
     /**
+     * Why backup $b cannot stand behind a database change ('' = it can): it must be completed, verified, contain the
+     * database and be at most $maxAge seconds old (tools/db-collation.php --fix, the cron's collation repair).
+     */
+    public static function unusableForDatabaseChange(?array $b, int $maxAge = 86400): string
+    {
+        return match (true) {
+            $b === null => 'the backup does not exist',
+            (string) $b['status'] !== 'completed' => 'the backup is not completed (' . $b['status'] . ')',
+            (string) ($b['verify_status'] ?? '') !== 'ok' => 'the backup has not passed its verification (Backup & Restore → Verify)',
+            !in_array('database', Catalog::manifestParts((array) json_decode((string) $b['manifest'], true)), true) => 'the backup does not contain the database',
+            strtotime((string) $b['created_at']) < time() - $maxAge => 'the backup is older than ' . intdiv($maxAge, 3600) . ' hours',
+            default => '',
+        };
+    }
+
+    /** The newest backup that can stand behind a database change (see unusableForDatabaseChange), or null. */
+    public static function recentDatabaseBackup(int $maxAge = 86400): ?array
+    {
+        foreach (Database::select("SELECT * FROM backups WHERE status = 'completed' AND verify_status = 'ok' AND created_at > NOW() - INTERVAL " . max(60, $maxAge) . ' SECOND ORDER BY id DESC LIMIT 20') as $b) {
+            if (self::unusableForDatabaseChange($b, $maxAge) === '') {
+                return $b;
+            }
+        }
+        return null;
+    }
+
+    /**
      * New backup record (queued). The password is not stored: it is given again to run().
      * @param list<string>|null $parts what to include (Catalog::PARTS); null = everything
      */

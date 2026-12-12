@@ -106,7 +106,7 @@ final class HostingCheck
             $r[] = ['Table and column collations', $n === 0 ? self::PASS : self::WARN,
                 $n === 0 ? 'Every Ridhu CMS table and text column uses ' . $cr['collation']
                     : count($cr['tables']) . ' tables and ' . count($cr['columns']) . ' text columns use another collation: ' . implode(', ', $sample) . ($n > 8 ? ', …' : ''),
-                $n === 0 ? '' : 'Comparisons between two such columns can fail with “Illegal mix of collations”. Make a backup in Backup & Restore, then run php tools/db-collation.php (it lists what would change; --fix converts the tables after checking that backup).'];
+                $n === 0 ? '' : 'Comparisons between two such columns can fail with “Illegal mix of collations”. The cron job converts these tables on its own, at most an hour after a verified database backup exists (Backup & Restore → Create backup, at least the database); the result appears in the SEO log. By hand: php tools/db-collation.php --fix --backup=ID.'];
             // limits that decide how the connection layer behaves (read-only; some hosts deny SHOW VARIABLES: then the row says so)
             try {
                 $v = [];

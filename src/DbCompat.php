@@ -203,6 +203,68 @@ final class DbCompat
             'ok' => $probe === 'ok' && (string) $v[2] === $want && $tbl === [] && $col === []];
     }
 
+    /**
+     * $ddl (a CREATE TABLE of a Ridhu CMS table) with the CMS collation $want: any other utf8mb4 collation (MySQL 8's
+     * utf8mb4_0900_ai_ci, MariaDB's uca1400, a host's general_ci) becomes $want, and a utf8mb4 table without a
+     * collation gets it, so a restore or an import never leaves tables that compare with "Illegal mix of
+     * collations". utf8mb4_bin stays (binary on purpose); other character sets are not touched.
+     */
+    public static function normalizeCollation(string $ddl, string $want, array &$notes): string
+    {
+        $table = preg_match('/^CREATE TABLE `((?:[^`]|``)+)`/', $ddl, $m) ? $m[1] : '?';
+        $changed = [];
+        $ddl = (string) preg_replace_callback('/\b(COLLATE\s*=?\s*)(utf8mb4_[A-Za-z0-9_]+)\b/', static function (array $x) use ($want, &$changed): string {
+            if ($x[2] === $want || $x[2] === 'utf8mb4_bin') {
+                return $x[0];
+            }
+            $changed[$x[2]] = true;
+            return $x[1] . $want;
+        }, $ddl);
+        $end = strrpos($ddl, ')');
+        if ($end !== false) {
+            $opts = substr($ddl, $end + 1);
+            if (preg_match('/\b(?:DEFAULT\s+)?(?:CHARSET|CHARACTER\s+SET)\s*=?\s*utf8mb4\b/i', $opts) && !preg_match('/\bCOLLATE\b/i', $opts)) {
+                $ddl = substr($ddl, 0, $end + 1) . rtrim($opts) . ' COLLATE=' . $want;
+                $changed['(server default)'] = true;
+            }
+        }
+        if ($changed !== []) {
+            $notes[] = $table . ': ' . implode(', ', array_keys($changed)) . ' → ' . $want;
+        }
+        return $ddl;
+    }
+
+    /**
+     * Convert $tables to utf8mb4 / $want, one ALTER TABLE … CONVERT TO each (InnoDB applies it completely or not at all;
+     * rows, keys and column types stay). A table whose row count changes, or that cannot be converted (a unique key
+     * that would become a duplicate), is reported and left as it was.
+     * @param list<string> $tables
+     * @return array{converted:list<string>,failed:array<string,string>}
+     */
+    public static function convertCollation(PDO $pdo, array $tables, string $want): array
+    {
+        $out = ['converted' => [], 'failed' => []];
+        foreach ($tables as $t) {
+            if (!preg_match('/^[A-Za-z0-9_]+$/', $t)) {
+                $out['failed'][$t] = 'unexpected table name';
+                continue;
+            }
+            try {
+                $before = (int) $pdo->query('SELECT COUNT(*) FROM `' . $t . '`')->fetchColumn();
+                $pdo->exec('ALTER TABLE `' . $t . '` CONVERT TO CHARACTER SET utf8mb4 COLLATE ' . $want);
+                $after = (int) $pdo->query('SELECT COUNT(*) FROM `' . $t . '`')->fetchColumn();
+                if ($after !== $before) {
+                    $out['failed'][$t] = "row count changed ($before → $after)";
+                    continue;
+                }
+                $out['converted'][] = $t;
+            } catch (Throwable $e) {
+                $out['failed'][$t] = mb_substr($e->getMessage(), 0, 200);
+            }
+        }
+        return $out;
+    }
+
     /** Session settings that make a copy exact: UTC (TIMESTAMP columns), zero values kept, truncation is an error. */
     public static function prepareSession(PDO $pdo): void
     {

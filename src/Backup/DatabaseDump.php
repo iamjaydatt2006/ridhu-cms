@@ -264,6 +264,10 @@ final class DatabaseDump
                     if ($adapted === null) {
                         throw new BackupException("The table definition of $t cannot be used on this database server (" . implode('; ', $notes) . ').');
                     }
+                    // the CMS's own tables always get its collation (a dump from MySQL 8 carries utf8mb4_0900_ai_ci)
+                    if (in_array($t, Catalog::tables(), true)) {
+                        $adapted = DbCompat::normalizeCollation($adapted, \App\Database::COLLATION, $notes);
+                    }
                     $pdo->exec($adapted);
                     if ($tick !== null) { $tick($t, count($declared)); }
                 } elseif (preg_match('/^INSERT INTO `((?:[^`]|``)+)` \(/', $l, $m)) {

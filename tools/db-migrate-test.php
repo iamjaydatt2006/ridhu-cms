@@ -135,6 +135,19 @@ ok($out !== null && str_contains($out, 'ENGINE=InnoDB') && !str_contains($out, '
 $n = [];
 ok(DbCompat::adaptDdl("CREATE TABLE `t` (\n  `a` int\n) ENGINE=InnoDB COLLATE=latin1_swedish_ci", ['engine' => 'mysql', 'collations' => ['utf8mb4_unicode_ci' => true]], $n) === null && $n !== [], 'a collation with no safe replacement stops the conversion instead of guessing');
 
+// a restore onto a server that HAS utf8mb4_0900_ai_ci (MariaDB 11.4+, MySQL 8): the CMS's own tables still get the CMS collation
+$n = [];
+$kept = DbCompat::adaptDdl($ddl, ['engine' => 'mariadb', 'collations' => ['utf8mb4_unicode_ci' => true, 'utf8mb4_bin' => true, 'utf8mb4_0900_ai_ci' => true]], $n);
+ok($kept !== null && str_contains($kept, '0900'), 'a collation the target has is kept by adaptDdl (MariaDB 11.4+ knows utf8mb4_0900_ai_ci)');
+$n = [];
+$norm = DbCompat::normalizeCollation((string) $kept, 'utf8mb4_unicode_ci', $n);
+ok(!str_contains($norm, '0900') && substr_count($norm, 'utf8mb4_unicode_ci') === 2 && $n !== [], 'normalizeCollation gives a CMS table the CMS collation (column and table)');
+$n = [];
+$bin = DbCompat::normalizeCollation("CREATE TABLE `t` (\n  `h` char(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,\n  `l` varchar(9) CHARACTER SET latin1 COLLATE latin1_swedish_ci\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci", 'utf8mb4_unicode_ci', $n);
+ok(str_contains($bin, 'utf8mb4_bin') && str_contains($bin, 'latin1_swedish_ci') && $n === [], 'utf8mb4_bin and other character sets are left as they are');
+$n = [];
+ok(str_ends_with(DbCompat::normalizeCollation("CREATE TABLE `t` (`a` text) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4", 'utf8mb4_unicode_ci', $n), 'COLLATE=utf8mb4_unicode_ci'), 'a utf8mb4 table without a collation gets the CMS one, not the server default');
+
 // ---------------------------------------------------------------- fixtures
 foreach ($servers as $i => $s) {
     wipe(cfg($s, 'a'));

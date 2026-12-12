@@ -4,6 +4,23 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.10.4] - 2026-12-12
+
+Fixes from the first production run of 1.10.3 (a reinstall followed by a backup import).
+
+### Fixed
+
+- **The cron job logged a refused database login every minute while the site was being reinstalled**
+  (`Access denied for user 'root'@'127.0.0.1'`): without `config/config.php` the command line fell back to the sample
+  configuration. `tools/cron.php` now ends with exit code 0 and a short note until the installer has written the
+  configuration.
+- **Tables restored from a MySQL 8 dump kept `utf8mb4_0900_ai_ci`** on MariaDB 11.4+ (which accepts it), next to the
+  CMS's `utf8mb4_unicode_ci`, so comparisons between them could fail with "Illegal mix of collations" (seen on the
+  push tables after an import). A restore or import now gives the CMS's own tables its collation
+  (`DbCompat::normalizeCollation`), and the cron job converts tables that already differ, at most once an hour and
+  only when a verified database backup of the last 24 hours exists (`DbCompat::convertCollation`, shared with
+  `tools/db-collation.php --fix`). Admin → Hosting & Server says so.
+
 ## [1.10.3] - 2026-12-12
 
 Updates no longer fail on Hostinger when a file write is interrupted, run outside the web server when a cron job

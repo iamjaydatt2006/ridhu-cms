@@ -18,6 +18,14 @@ if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
 }
+// Not configured (a fresh upload, or a reinstall between removing the old files and finishing install.php): nothing
+// to run. Without this the bootstrap falls back to config.sample.php and every tick logs a refused database login.
+if (!is_file(dirname(__DIR__) . '/config/config.php') && !is_file(dirname(__DIR__) . '/config/config.local.php')) {
+    if (!in_array('--quiet', $argv, true)) {
+        echo "Ridhu CMS is not configured yet (config/config.php is missing): nothing to run until install.php has finished.\n";
+    }
+    exit(0);
+}
 require dirname(__DIR__) . '/includes/bootstrap.php';
 
 $opts = getopt('', ['check-links::', 'validate', 'quiet']);
