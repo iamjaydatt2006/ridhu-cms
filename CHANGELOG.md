@@ -4,8 +4,19 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.10.3] - 2026-12-12
+
 Updates no longer fail on Hostinger when a file write is interrupted, run outside the web server when a cron job
-works, and prove every unpacked file before anything on the site changes. Every page has one address, and canonicals, redirects and sitemaps agree on it, also in a subfolder.
+works, and prove every unpacked file before anything on the site changes. Every page has one address, and
+canonicals, redirects and sitemaps agree on it, also in a subfolder.
+
+This release also contains everything in 1.10.2, which was tagged but not published (its release build stopped at
+a test that compared per-server settings; the test is fixed).
+
+**Upgrading from 1.10.1 or earlier on Hostinger (LiteSpeed):** the update is unpacked by the updater of the
+version you have installed. If it stops with "Could not write … while unpacking", start it again (the interruption
+is random), or update by hand (README, "To update by hand"). From 1.10.3 on, interrupted writes are retried, and with
+a command-line cron job the update runs outside the web server.
 
 ### Fixed
 
@@ -55,6 +66,11 @@ works, and prove every unpacked file before anything on the site changes. Every 
 
 ### Changed
 
+- **One page width for the whole site:** every public page, the sign-in pages and the installer use the shared frame
+  (`--wrap`, alias `--site-max`); author profiles sit in it with a readable bio width. Story pages keep their reading
+  width (1136 px above 1200 px). Unused selectors (the media picker and slide editor of earlier versions, the
+  Appearance header layouts, the footer newsletter and others) and comments about the removed Appearance page are
+  removed from `site.css`, `admin.css` and `auth.css`; content classes stored stories can use are kept.
 - **Where an update runs:** with a working command-line cron job (a completed tick in the last 150 s), "Update now"
   hands the update to it (normally within a minute); there no web server can stop, time-limit or signal the process.
   Without one, or when the cron job has not started it within 120 s, the web request runs it as before. The update log
