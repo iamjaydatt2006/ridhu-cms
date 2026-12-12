@@ -64,32 +64,25 @@ if ($uri !== '/' && is_dir($path) && is_file(rtrim($path, '/\\') . '/index.php')
     return true;
 }
 
-// One address per page: collapse duplicate slashes, give the archive directories their trailing
-// slash, and drop the trailing slash from detail pages (same rules as .htaccess).
+// One address per page: the preferred form of each route (App\Url::preferred, the table .htaccess applies too) for
+// GET and HEAD, the query string unchanged. The development server serves the site from its root folder.
 $qs = (string) ($_SERVER['QUERY_STRING'] ?? '');
 $moved = static function (string $to) use ($qs): bool {
     header('Location: ' . $to . ($qs !== '' ? '?' . $qs : ''), true, 301);
     return true;
 };
-if (preg_match('#^/(article|category|tag)$#', $uri)) {
-    return $moved($uri . '/');
+$read = in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true);
+require_once __DIR__ . '/src/Url.php';
+if ($read && ($want = App\Url::preferred(ltrim($uri, '/'))) !== null && '/' . $want !== $uri) {
+    return $moved('/' . implode('/', array_map('rawurlencode', explode('/', $want))));
 }
-if ($uri === '/live') {
-    return $moved('/live/');
-}
-if (preg_match('#^/(article|category|tag|live)/([A-Za-z0-9][A-Za-z0-9_.-]*)/$#', $uri, $m)) {
-    return $moved('/' . $m[1] . '/' . $m[2]);
-}
-if (!preg_match('#^/web-stories/(?:category|tag)(/|$)#', $uri) && preg_match('#^/web-stories/([A-Za-z0-9][A-Za-z0-9_-]*)/$#', $uri, $m)) {
-    return $moved('/web-stories/' . $m[1]);
-}
-if ($uri === '/index.php' && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
+if ($uri === '/index.php' && $read) {
     return $moved('/');
 }
 
 if ($uri === '/live/') {
     require __DIR__ . '/live.php';
-} elseif (preg_match('#^/live/([A-Za-z0-9][A-Za-z0-9_-]*)$#', $uri, $m)) {   // live blogs only (article.php checks the type)
+} elseif (preg_match('#^/live/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {   // live blogs only (article.php checks the type)
     $_GET['slug'] = $_REQUEST['slug'] = $m[1];
     $_GET['live'] = $_REQUEST['live'] = '1';
     require __DIR__ . '/article.php';
@@ -108,9 +101,8 @@ if ($uri === '/live/') {
 } elseif (preg_match('#^/web-story/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
     $_GET['slug'] = $_REQUEST['slug'] = $m[1];
     require __DIR__ . '/web-story.php';
-} elseif (preg_match('#^/web-story/?$#', $uri) || $uri === '/web-stories') {
-    header('Location: /web-stories/', true, 301);
-    exit;
+} elseif (preg_match('#^/web-story/?$#', $uri)) {
+    return $moved('/web-stories/');
 } elseif ($uri === '/web-stories/') {
     require __DIR__ . '/web-stories.php';
 } elseif (preg_match('#^/web-stories/category/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
@@ -144,9 +136,6 @@ if ($uri === '/live/') {
 } elseif (preg_match('#^/category/([A-Za-z0-9][A-Za-z0-9_-]*)/?$#', $uri, $m)) {
     $_GET['slug'] = $_REQUEST['slug'] = $m[1];
     require __DIR__ . '/category.php';
-} elseif ($uri === '/author') {
-    header('Location: /author/' . (($_SERVER['QUERY_STRING'] ?? '') !== '' ? '?' . $_SERVER['QUERY_STRING'] : ''), true, 301);
-    exit;
 } elseif ($uri === '/author/') {
     require __DIR__ . '/authors.php';
 } elseif (preg_match('#^/author/([A-Za-z0-9][A-Za-z0-9_.-]*)/?$#', $uri, $m)) {
@@ -155,8 +144,7 @@ if ($uri === '/live/') {
 } elseif (preg_match('#^/search/?$#', $uri)) {
     require __DIR__ . '/search.php';
 } elseif (preg_match('#^/team(\.php)?/?$#', $uri)) {
-    header('Location: /about-us.php', true, 301);
-    return true;
+    return $moved('/about-us.php');
 } elseif ($uri === '/ads.txt') {                                                // Integrations → ads.txt
     require __DIR__ . '/ads-txt.php';
 } elseif (preg_match('#^/(google[0-9a-f]{16}\.html|BingSiteAuth\.xml|pinterest-[0-9a-f]{5,40}\.html|yandex_[0-9a-f]{16}\.html)$#', $uri, $m)) {

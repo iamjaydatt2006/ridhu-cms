@@ -16,7 +16,7 @@ if (str_contains($reqPath, 'web-stories.php')) {
     redirect(base_url('web-stories/'), 301);
 }
 // The older ?category=slug form moves to the clean address.
-if ($reqPath === '/web-stories/' && isset($_GET['category']) && ($old = App\Categories::findBySlug((string) $_GET['category'])) !== null) {
+if (App\Url::route($reqPath) === 'web-stories/' && isset($_GET['category']) && ($old = App\Categories::findBySlug((string) $_GET['category'])) !== null) {
     redirect(base_url('web-stories/category/' . rawurlencode((string) $old['slug'])), 301);
 }
 
@@ -37,7 +37,8 @@ if (($catSlug !== '' && $storyCat === null) || ($tagSlug !== '' && $tagName === 
     exit;
 }
 
-$path     = $storyCat ? 'web-stories/category/' . rawurlencode((string) $storyCat['slug']) . '/' : ($tagName !== '' ? 'web-stories/tag/' . rawurlencode($tagSlug) . '/' : 'web-stories/');
+// the preferred address of each list (App\Url::preferred): /web-stories/ ends with a slash, a category or tag list does not
+$path     = $storyCat ? 'web-stories/category/' . rawurlencode((string) $storyCat['slug']) : ($tagName !== '' ? 'web-stories/tag/' . rawurlencode($tagSlug) : 'web-stories/');
 $pageUrl  = static fn (int $p): string => base_url($path . ($p > 1 ? '?page=' . $p : ''));
 // a page past the last one answers 404 (it used to repeat the last page under another address)
 if ($tagName !== '') {

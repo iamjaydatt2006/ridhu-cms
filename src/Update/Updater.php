@@ -775,7 +775,7 @@ final class Updater
             if ($policy === 'seed' && $exists) { $kept[] = $rel; continue; }
             $staged = $new . '/' . $rel;
             if ($policy === 'merge') {
-                $merged = self::mergeHtaccess((string) file_get_contents($staged), $exists ? (string) file_get_contents($dst) : null);
+                $merged = self::mergeHtaccess((string) file_get_contents($staged), $exists ? (string) file_get_contents($dst) : null, \App\Url::path());
                 $staged = $new . '/.htaccess.merged';
                 if (!Fs::putFile($staged, $merged)) {
                     throw new UpdateException('The merged .htaccess could not be written to the staging folder (disk full or no permission); nothing was changed.');
@@ -821,9 +821,13 @@ final class Updater
         return 'write';
     }
 
-    /** The package's .htaccess with this server's cPanel-generated blocks and canonical-host block kept. */
-    public static function mergeHtaccess(string $new, ?string $current): string
+    /**
+     * The package's .htaccess with this server's cPanel-generated blocks and canonical-host block kept, and its error
+     * pages inside the installation folder $folder ("" at the domain root, see Url::errorDocuments).
+     */
+    public static function mergeHtaccess(string $new, ?string $current, string $folder = ''): string
     {
+        $new = \App\Url::errorDocuments($new, $folder);
         if ($current === null || $current === '') {
             return $new;
         }
@@ -836,7 +840,10 @@ final class Updater
         }
         $blk = '/^[ \t]*# BEGIN canonical host.*?^[ \t]*# END canonical host[^\n]*$/ms';
         if (preg_match($blk, $current, $cm) && preg_match($blk, $new)) {
-            $new = (string) preg_replace_callback($blk, static fn (): string => $cm[0], $new, 1);
+            // the kept block redirects to the preferred address (RIDHU_URI, set by the package's rules before it), so a
+            // wrong host and a wrong trailing slash take one 301; blocks written before 1.10.3 used the raw request path
+            $kept = str_contains($new, 'E=RIDHU_URI:') ? (string) preg_replace('/%\{REQUEST_URI\}(\s+\[R=301)/', '%{ENV:RIDHU_URI}$1', $cm[0]) : $cm[0];
+            $new = (string) preg_replace_callback($blk, static fn (): string => $kept, $new, 1);
         }
         return $keep . ltrim($new, "\n");
     }

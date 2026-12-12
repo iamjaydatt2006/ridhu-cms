@@ -255,7 +255,7 @@ SitemapStore::dirtyAll();
 // ================================================================ routing and status codes
 $section('Routing and status codes');
 foreach ([
-    ['/article/' . $slug($a1), 200], ['/article/no-such-story-' . $suffix, 404], [(string) parse_url($pubUrl($A['username']), PHP_URL_PATH), 200], ['/author/' . $A['username'], 404], ['/author/no-such-person-' . $suffix, 404],
+    ['/article/' . $slug($a1), 200], ['/article/no-such-story-' . $suffix, 404], [(string) parse_url($pubUrl($A['username']), PHP_URL_PATH), 200], ['/author/' . $A['username'] . '/', 404], ['/author/no-such-person-' . $suffix . '/', 404],
     ['/category/site-test-' . $suffix, 200], ['/category/no-such-category-' . $suffix, 404], ['/tag/sitetest' . $suffix, 200], ['/tag/no-such-tag-' . $suffix, 404],
     ['/assets/css/no-such-file.css', 404], ['/no/such/page/' . $suffix, 404], ['/admin/', 302], ['/admin/no-such-page.php', 404], ['/api/v1/articles', 200], ['/api/v1/no-such-route', 404],
     // private paths: refused, as 404 (PHP's server through router.php) or 403 (Apache / LiteSpeed through .htaccess)

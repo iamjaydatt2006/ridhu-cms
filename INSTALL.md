@@ -133,9 +133,10 @@ Static copies* (see docs/SITEMAPS.md). With your own nginx server, use the rules
 > `*.sql`, `*.md`, `*.lock`, the folders `src/`, `includes/`, `database/`, `config/`, `storage/`, `lib/`,
 > `tools/`, `admin/includes/`, and **no PHP execution under `assets/uploads/`**.
 
-**Subfolder installs** (e.g. `https://example.com/news/`): set the site address to that URL in Settings. In
-`.htaccess`, uncomment `RewriteBase /news/` and change the `ErrorDocument` paths to `/news/404.php` and
-`/news/error.php`. A domain root or a subdomain is recommended: robots.txt must be at the root of the host.
+**Subfolder installs** (e.g. `https://example.com/news/`): set the site address to that URL in Settings (the
+installer proposes the address it was opened at). `.htaccess` needs no change: its redirects find the folder they
+are in, and the CMS points the `ErrorDocument` paths into the folder on the first request (and keeps them so on
+every update). A domain root or a subdomain is recommended: robots.txt must be at the root of the host.
 
 ```nginx
 location / {

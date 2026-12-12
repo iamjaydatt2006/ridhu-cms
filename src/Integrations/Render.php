@@ -290,6 +290,9 @@ final class Render
     private static function snippetBody(array $s): string
     {
         $code = self::dedupe((string) $s['code']);
+        if (($s['placement'] ?? 'head') === 'head') {
+            $code = Snippets::withoutCanonical($code);   // the page prints its one canonical itself (Seo::head)
+        }
         if (trim($code) === '') {
             return '';
         }
