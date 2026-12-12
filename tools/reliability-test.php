@@ -1105,8 +1105,8 @@ $ps = [];
 for ($i = 0; $i < 12; $i++) { $ps[] = proc_open([PHP_BINARY, $cw, $req['key'], (string) $i], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pp); }
 foreach ($ps as $p) { proc_close($p); }
 $pg = $rd->invoke(null, $req['key']);
-preg_match_all('/writer (\d) /', (string) ($pg['body'] ?? ''), $wm);
-$check($pg !== null && preg_match('/^<html>(writer \d )+<\/html>$/', $pg['body']) === 1 && count($wm[1]) === 3000 && count(array_unique($wm[1])) === 1, '6 processes writing one page 180 times leave one complete, undamaged page (never a mixture)', $pg === null ? 'no page' : count($wm[1]) . ' parts from writer(s) ' . implode(',', array_unique($wm[1])));
+preg_match_all('/writer (\d+) /', (string) ($pg['body'] ?? ''), $wm);   // writer ids go up to 11: \d alone missed writers 10 and 11
+$check($pg !== null && preg_match('/^<html>(writer \d+ )+<\/html>$/', $pg['body']) === 1 && count($wm[1]) === 3000 && count(array_unique($wm[1])) === 1, '12 processes writing one page 360 times leave one complete, undamaged page (never a mixture)', $pg === null ? 'no page' : count($wm[1]) . ' parts from writer(s) ' . implode(',', array_unique($wm[1])));
 @unlink($cw);
 PageCache::forgetPaths(['/category/rt-test']);
 PageCache::$cli = false; PageCache::reset();
