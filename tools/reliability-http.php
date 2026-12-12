@@ -431,7 +431,7 @@ if (!is_file($cfgFile)) {
         $st = $http('GET', $sUrl, ['ua' => $human . 'down']);
         $check($st['code'] === 200 && $hdr($st, 'X-Ridhu-Cache') === 'STALE' && str_contains($st['body'], htmlspecialchars((string) $story['title'], ENT_QUOTES)), 'database refusing connections: an expired cached page is still shown (STALE), not a 503', $st['code'] . ' ' . $hdr($st, 'X-Ridhu-Cache'));
         $res = [];
-        for ($i = 0; $i < 10; $i++) { $res[] = $http('GET', $base . '/author/no-such-author-' . $i, ['ua' => $human]); }
+        for ($i = 0; $i < 10; $i++) { $res[] = $http('GET', $base . '/author/no-such-author-' . $i . '/', ['ua' => $human]); /* the preferred form: a 404 page that needs the database */ }
         $codes = array_unique(array_column($res, 'code'));
         $check($codes === [503], 'a page that is not cached answers 503 (not 500, not a blank page)', implode(',', $codes));
         $check(preg_match('/^Retry-After: \d+/mi', $res[0]['headers']) === 1 && (int) $hdr($res[0], 'Retry-After') >= 5 && str_contains($res[0]['body'], 'Error reference') && !str_contains($res[0]['body'], 'SQLSTATE') && !str_contains($res[0]['body'], APP_ROOT), '503 has Retry-After, a reference and no SQL, credentials or file paths');

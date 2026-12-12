@@ -229,9 +229,13 @@ $check($n > 0 && $bad === [], $n . ' sitemap addresses are on this installation 
 
 // ------------------------------------------------------------------ a forged Host header never reaches a canonical
 $p = parse_url($base);
-$forged = $get($base . '/', ['Host: evil.example.com' . (isset($p['port']) ? ':' . $p['port'] : '')]);
+// (a redirect may keep the host the client asked for, e.g. the http → https rule; it must not lead anywhere else)
+$evil = 'evil.example.com' . (isset($p['port']) ? ':' . $p['port'] : '');
+$forged = $get($base . '/', ['Host: ' . $evil]);
 $c = $seo($forged['body'])['canonicals'];
-$check(!str_contains(implode(' ', $c), 'evil.example.com') && !str_contains($forged['location'], 'evil.example.com'), 'a forged Host header does not appear in the canonical or a redirect', implode(' ', $c) . ' ' . $forged['location']);
+$check(!str_contains(implode(' ', $c), 'evil.example.com'), 'a forged Host header does not appear in the canonical', implode(' ', $c));
+$lh = strtolower((string) parse_url($forged['location'], PHP_URL_HOST));
+$check($forged['location'] === '' || $lh === 'evil.example.com' || in_array($lh, $hosts, true), 'a redirect for a forged Host goes to that host or to the site, never elsewhere', $forged['location']);
 
 echo "\n" . ($fail === 0 ? "ALL $pass CHECKS PASSED\n" : "$fail FAILED, $pass passed\n");
 exit($fail === 0 ? 0 : 1);
