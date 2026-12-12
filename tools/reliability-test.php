@@ -1047,13 +1047,15 @@ unset($GLOBALS['app_config']['cache']); PageCache::reset(); PageCache::$cli = tr
 PageCache::forgetPaths(['/category/rt-size-1', '/category/rt-size-2', '/category/rt-size-3']);
 $lockF = APP_ROOT . '/storage/backups/lock.json';
 if (!is_file($lockF)) {
+    // storage/backups/ exists only after a backup was made; on a fresh install it must be created first
+    if (!is_dir(dirname($lockF))) { mkdir(dirname($lockF), 0775, true); }
     file_put_contents($lockF, '{"kind":"test"}');
     $_SERVER['REQUEST_URI'] = '/category/rt-test';
-    $sv = new ReflectionProperty(PageCache::class, 'state');
     PageCache::reset(); PageCache::$cli = true; PageCache::serve();
-    $check(PageCache::$state === 'maintenance' && !PageCache::capturing(), 'while a restore or an update holds the site, the page cache neither answers nor stores');
+    $held = PageCache::$state === 'maintenance' && !PageCache::capturing();
     @unlink($lockF);
-    while (ob_get_level() > 1) { ob_end_clean(); }
+    while (ob_get_level() > 1) { ob_end_clean(); }   // before $check: serve() may have opened a buffer that would swallow its line
+    $check($held, 'while a restore or an update holds the site, the page cache neither answers nor stores', 'state ' . PageCache::$state);
 }
 // unwritable folder: no exception, nothing stored, the page is simply rendered
 if (function_exists('posix_geteuid') && posix_geteuid() !== 0) {
@@ -1169,5 +1171,30 @@ Database::execute("DELETE FROM jobs WHERE type LIKE 'test.%'");
 Database::execute('DELETE FROM cron_ticks');
 Database::execute('INSERT INTO cron_ticks SELECT * FROM cron_ticks_rt_backup');
 Database::execute('DROP TABLE IF EXISTS cron_ticks_rt_backup');
+// ================================================================= upgrade runs: bounded retry, one page-cache flush per code version
+$section('Upgrade: a failed run is retried after a pause, the page cache is emptied once per code version');
+App\Upgrade::run(true);                                     // a settled state: the current code's signature is recorded
+$sig = (string) App\Settings::raw('upgrade_signature');
+$check($sig !== '' && App\Settings::raw('upgrade_flushed_signature') === $sig, 'a completed run records its signature and that it emptied the page cache for this code');
+$flushLog = APP_ROOT . '/storage/logs/pagecache-flush.log';
+$upgradeFlushes = static fn (): int => is_file($flushLog) ? count(preg_grep('/\|upgrade\|/', (array) file($flushLog))) : 0;
+// the same code needs another run (as after a failed step): it must not empty the page cache again
+Database::execute("DELETE FROM settings WHERE setting_key = 'upgrade_signature'"); App\Settings::flush();
+$before = $upgradeFlushes();
+App\Upgrade::run();
+$check(App\Settings::raw('upgrade_signature') === $sig && $upgradeFlushes() === $before, 'running again for the same code completes without emptying the page cache a second time', ($upgradeFlushes() - $before) . ' upgrade flush(es)');
+// a run that failed moments ago for this code: requests do not run it again (no steps, no lock wait)
+Database::execute("DELETE FROM settings WHERE setting_key = 'upgrade_signature'");
+App\Settings::set('upgrade_failed_signature', $sig);
+App\Settings::set('upgrade_failed_at', (string) time());
+App\Settings::flush();
+$t0 = microtime(true);
+App\Upgrade::run();
+$check(App\Settings::raw('upgrade_signature') === null && microtime(true) - $t0 < 0.05, 'right after a failed run, a request does not run the upgrade again', round((microtime(true) - $t0) * 1000) . ' ms');
+App\Settings::set('upgrade_failed_at', (string) (time() - 200));
+App\Settings::flush();
+App\Upgrade::run();
+$check(App\Settings::raw('upgrade_signature') === $sig, 'after the pause it runs again and completes');
+
 echo "\n" . ($fail === 0 ? "ALL $pass CHECKS PASSED\n" : "$fail FAILED, $pass passed\n");
 exit($fail === 0 ? 0 : 1);

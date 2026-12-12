@@ -4,6 +4,29 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.10.2] - 2026-12-12
+
+Fewer requests reach the database after an edit, and a failing upgrade step no longer slows every request.
+
+### Fixed
+
+- **Every publish emptied the whole page cache.** `SitemapStore::dirty()`, called on each publish, edit, scheduled
+  publication and upload, ran `Cache::forgetHome()`, which also flushes every cached page. The pages a change affects
+  are already dropped by the write itself (`Database::afterWrite`, `StoryInvalidation` for a story), so the global flush
+  only sent readers' requests back to PHP and the database, the load that produces 503s on shared hosting. It now
+  drops the home data caches only (`Cache::dropHomeData()`); one publish drops only that story's pages.
+- **A failing upgrade step re-ran on every request.** Until every step succeeded, each request ran all steps and the
+  migrations under a named lock (other requests waited for it while holding a database connection) and flushed the
+  page cache each time. A failed run is now retried after 120 seconds (`upgrade_failed_signature`,
+  `upgrade_failed_at`), and the upgrade flush happens once per code version (`upgrade_flushed_signature`).
+- **The Hindi demo content step failed on new installs** (`Unknown column 'version'`): it ran before the migration that
+  adds `pages.version`. It now runs after the migrations.
+- **Broken links in the demo content:** `/contact-us`, `/cookie-policy` and `/disclaimer` returned 404; they point to the
+  `.php` addresses the site serves.
+- **`tools/reliability-test.php` failed one check when run on its own** on a site with no backup yet: the restore-lock
+  check could not create `storage/backups/lock.json`, and its FAIL line was discarded with the page-cache output
+  buffer. The test creates the folder and reports after closing the buffer.
+
 ## [1.10.1] - 2026-12-12
 
 Public lists no longer repeat or skip stories from one page to the next, and every list pages the same way.
