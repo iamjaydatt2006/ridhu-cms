@@ -4,6 +4,15 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Admin → Reliability is organised and responsive:** a summary row (overall state, database answer time, page
+  cache hit ratio, server errors, last cron tick, jobs that need attention; each links to its section), section links,
+  label / value lists instead of long run-on lines and two-column tables, the detailed tables (requests by kind,
+  unknown addresses, crawlers, per hour, slow statements, recent ticks, latest jobs) in collapsible blocks, every
+  table as stacked cards on phones, long SQL and paths wrapping instead of widening the page, and "Why the whole
+  cache was emptied" on its own line. No reading, action or permission changed.
+
 ### Fixed
 
 - **Images without alt text** (site audits such as Ahrefs reported them): story thumbnails on every card and list
