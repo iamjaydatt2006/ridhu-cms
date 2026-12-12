@@ -50,7 +50,7 @@ require __DIR__ . '/includes/partials/header.php';
       $topics = array_slice(array_values(array_filter(array_map('trim', explode(',', (string) ($a['expertise'] ?? ''))))), 0, 3); ?>
     <li class="au-card">
       <a class="au-link" href="<?= e(Authors::url((string) $a['author_slug'])) ?>">
-        <span class="au-av"><?php if ($av !== ''): ?><img src="<?= e($av) ?>" alt="" width="96" height="96" loading="lazy" decoding="async"><?php else: ?><span aria-hidden="true"><?= e(mb_strtoupper(mb_substr((string) $a['name'], 0, 1))) ?></span><?php endif; ?></span>
+        <span class="au-av"><?php if ($av !== ''): ?><img src="<?= e($av) ?>" alt="<?= e((string) ($a['name'] ?? '')) ?>" width="96" height="96" loading="lazy" decoding="async"><?php else: ?><span aria-hidden="true"><?= e(mb_strtoupper(mb_substr((string) $a['name'], 0, 1))) ?></span><?php endif; ?></span>
         <span class="au-tx">
           <b class="au-name"><?= e((string) $a['name']) ?></b>
           <?php if (trim((string) $a['designation']) !== ''): ?><span class="au-desig"><?= e((string) $a['designation']) ?></span><?php endif; ?>

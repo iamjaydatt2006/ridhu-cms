@@ -75,7 +75,7 @@ $card = static function (array $s): void {
     $img = WebStories::cardImage($s); $u = WebStories::storyUrl((string) $s['slug']);
     ?>
       <a class="wsx-card" href="<?= e($u) ?>" data-story="<?= e($u) ?>" data-story-title="<?= e((string) $s['title']) ?>">
-        <span class="wsx-img media-frame"><?php if ($img !== ''): ?><img loading="lazy" src="<?= e($img) ?>" alt="" width="360" height="640"><?php endif; ?></span>
+        <span class="wsx-img media-frame"><?php if ($img !== ''): ?><img loading="lazy" src="<?= e($img) ?>" alt="<?= e((string) $s['title']) ?>" width="360" height="640"><?php endif; ?></span>
         <span class="wsx-body">
           <?php if (!empty($s['category_name'])): ?><span class="wsx-cat"><?= e((string) $s['category_name']) ?></span><?php endif; ?>
           <span class="wsx-title"><?= e((string) $s['title']) ?></span>

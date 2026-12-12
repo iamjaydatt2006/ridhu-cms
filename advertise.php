@@ -10,5 +10,5 @@ $meta = App\Seo::forStatic('advertise', (string) ($page['title'] ?? 'Advertise W
 
 require __DIR__ . '/includes/partials/header.php';
 ?>
-<div class="page-body"><?= breadcrumb_html($meta['breadcrumbs']) ?><h1 class="page-h1"><?= e($page['title'] ?? 'Advertise With Us') ?></h1><?= page_body($page['body'] ?? '<p>This page is being updated.</p>') ?></div>
+<div class="page-body"><?= breadcrumb_html($meta['breadcrumbs']) ?><h1 class="page-h1"><?= e($page['title'] ?? 'Advertise With Us') ?></h1><?= page_body($page['body'] ?? '<p>This page is being updated.</p>', (string) ($page['title'] ?? 'Advertise With Us')) ?></div>
 <?php require __DIR__ . '/includes/partials/footer.php';
