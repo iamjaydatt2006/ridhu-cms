@@ -623,15 +623,8 @@ function paginate(int $total, int $perPage, array $allowed = [], string $param =
     if ($allowed !== [] && $req !== false && in_array($req, $allowed, true)) {
         $perPage = (int) $req;
     }
-    $perPage = max(1, min($perPage, 200));
-    $pages   = max(1, (int) ceil(max(0, $total) / $perPage));
-    $page    = filter_var($_GET[$param] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-    $page    = min($page === false ? 1 : (int) $page, $pages);
-    $offset  = ($page - 1) * $perPage;
-    return [
-        'page' => $page, 'pages' => $pages, 'per_page' => $perPage, 'offset' => $offset, 'total' => max(0, $total),
-        'from' => $total > 0 ? $offset + 1 : 0, 'to' => min($total, $offset + $perPage),
-    ];
+    $page = filter_var($_GET[$param] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    return App\Pagination::window($total, max(1, min($perPage, 200)), $page === false ? 1 : (int) $page);
 }
 
 /**
@@ -642,7 +635,6 @@ function paginate(int $total, int $perPage, array $allowed = [], string $param =
 function query_url(string $base, array $changes = []): string
 {
     $q = $_GET;
-    unset($q['partial']);
     foreach ($changes as $k => $v) {
         if ($v === null || $v === '') { unset($q[$k]); } else { $q[$k] = $v; }
     }
@@ -671,7 +663,7 @@ function admin_pager_bar(array $pg, string $base, string $noun = 'items', array 
     }
     $hidden = '';
     foreach ($_GET as $k => $v) {
-        if (in_array($k, ['page', 'per_page', 'partial'], true) || !is_scalar($v) || $v === '') { continue; }
+        if (in_array($k, ['page', 'per_page'], true) || !is_scalar($v) || $v === '') { continue; }
         $hidden .= '<input type="hidden" name="' . e((string) $k) . '" value="' . e((string) $v) . '">';
     }
     $opts = '';
@@ -684,25 +676,6 @@ function admin_pager_bar(array $pg, string $base, string $noun = 'items', array 
     return '<div class="pg-bar">' . pager_summary($pg, $noun) . $form . admin_pager($pg['page'], $pg['pages'], $base) . '</div>';
 }
 
-/**
- * Answer a Load More request (?partial=1) with just the list items and stop.
- * Normal page loads fall through. The partial is never indexed or shared-cached.
- */
-function feed_partial(int $page, int $pages, callable $render): void
-{
-    if (($_GET['partial'] ?? '') !== '1') {
-        return;
-    }
-    header('Content-Type: text/html; charset=utf-8');
-    header('X-Robots-Tag: noindex, nofollow');
-    header('Cache-Control: private, max-age=60');
-    header('Vary: X-Requested-With');
-    header('X-Page: ' . $page);
-    header('X-Pages: ' . $pages);
-    $render();
-    exit;
-}
-
 /** "Showing 21–40 of 312" summary for a paginate() result. */
 function pager_summary(array $pg, string $noun = 'items'): string
 {
@@ -712,22 +685,6 @@ function pager_summary(array $pg, string $noun = 'items'): string
     $pages = (int) ($pg['pages'] ?? 0);
     return '<p class="pg-summary" aria-live="polite">Showing ' . number_format($pg['from']) . '&ndash;' . number_format($pg['to'])
         . ' of ' . number_format($pg['total']) . ' ' . e($noun) . ($pages > 1 ? ' · page ' . number_format((int) $pg['page']) . ' of ' . number_format($pages) : '') . '</p>';
-}
-
-/**
- * Load More button for public lists: progressive enhancement over the numbered pager.
- * JS fetches $nextUrl with partial=1 and appends the returned items to [data-feed] (items carry
- * data-key, so a row is never added twice). $noun names the items ("stories", "categories", "tags");
- * $total and $perPage let the button say how many are left.
- */
-function load_more(int $page, int $pages, callable $url, string $noun = 'stories', int $total = 0, int $perPage = 0): string
-{
-    if ($page >= $pages) {
-        return '';
-    }
-    return '<div class="load-more" data-load-more hidden><button type="button" class="btn-more" data-next="' . e($url($page + 1)) . '" data-page="' . $page . '" data-pages="' . $pages . '"'
-        . ' data-noun="' . e($noun) . '"' . ($total > 0 ? ' data-total="' . $total . '"' : '') . ($perPage > 0 ? ' data-per="' . $perPage . '"' : '') . '>'
-        . '<span class="lm-tx">Load more ' . e($noun) . '</span></button><p class="lm-status sr-only" role="status" aria-live="polite"></p></div>';
 }
 
 /** Public page of a tag by its stored slug (the slug in the tags table is the source of truth). */
@@ -763,7 +720,7 @@ function archive_page_url(string $base, array $query, int $page): string
 }
 
 /** Article card for the archive grids (image on top, category, headline, standfirst, byline, dates). */
-function archive_card(array $a, bool $eager = false, string $variant = ''): void
+function archive_card(array $a, bool $eager = false): void
 {
     include APP_ROOT . '/includes/partials/archive-card.php';
 }
@@ -1525,6 +1482,21 @@ function ad_slot(string $placement, string $fallbackSize = '970x90'): string
     // Settings → Integrations & Monetization → Advertising decides (global switch, story / category exclusions,
     // devices, priority, AdSense units); '' when nothing is shown here
     return App\Integrations\Render::ad($placement);
+}
+
+/**
+ * True when this placement has already shown an advertisement on this page. Templates use it to leave out a banner that
+ * would stand directly against another one (nothing between them): one banner per spot.
+ */
+function ad_shown(string $placement): bool
+{
+    return App\Integrations\Render::shown($placement);
+}
+
+/** True when this placement will show an advertisement on this page when it is asked for later (nothing is printed). */
+function ad_available(string $placement): bool
+{
+    return App\Integrations\Render::available($placement);
 }
 
 /**

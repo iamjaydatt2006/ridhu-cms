@@ -8,6 +8,9 @@
 $widgets = $widgets ?? [];
 $ads     = array_values($ads ?? []);
 $first   = array_shift($ads);
+if (count($widgets) < 2) {
+    $ads = [];                 // the second box would stand directly under the first: one banner per spot
+}
 ?>
 <aside class="hm-side" aria-label="More stories">
 <?php $variant = 'home'; $all = $widgets; $widgets = array_slice($all, 0, 1); require __DIR__ . '/../side-widgets.php'; ?>

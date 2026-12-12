@@ -10,14 +10,10 @@ $q = trim((string) ($_GET['q'] ?? ''));
 $q = mb_substr($q, 0, 150);
 
 $perPage = max(4, (int) setting('posts_per_page', '12'));
-$page    = max(1, (int) ($_GET['page'] ?? 1));
 $total   = $q !== '' ? Articles::countSearch($q) : 0;
-$pages   = max(1, (int) ceil($total / $perPage));
-$page    = min($page, $pages);
-$offset  = ($page - 1) * $perPage;
-$results = $q !== '' ? Articles::search($q, $perPage, $offset) : [];
-$pageUrl = static fn (int $p): string => base_url('search') . '?q=' . urlencode($q) . ($p > 1 ? '&page=' . $p : '');
-feed_partial($page, $pages, static function () use ($results): void { foreach ($results as $a) { card($a); } });
+// a page past the last one answers 404 (it used to repeat the last page under another address)
+$pg      = App\Pagination::request($total, $perPage, static fn (int $p): string => base_url('search') . '?q=' . urlencode($q) . ($p > 1 ? '&page=' . $p : ''));
+$results = $q !== '' ? Articles::search($q, $perPage, $pg->offset) : [];
 
 $meta = App\Seo::forSearch($q);
 
@@ -39,11 +35,10 @@ require __DIR__ . '/includes/partials/header.php';
   <?php else: ?>
     <?= ad_block('search_top', 'Advertisement above the search results') ?>
     <p class="result-count"><?= number_format($total) ?> results for &ldquo;<strong><?= e($q) ?></strong>&rdquo;</p>
-    <div class="dyn-grid" data-feed>
+    <div class="dyn-grid" data-listing>
       <?php foreach ($results as $a) { card($a); } ?>
     </div>
-    <?= load_more($page, $pages, $pageUrl) ?>
-    <?= pager($page, $pages, $pageUrl) ?>
+    <?= $pg->nav('results', 'Search result pages') ?>
   <?php endif; ?>
 </div>
 <?php require __DIR__ . '/includes/partials/footer.php';

@@ -2,7 +2,7 @@
 
 | URL | File | What it lists |
 |---|---|---|
-| `/article/` | `article-archive.php` | every published article (featured block, search, section, tag, author, period, featured/breaking, sort) |
+| `/article/` | `article-archive.php` | every published article (search, section, tag, author, period, featured/breaking, sort) |
 | `/category/` | `category-archive.php` | every active category: published count (incl. sub-categories, same as the category page), latest article, order |
 | `/tag/` | `tag-archive.php` | every tag used by a published article: popular cloud, trending (articles in the last 14 days), recently used, A–Z, search, sort |
 
@@ -19,11 +19,29 @@ SEO: `Seo::forArchive()` — CollectionPage + ItemList + BreadcrumbList, self-re
 - Filtered and searched views are `noindex, follow`; numbered pages are indexable.
 - A tag that no published article uses is a 404. Renamed categories and renamed/merged tags keep their old address as a 301 (`taxonomy_redirects`).
 
-## Load More
+## Pagination
 
-`load_more()` + `assets/js/main.js`: fetches `?page=N&partial=1`, skips items whose `data-key` is already on the page,
-shows placeholders while loading, the number left, and "Try again" on errors. The numbered pager stays in the HTML
-(crawlable `<a href>` links) and is shown again when everything is loaded or JavaScript is off.
+Every public list (`/article/`, categories, tags, authors, search, live blogs, web stories, the category, tag and author
+directories) pages through `App\Pagination` (`src/Pagination.php`), the only place that computes the page count, the
+offset and the shown range:
+
+- `Pagination::request($total, $perPage, $url)` reads `?page=`, answers `?page=1` with a 301 to the clean address and a
+  page that is malformed or past the end with a 404 (never a copy of another page), and returns the page, the number of
+  pages and the offset for the list's query.
+- `$pg->nav($noun, $label)` is the one pagination block: "Showing 13–24 of 678 articles · page 2 of 57" and the
+  numbered links (`pager()`): plain `<a href>` anchors with `rel="prev"`/`rel="next"`, usable without JavaScript, crawlable.
+- The list queries order by the publication time with the row id as the last key, so consecutive pages never share or
+  skip a story while the list is unchanged. The count and the list use the same conditions.
+- Every listed item carries `data-key` (`a<id>` for an article), so the shown ids can be compared, also on the live site.
+
+There is no Load More or infinite scrolling on public lists: appending the next page in the browser repeated stories
+whenever one was published between two loads, and the numbered pager then repeated what was already shown.
+`tools/pagination-test.php` walks every page of every list against a fixture and checks that each eligible story is
+listed exactly once, in order (CI runs it on every database of the matrix).
+
+**Cache.** Pages are stored per address (path and page number; filtered views are not stored). A list without its own
+scope depends on `content`; category, tag and author pages depend on their own scope. A story change drops all pages of
+the lists it is on at once, so two pages of one list never come from different moments.
 
 ## Settings
 

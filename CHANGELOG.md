@@ -4,6 +4,53 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-12
+
+Public lists no longer repeat or skip stories from one page to the next, and every list pages the same way.
+
+### Fixed
+
+- **Load More repeated stories.** Every public list appended the next page in the browser (`?partial=1`). Only `/article/`
+  cards carried the id the script used to skip duplicates, so category, tag, author and search lists appended repeated
+  stories; when a story was published between two loads the offsets moved by one and the boundary story appeared twice;
+  and the numbered pager came back under a list that already held page 2 and later. Load More is removed from every
+  public list (`load_more()`, `feed_partial()`, the script in `assets/js/main.js` and its styles). Lists use the numbered
+  pages: plain links that work without JavaScript and can be crawled. Load more for live-blog updates, comment replies
+  and the admin media picker is unchanged.
+- **Search and Web Stories repeated their last page** under any higher page number (`/search?q=x&page=99`), and
+  `/search` did not redirect `?page=1`. A page past the end now answers 404 and `?page=1` answers 301, as on every
+  other list.
+- **`/article/` showed the featured stories twice on page 1**, in the Featured block and again in the list. The block is
+  removed; featured stories keep their Featured label in the list.
+
+- **Two advertisement banners in a row.** On the home page the banner "above web stories" was shown when there were no
+  web stories, directly above the footer banner (with an empty block between them). The same pattern existed elsewhere:
+  "between sections" banners after the last section, the second home sidebar box with no widget between the two boxes,
+  "below the photo" on stories without a photo (right under the banner below the headline), the banner above a story
+  right under the header banner, the banner below the navigation right above the header banner when no ticker separates
+  them, and sidebar banners stacked on each other or above the footer banner. An advertisement tied to a part of the
+  page is now shown only when that part is, and a banner is left out when nothing would separate it from another.
+  `App\Integrations\Render::ad()` shows a placement once per page (in-article units, repeated on purpose, excepted);
+  `ad_shown()` / `ad_available()` let templates check a neighbouring placement. No change to AdSense, custom ads,
+  tracking or device targeting; no extra query or script. `tools/ads-test.php` (new, in CI) switches on every placement
+  and checks every page type.
+
+### Changed
+
+- **One pagination engine:** `App\Pagination` (`src/Pagination.php`) computes the page count, offset and shown range
+  for every list (the admin lists use the same arithmetic) and guards the address (`?page=1` 301; malformed or past
+  the end 404). `$pg->nav()` is the one pagination block (summary and numbered links) of every public list, which
+  replaces ten copies of the same calculation. Every listed item carries `data-key`, so the ids shown can be compared.
+
+### Verified
+
+Production, before the fix (read-only requests): freshly rendered pages of `/article/` (1–3), `/category/city`
+(1–3), `/tag/supreme-court` (1–2) and an author (1–2) share no story; the duplicates came from the layers above, not
+from the SQL. `tools/pagination-test.php` (new, in CI on every database of the matrix) walks every page of every list
+against a fixture with tied publication times and checks that each eligible story is listed exactly once, in order;
+that "?page=1" answers 301 and malformed or out-of-range pages 404; that there is no Load More; and that the page cache
+follows story changes. No database change.
+
 ## [1.10.0] - 2026-12-12
 
 A simpler admin panel. Three features were removed completely and the sidebar was regrouped. No content, account or

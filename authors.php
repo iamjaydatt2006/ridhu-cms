@@ -16,10 +16,11 @@ $q       = trim(mb_substr((string) ($_GET['q'] ?? ''), 0, 80));
 $perPage = 24;
 $first   = Authors::directory($q, $perPage, 0);
 $total   = $first['total'];
-$pages   = max(1, (int) ceil($total / $perPage));
 $pageUrl = static fn (int $p): string => Authors::directoryUrl() . (($x = http_build_query(array_filter(['q' => $q, 'page' => $p > 1 ? $p : null], static fn ($v): bool => $v !== null && $v !== ''))) !== '' ? '?' . $x : '');
-$page    = App\Archive::page($pages, $pageUrl);   // ?page=1 → 301, past the end or malformed → 404
-$list    = $page === 1 ? $first['items'] : Authors::directory($q, $perPage, ($page - 1) * $perPage)['items'];
+$pg      = App\Pagination::request($total, $perPage, $pageUrl);
+$page    = $pg->page;
+$pages   = $pg->pages;
+$list    = $page === 1 ? $first['items'] : Authors::directory($q, $perPage, $pg->offset)['items'];
 
 $meta = App\Seo::forAuthorDirectory(array_map(static fn (array $a): string => Authors::url((string) $a['author_slug']), $list), $page, $pages, $total, $q);
 require __DIR__ . '/includes/partials/header.php';
@@ -61,7 +62,7 @@ require __DIR__ . '/includes/partials/header.php';
     </li>
     <?php endforeach; ?>
   </ul>
-  <?= pager($page, $pages, $pageUrl) ?>
+  <?= $pg->nav('authors', 'Author pages') ?>
   <?php endif; ?>
 </div>
 <?php require __DIR__ . '/includes/partials/footer.php';

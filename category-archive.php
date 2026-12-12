@@ -17,11 +17,11 @@ $query   = array_filter(['q' => $q, 'order' => $reqOrd !== '' && $reqOrd !== Arc
 $base    = categories_url();
 $per     = Archive::perPage('archive_categories_per_page', 12);
 $total   = Archive::countCategories($q);
-$pages   = max(1, (int) ceil($total / $per));
-$pageUrl = static fn (int $p): string => archive_page_url($base, $query, $p);
 Archive::cleanQuery($base, $query);
-$page    = Archive::page($pages, $pageUrl);
-$cats    = Archive::categories($order, $per, ($page - 1) * $per, $q);
+$pg      = App\Pagination::request($total, $per, static fn (int $p): string => archive_page_url($base, $query, $p));
+$page    = $pg->page;
+$pages   = $pg->pages;
+$cats    = Archive::categories($order, $per, $pg->offset, $q);
 
 $renderCard = static function (array $c): void { ?>
   <article class="cc" data-key="c<?= (int) $c['id'] ?>">
@@ -41,7 +41,6 @@ $renderCard = static function (array $c): void { ?>
     </div>
   </article>
 <?php };
-feed_partial($page, $pages, static function () use ($cats, $renderCard): void { foreach ($cats as $c) { $renderCard($c); } });
 
 $site = site_name();
 $meta = App\Seo::forArchive([
@@ -69,12 +68,10 @@ require __DIR__ . '/includes/partials/header.php';
   <?php if ($cats === []): ?>
     <div class="arc-empty" role="status"><h2>No categories found</h2><p><?= $q !== '' ? 'No category name contains “' . e($q) . '”.' : 'No categories have been published yet.' ?></p><a class="btn btn-secondary" href="<?= e($base) ?>">Show all categories</a></div>
   <?php else: ?>
-    <?= pager_summary(['total' => $total, 'from' => ($page - 1) * $per + 1, 'to' => min($total, $page * $per)], 'categories') ?>
-    <div class="cc-grid" data-feed>
+    <div class="cc-grid" data-listing>
       <?php foreach ($cats as $c) { $renderCard($c); } ?>
     </div>
-    <?= load_more($page, $pages, $pageUrl, 'categories', $total, $per) ?>
-    <?= pager($page, $pages, $pageUrl, 'Category pages') ?>
+    <?= $pg->nav('categories', 'Category pages') ?>
   <?php endif; ?>
 </div>
 <?php require __DIR__ . '/includes/partials/footer.php';

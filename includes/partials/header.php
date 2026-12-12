@@ -155,7 +155,13 @@ echo App\Integrations\Render::head();
 </nav>
 <?php endforeach; ?>
 
-<?php if ($adNav = ad_slot('below_nav')): ?><aside class="wrap tp-ad" aria-label="Advertisement below the navigation"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adNav ?></aside><?php endif; ?>
+<?php
+// the two header banners stand one above the other unless the ticker or the breaking-news menu is between them: then only
+// the leaderboard is shown (one banner per spot)
+$adLead = ad_slot('header_leaderboard', '970x90');
+$adNavSeparated = $bvTicker['items'] !== [] || App\Nav::location('breaking') !== [] || $adLead === '';
+?>
+<?php if ($adNavSeparated && ($adNav = ad_slot('below_nav'))): ?><aside class="wrap tp-ad" aria-label="Advertisement below the navigation"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adNav ?></aside><?php endif; ?>
 
 <!-- ====================  BREAKING / LATEST TICKER  ==================== -->
 <?php if ($bvTicker['items'] !== []): ?>
@@ -187,7 +193,7 @@ echo App\Integrations\Render::head();
 <?php endif; ?>
 
 <!-- ====================  LEADERBOARD AD  ==================== -->
-<?php if ($adHtml = ad_slot('header_leaderboard', '970x90')): ?>
+<?php if (($adHtml = $adLead) !== ''): ?>
 <aside class="wrap tp-ad" aria-label="Header advertisement">
   <div class="lbl" aria-hidden="true">Advertisement</div>
   <?= $adHtml ?>

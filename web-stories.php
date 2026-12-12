@@ -37,19 +37,21 @@ if (($catSlug !== '' && $storyCat === null) || ($tagSlug !== '' && $tagName === 
     exit;
 }
 
-$page = max(1, (int) ($_GET['page'] ?? 1));
+$path     = $storyCat ? 'web-stories/category/' . rawurlencode((string) $storyCat['slug']) . '/' : ($tagName !== '' ? 'web-stories/tag/' . rawurlencode($tagSlug) . '/' : 'web-stories/');
+$pageUrl  = static fn (int $p): string => base_url($path . ($p > 1 ? '?page=' . $p : ''));
+// a page past the last one answers 404 (it used to repeat the last page under another address)
 if ($tagName !== '') {
     $all     = WebStories::byTag($tagSlug, 500);
     $total   = count($all);
-    $pages   = max(1, (int) ceil($total / $cfg['per_page']));
-    $page    = min($pages, $page);
-    $stories = array_slice($all, ($page - 1) * $cfg['per_page'], $cfg['per_page']);
+    $pg      = App\Pagination::request($total, $cfg['per_page'], $pageUrl);
+    $stories = array_slice($all, $pg->offset, $cfg['per_page']);
 } else {
     $total   = WebStories::countPublished($catId);
-    $pages   = max(1, (int) ceil($total / $cfg['per_page']));
-    $page    = min($pages, $page);
-    $stories = WebStories::published($cfg['per_page'], $catId, ($page - 1) * $cfg['per_page']);
+    $pg      = App\Pagination::request($total, $cfg['per_page'], $pageUrl);
+    $stories = WebStories::published($cfg['per_page'], $catId, $pg->offset);
 }
+$page     = $pg->page;
+$pages    = $pg->pages;
 $home     = $catId === 0 && $tagName === '';
 $featured = $home && $page === 1 ? WebStories::featured(6) : [];
 $trend    = $home && $page === 1 ? WebStories::trending(6) : [];
@@ -58,7 +60,6 @@ if (count($featured) >= $total) { $featured = []; }
 if (count($trend) >= $total) { $trend = []; }
 $cats     = WebStories::categoriesInUse();
 $tags     = WebStories::tagsInUse(14);
-$path     = $storyCat ? 'web-stories/category/' . rawurlencode((string) $storyCat['slug']) . '/' : ($tagName !== '' ? 'web-stories/tag/' . rawurlencode($tagSlug) . '/' : 'web-stories/');
 $heading  = $storyCat ? $storyCat['name'] . ' Web Stories' : ($tagName !== '' ? '#' . $tagName . ' Web Stories' : 'Web Stories');
 
 $meta = App\Seo::forStories(array_map(static fn (array $s): string => WebStories::storyUrl((string) $s['slug']), array_slice($stories, 0, 30)), [
@@ -109,7 +110,7 @@ $card = static function (array $s): void {
     <?php if ($trend !== []): $stripStories = $trend; $stripTitle = 'Trending stories'; $stripId = 'ws-trending'; require __DIR__ . '/includes/partials/story-strip.php'; endif; ?>
     <section aria-labelledby="ws-latest"><header class="sec-head"><h2 class="sec-title" id="ws-latest"><?= $home && $page === 1 ? 'Latest stories' : 'Stories' ?></h2></header>
     <div class="wsx-grid"><?php foreach ($stories as $s) { $card($s); } ?></div></section>
-    <?= $pages > 1 ? pager($page, $pages, static fn (int $p): string => base_url($path . ($p > 1 ? '?page=' . $p : '')), 'Web Stories pagination') : '' ?>
+    <?= $pg->nav('stories', 'Web Stories pagination') ?>
     <script src="<?= e(asset('js/story-player.js')) ?>?v=<?= (int) @filemtime(APP_ROOT . '/assets/js/story-player.js') ?>" defer></script>
   <?php endif; ?>
 </div>

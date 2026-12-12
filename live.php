@@ -5,7 +5,7 @@ declare(strict_types=1);
 /**
  * /live/ — Live Updates: every public live blog (App\LiveBlogs::PUBLIC_SQL: published, never drafts). Without filters
  * the first page shows the coverage that is live now, what is scheduled and what ended recently, then every live
- * blog; search, a status filter, sorting, numbered pages (/live/?page=2) and Load More on top of them.
+ * blog; search, a status filter, sorting and numbered pages (/live/?page=2, App\Pagination).
  */
 require __DIR__ . '/includes/bootstrap.php';
 
@@ -19,10 +19,10 @@ $filtered = $f['q'] !== '' || $f['status'] !== '';
 $base  = live_url();
 $per   = (int) $s['index_per_page'];
 $total = LiveBlogs::publicCount($f);
-$pages = max(1, (int) ceil($total / $per));
-$pageUrl = static fn (int $p): string => archive_page_url($base, $query, $p);
-$page  = App\Archive::page($pages, $pageUrl);           // ?page beyond the last page answers 404, page=1 redirects to the clean URL
-$items = LiveBlogs::publicList($f, $per, ($page - 1) * $per, $sort);
+$pg    = App\Pagination::request($total, $per, static fn (int $p): string => archive_page_url($base, $query, $p));
+$page  = $pg->page;
+$pages = $pg->pages;
+$items = LiveBlogs::publicList($f, $per, $pg->offset, $sort);
 $counts = LiveBlogs::publicCounts();
 
 $badge = static function (array $r) use ($s): string {
@@ -59,7 +59,6 @@ $card = static function (array $r, bool $eager = false) use ($badge, $time): voi
     </article>
 <?php
 };
-feed_partial($page, $pages, static function () use ($items, $card): void { foreach ($items as $r) { $card($r); } });
 
 $sections = [];
 if (!$filtered && $page === 1) {
@@ -113,10 +112,8 @@ $sel = static fn (string $v, string $cur): string => $v === $cur ? ' selected' :
         <?php if ($filtered): ?><a class="btn btn-secondary" href="<?= e($base) ?>">Show all live blogs</a><?php endif; ?>
       </div>
     <?php else: ?>
-      <?= pager_summary(['total' => $total, 'from' => ($page - 1) * $per + 1, 'to' => min($total, $page * $per)], 'live blogs') ?>
-      <div class="lv-grid" data-feed><?php foreach ($items as $r) { $card($r); } ?></div>
-      <?= load_more($page, $pages, $pageUrl, 'live blogs', $total, $per) ?>
-      <?= pager($page, $pages, $pageUrl, 'Live blog pages') ?>
+      <div class="lv-grid" data-listing><?php foreach ($items as $r) { $card($r); } ?></div>
+      <?= $pg->nav('live blogs', 'Live blog pages') ?>
     <?php endif; ?>
   </section>
 </div>
