@@ -14,7 +14,7 @@
 /* ---- page frame ---- */
 .auth-body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; background: var(--fill); }
 .auth-top { border-bottom: var(--bw) solid var(--line); background: var(--bg); }
-.auth-top-in, .auth-foot-in { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4); flex-wrap: wrap; max-width: 1120px; margin: 0 auto; padding: var(--sp-3) var(--sp-4); }
+.auth-top-in, .auth-foot-in { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4); flex-wrap: wrap; max-width: var(--wrap, 1200px); margin: 0 auto; padding: var(--sp-3) var(--sp-4); }
 .auth-logo { display: inline-flex; align-items: center; min-height: var(--tap); min-width: 0; color: var(--ink); text-decoration: none; }
 .auth-logo img { display: block; width: auto; max-width: min(220px, 60vw); height: auto; max-height: 40px; }
 .auth-logo .wordmark { font-size: var(--fs-h4); }
@@ -79,7 +79,7 @@
 .pw-rules li.ok::before { content: "\f00c"; font-weight: 900; color: var(--green); }                                                 /* check */
 
 /* ---- installer: layout with step list ---- */
-.wiz { display: grid; gap: var(--sp-5); width: 100%; max-width: 1088px; min-width: 0; }
+.wiz { display: grid; gap: var(--sp-5); width: 100%; max-width: var(--wrap, 1200px); min-width: 0; }
 .wiz-steps { display: none; margin: 0; padding: 0; list-style: none; counter-reset: wiz; }
 .wiz-steps li { counter-increment: wiz; }
 .wiz-steps a, .wiz-steps span.wiz-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: var(--sp-3); min-height: 44px; padding: var(--sp-1) var(--sp-3) var(--sp-1) 0; font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--muted); text-decoration: none; }
@@ -111,7 +111,6 @@
 
 @media (min-width: 640px) {
   .wiz-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .wiz-grid .span-2 { grid-column: 1 / -1; }
   .wiz-grid.db { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); }
 }
 @media (min-width: 900px) {

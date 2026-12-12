@@ -7,7 +7,7 @@
    Loaded after site.css on the public site and by the admin pages that have the rich-text editor. Every rule is
    scoped to those containers; site.css keeps the element defaults for the rest of the site.
 
-   The tokens fall back to the site's design tokens (site.css :root, Admin → Appearance), so the admin, which does
+   The tokens fall back to the site's design tokens (site.css :root, Branding colours), so the admin, which does
    not define them, renders with the same fonts and sizes. Content markup comes from App\Html (sanitised; tables are
    wrapped in .table-wrap, iframes carry their aspect ratio) and from the editor (docs/EDITOR.md, docs/TYPOGRAPHY.md).
    ========================================================================== */
