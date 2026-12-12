@@ -78,7 +78,7 @@ a private working copy and short polling:
   version.
 * Values the CMS generates (summary from the text, SEO title and description, image caption) do not count as edits.
 * Push options and live-coverage details are written only if nobody changed them since the form was opened.
-* Bulk actions, SEO Analyzer fixes and tag renames that change a story also raise its version.
+* Bulk actions and tag renames that change a story also raise its version.
 
 This is not simultaneous typing in one document (no CRDT/OT): two people editing the same paragraph at the same time
 get a conflict to resolve, never a silent overwrite.

@@ -348,7 +348,7 @@ final class Manager
         return [
             'app' => ['base_url' => base_url(), 'timezone' => date_default_timezone_get(), 'locale' => (string) config('app.locale', 'en'), 'cms_name' => cms_name()],
             'identity' => ['site_name' => site_name(), 'domain' => site_domain(), 'logo' => site_logo(), 'language' => (string) setting('site_lang', 'en')],
-            'note' => 'Settings, SEO, menus, appearance and all other configuration are stored in the database dump. Database credentials are never included.',
+            'note' => 'Settings, SEO, menus and all other configuration are stored in the database dump. Database credentials are never included.',
         ];
     }
 

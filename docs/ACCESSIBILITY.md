@@ -57,7 +57,7 @@ one-off scripts during development. Those scripts are not part of the repository
 | brand | `#1a3e8c` | 9.94:1 |
 | `--control-border` (inputs, selects, textareas) | `#8a8a8a` | 3.45:1 |
 
-Light theme only. Brand colour can be changed in Appearance, and the ratio is then the editor's responsibility.
+Light theme only. Brand colour can be changed in Site Settings → Branding, and the ratio is then the editor's responsibility.
 
 ## Problems the audit found and fixed
 

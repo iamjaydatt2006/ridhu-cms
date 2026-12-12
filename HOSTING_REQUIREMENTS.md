@@ -31,7 +31,7 @@ Extensions:
 | `zip` | required for backups and updates | Backup & Restore, CMS updates |
 | `openssl` | required for HTTPS requests | SMTP over SSL/TLS, push notifications, update downloads, encrypted backups |
 | `sodium` | recommended | verifying the signature of CMS updates |
-| `curl` | recommended | push notifications, IndexNow, the SEO audit (update checks fall back to PHP streams) |
+| `curl` | recommended | push notifications, IndexNow, the command-line site crawl (update checks fall back to PHP streams) |
 | `exif`, `dom`, `intl` | recommended | photo orientation, sitemap checks, text handling |
 
 Functions that shared hosts often disable are optional. The CMS checks for each one before using it:

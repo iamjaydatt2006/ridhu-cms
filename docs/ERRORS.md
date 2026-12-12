@@ -1,7 +1,7 @@
 # Error pages
 
 `App\ErrorPages` answers every error with its real HTTP status code, the right headers and a page.
-Texts, illustrations, links and the error log are in **Admin → Settings → Error Pages** (admins only).
+Texts, illustrations and links are in **Admin → Error Pages** (admins only), together with the list of blocked scanner addresses.
 
 | Code | Where it comes from in this application |
 |---|---|
@@ -51,15 +51,21 @@ fastcgi_intercept_errors off;   # keep PHP's own 4xx/5xx pages and status codes
 **Cloudflare / other CDNs** — upload or point the provider's custom error pages (5xx / origin
 unreachable) at the files above. This has to be done in the provider's dashboard.
 
-## Error log
+## Diagnostics
 
-Table `error_log_entries`: one row per code + method + address, with a count, first and last time and
-the referring site. Query values whose name looks secret (password, token, key, session, csrf, email …)
-and any email address are stored as `[redacted]`. No IP address, cookie or form data is stored.
-Entries older than the retention window (default 30 days) are removed by `tools/cron.php`.
+There is no error log screen. What is kept:
+
+- Every uncaught exception and fatal error gets an 8-character reference. The 500 page shows it (visitors) and, to a signed-in
+  administrator, the reason and the file and line. The full record is a JSON line in `storage/logs/app-errors.log`
+  (denied to the web, rotated at 1 MB, database password and secrets redacted). Look a reference up with `grep REF storage/logs/app-errors.log`.
+- PHP's own error log (`error_log`) receives one line per failure, as before.
+- *Admin → System Health* and *Reliability & Jobs* show the error counts of the last day.
+- The audit trail table `seo_log` records backups, updates, cron runs and settings changes (kept 90 days).
+- Table `error_log_entries` of earlier versions is no longer written or read. It can be dropped after a backup:
+  `DROP TABLE error_log_entries;`
 
 ## Checking
 
 `php tools/http-status-check.php https://example.com` sends real requests and compares status
-codes and headers (also run in CI and from Admin → Error Pages → Status checks). A request that gets
+codes and headers (also run in CI). A request that gets
 no answer is reported as "not tested", never as passed.

@@ -77,7 +77,6 @@ and `assets/css/site.css` §19 maps each variable to its elements.
   buttons is picked for contrast. Outline buttons use the button colour, darkened if needed to reach 4.5:1 on white.
 - **Footer text:** the footer text and line colours are chosen to stay readable on the footer background. The logo for
   dark backgrounds is shown when that background is dark.
-- **Appearance override:** a *Footer background* set in *Admin → Appearance* takes precedence over the Footer colour.
 - **Editing:** the picker and the HEX field stay in sync, and a preview updates as you edit. Each colour has *Reset to
   default*, and *Reset all colours to default* clears all five.
 - **Caches:** saving clears the page cache, so every page shows the new colours at once.

@@ -42,13 +42,10 @@ written against its API, with that platform's credentials.
 
 **Cron (`src/Cron.php`).** Two phases with two locks. The *fast* phase (publishing, live updates, web stories, deadline
 reminders, push, the job queue, media jobs) runs on every tick and takes about a second. The *heavy* phase (backup,
-updates, retention, sitemaps, validation, crawl) runs under its own lock; a tick that finds it busy skips it. Every step
+updates, retention, sitemaps, validation) runs under its own lock; a tick that finds it busy skips it. Every step
 is isolated. Each tick is recorded in `cron_ticks` (start, end, jobs run and failed, gap since the previous tick, and a
 reason when the gap means a tick was missed). A tick that never finished is marked `aborted` by the next one. Heavy work
-stamps its attempt first (`cron_crawl_attempt`, `cron_validate_attempt`): a killed crawl is tried again after six hours,
-validation after one hour. The crawl runs from the command line only (set the setting `cron_web_crawl` to `1` to allow it
-from the web cron), is paced at 250 ms per request, stops after five consecutive failures, and fetches at most 2,000
-pages per run.
+stamps its attempt first (`cron_validate_attempt`): a killed validation is tried again after one hour.
 
 **Job queue (`src/Jobs/`, tables `jobs`, `job_attempts`, `cron_ticks`, `service_circuits`).**
 
@@ -98,8 +95,7 @@ available for read-only endpoints; the admin crawl button now releases the sessi
 **Cache (`src/Cache.php`).** `remember()` rebuilds an expired entry in one request (an exclusive lock on a `.lock` file);
 the others get the previous value for a grace period, or wait up to 3 s. Cache failure falls back to running the callback.
 Category story counts are cached for 60 s under a `home_data_` key, which is dropped whenever a story changes; the
-breaking-news ticker is dropped with the homepage bundle too. The SEO Audit result is cached for 5 minutes, under the same
-prefix, and holds only the columns it displays.
+breaking-news ticker is dropped with the homepage bundle too.
 
 **Database indexes (migration `202612050002`).** `articles (category_id, status, published_at)` and
 `articles (author_id, status, published_at)`. Measured on 21,000 stories: category count 40 → 4 ms, authors list
@@ -116,7 +112,6 @@ push) are isolated: one failing no longer stops the other stories due in the sam
 | `config/config.php` `app` | `session_idle_seconds` | 28800 | server-side idle lifetime of a session |
 | `config/config.php` `app` | `trusted_proxies` | `[]` | proxy / CDN address ranges (needed behind a CDN); also *Admin → Hosting & Server → Trusted proxies* (`config/trusted-proxies.php`) |
 | `config/config.php` `db` | `connect_attempts`, `connect_timeout` | 3, 5 | database connection retries and timeout (s) |
-| Settings table | `cron_web_crawl` | off | `1` lets the web cron start the site crawl |
 | Settings table | `cron_interval_seconds` | 60 | expected seconds between ticks (a tick is "missed" after 2.5 times this) |
 
 ## Hostinger and shared hosting

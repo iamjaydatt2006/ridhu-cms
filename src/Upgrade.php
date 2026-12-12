@@ -298,31 +298,6 @@ final class Upgrade
             self::failed('Push\Schema::VERSION', $e);
         }
         try {
-            if (Settings::get('analyzer_v1') === null) {
-                // SEO Analyzer reports: scores and findings only (no copy of the page)
-                Database::execute("CREATE TABLE IF NOT EXISTS seo_reports (
-                    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-                    kind VARCHAR(10) NOT NULL,
-                    target VARCHAR(500) NOT NULL,
-                    article_id BIGINT UNSIGNED NULL,
-                    keyword VARCHAR(160) NULL,
-                    score TINYINT UNSIGNED NULL,
-                    ai_score TINYINT UNSIGNED NULL,
-                    categories TEXT NOT NULL,
-                    counts VARCHAR(255) NOT NULL,
-                    issues MEDIUMTEXT NOT NULL,
-                    version VARCHAR(20) NOT NULL,
-                    user_id BIGINT UNSIGNED NULL,
-                    created_at DATETIME NOT NULL,
-                    KEY idx_sr_target (target(191), created_at),
-                    KEY idx_sr_article (article_id, created_at)
-                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-                Settings::set('analyzer_v1', date('c'));
-            }
-        } catch (\Throwable $e) {
-            self::failed('analyzer_v1', $e);
-        }
-        try {
             if (Settings::get('seo_v2') === null) {
                 // author authority fields (Person schema knowsAbout / sameAs, public profile) and the redirect manager
                 foreach (['expertise' => 'VARCHAR(255) NULL', 'website' => 'VARCHAR(255) NULL', 'social_linkedin' => 'VARCHAR(255) NULL',
@@ -534,24 +509,6 @@ final class Upgrade
         }
         try {
             if (Settings::get('errors_v1') === null) {
-                Database::execute(
-                    "CREATE TABLE IF NOT EXISTS error_log_entries (
-                        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-                        code SMALLINT UNSIGNED NOT NULL,
-                        method VARCHAR(8) NOT NULL,
-                        url VARCHAR(500) NOT NULL,
-                        url_hash CHAR(40) NOT NULL,
-                        referrer VARCHAR(500) NULL,
-                        category VARCHAR(20) NOT NULL,
-                        occurrences INT UNSIGNED NOT NULL DEFAULT 1,
-                        first_seen DATETIME NOT NULL,
-                        last_seen DATETIME NOT NULL,
-                        PRIMARY KEY (id),
-                        UNIQUE KEY uq_err (url_hash),
-                        KEY idx_err_code (code, last_seen),
-                        KEY idx_err_seen (last_seen)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
-                );
                 Database::execute(
                     "CREATE TABLE IF NOT EXISTS gone_urls (
                         id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

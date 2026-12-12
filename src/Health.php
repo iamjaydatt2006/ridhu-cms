@@ -39,7 +39,7 @@ final class Health
             try {
                 $fn($put);
             } catch (\Throwable $e) {
-                $put($key, $label, self::CRIT, 'The check itself failed: ' . AppErrors::redact($e->getMessage()), 'See Error Pages → Application errors.');
+                $put($key, $label, self::CRIT, 'The check itself failed: ' . AppErrors::redact($e->getMessage()), 'The reference of the error is in storage/logs/app-errors.log.');
             }
         };
 
@@ -61,7 +61,7 @@ final class Health
             } elseif (PHP_VERSION_ID < 80100) {
                 $put('php', 'PHP runtime', self::WARN, $detail, 'Use PHP 8.1 or newer (8.3 recommended).');
             } elseif ($fatals > 0) {
-                $put('php', 'PHP runtime', self::WARN, $detail, 'Open Error Pages → Application errors for the file and line.');
+                $put('php', 'PHP runtime', self::WARN, $detail, 'The file and line are in storage/logs/app-errors.log (the 500 page shows the reference).');
             } elseif ($mem > 0 && $mem < 128 * 1048576) {
                 $put('php', 'PHP runtime', self::WARN, $detail, 'Raise memory_limit to at least 128M in hPanel → PHP Configuration.');
             } else {
@@ -97,7 +97,7 @@ final class Health
             if ($fails > 0) {
                 $detail .= '; ' . $fails . ' database error(s) in 24 h';
                 $level = self::worse($level, self::WARN);
-                $fix = $fix ?: 'Open Error Pages → Application errors (category database).';
+                $fix = $fix ?: 'See storage/logs/app-errors.log (category database).';
             }
             $put('database', 'Database connection', $level, $detail, $fix);
         });
@@ -208,7 +208,7 @@ final class Health
             } else {
                 $detail .= '; connection is tested on "Run live checks"';
             }
-            $put('smtp', 'SMTP', $bad > 0 ? self::WARN : self::OK, $detail, $bad > 0 ? 'Open Error Pages → Application errors (category smtp).' : '');
+            $put('smtp', 'SMTP', $bad > 0 ? self::WARN : self::OK, $detail, $bad > 0 ? 'See storage/logs/app-errors.log (category smtp).' : '');
         });
 
         $safe('cache', 'Cache', static function (callable $put) use ($live): void {
@@ -250,19 +250,6 @@ final class Health
             } else {
                 $put('updates', 'Update service', self::OK, $detail);
             }
-        });
-
-        $safe('crawlers', 'Search-engine access', static function (callable $put): void {
-            $r = Database::selectOne("SELECT COALESCE(SUM(occurrences), 0) n, MAX(last_seen) last FROM error_log_entries
-                                       WHERE code = 403 AND last_seen > DATE_SUB(NOW(), INTERVAL 7 DAY)
-                                         AND url IN ('/', '/robots.txt', '/sitemap.xml', '/news-sitemap.xml', '/feed', '/feed.xml')");
-            $n = (int) ($r['n'] ?? 0);
-            if ($n === 0) {
-                $put('crawlers', 'Search-engine access', self::OK, 'The home page, robots.txt and the sitemaps were not refused in the last 7 days.');
-                return;
-            }
-            $put('crawlers', 'Search-engine access', self::WARN, $n . ' request(s) for the home page, robots.txt or a sitemap were answered 403 in 7 days (last ' . (string) $r['last'] . ').',
-                'The CMS never answers 403 for these. The web server, Hostinger\'s bot or AI-crawler protection or a firewall (ModSecurity / Imunify360) did, before the CMS ran. Error Pages → Error log shows the browser or robot name; if it is Googlebot or Bingbot, allow it in hPanel → Security.');
         });
 
         $safe('sessions', 'Sign-in & sessions', static function (callable $put): void {

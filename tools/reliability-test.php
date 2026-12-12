@@ -363,9 +363,6 @@ $check((int) Database::scalar("SELECT COUNT(*) FROM jobs WHERE service = 'rtd' A
 // ================================================================= 6. cron: overlap, steps, ticks
 $section('Cron: overlapping runs, tick log, isolation');
 Database::execute('DELETE FROM cron_ticks');
-$origCrawl = (string) (App\Settings::raw('seo_crawl_last') ?? '');
-$origAttempt = (string) (App\Settings::raw('cron_crawl_attempt') ?? '0');
-App\Settings::set('seo_crawl_last', (string) json_encode(['at' => date('c')]));   // no real site crawl inside these test runs
 $lockFile = APP_ROOT . '/storage/cache/cron.lock';
 $h = fopen($lockFile, 'c'); flock($h, LOCK_EX | LOCK_NB);
 $r = App\Cron::run([]);
@@ -380,15 +377,9 @@ Queue::enqueue('test.noop', [], ['idempotency_key' => 'rt:during-heavy']);
 Registry::register('test.noop', static fn (array $j): array => ['result' => []]);
 $t0 = microtime(true);
 $r = App\Cron::run([]);
-$check($r['ran'] === true && Database::scalar("SELECT status FROM jobs WHERE idempotency_key = 'rt:during-heavy'") === 'completed', 'a long heavy run (backup, crawl) does not stop the next tick from running jobs');
-$check(in_array('heavy work (backups, updates, sitemaps, crawl) is still running from an earlier tick; skipped this time', $r['log'], true), 'the heavy phase is skipped, not queued behind it');
+$check($r['ran'] === true && Database::scalar("SELECT status FROM jobs WHERE idempotency_key = 'rt:during-heavy'") === 'completed', 'a long heavy run (backups, updates, sitemaps) does not stop the next tick from running jobs');
+$check(in_array('heavy work (backups, updates, sitemaps) is still running from an earlier tick; skipped this time', $r['log'], true), 'the heavy phase is skipped, not queued behind it');
 flock($hh, LOCK_UN); fclose($hh);
-// a crash-looping heavy task is not retried every minute
-App\Settings::set('cron_crawl_attempt', (string) time());
-App\Settings::set('seo_crawl_last', (string) json_encode(['at' => date('c', time() - 3 * 86400)]));   // stale: a crawl is due
-$r = App\Cron::run([]);
-$check(!preg_grep('/site crawl/', $r['log']) && !in_array('site crawl', $r['skipped'], true), 'a crawl attempted minutes ago (and killed) is not started again every minute');
-App\Settings::set('seo_crawl_last', (string) json_encode(['at' => date('c')]));   // keep real crawls out of the rest of the run
 // a step that throws does not stop the others
 Registry::register('test.boom', static function (array $j): array { throw new \RuntimeException('boom'); });
 Queue::enqueue('test.boom', [], ['idempotency_key' => 'rt:boom']);
@@ -582,7 +573,6 @@ Database::pdo()->exec('SET SESSION wait_timeout = 2');
 $r = Worker::run(['types' => ['test.slow'], 'seconds' => 20]);
 $check($job($s1['id'])['status'] === 'completed', 'a job that outlives the idle timeout is recorded as completed (the connection is tested before the result is written)');
 Database::pdo()->exec('SET SESSION wait_timeout = 28800');
-App\Settings::set('seo_crawl_last', (string) json_encode(['at' => date('c')]));
 Database::execute('DELETE FROM cron_ticks');
 Queue::enqueue('test.slow', [], ['idempotency_key' => 'rt:slow2']);
 Database::pdo()->exec('SET SESSION wait_timeout = 2');
@@ -596,7 +586,7 @@ Worker::run(['types' => ['test.killer'], 'seconds' => 20]); Worker::run(['types'
 $check((int) $job($z['id'])['attempts'] === 1, 'a completed job is never run a second time');
 
 // ================================================================= 9c. probes, error log
-$section('Probes, blocking and the error log');
+$section('Probes and blocking');
 use App\Security\Probes;
 $check(Probes::family('/wp-admin/install.php') === 'wordpress' && Probes::family('/xmlrpc.php') === 'wordpress' && Probes::family('/blog/wp-includes/js/x.js') === 'wordpress', 'WordPress paths are recognised');
 $check(Probes::family('/.env') === 'dotfiles' && Probes::family('/phpmyadmin/index.php') === 'admin-tools' && Probes::family('/db.sql') === 'dumps-backups', '.env, phpMyAdmin and database dumps are recognised');
@@ -627,28 +617,6 @@ unset($_SERVER['HTTP_CF_CONNECTING_IP']); $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 $check(Probes::canBlock('127.0.0.1')['trusted'] === false && Probes::canBlock('10.0.0.5')['trusted'] === false, 'private and loopback addresses are never blocked');
 @unlink($script); Probes::clear();
 
-// error log: bounded, batched retention, nothing else touched
-Database::execute('DELETE FROM error_log_entries');
-for ($b = 0; $b < 3; $b++) {   // 3,000 old rows and 20 recent ones
-    Database::execute("INSERT INTO error_log_entries (code, method, url, url_hash, category, occurrences, first_seen, last_seen)
-                       SELECT 404, 'GET', CONCAT('/old-', :b, '-', n), SHA1(CONCAT('old', :b2, n)), 'not_found', 1, NOW() - INTERVAL 60 DAY, NOW() - INTERVAL 45 DAY
-                         FROM (SELECT a.N + b.N * 10 + c.N * 100 AS n FROM (SELECT 0 N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a,
-                                                                       (SELECT 0 N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b,
-                                                                       (SELECT 0 N UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) c) t",
-        [':b' => $b, ':b2' => $b]);
-}
-for ($i = 0; $i < 20; $i++) { Database::execute("INSERT INTO error_log_entries (code, method, url, url_hash, category, occurrences, first_seen, last_seen) VALUES (500, 'GET', :u, :h, 'server', 1, NOW(), NOW() - INTERVAL :i MINUTE)", [':u' => "/recent-$i", ':h' => sha1("recent$i"), ':i' => $i]); }
-$activity = (int) Database::scalar('SELECT COUNT(*) FROM seo_log');
-$gone = (int) Database::scalar('SELECT COUNT(*) FROM gone_urls');
-$removed = App\ErrorPages::prune(30);
-$check($removed === 3000 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 20, 'retention removes exactly the old entries (3,000 in batches) and keeps the 20 recent ones', "removed $removed");
-$check((int) Database::scalar('SELECT COUNT(*) FROM seo_log') === $activity && (int) Database::scalar('SELECT COUNT(*) FROM gone_urls') === $gone, 'and touches no other table');
-$cfgEp = App\ErrorPages::config(); App\ErrorPages::save(['max_entries' => 500] + $cfgEp);
-for ($i = 0; $i < 600; $i++) { Database::execute("INSERT INTO error_log_entries (code, method, url, url_hash, category, occurrences, first_seen, last_seen) VALUES (404, 'GET', :u, :h, 'not_found', 1, NOW(), NOW() - INTERVAL :i SECOND)", [':u' => "/probe-$i", ':h' => sha1("probe$i"), ':i' => 1000 + $i]); }
-$rm = App\ErrorPages::enforceLimit();
-$check((int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 500 && (int) Database::scalar("SELECT COUNT(*) FROM error_log_entries WHERE url LIKE '/recent-%'") === 20, 'the table is capped, oldest entries first, the recent errors stay', "removed $rm");
-App\ErrorPages::save($cfgEp);
-$check(App\ErrorPages::clearLog() === 500 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 0, 'clearing the log empties it');
 
 // ================================================================= 9c1. production audit (1.9.0)
 $section('Trusted proxies, final-status logging, fallback routes, socket fallback, branding');
@@ -699,10 +667,6 @@ try {
 $check(Probes::family('/secrets.json') === 'secrets' && Probes::family('/config.js') === 'secrets' && Probes::family('/.aws/credentials.json') !== null && Probes::family('/id_rsa') === 'secrets' && Probes::family('/web.config') === 'secrets',
     'requests for secrets and configuration files (/secrets.json, /config.js, id_rsa, web.config) are recognised as probes');
 $check(Probes::family('/tag/zakir-naik') === null && Probes::family('/feed/tag/sakshi-mishra.xml') === null && Probes::family('/sitemap.xml') === null && Probes::family('/category/rate') === null, 'tags, feeds, sitemaps and categories are never probes');
-$check(App\ErrorPages::kindOf('/config.js') === 'scanner' && App\ErrorPages::kindOf('/news-sitemap.xml') === 'sitemap' && App\ErrorPages::kindOf('/feed/tag/x.xml') === 'feed' && App\ErrorPages::kindOf('/tag/x') === 'content' && App\ErrorPages::kindOf('/assets/x.png') === 'asset',
-    'logged addresses are classified (scanner, sitemap, feed, content, asset)');
-$check(App\ErrorPages::redactUrl('/article/%E0%A4%B9%E0%A4%BF-1') === '/article/हि-1' && App\ErrorPages::redactUrl('/a/%FF%FE') === '/a/%FF%FE' && App\ErrorPages::redactUrl('/x?token=abc&page=2') === '/x?token=%5Bredacted%5D&page=2',
-    'logged addresses keep Unicode (Hindi slugs), keep invalid bytes encoded, and still redact secrets');
 
 // file-like CMS addresses reaching 404.php as the web server's ErrorDocument
 $fr = App\FallbackRoute::match('/sitemap.xml');
@@ -1205,7 +1169,5 @@ Database::execute("DELETE FROM jobs WHERE type LIKE 'test.%'");
 Database::execute('DELETE FROM cron_ticks');
 Database::execute('INSERT INTO cron_ticks SELECT * FROM cron_ticks_rt_backup');
 Database::execute('DROP TABLE IF EXISTS cron_ticks_rt_backup');
-App\Settings::set('seo_crawl_last', $origCrawl);
-App\Settings::set('cron_crawl_attempt', $origAttempt);
 echo "\n" . ($fail === 0 ? "ALL $pass CHECKS PASSED\n" : "$fail FAILED, $pass passed\n");
 exit($fail === 0 ? 0 : 1);

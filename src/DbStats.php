@@ -47,7 +47,7 @@ final class DbStats
     public static float $queryMs = 0.0;
     public static int $slow = 0;
     public static int $retries = 0;
-    /** The HTTP status that was really sent (ErrorPages::recordFinal); 0 when not known. */
+    /** The HTTP status that was really sent (ErrorPages::captureStatus); 0 when not known. */
     public static int $status = 0;
     /** @var string request outcome, see the class comment */
     public static string $outcome = 'ok';

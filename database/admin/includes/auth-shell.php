@@ -26,10 +26,9 @@ function auth_shell_open(string $title, string $formId, string $skipLabel): void
 <meta name="referrer" content="no-referrer">
 <title><?= e($title) ?> | <?= e($siteName) ?></title>
 <?= App\SiteIcon::tags() ?>
-<?= App\Appearance::fontLink() ?>
+<?= App\Theme::fontLink() ?>
 <link rel="stylesheet" href="<?= e(base_url('assets/css/site.css')) ?>?v=<?= $v('css/site.css') ?>">
 <?= brand_theme_css() ?>
-<?= App\Appearance::css() ?>
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/fontawesome.min.css')) ?>?v=<?= $faV ?>">
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/fontawesome/css/solid.min.css')) ?>?v=<?= $faV ?>">
 <link rel="stylesheet" href="<?= e(base_url('assets/css/auth.css')) ?>?v=<?= $v('css/auth.css') ?>">

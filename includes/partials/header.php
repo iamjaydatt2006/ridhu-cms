@@ -26,8 +26,6 @@ $ver = (string) (@max(
     (int) @filemtime(APP_ROOT . '/assets/js/main.js')
 ) ?: '1');
 $hdSite = site_name();
-// Admin → Appearance: header layout, visibility toggles, mobile logo.
-$hdLayout = App\Appearance::get('ap_header_layout');
 $hdLogo   = site_logo();   // '' = no logo configured: the site name is shown as a text wordmark
 $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 ?>
@@ -58,8 +56,8 @@ $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 <link rel="stylesheet" href="<?= asset('vendor/fontawesome/css/solid.min.css') ?>?v=<?= $faV ?>">
 <link rel="stylesheet" href="<?= asset('vendor/fontawesome/css/regular.min.css') ?>?v=<?= $faV ?>">
 <?php endif; ?>
-<!-- Fonts: interface + editorial (Admin → Appearance → Typography), one request, before the stylesheet -->
-<?= App\Appearance::fontLink() ?>
+<!-- Fonts: interface + editorial, one request, before the stylesheet -->
+<?= App\Theme::fontLink() ?>
 
 <!-- Styles -->
 <link rel="stylesheet" href="<?= asset('css/site.css') ?>?v=<?= $ver ?>">
@@ -67,7 +65,6 @@ $hdLogoSm = trim((string) (App\Settings::raw('brand_logo_mobile') ?? ''));
 <link rel="stylesheet" href="<?= asset('css/typography.css') ?>?v=<?= (int) @filemtime(APP_ROOT . '/assets/css/typography.css') ?>">
 <!-- Admin Branding colour theme (Settings → Branding) — shared by site + admin -->
 <?= brand_theme_css() ?>
-<?= App\Appearance::css() ?>
 
 
 <?php
@@ -80,7 +77,7 @@ App\Integrations\Render::context(
         isset($articleCategories) && is_array($articleCategories) && ($seo['type'] ?? '') === 'article' ? array_column($articleCategories, 'id') : [],
         isset($category) && is_array($category) && ($seo['type'] ?? '') === 'category' ? [(int) ($category['id'] ?? 0)] : []
     ),
-    !empty($isPreview) || !empty($GLOBALS['apPreview'])
+    !empty($isPreview)
 );
 echo App\Integrations\Render::head();
 ?>
@@ -90,9 +87,7 @@ echo App\Integrations\Render::head();
 <a class="skip-link" href="#main-content">Skip to main content</a>
 
 <!-- ====================  HEADER: utility bar + masthead  ==================== -->
-<?php if (!empty($GLOBALS['apPreview'])): ?><div class="ap-preview-bar" role="status">Appearance preview: unpublished changes are shown. <a href="<?= e(base_url('admin/appearance.php')) ?>" target="_top">Back to Appearance</a></div><?php endif; ?>
-<header class="site-header hd-<?= e($hdLayout) ?>">
-  <?php if (App\Appearance::on('ap_show_util')): ?>
+<header class="site-header hd-centered">
   <div class="util-bar">
     <div class="wrap util-inner">
       <ul class="util-list">
@@ -103,7 +98,6 @@ echo App\Integrations\Render::head();
       <?= App\NavView::anchors('utility_account', $navCtx, 'util-signin') ?>
     </div>
   </div>
-  <?php endif; ?>
 
   <div class="masthead">
     <div class="wrap masthead-inner">
@@ -143,7 +137,7 @@ echo App\Integrations\Render::head();
   </div>
 </nav>
 
-<?php if (App\Appearance::on('ap_show_trending') && App\Nav::location('secondary') !== []): ?>
+<?php if (App\Nav::location('secondary') !== []): ?>
 <!-- ====================  SECONDARY NAV (Admin → Navigation → Secondary navigation)  ==================== -->
 <nav class="sub-nav" aria-label="<?= e(App\Nav::title('secondary')) ?>">
   <div class="wrap sub-nav-inner">
@@ -164,7 +158,7 @@ echo App\Integrations\Render::head();
 <?php if ($adNav = ad_slot('below_nav')): ?><aside class="wrap tp-ad" aria-label="Advertisement below the navigation"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adNav ?></aside><?php endif; ?>
 
 <!-- ====================  BREAKING / LATEST TICKER  ==================== -->
-<?php if ($bvTicker['items'] !== [] && App\Appearance::on('ap_show_breaking')): ?>
+<?php if ($bvTicker['items'] !== []): ?>
 <div class="wrap bv-wrap" id="bv-ticker" data-sig="<?= e($bvTicker['sig']) ?>">
   <div class="bv-breaking<?= $bvTicker['live'] ? ' is-live' : '' ?>" role="region" aria-label="<?= $bvTicker['live'] ? 'Breaking News' : 'Latest News' ?>">
     <button type="button" class="bv-br-pause" aria-pressed="false" aria-label="Pause the headline ticker" title="Pause"><span class="i-pause" aria-hidden="true">&#10074;&#10074;</span><span class="i-play" aria-hidden="true">&#9654;</span></button>
@@ -193,7 +187,7 @@ echo App\Integrations\Render::head();
 <?php endif; ?>
 
 <!-- ====================  LEADERBOARD AD  ==================== -->
-<?php if (App\Appearance::on('ap_show_header_ad') && ($adHtml = ad_slot('header_leaderboard', '970x90'))): ?>
+<?php if ($adHtml = ad_slot('header_leaderboard', '970x90')): ?>
 <aside class="wrap tp-ad" aria-label="Header advertisement">
   <div class="lbl" aria-hidden="true">Advertisement</div>
   <?= $adHtml ?>

@@ -40,7 +40,6 @@ parameters:
     - live.php
     - manifest.php
     - news-sitemap.php
-    - newsletter.php
     - page.php
     - privacy-policy.php
     - robots.php

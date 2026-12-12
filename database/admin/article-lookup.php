@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-/** Story search for pickers (Appearance → Homepage manual sections): GET ?q=… or ?ids=1,2 → JSON. */
+/** Story search for pickers (menu items and the article kit): GET ?q=… or ?ids=1,2 → JSON. */
 require __DIR__ . '/includes/guard.php';
 
 header('Content-Type: application/json; charset=utf-8');

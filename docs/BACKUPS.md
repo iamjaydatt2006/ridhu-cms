@@ -126,7 +126,7 @@ whether the logo, light logo, favicon, social image and site icons are in the ba
 belongs to, even for an imported backup. The logo and favicon files themselves are uploads, so they travel in
 `files/uploads/` and are restored with the media.
 
-All settings, SEO configuration, menus, appearance, users (with password hashes), comments, messages and API keys saved in
+All settings, SEO configuration, menus, users (with password hashes), comments, messages and API keys saved in
 Settings are database rows, so they are in the dump. **Treat backups as confidential.** Use encryption for any backup that
 leaves the server.
 
@@ -314,7 +314,7 @@ have to type `RESTORE`. The restore runs in six stages:
      other check passed and many hosts cannot request their own address. Open the site to check it.
    The restore log (history → details) records which client was used and its answer, e.g.
    `Home page check (stream): ok - answers HTTP 200`. An unexpected PHP error is logged with its class, file and
-   line in the restore log, the activity log (with stage, recovery snapshot and HTTP client) and the PHP error log.
+   line in the restore log, the audit trail (with stage, recovery snapshot and HTTP client) and the PHP error log.
 6. **Completion.** Old tables and folders are removed, caches cleared, sitemaps marked for rebuilding, maintenance mode
    turned off, and the history and activity log updated.
 
@@ -461,7 +461,7 @@ installation did not sign; it exists only on the command line.
   `.htaccess` and the root `.htaccess`, nginx by `location ~ /(config|src|includes|database|storage|lib|tools)/ { deny all; }`
   (see INSTALL.md), and the PHP development router refuses `storage/` and dot folders. If your server serves `storage/`
   any other way, block it.
-- Error details are only returned to administrators. The activity log (*System → Activity Logs*) records each backup,
+- Error details are only returned to administrators. The audit trail (table `seo_log`) records each backup,
   download, verification, import, deletion, restore and rollback.
 
 ## Manual recovery

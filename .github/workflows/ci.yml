@@ -285,6 +285,8 @@ jobs:
         run: cd /tmp/site && php tools/collation-test.php --yes --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!' --root-user=root --root-pass=ci
       - name: Operational regressions (web cron answers, application error records, large settings, menu indicators, home band)
         run: cd /tmp/site && php tools/ops-test.php --yes --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!'
+      - name: Admin routes, sidebar, removed features and permissions (every sidebar link opens, removed pages answer 404, reporters are kept out, appearance → menus migration)
+        run: cd /tmp/site && php tools/admin-routes-test.php --yes --base=http://127.0.0.1:8099 --user=owner --pass='Matrix-Install-1!'
       - name: Reliability (job queue claims and overlapping workers, missed ticks, retries and dead letters, duplicate-free publishing, circuit breaker, cache stampede, database failures, sign-in outcomes, concurrent requests)
         run: cd /tmp/site && php tools/reliability-test.php --yes --base=http://127.0.0.1:8099 --admin=owner --pass='Matrix-Install-1!'
       - name: EXPLAIN of the hot public queries (tag, category, story, comments) runs on ${{ matrix.db }}
@@ -372,8 +374,6 @@ jobs:
           php tools/image-test.php
       - name: Website icon generator (all favicon sizes, ICO, transparency, contain / cover, replace, remove; Imagick here)
         run: php tools/site-icon-test.php --yes
-      - name: SEO Analyzer test cases (scores, SSRF guard, timeouts, redirect loops, reports)
-        run: php tools/analyzer-test.php
       - name: Sitemaps and feeds pass schema and protocol checks
         run: php tools/sitemap-validate.php
       - name: Every sitemap and feed URL answers with the right status and type

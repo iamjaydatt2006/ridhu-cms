@@ -8,7 +8,7 @@ Managed in **Admin → SEO Management** (right: *SEO management*; robots.txt edi
 | `src/Sitemap.php` | One engine for every sitemap file: planning, splitting, streaming XML |
 | `src/SeoConfig.php` | Central configuration: production URL, hostname, HTTPS, publisher, indexing policy, intervals |
 | `src/SitemapStore.php` | Cache, change tracking ("dirty" sections and article ranges), locking, retry, atomic writes, manifest |
-| `src/SeoLog.php` | SEO activity log (`seo_log` table) |
+| `src/SeoLog.php` | audit trail (`seo_log` table, no screen) |
 | `src/Feed.php` | RSS 2.0, Atom 1.0, JSON Feed 1.1 and `<link rel="alternate">` tags |
 | `src/RobotsTxt.php` | robots.txt default, validation, history |
 | `src/SeoValidator.php` | Checks every sitemap and feed (dashboard, CLI, cron, CI) |
@@ -65,7 +65,7 @@ Admin → SEO → **Canonical URL settings** (`SeoConfig`): production URL (the 
 
 ## Activity log
 
-`seo_log` (Admin → SEO → SEO Activity Logs, filter by level and event, kept 90 days): generation retries and failures, validation results, robots.txt changes (with the previous text), settings changes (before/after), manual regeneration and cache clearing, scheduled publishing, cron runs that did work, broken sitemap URLs.
+`seo_log` (kept 90 days, written by cron and the admin; no screen lists it, read it with SQL): generation retries and failures, validation results, robots.txt changes (with the previous text), settings changes (before/after), manual regeneration and cache clearing, scheduled publishing, cron runs that did work, broken sitemap URLs.
 
 ## Stylesheet and HTML view
 

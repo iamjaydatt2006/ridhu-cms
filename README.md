@@ -51,7 +51,7 @@ Ridhu CMS carries no website brand of its own. A fresh install is a neutral, emp
 - One-click CMS updates from GitHub Releases ([docs/UPDATES.md](docs/UPDATES.md)): update checks and notices, release notes, verified backup, checksum and signature checks, maintenance mode, versioned database migrations, post-update verification, automatic rollback and history
 - Backup & Restore ([docs/BACKUPS.md](docs/BACKUPS.md)): verified full backups (database, media, configuration) with optional AES-256, import with full integrity and safety checks, staged restore with a recovery snapshot and automatic rollback, schedules and retention
 - Editorial workflow ([docs/EDITORIAL.md](docs/EDITORIAL.md)): draft, pending review, approved, scheduled, published, archived and rejected (with a reason); permission-checked actions, history, unsaved-change preview and scheduled publishing
-- Appearance ([docs/APPEARANCE.md](docs/APPEARANCE.md)): branding, header layout, menus (drop-downs, internal, external and category links), homepage sections (order, visibility, story count, automatic or hand-picked), footer columns and newsletter, typography, layout and theme colours, edited as a draft with a live preview, publish, reset and undo
+- Menus ([docs/NAVIGATION.md](docs/NAVIGATION.md)): header, footer, drawer and custom menus (drop-downs, internal, external and category links), edited in *Admin → Menus*. Branding (name, logo, colours) is in *Admin → Site Settings*; the homepage layout, header and footer are fixed by the theme
 - Categories (nested), tags (rename and merge), web story editor
 - Pages ([docs/PAGES.md](docs/PAGES.md)): any number of pages at `/page/{slug}` plus the built-in About, Contact, Advertise and legal pages; draft, publish, schedule, preview, duplicate and delete; search, status tabs and pagination; excerpt, featured image, author, SEO and social fields; slug changes with automatic redirects; autosave with recovery
 - Comments moderation, a contact-message inbox, and push notifications: composer with previews, templates, scheduling, audience targeting, subscriber management, history and click analytics, automatic article notifications with approval (see [docs/PUSH.md](docs/PUSH.md))
@@ -76,7 +76,7 @@ Ridhu CMS carries no website brand of its own. A fresh install is a neutral, emp
 | Front end | Plain HTML, CSS and JavaScript, with no framework and no bundler |
 | Editor | Jodit 4 (visual) and CodeMirror 6 (HTML source), MIT licensed, built from pinned npm packages by `tools/editor-build` into `assets/vendor/jodit` and `assets/vendor/codemirror6` (the built files are committed) |
 | Icons | Font Awesome Free 6.7.2, the one icon set for the whole CMS. Admin: self-hosted webfont in `assets/vendor/fontawesome`. Public site: the same glyphs inlined as SVG by `icon()` in `includes/helpers.php` (no font download) |
-| Fonts | Website: Montserrat (interface) and Faustina (headlines and article text), Google Fonts, configurable in Appearance; admin: Inter. Web stories keep Inter (designed text frames) |
+| Fonts | Website: Montserrat (interface) and Faustina (headlines and article text), Google Fonts; admin: Inter. Web stories keep Inter (designed text frames) |
 | PHP extensions | See [Requirements](#requirements) |
 
 There is no Composer or npm dependency to install: HTML Purifier, the only PHP library, is committed in `lib/vendor/`; the editor (Jodit, CodeMirror 6, js-beautify) and Font Awesome are in `assets/vendor/`. The Node packages under `tools/` are build and test tools only and are not part of a release.
@@ -149,7 +149,7 @@ PHP extensions:
 | `curl` | HTTP requests fall back to PHP streams (needs `allow_url_fopen`) |
 | `zip` (`ZipArchive`) | Backup & Restore and media ZIP downloads are unavailable |
 | `openssl` | Web Push (encryption and signing) and encrypted backups are unavailable; the installer warns |
-| `dom` / `libxml` | sitemap validation and the SEO analyzer are limited |
+| `dom` / `libxml` | sitemap validation is limited |
 | `exif` | photo orientation and camera data are not read |
 | `imagick` with AVIF, or `gd` with AVIF | AVIF uploads and AVIF copies are skipped (WebP still works) |
 | `proc_open` + `ffmpeg` | web story video processing and the ffmpeg image fallback |

@@ -5,14 +5,14 @@
  * 'published', publish time reached, at least one visible page; drafts, pending, scheduled and archived stories are
  * excluded by the query), with
  * their own cover (WebStories::cardImage) and address (/web-stories/{slug}). News articles never appear here: with
- * fewer published stories than the minimum (Appearance → Homepage) the section is not shown at all. A "Trending" row follows when at least three viewed stories are
+ * fewer published stories than the minimum (four) the section is not shown at all. A "Trending" row follows when at least three viewed stories are
  * not already in the first row.
  */
 
 $ws = \App\WebStories::viewable(12);   // published and openable (a story with no visible page would be a dead link)
-// a row of one or two posters looks unfinished: the strip appears from Appearance → Homepage → "shown from" stories
-// (default 4); /web-stories/ always lists every story
-if ($ws === [] || count($ws) < max(1, (int) App\Appearance::get('ap_home_stories_min'))) {
+// a row of one or two posters looks unfinished: the strip appears from four published stories;
+// /web-stories/ always lists every story
+if (count($ws) < 4) {
     return;
 }
 $stripStories = $ws;

@@ -26,8 +26,8 @@ const ADMIN = (args.admin || [
   'push.php', 'push-compose.php', 'push-history.php', 'push-history.php?id=4', 'push-templates.php', 'push-subscribers.php', 'push-settings.php', 'push-branding.php',
   'media.php', 'media.php?view=list', 'media-item.php?id=94', 'media-editor.php?id=94', 'media-galleries.php', 'media-trash.php', 'media-settings.php',
   'ads.php', 'reporters.php', 'author-view.php?id=24', 'author-view.php?id=49', 'reporter-edit.php', 'permissions.php', 'pages.php', 'pages.php?edit=about-us', 'profile.php', 'settings.php',
-  'appearance.php', 'appearance.php?tab=home', 'appearance.php?tab=nav', 'seo.php', 'seo.php?tab=sitemaps', 'seo.php?tab=robots', 'seo.php?tab=feeds',
-  'seo.php?tab=canonical', 'seo-redirects.php', 'seo-schema.php', 'seo-audit.php', 'seo-analyzer.php', 'error-pages.php', 'backups.php', 'system.php',
+  'navigation.php', 'seo.php', 'seo.php?tab=sitemaps', 'seo.php?tab=robots', 'seo.php?tab=feeds',
+  'seo.php?tab=canonical', 'seo-redirects.php', 'seo-schema.php', 'error-pages.php', 'backups.php', 'system.php',
   'help-google-analytics.php', 'help-youtube-api.php',
 ].join(',')).split(',');
 

@@ -18,9 +18,8 @@ $ftSite = site_name();
 
 <!-- ====================  FOOTER  ==================== -->
 <?php
-/* Everything here is configured in the admin, nothing is hard-coded:
-   Site Settings (about text, contact, social links, logos), Appearance → Footer (columns, titles,
-   identity line, copyright, colours, newsletter, credit) and Navigation (footer menus). */
+/* Site footer. Content comes from the admin: Site Settings (about text, contact, social links, logos) and
+   Navigation (footer menus). The layout and column titles are fixed. */
 $fEmail  = trim((string) setting('contact_email', ''));
 $fPhone  = trim((string) setting('contact_phone', ''));
 $fAddr   = App\Organization::displayAddress();   // the office address line, else the separate address fields
@@ -28,21 +27,17 @@ $fMap    = safe_http_url((string) setting('contact_map_url', ''));
 $fEd     = trim((string) setting('editor_name', ''));
 $fPrgi   = trim((string) setting('prgi_reg_no', ''));
 $fAbout  = trim((string) setting('footer_about', ''));
-$fIdent  = trim(App\Appearance::get('ap_ft_identity')) ?: trim((string) setting('site_tagline', ''));
+$fIdent  = trim((string) setting('site_tagline', ''));
 // Navigation: every menu comes from Admin → Navigation (App\Nav locations, rendered by App\NavView)
 $navCtx    ??= App\NavView::ctx($seo ?? []);
-// the logo for dark backgrounds when the footer background (Branding → Footer colour or Appearance) is dark; '' = text wordmark
+// the logo for dark backgrounds when the footer background (Settings → Branding → Footer colour) is dark; '' = text wordmark
 $ftLogo    = site_logo(trim((string) (App\Settings::raw('brand_logo_light') ?? '')) !== '' && App\Theme::footerIsDark());
-$ftCopy    = strtr(App\Appearance::get('ap_ft_copyright'), ['{{year}}' => date('Y'), '{{site_name}}' => $ftSite]);
-$ftNews    = App\Appearance::on('ap_ft_newsletter');
+$ftCopy    = '© ' . date('Y') . ' ' . $ftSite . '. All rights reserved.';
 // the contact block appears only when there is something to show (a new site has no contact details yet): contact
 // details, or links in the "Footer contact & support" location
 $ftCtLinks = App\Nav::location('footer_contact') !== [];
-$ftContact = App\Appearance::on('ap_ft_contact') && ($ftCtLinks || filter_var($fEmail, FILTER_VALIDATE_EMAIL) || ($fPhone !== '' && phone_list($fPhone) !== []) || $fAddr !== '' || trim((string) ($fEd ?? '')) !== '' || trim((string) ($fPrgi ?? '')) !== '');
-$ftNlFlash = $_SESSION['_nl_flash'] ?? null;
-unset($_SESSION['_nl_flash']);
+$ftContact = ($ftCtLinks || filter_var($fEmail, FILTER_VALIDATE_EMAIL) || ($fPhone !== '' && phone_list($fPhone) !== []) || $fAddr !== '' || trim((string) ($fEd ?? '')) !== '' || trim((string) ($fPrgi ?? '')) !== '');
 $ftFollow  = follow_icons('ft-social');
-$ftCols    = App\Appearance::on('ap_ft_show');
 ?>
 <?php foreach (App\Nav::placed('above_footer') as $navLoc): if (App\Nav::location($navLoc['slug']) === []) { continue; } /* locations added in Admin → Navigation */ ?>
 <nav class="sub-nav sub-nav--custom sub-nav--above-footer" aria-label="<?= e($navLoc['name']) ?>">
@@ -54,10 +49,8 @@ $ftCols    = App\Appearance::on('ap_ft_show');
 <?php endforeach; ?>
 <footer class="site-footer" aria-labelledby="ftTitle">
   <h2 class="sr-only" id="ftTitle"><?= e($ftSite) ?> — site information</h2>
-  <?php if ($ftCols): ?>
   <div class="wrap ft-main">
     <div class="ft-grid">
-      <?php if (App\Appearance::on('ap_ft_brand')): ?>
       <section class="ft-col ft-brand" aria-label="About <?= e($ftSite) ?>">
         <a class="ft-logo" href="<?= e(base_url()) ?>" aria-label="<?= e($ftSite) ?> home"><?php if ($ftLogo !== ''): $ftDims = seo_img_dims((string) preg_replace('/\?.*$/', '', $ftLogo)); ?><img src="<?= e($ftLogo) ?>"<?= $ftDims ? ' width="' . $ftDims[0] . '" height="' . $ftDims[1] . '"' : '' ?> loading="lazy" alt="<?= e($ftSite) ?>"><?php else: ?><span class="wordmark"><?= e($ftSite) ?></span><?php endif; ?></a>
         <?php if ($fAbout !== ''): ?><p class="ft-about"><?= e(page_text($fAbout)) ?></p><?php endif; ?>
@@ -66,16 +59,15 @@ $ftCols    = App\Appearance::on('ap_ft_show');
         <div class="ft-follow"><h3 class="ft-sub">Follow <?= e($ftSite) ?></h3><?= $ftFollow ?></div>
         <?php endif; ?>
       </section>
-      <?php endif; ?>
-      <?php if (App\Appearance::on('ap_ft_company') && App\Nav::location('footer_company') !== []): /* the newsroom column comes first: who we are, then what we cover */ ?>
+      <?php if (App\Nav::location('footer_company') !== []): /* the newsroom column comes first: who we are, then what we cover */ ?>
       <nav class="ft-col ft-company" aria-labelledby="ftCoH">
-        <h2 class="ft-h" id="ftCoH"><?= e(App\Appearance::get('ap_ft_t_company')) ?></h2>
+        <h2 class="ft-h" id="ftCoH">Editorial &amp; Newsroom</h2>
         <?= App\NavView::links('footer_company', $navCtx) ?>
       </nav>
       <?php endif; ?>
-      <?php if (App\Appearance::on('ap_ft_sections') && App\Nav::location('footer_sections') !== []): ?>
+      <?php if (App\Nav::location('footer_sections') !== []): ?>
       <nav class="ft-col ft-sections" aria-labelledby="ftSecH">
-        <h2 class="ft-h" id="ftSecH"><?= e(App\Appearance::get('ap_ft_t_sections')) ?></h2>
+        <h2 class="ft-h" id="ftSecH">Important Categories</h2>
         <?= App\NavView::links('footer_sections', $navCtx, 'ft-links ft-links--cols') ?>
       </nav>
       <?php endif; ?>
@@ -85,12 +77,11 @@ $ftCols    = App\Appearance::on('ap_ft_show');
         <?= App\NavView::links($navLoc['slug'], $navCtx) ?>
       </nav>
       <?php endforeach; ?>
-      <?php if ($ftContact || $ftNews): ?>
-      <section class="ft-col ft-contact-col" aria-labelledby="<?= $ftContact ? 'ftCtH' : 'ftNewsH' ?>">
-        <?php if ($ftContact): ?>
-        <h2 class="ft-h" id="ftCtH"><?= e(App\Appearance::get('ap_ft_t_contact')) ?></h2>
+      <?php if ($ftContact): ?>
+      <section class="ft-col ft-contact-col" aria-labelledby="ftCtH">
+        <h2 class="ft-h" id="ftCtH">Contact &amp; Support</h2>
         <?php if ($ftCtLinks): /* Admin → Navigation → Footer contact & support */ ?>
-        <nav aria-label="<?= e(App\Appearance::get('ap_ft_t_contact')) ?>"><?= App\NavView::links('footer_contact', $navCtx, 'ft-links ft-support') ?></nav>
+        <nav aria-label="Contact &amp; Support"><?= App\NavView::links('footer_contact', $navCtx, 'ft-links ft-support') ?></nav>
         <?php endif; ?>
         <address class="ft-contact">
           <ul class="ft-links">
@@ -105,26 +96,10 @@ $ftCols    = App\Appearance::on('ap_ft_show');
           <?php if ($fPrgi !== ''): ?><div><dt>PRGI Reg. No.</dt><dd><?= e($fPrgi) ?></dd></div><?php endif; ?>
         </dl>
         <?php endif; ?>
-        <?php endif; ?>
-        <?php if ($ftNews): ?>
-        <form class="ft-news" method="post" action="<?= e(base_url('newsletter.php')) ?>" id="newsletter" aria-labelledby="ftNewsH">
-          <?= csrf_field() ?>
-          <h3 class="ft-sub" id="ftNewsH">Newsletter</h3>
-          <p id="ftNewsTx"><?= e(App\Appearance::get('ap_ft_news_text')) ?></p>
-          <div class="ft-news-row">
-            <label class="sr-only" for="ftNewsEmail">Email address</label>
-            <input id="ftNewsEmail" type="email" name="email" required maxlength="190" autocomplete="email" placeholder="you@example.com" aria-describedby="ftNewsTx">
-            <input type="text" name="website" tabindex="-1" autocomplete="off" class="hp-field" aria-hidden="true">
-            <button type="submit">Subscribe</button>
-          </div>
-          <?php if ($ftNlFlash !== null): ?><p class="ft-news-msg" role="status"><?= e((string) $ftNlFlash) ?></p><?php endif; ?>
-        </form>
-        <?php endif; ?>
       </section>
       <?php endif; ?>
     </div>
   </div>
-  <?php endif; ?>
   <div class="ft-bottom">
     <div class="wrap ft-bottom-in">
       <p class="ft-copy"><?= e($ftCopy) ?></p>
@@ -135,7 +110,7 @@ $ftCols    = App\Appearance::on('ap_ft_show');
         <?php $ftExtra = trim((string) ob_get_clean()); /* Admin → Navigation → Footer legal, then the reader's own switches */ ?>
         <?= App\Nav::location('footer_legal') !== [] ? App\NavView::links('footer_legal', $navCtx, 'ft-legal-list', $ftExtra) : ($ftExtra !== '' ? '<ul class="ft-legal-list">' . $ftExtra . '</ul>' : '') ?>
       </nav>
-      <?php if (App\Appearance::on('ap_ft_credit')): $credit = credits(); /* Admin → Settings → Branding & Credits */ ?><p class="ft-credit"><?= e($credit['text']) ?> <strong><?= e($credit['name']) ?></strong> · <?= e($credit['cms']) ?></p><?php endif; ?>
+      <?php $credit = credits(); /* Admin → Settings → Branding & Credits */ ?><p class="ft-credit"><?= e($credit['text']) ?> <strong><?= e($credit['name']) ?></strong> · <?= e($credit['cms']) ?></p>
     </div>
   </div>
 </footer>

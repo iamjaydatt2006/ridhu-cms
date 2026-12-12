@@ -30,7 +30,6 @@ $tabs = [
     'canonical'  => ['Canonical URL Settings', 'fa-link'],
     'indexing'   => ['Indexing Controls', 'fa-filter'],
     'validation' => ['SEO Validation', 'fa-list-check'],
-    'logs'       => ['SEO Activity Logs', 'fa-clock-rotate-left'],
     'tools'      => ['Search engine tools', 'fa-screwdriver-wrench'],
 ];
 $tab     = array_key_exists((string) ($_GET['tab'] ?? ''), $tabs) ? (string) $_GET['tab'] : 'dashboard';
@@ -788,48 +787,6 @@ $cmV = (string) filemtime(APP_ROOT . '/assets/vendor/codemirror6/ridhu-codemirro
     <p class="hint">Checks every sitemap against the sitemaps.org schema and Google's image, video and news rules; the index references; URL uniqueness and canonical consistency between sitemaps, feeds and (from cron) the pages themselves; lastmod values; RSS, Atom and JSON Feed structure; robots.txt syntax and blocking; missing story metadata. Broken URLs are checked by cron (<code>tools/cron.php --check-links=50</code>); results appear in the activity log.</p>
   </div>
 </section>
-
-<?php elseif ($tab === 'logs'): ?>
-<?php
-  $lvl = (string) ($_GET['level'] ?? ''); $evt = (string) ($_GET['event'] ?? '');
-  $lvl = in_array($lvl, App\SeoLog::LEVELS, true) ? $lvl : '';
-  $events = App\SeoLog::events();
-  $evt = in_array($evt, $events, true) ? $evt : '';
-  $first = App\SeoLog::page(1, 0, $lvl, $evt);
-  $pg = paginate($first['total'], 50, [25, 50, 100]);
-  $logRows = App\SeoLog::page($pg['per_page'], $pg['offset'], $lvl, $evt)['rows'];
-?>
-<section class="panel">
-  <div class="panel-head list-filters">
-    <form method="get" action="seo.php" class="filter-row">
-      <input type="hidden" name="tab" value="logs">
-      <label class="sr-only" for="lgLevel">Level</label>
-      <select id="lgLevel" name="level" data-autosubmit-field><option value="">All levels</option><?php foreach (App\SeoLog::LEVELS as $l): ?><option value="<?= $l ?>"<?= $lvl === $l ? ' selected' : '' ?>><?= ucfirst($l) ?></option><?php endforeach; ?></select>
-      <label class="sr-only" for="lgEvent">Event</label>
-      <select id="lgEvent" name="event" data-autosubmit-field><option value="">All events</option><?php foreach ($events as $ev): ?><option value="<?= e($ev) ?>"<?= $evt === $ev ? ' selected' : '' ?>><?= e($ev) ?></option><?php endforeach; ?></select>
-      <noscript><button class="btn ghost sm" type="submit">Filter</button></noscript>
-    </form>
-  </div>
-  <div class="panel-body tbl-wrap">
-    <table class="tbl-cards" data-nosort aria-label="SEO activity log">
-      <thead><tr><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Event</th><th scope="col">Message</th><th scope="col">By</th></tr></thead>
-      <tbody>
-      <?php if ($logRows === []): ?><tr><td colspan="5" class="tbl-empty">No activity recorded yet.</td></tr><?php endif; ?>
-      <?php foreach ($logRows as $r): $cls = ['success' => 'p-pub', 'warning' => 'p-pend', 'error' => 'p-rej'][$r['level']] ?? ''; ?>
-        <tr>
-          <td class="nowrap"><?= e(date('M j, H:i:s', strtotime((string) $r['created_at']))) ?></td>
-          <td><span class="pill <?= $cls ?>"><?= e(ucfirst((string) $r['level'])) ?></span></td>
-          <td><code><?= e((string) $r['event']) ?></code></td>
-          <td class="cell-main"><?= e((string) $r['message']) ?><?php if (!empty($r['context'])): ?><details><summary>Details</summary><pre class="robots-preview"><?= e((string) json_encode(json_decode((string) $r['context'], true), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) ?></pre></details><?php endif; ?></td>
-          <td><?= e((string) ($r['user_name'] ?? ($r['user_id'] ? '#' . $r['user_id'] : 'System'))) ?></td>
-        </tr>
-      <?php endforeach; ?>
-      </tbody>
-    </table>
-  </div>
-</section>
-<?= admin_pager_bar($pg, 'seo.php', 'entries', [25, 50, 100]) ?>
-<p class="hint">Kept for 90 days. Generation failures, validation results, robots.txt and settings changes, manual actions, scheduled publishing, cron runs and broken links are recorded.</p>
 
 <?php elseif ($tab === 'tools'): ?>
 <?php $host = (string) parse_url($origin, PHP_URL_HOST); $gscProp = 'sc-domain:' . preg_replace('/^www\./', '', $host); ?>

@@ -6,13 +6,12 @@ require __DIR__ . '/includes/guard.php';
 
 use App\Auth;
 use App\Database;
-use App\ErrorChecks;
 use App\ErrorPages;
 use App\Media;
 
 Auth::requireRole('admin');
 
-$tab  = in_array($_GET['tab'] ?? '', ['pages', 'options', 'log', 'app', 'security', 'checks'], true) ? (string) $_GET['tab'] : 'pages';
+$tab  = in_array($_GET['tab'] ?? '', ['pages', 'options', 'security'], true) ? (string) $_GET['tab'] : 'pages';
 $back = static fn (string $t, array $q = []): string => base_url('admin/error-pages.php?' . http_build_query(['tab' => $t] + $q));
 $cfg  = ErrorPages::config();
 
@@ -65,10 +64,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
             $cfg['links'] = array_slice($links, 0, 8);
-            foreach (['show_search', 'show_popular', 'show_trending', 'show_contact', 'log_enabled', 'log_404'] as $k) {
+            foreach (['show_search', 'show_popular', 'show_trending', 'show_contact'] as $k) {
                 $cfg[$k] = isset($_POST[$k]);
             }
-            $cfg['retention_days'] = max(1, min(365, (int) ($_POST['retention_days'] ?? 30)));
             $cfg['retry_after'] = ['429' => max(1, min(86400, (int) ($_POST['retry_429'] ?? 60))), '503' => max(1, min(86400, (int) ($_POST['retry_503'] ?? 120)))];
             ErrorPages::save($cfg);
             $msg = 'Options saved.';
@@ -76,24 +74,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         case 'publish_static':
             $r = ErrorPages::writeStatic();
             $msg = in_array(false, $r, true) ? 'Some files could not be written. Check that the errors/ folder is writable.' : 'Fallback pages written to /errors/ (500, 502, 503, 504).';
-            break;
-        case 'prune':
-            $msg = ErrorPages::prune() . ' old log entries removed.';
-            break;
-        case 'clear_log':
-            $msg = ErrorPages::clearLog() . ' log entries removed.';
-            break;
-        case 'delete_entries':
-            $ids = array_values(array_filter(array_map('intval', (array) ($_POST['ids'] ?? []))));
-            $msg = $ids === [] ? 'Select entries first.' : Database::execute('DELETE FROM error_log_entries WHERE id IN (' . implode(',', $ids) . ')') . ' entries removed.';
-            break;
-        case 'recheck_entries':
-            $ids = array_values(array_filter(array_map('intval', (array) ($_POST['ids'] ?? []))));
-            session_write_close();                 // the site is asked over HTTP; this session must not block it
-            $r = ErrorPages::recheck($ids, 20);
-            @session_start();
-            $msg = $ids === [] && $r['checked'] === 0 ? 'Nothing needed checking (every open entry was checked within the last day).'
-                : $r['checked'] . ' address(es) checked: ' . $r['resolved'] . ' answer without an error now (marked resolved), ' . $r['failing'] . ' still fail.' . (count($ids) > 20 ? ' Only the first 20 selected were checked.' : '');
             break;
         case 'security_unblock':
             $ip = (string) ($_POST['ip'] ?? '');
@@ -105,14 +85,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         case 'security_clear':
             App\Security\Probes::clear();
             $msg = 'Security event counters cleared and every temporary block lifted.';
-            break;
-        case 'clear_app_errors':
-            App\AppErrors::clear();
-            $msg = 'Application error records removed.';
-            break;
-        case 'run_checks':
-            $r = ErrorChecks::run(rtrim(base_url(), '/'));
-            $msg = $r['pass'] . ' passed, ' . $r['fail'] . ' failed, ' . $r['skip'] . ' not tested.';
             break;
     }
     App\SeoLog::add('info', 'error_pages', $action . ($msg !== '' ? ': ' . mb_substr($msg, 0, 120) : ''), ['code' => (int) ($_POST['code'] ?? 0)]);
@@ -126,10 +98,10 @@ unset($_SESSION['_admin_flash']);
 $adminTitle  = 'Error Pages';
 $adminActive = 'error-pages';
 require __DIR__ . '/includes/head.php';
-$tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'fa-sliders'], 'log' => ['Error log', 'fa-list'], 'app' => ['Application errors', 'fa-bug'], 'security' => ['Security events', 'fa-shield-halved'], 'checks' => ['Status checks', 'fa-list-check']];
+$tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'fa-sliders'], 'security' => ['Security events', 'fa-shield-halved']];
 ?>
 <div class="page-head">
-  <div><h1>Error Pages</h1><p>What visitors see when a page cannot be shown, and a log of those errors.</p></div>
+  <div><h1>Error Pages</h1><p>What visitors see when a page cannot be shown, and the security events that block scanners.</p></div>
 </div>
 <?php if ($flash): ?><div class="alert alert-success" role="status"><?= e((string) $flash) ?></div><?php endif; ?>
 
@@ -190,13 +162,6 @@ $tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'f
       <label class="f-label">Retry-After for 429 (seconds)<input type="number" name="retry_429" min="1" max="86400" value="<?= (int) $cfg['retry_after']['429'] ?>"></label>
       <label class="f-label">Retry-After for 503 (seconds)<input type="number" name="retry_503" min="1" max="86400" value="<?= (int) $cfg['retry_after']['503'] ?>"></label>
     </div>
-  </div>
-  <div class="panel-head"><h2 class="panel-title">Error log</h2></div>
-  <div class="panel-body form-stack">
-    <label class="ep-check"><input type="checkbox" name="log_enabled"<?= $cfg['log_enabled'] ? ' checked' : '' ?>> Keep a log of errors</label>
-    <label class="ep-check"><input type="checkbox" name="log_404"<?= $cfg['log_404'] ? ' checked' : '' ?>> Include 404 Not Found (can be many on a busy site)</label>
-    <label class="f-label" style="max-width:260px">Keep entries for (days)<input type="number" name="retention_days" min="1" max="365" value="<?= (int) $cfg['retention_days'] ?>"></label>
-    <p class="hint">Stored: code, method, address (passwords, tokens, keys and email addresses in the query are replaced with [redacted]), the referring site, first and last time, and a count. No IP addresses, cookies or form data. Old entries are removed by the scheduler (tools/cron.php).</p>
     <button class="btn" type="submit"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save options</button>
   </div>
 </form>
@@ -206,111 +171,6 @@ $tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'f
     <p>500, 502, 503 and 504 errors can happen before this application runs (PHP stopped, database down, proxy or CDN timeout). For those, the web server shows plain files from <code>/errors/</code>. Apache uses them through <code>.htaccess</code>; for nginx or a CDN, see <code>docs/ERRORS.md</code>.</p>
     <ul class="ep-files"><?php foreach (ErrorPages::STATIC_CODES as $c): $f = ErrorPages::staticFile($c); ?><li><a href="<?= e(base_url('errors/' . $c . '.html')) ?>" target="_blank" rel="noopener">/errors/<?= $c ?>.html</a> — <?= is_file($f) ? 'written ' . e(date('j M Y, g:i A', (int) filemtime($f))) : '<strong>missing</strong>' ?></li><?php endforeach; ?></ul>
     <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="publish_static"><input type="hidden" name="tab" value="options"><button class="btn" type="submit"><i class="fa-solid fa-upload" aria-hidden="true"></i>Publish fallback pages</button></form>
-  </div>
-</div>
-
-<?php elseif ($tab === 'log'):
-    $code  = (int) ($_GET['code'] ?? 0);
-    $cat   = (string) ($_GET['cat'] ?? '');
-    $kinds = ['content' => 'Content pages', 'feed' => 'Feeds', 'sitemap' => 'Sitemaps', 'asset' => 'Files and images', 'scanner' => 'Scanners and probes', 'admin' => 'Admin', 'api' => 'Scripts and APIs', 'other' => 'Other'];
-    $kind  = isset($kinds[$_GET['kind'] ?? '']) ? (string) $_GET['kind'] : '';
-    $state = in_array($_GET['state'] ?? '', ['open', 'resolved'], true) ? (string) $_GET['state'] : '';
-    $q     = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
-    $sort  = in_array($_GET['sort'] ?? '', ['count', 'first'], true) ? (string) $_GET['sort'] : 'last';
-    // the status columns come with migration 202612070001; until it has run the log works as before
-    $hasStatus = Database::select("SHOW COLUMNS FROM error_log_entries WHERE Field = 'resolved_at'") !== [];
-    $where = []; $params = [];
-    if (ErrorPages::known($code)) { $where[] = 'code = :c'; $params[':c'] = $code; }
-    if (in_array($cat, ['client', 'auth', 'not_found', 'rate_limit', 'server', 'upstream'], true)) { $where[] = 'category = :cat'; $params[':cat'] = $cat; }
-    if ($hasStatus && $kind !== '') { $where[] = 'kind = :kind'; $params[':kind'] = $kind; }
-    if ($hasStatus && $state !== '') { $where[] = $state === 'open' ? 'resolved_at IS NULL' : 'resolved_at IS NOT NULL'; }
-    if ($q !== '') { $where[] = '(url LIKE :q OR referrer LIKE :q2)'; $params[':q'] = $params[':q2'] = '%' . addcslashes($q, '%_\\') . '%'; }
-    $w = $where ? 'WHERE ' . implode(' AND ', $where) : '';
-    $total = (int) Database::scalar("SELECT COUNT(*) FROM error_log_entries {$w}", $params);
-    $pg = paginate($total, 50, [25, 50, 100]);
-    $order = ['count' => 'occurrences DESC, last_seen DESC', 'first' => 'first_seen DESC', 'last' => 'last_seen DESC'][$sort];
-    $rows = Database::select("SELECT * FROM error_log_entries {$w} ORDER BY {$order} LIMIT {$pg['per_page']} OFFSET {$pg['offset']}", $params);
-    // the summary counts what still fails: an address that answers 200 again (resolved) is history, not a current error
-    $summary = Database::select('SELECT code, ' . ($hasStatus ? 'SUM(resolved_at IS NULL) AS urls, SUM(CASE WHEN resolved_at IS NULL THEN occurrences ELSE 0 END) AS hits, SUM(resolved_at IS NOT NULL) AS resolved, SUM(kind = \'scanner\' AND resolved_at IS NULL) AS scanners'
-        : 'COUNT(*) AS urls, SUM(occurrences) AS hits, 0 AS resolved, 0 AS scanners') . ', MAX(last_seen) AS last FROM error_log_entries GROUP BY code ORDER BY code');
-?>
-<div class="panel">
-  <div class="panel-head"><h2 class="panel-title">Summary</h2></div>
-  <div class="panel-body tbl-wrap">
-    <p class="hint">Each entry is the status this site really sent, recorded when the request ended. “Open” addresses still failed when last served or checked; “Resolved” ones answer without an error now (for example a tag that has a published story since). History is kept either way. Scanners asking for files this site never had (<code>/.env</code>, <code>/config.js</code>) are answered 404 on purpose.</p>
-    <table class="tbl-cards">
-    <caption class="sr-only">Errors by status code</caption>
-    <thead><tr><th scope="col">Code</th><th scope="col">Meaning</th><th scope="col">Open addresses</th><th scope="col">Times seen (open)</th><?php if ($hasStatus): ?><th scope="col">Of these, scanners</th><th scope="col">Resolved</th><?php endif; ?><th scope="col">Last seen</th></tr></thead>
-    <tbody><?php if ($summary === []): ?><tr><td colspan="7" class="muted" style="text-align:center;padding:24px">No errors logged.</td></tr><?php endif; foreach ($summary as $s): ?>
-      <tr><td><a href="<?= e($back('log', ['code' => $s['code']])) ?>"><strong><?= (int) $s['code'] ?></strong></a></td><td><?= e(ErrorPages::CODES[(int) $s['code']][0] ?? '') ?></td><td><a href="<?= e($back('log', ['code' => $s['code'], 'state' => 'open'])) ?>"><?= number_format((int) $s['urls']) ?></a></td><td><?= number_format((int) $s['hits']) ?></td>
-        <?php if ($hasStatus): ?><td><?= number_format((int) $s['scanners']) ?></td><td><a href="<?= e($back('log', ['code' => $s['code'], 'state' => 'resolved'])) ?>"><?= number_format((int) $s['resolved']) ?></a></td><?php endif; ?><td><?= e(fmt_date((string) $s['last'], 'M j, g:i A')) ?></td></tr>
-    <?php endforeach; ?></tbody></table></div>
-</div>
-<div class="panel" style="margin-top:16px">
-  <form method="get" class="cm-adm-filter" role="search" aria-label="Filter the error log">
-    <input type="hidden" name="tab" value="log">
-    <label class="f-label">Code<select name="code"><option value="">All</option><?php foreach (array_keys(ErrorPages::CODES) as $c): ?><option<?= $code === $c ? ' selected' : '' ?>><?= $c ?></option><?php endforeach; ?></select></label>
-    <label class="f-label">Category<select name="cat"><option value="">All</option><?php foreach (['client' => 'Bad request', 'auth' => 'Access', 'not_found' => 'Not found / gone', 'rate_limit' => 'Rate limit', 'server' => 'Server', 'upstream' => 'Upstream'] as $k => $l): ?><option value="<?= $k ?>"<?= $cat === $k ? ' selected' : '' ?>><?= $l ?></option><?php endforeach; ?></select></label>
-    <?php if ($hasStatus): ?>
-    <label class="f-label">Kind<select name="kind"><option value="">All</option><?php foreach ($kinds as $k => $l): ?><option value="<?= $k ?>"<?= $kind === $k ? ' selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?></select></label>
-    <label class="f-label">Status now<select name="state"><option value="">All</option><option value="open"<?= $state === 'open' ? ' selected' : '' ?>>Still failing</option><option value="resolved"<?= $state === 'resolved' ? ' selected' : '' ?>>Resolved</option></select></label>
-    <?php endif; ?>
-    <label class="f-label">Address contains<input type="search" name="q" value="<?= e($q) ?>"></label>
-    <label class="f-label">Sort<select name="sort"><option value="last">Last seen</option><option value="count"<?= $sort === 'count' ? ' selected' : '' ?>>Most frequent</option><option value="first"<?= $sort === 'first' ? ' selected' : '' ?>>First seen</option></select></label>
-    <button class="btn sm" type="submit">Apply</button>
-  </form>
-  <form method="post">
-    <?= csrf_field() ?><input type="hidden" name="tab" value="log">
-    <div class="cm-adm-bulk">
-      <?php if ($hasStatus): ?><button class="btn sm ghost" name="action" value="recheck_entries" type="submit" data-busy-label="Checking"><i class="fa-solid fa-rotate" aria-hidden="true"></i>Check selected again</button><?php endif; ?>
-      <button class="btn sm ghost" name="action" value="delete_entries" type="submit">Delete selected</button>
-      <button class="btn sm ghost" name="action" value="prune" type="submit">Remove entries older than <?= (int) $cfg['retention_days'] ?> days</button>
-      <button class="btn sm danger" name="action" value="clear_log" type="submit" data-confirm="Delete the whole error log?">Clear log</button>
-    </div>
-    <div class="panel-body tbl-wrap"><table class="tbl-cards">
-      <caption class="sr-only">Error log entries</caption>
-      <thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Code</th><?php if ($hasStatus): ?><th scope="col">Now</th><th scope="col">Kind</th><?php endif; ?><th scope="col">Method</th><th scope="col">Address</th><th scope="col">Referrer</th><th scope="col">Count</th><th scope="col">First seen</th><th scope="col">Last seen</th></tr></thead>
-      <tbody>
-      <?php if ($rows === []): ?><tr><td colspan="10" class="muted" style="text-align:center;padding:24px">Nothing matches.</td></tr><?php endif; foreach ($rows as $r):
-        $rk = (string) ($r['kind'] ?? '') !== '' ? (string) $r['kind'] : ErrorPages::kindOf((string) $r['url']);
-        $now = isset($r['current_code']) ? (int) $r['current_code'] : 0; ?>
-        <tr><td><input type="checkbox" name="ids[]" value="<?= (int) $r['id'] ?>" aria-label="Select entry <?= (int) $r['id'] ?>"></td>
-          <td><span class="pill<?= (int) $r['code'] >= 500 ? ' p-rej' : '' ?>"><?= (int) $r['code'] ?></span></td>
-          <?php if ($hasStatus): ?><td><?php if (!empty($r['resolved_at'])): ?><span class="pill p-pub" title="<?= e('Answered ' . ($now ?: 'without an error') . ' on ' . fmt_date((string) $r['resolved_at'], 'M j, g:i A')) ?>">Resolved<?= $now ? ' · ' . $now : '' ?></span><?php elseif ($now > 0 && !empty($r['checked_at'])): ?><span class="pill" title="<?= e('Checked ' . fmt_date((string) $r['checked_at'], 'M j, g:i A')) ?>"><?= $now ?></span><?php else: ?><span class="muted">Not checked</span><?php endif; ?></td>
-          <td class="cm-adm-small"><?= e($kinds[$rk] ?? $rk) ?></td><?php endif; ?>
-          <td><?= e((string) $r['method']) ?></td>
-          <td style="max-width:380px;overflow-wrap:anywhere"><code><?= e(rawurldecode((string) $r['url'])) ?></code></td>
-          <td style="max-width:220px;overflow-wrap:anywhere" class="cm-adm-small"><?= e(rawurldecode((string) ($r['referrer'] ?? ''))) ?: '—' ?></td>
-          <td><?= number_format((int) $r['occurrences']) ?></td><td class="cm-adm-small"><?= e(fmt_date((string) $r['first_seen'], 'M j, g:i A')) ?></td><td class="cm-adm-small"><?= e(fmt_date((string) $r['last_seen'], 'M j, g:i A')) ?></td></tr>
-      <?php endforeach; ?>
-      </tbody></table></div>
-  </form>
-  <?= admin_pager_bar($pg, 'error-pages.php', 'entries', [25, 50, 100]) ?>
-</div>
-
-<?php elseif ($tab === 'app'):
-    $appErr = App\AppErrors::recent(200);
-    $want = strtoupper(preg_replace('/[^A-Fa-f0-9]/', '', (string) ($_GET['ref'] ?? '')) ?? '');
-?>
-<div class="panel" id="app-errors">
-  <div class="panel-head"><h2 class="panel-title">Application errors</h2>
-    <?php if ($appErr !== []): ?><form method="post" style="margin-left:auto"><?= csrf_field() ?><input type="hidden" name="tab" value="app"><button class="btn sm danger" name="action" value="clear_app_errors" type="submit" data-confirm="Remove every application error record?">Clear records</button></form><?php endif; ?></div>
-  <div class="panel-body">
-    <p class="hint">When a page stops with an error (HTTP 500), the reason is recorded here with a reference code. Visitors see only the code; signed-in administrators see the reason on the error page itself. The records are in <code>storage/logs/app-errors.log</code>, which the web server never serves. No passwords or query values are stored.</p>
-    <form method="get" class="cm-adm-filter" role="search" aria-label="Find an error by its reference"><input type="hidden" name="tab" value="app">
-      <label class="f-label">Reference<input name="ref" value="<?= e($want) ?>" maxlength="8" autocapitalize="characters" spellcheck="false"></label><button class="btn sm" type="submit">Find</button></form>
-    <?php if ($appErr === []): ?><p class="muted">No application errors recorded.</p><?php else: ?>
-    <div class="tbl-wrap"><table class="tbl-cards">
-      <caption class="sr-only">Recorded application errors, newest first</caption>
-      <thead><tr><th scope="col">Reference</th><th scope="col">When</th><th scope="col">Request</th><th scope="col">Error</th><th scope="col">Where</th></tr></thead>
-      <tbody><?php foreach ($appErr as $r): if ($want !== '' && $r['ref'] !== $want) { continue; } ?>
-        <tr><td><code><?= e((string) $r['ref']) ?></code></td><td class="cm-adm-small"><?= e(fmt_date((string) $r['at'], 'M j, g:i:s A')) ?></td>
-          <td style="max-width:260px;overflow-wrap:anywhere"><code><?= e((string) $r['method'] . ' ' . $r['path']) ?></code><?php if (!empty($r['query_keys'])): ?> <span class="cm-adm-small">?<?= e(implode('&', array_map('strval', $r['query_keys']))) ?></span><?php endif; ?></td>
-          <td style="max-width:420px;overflow-wrap:anywhere"><strong><?= e((string) $r['class']) ?></strong>: <?= e((string) $r['message']) ?>
-            <?php if (!empty($r['trace'])): ?><details><summary>Call stack</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px"><?= e(implode("\n", array_map('strval', $r['trace']))) ?></pre></details><?php endif; ?></td>
-          <td class="cm-adm-small" style="overflow-wrap:anywhere"><code><?= e((string) $r['where']) ?></code><br>PHP <?= e((string) $r['php']) ?> · CMS <?= e((string) $r['cms']) ?></td></tr>
-      <?php endforeach; ?></tbody></table></div>
-    <?php endif; ?>
   </div>
 </div>
 
@@ -342,22 +202,5 @@ $tabs = ['pages' => ['Page texts', 'fa-file-lines'], 'options' => ['Options', 'f
   </div>
 </div>
 
-<?php else: $last = json_decode((string) (App\Settings::raw('error_checks_last') ?? ''), true); ?>
-<div class="panel">
-  <div class="panel-head"><h2 class="panel-title">HTTP status checks</h2>
-    <form method="post" style="margin-left:auto"><?= csrf_field() ?><input type="hidden" name="action" value="run_checks"><input type="hidden" name="tab" value="checks"><button class="btn sm" type="submit"><i class="fa-solid fa-play" aria-hidden="true"></i>Run checks now</button></form></div>
-  <div class="panel-body">
-    <p class="hint">Sends real requests to <?= e(rtrim(base_url(), '/')) ?> and compares the status code and headers. A check that gets no answer is shown as "not tested". The same checks run from the command line: <code>php tools/http-status-check.php URL</code>.</p>
-    <?php if (!is_array($last)): ?><p class="muted">Not tested yet.</p><?php else: ?>
-    <p><strong><?= (int) $last['pass'] ?> passed</strong>, <?= (int) $last['fail'] ?> failed, <?= (int) $last['skip'] ?> not tested &middot; <?= e(fmt_date((string) $last['ran_at'], 'M j, Y g:i A')) ?></p>
-    <div class="tbl-wrap"><table class="tbl-cards">
-      <caption class="sr-only">Result of the last status check</caption>
-      <thead><tr><th scope="col">Check</th><th scope="col">Expected</th><th scope="col">Got</th><th scope="col">Result</th><th scope="col">Note</th></tr></thead>
-      <tbody><?php foreach ($last['checks'] as $c): ?><tr><td><?= e($c['name']) ?></td><td><?= e($c['expect']) ?></td><td><?= e($c['got']) ?></td>
-        <td><?= $c['state'] === 'pass' ? '<span class="pill p-pub">Valid</span>' : ($c['state'] === 'fail' ? '<span class="pill p-rej">Error</span>' : '<span class="pill">Not tested</span>') ?></td><td class="cm-adm-small"><?= e($c['note']) ?></td></tr><?php endforeach; ?></tbody>
-    </table></div>
-    <?php endif; ?>
-  </div>
-</div>
 <?php endif; ?>
 <?php require __DIR__ . '/includes/foot.php';

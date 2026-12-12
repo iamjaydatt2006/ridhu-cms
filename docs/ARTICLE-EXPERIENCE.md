@@ -21,7 +21,7 @@ default. The editor shows the site value next to every switch ("Site setting (on
 | Relative times | “Just now”, “5 minutes ago”, “3 hours ago” for 24 hours, then the date; `datetime` and `title` keep the exact time | – |
 | Click-to-load | YouTube (thumbnail, no-cookie, autoplay after the click), Vimeo, Dailymotion and X / Instagram / TikTok posts load only on click; the placeholder keeps the video's aspect ratio | – |
 
-**Breaking ticker** (header, switched on in Appearance → Header): headlines from Article Experience → Breaking ticker
+**Breaking ticker** (header, always on): headlines from Article Experience → Breaking ticker
 inside their start / end window (priority, at most five); otherwise stories marked “Breaking” from the last 24 hours
 (configurable); otherwise the latest headlines labelled “Latest” (optional). Readers can pause it and close it for their
 visit (hidden before the first paint next time, no layout shift).

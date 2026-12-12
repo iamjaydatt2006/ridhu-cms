@@ -30,11 +30,11 @@ const ADMIN = (args.admin || [
   'index.php', 'articles.php', 'article-edit.php', 'article-edit.php?id=45', 'verify-news.php', 'categories.php', 'tags.php',
   'web-stories.php', 'web-story-edit.php', 'web-story-edit.php?id=4', 'comments.php', 'messages.php', 'push.php', 'media.php',
   'ads.php', 'reporters.php', 'reporter-edit.php', 'reporter-edit.php?id=24', 'author-view.php?id=24', 'permissions.php', 'pages.php',
-  'pages.php?edit=about-us', 'profile.php', 'settings.php', 'live-tv.php', 'appearance.php', 'appearance.php?tab=home', 'appearance.php?tab=nav',
-  'seo.php', 'seo.php?tab=sitemaps', 'seo.php?tab=robots', 'seo.php?tab=feeds', 'seo.php?tab=canonical', 'seo.php?tab=validation', 'seo.php?tab=logs',
+  'pages.php?edit=about-us', 'profile.php', 'settings.php', 'live-tv.php',
+  'seo.php', 'seo.php?tab=sitemaps', 'seo.php?tab=robots', 'seo.php?tab=feeds', 'seo.php?tab=canonical', 'seo.php?tab=validation',
   'help-google-analytics.php', 'help-youtube-api.php',
   'media.php?view=list', 'media-trash.php', 'media-galleries.php', 'media-galleries.php?new=1', 'media-settings.php',
-  'system.php', 'system.php?tab=cache', 'system.php?tab=logs', 'hosting.php', 'navigation.php', 'seo-audit.php', 'seo-redirects.php', 'seo-schema.php', 'seo-schema.php?url=%2F',
+  'system.php', 'system.php?tab=cache', 'hosting.php', 'navigation.php', 'seo-redirects.php', 'seo-schema.php', 'seo-schema.php?url=%2F',
 ].join(',')).split(',');
 
 /** Checks that run in the page. */
