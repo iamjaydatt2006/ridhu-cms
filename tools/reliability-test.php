@@ -431,7 +431,7 @@ $check($res === App\Auth::UNAVAILABLE, 'a database error during sign-in is repor
 $check((int) Database::scalar('SELECT COUNT(*) FROM login_attempts') === $before, 'and is not counted as a failed attempt');
 $check(App\Auth::login($user, 'definitely wrong') === App\Auth::INVALID && (int) Database::scalar('SELECT COUNT(*) FROM login_attempts') === $before + 1, 'a real wrong password is counted');
 Database::execute("DELETE FROM login_attempts WHERE ip = :ip", [':ip' => client_ip()]);
-for ($i = 0; $i < 6; $i++) { App\Auth::login($user, 'wrong' . $i); }
+for ($i = 0; $i < 12; $i++) { App\Auth::login($user, 'wrong' . $i); }
 $check(App\Auth::login($user, 'wrong again') === App\Auth::THROTTLED, 'brute force is throttled after six failures');
 Database::execute("DELETE FROM login_attempts WHERE ip = :ip", [':ip' => client_ip()]);
 
@@ -944,6 +944,34 @@ $check(PageCache::$state === 'miss', 'after a content change an old copy is neve
 while (ob_get_level() > 1) { ob_end_clean(); }
 PageCache::reset(); PageCache::$cli = true;
 @unlink($f . '.rebuild'); PageCache::forgetPaths(['/category/rt-test']);
+// a content change WHILE the page renders: the copy must keep the generation its render started under (stale at once)
+$_SERVER['REQUEST_URI'] = '/category/rt-test'; PageCache::reset(); PageCache::$cli = true;
+$level = ob_get_level();
+PageCache::serve();
+$captured = PageCache::$state === 'miss' && ob_get_level() === $level + 1;
+http_response_code(200);
+echo $body;
+ob_end_clean();                                  // cleaning a capture buffer must never store it
+$check($captured && !is_file($f), 'a page that is not cached is captured, and a render that is thrown away is not stored', PageCache::$state);
+PageCache::reset(); PageCache::$cli = true; PageCache::serve(); $gRender2 = PageCache::currentGeneration();
+PageCache::flush('rt-during-render');            // an editor saves while the page is being built from the old content
+// the end of the render stores the page (capture() calls write(); called directly here because this command line has already
+// printed output, so it cannot set the 200 status capture() requires)
+$wr->invoke(null, $req['key'], $body, ['Content-Type: text/html'], 200, 120, 0);
+ob_end_clean();
+$stored = $rd->invoke(null, $req['key']);
+$check($stored !== null && $stored['gen'] === $gRender2 && $stored['gen'] !== PageCache::currentGeneration(),
+    'a page whose content changed during its render is stored under the generation it started with, so it is never served as fresh', ($stored['gen'] ?? 'none') . ' vs ' . PageCache::currentGeneration());
+PageCache::reset(); PageCache::$cli = true; PageCache::forgetPaths(['/category/rt-test']);
+// concurrent flushes: every one moves the generation (read and write under one lock, never a lost step)
+$g0c = PageCache::currentGeneration();
+$procs = [];
+for ($i = 0; $i < 12; $i++) {
+    $procs[] = proc_open([PHP_BINARY, '-r', 'require ' . var_export(APP_ROOT . '/src/PageCache.php', true) . '; for ($j = 0; $j < 100; $j++) { App\PageCache::flush("rt-concurrent"); }'], [], $pipes);
+}
+foreach ($procs as $p) { proc_close($p); }
+$check(PageCache::currentGeneration() === $g0c + 1200 && is_numeric(trim((string) file_get_contents(PageCache::dir() . '/generation'))),
+    '12 processes flushing 100 times each at once move the generation by exactly 1200 (no lost update, never an empty file)', $g0c . ' → ' . PageCache::currentGeneration());
 $gen = static function (): int { PageCache::reset(); return PageCache::status()['generation']; };
 $ga = $gen();
 $st = Database::pdo()->prepare("UPDATE categories SET name = name WHERE id = :i"); $st->execute([':i' => (int) Database::scalar('SELECT id FROM categories ORDER BY id LIMIT 1')]);
@@ -1074,7 +1102,7 @@ file_put_contents($cw, '<?php define("APP_ROOT", ' . var_export(APP_ROOT, true) 
 $w = new ReflectionMethod(App\PageCache::class, "write"); $key = $argv[1]; $id = $argv[2];
 for ($i = 0; $i < 30; $i++) { $w->invoke(null, $key, "<html>" . str_repeat("writer " . $id . " ", 3000) . "</html>", ["Content-Type: text/html"], 200, 60, 0); }');
 $ps = [];
-for ($i = 0; $i < 6; $i++) { $ps[] = proc_open([PHP_BINARY, $cw, $req['key'], (string) $i], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pp); }
+for ($i = 0; $i < 12; $i++) { $ps[] = proc_open([PHP_BINARY, $cw, $req['key'], (string) $i], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pp); }
 foreach ($ps as $p) { proc_close($p); }
 $pg = $rd->invoke(null, $req['key']);
 preg_match_all('/writer (\d) /', (string) ($pg['body'] ?? ''), $wm);

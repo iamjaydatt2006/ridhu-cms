@@ -4,6 +4,30 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Sitemaps send `X-Robots-Tag: noindex, follow`** (was `noindex`) on every sitemap answer: the index, the section, news
+  and image files, the stylesheet and a missing sitemap, for GET and HEAD, generated or served from the file. One value in
+  one place (`SitemapFast::ROBOTS`), so a response never carries two.
+- **`X-Ridhu-Cache` says what really happened.** An expired page handed out while another request rebuilds it is now
+  `STALE` (it said `HIT`). A cacheable page rendered for one visitor (signed in, a preview, a flash message) says `BYPASS`
+  (it had no header). The view of a story served as the previous copy is still counted.
+- **Cached HTML without a session sends `Cache-Control: private, no-cache`** (it sent none, so a shared cache could keep a
+  page with a form token). Pages with a session keep PHP's `no-store`.
+
+### Fixed
+
+- **A page could be stored as fresh with content from before an edit**: when a story or a setting was saved while the page
+  was rendering, the copy was stored under the new generation. It now keeps the generation its render started under.
+- **Two cache flushes at the same moment could count as one** (read and write of `pages/generation` were not under one
+  lock; in a test, 20 processes flushing 200 times each moved it by 65 instead of 4,000). The next request could then accept
+  a page rendered between the two changes. The generation now moves under a lock and is renamed into place.
+
+### Documentation
+
+- `docs/ERRORS.md`: the `503` with `cf-speculation-refused` comes from Cloudflare Speed Brain refusing a prefetch it has
+  not cached, never from the site; how to turn it off, and why *Cache Everything* must not be used for HTML.
+
 ## [1.10.4] - 2026-12-12
 
 Fixes from the first production run of 1.10.3 (a reinstall followed by a backup import).

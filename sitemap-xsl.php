@@ -19,5 +19,5 @@ $view   = $x(Seo::origin() . '/sitemap/');
 
 header('Content-Type: application/xslt+xml; charset=UTF-8');
 header('Cache-Control: public, max-age=3600');
-header('X-Robots-Tag: noindex');
+header('X-Robots-Tag: ' . App\SitemapFast::ROBOTS);
 require __DIR__ . '/includes/partials/sitemap-xsl.php';

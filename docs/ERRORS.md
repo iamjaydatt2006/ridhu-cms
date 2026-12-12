@@ -51,6 +51,19 @@ fastcgi_intercept_errors off;   # keep PHP's own 4xx/5xx pages and status codes
 **Cloudflare / other CDNs** — upload or point the provider's custom error pages (5xx / origin
 unreachable) at the files above. This has to be done in the provider's dashboard.
 
+**Cloudflare Speed Brain (`503` with `cf-speculation-refused`)** — Speed Brain adds a `Speculation-Rules` header and the
+browser prefetches likely next pages with `Sec-Purpose: prefetch`. Cloudflare answers such a prefetch only from its own
+cache and refuses the rest with `503`, `Content-Length: 0`, `Vary: sec-purpose` and
+`cf-speculation-refused: prefetch refused: not eligible` ([Cloudflare docs](https://developers.cloudflare.com/speed/optimization/content/speed-brain/)).
+That answer never reaches the site: it has no `X-Request-Id` or `X-Ridhu-Cache`, and the same request sent to the origin
+gets the normal 200 page. The reader is not affected (the browser loads the page normally on the click), but the 503s show in
+Cloudflare analytics and in uptime tools that send the header.
+
+HTML pages are not cacheable at Cloudflare on purpose: each carries a per-visitor form token and they answer
+`Cache-Control: private` (see `docs/CONNECTIONS.md`). Do not turn on *Cache Everything* for HTML to make prefetches
+"eligible"; readers would get other readers' tokens and signed-in pages. To stop the refusals, turn Speed Brain off in the
+Cloudflare dashboard (*Speed → Settings → Content Optimization → Speed Brain*). Leaving it on is harmless.
+
 ## Diagnostics
 
 There is no error log screen. What is kept:

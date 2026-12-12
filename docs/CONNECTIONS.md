@@ -30,6 +30,15 @@ table is on a short list of tables no reader sees (logs, queues, statistics, dra
 the write only changes counters (views, likes, comment counts). A table added later is therefore safe by default. Table
 swaps (a restore) and migrations drop everything; settings decide themselves (the system's own bookkeeping keys do not
 count); a comment drops just its story. While a restore or an update holds the site, the cache neither answers nor stores. A page that expired is rebuilt by one request while the others get the previous copy.
+  A page stored at the end of its render keeps the generation its render started under, so a change saved during the render
+  leaves it stale. `flush()` moves the generation under a lock (`pages/generation.lock`) and renames the new value into place.
+- **`X-Ridhu-Cache`.** `HIT`: a fresh stored copy. `STALE`: the previous copy, given out while another request rebuilds an
+  expired page or while the database refuses connections. `MISS`: rendered now and stored. `BYPASS`: a cacheable address
+  rendered for this visitor alone (signed in, a preview, a flash message, their own like or comment); it is never stored.
+  `SITEMAP`: a sitemap answered from its file. No header: an address the cache never handles (search, forms, admin, API,
+  unknown parameters) or an answer it does not store (a redirect, an error).
+- **`Cache-Control`.** A page with a session gets PHP's `no-store`; one without (robots, monitors) gets
+  `private, no-cache`. Both pages carry a per-visitor form token, so no shared cache (a CDN rule, a proxy) may keep them.
 - **Per-visitor values.** The CSRF token is the only per-visitor value in these pages. It is a placeholder in the stored file and
   each visitor receives their own token (tested: two visitors, two tokens; the cached token works for its visitor and for
   nobody else).

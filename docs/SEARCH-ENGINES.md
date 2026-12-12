@@ -6,6 +6,8 @@ The canonical address is `https://theridhutimes.com/` (no `www`). `.htaccess` an
 
 - `robots.txt`, `sitemap.xml`, the sitemaps it lists and `news-sitemap.xml` are answered by PHP (`robots.php`, `sitemap.php`) or from
   a file (`SitemapFast`). Both set `X-Request-Id`, and the page cache adds `X-Ridhu-Cache`.
+- Every sitemap answer (index, sections, news, the stylesheet, a missing sitemap; GET and HEAD) sends one
+  `X-Robots-Tag: noindex, follow` (`SitemapFast::ROBOTS`): the file is not a search result, and the URLs it lists are followed.
 - No rule in `.htaccess` or in `src/Security` refuses a crawler by User-Agent. The application answers 429 to an address that sends
   too many uncached requests, and never to a verified search-engine address (reverse DNS in the engine's domain that resolves back to
   the same address).
