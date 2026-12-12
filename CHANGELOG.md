@@ -5,7 +5,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 Updates no longer fail on Hostinger when a file write is interrupted, run outside the web server when a cron job
-works, and prove every unpacked file before anything on the site changes.
+works, and prove every unpacked file before anything on the site changes. Every page has one address, and canonicals, redirects and sitemaps agree on it, also in a subfolder.
 
 ### Fixed
 
@@ -31,6 +31,27 @@ works, and prove every unpacked file before anything on the site changes.
   runner that lost the lock marked the job failed. A job is now claimed with one `UPDATE … WHERE status = 'queued'`.
 - **Cron-installed updates checked the command-line PHP** instead of the website's: the requirements are now also
   checked against the PHP version and extensions the site reports.
+- **Pages answered at two addresses, and canonicals did not match them.** `/web-stories/tag/x` and
+  `/web-stories/tag/x/` (also Web Stories categories, `/gallery/x`, `/page/x`, `/live/x/`, `/author/x`, `/search/`,
+  `/sitemap`) all answered 200, and the Web Stories category and tag lists named the slash form as their canonical.
+  Every route now has one preferred form, kept in one table (`App\Url::preferred`): listing folders end with a slash
+  (`/article/`, `/category/`, `/tag/`, `/live/`, `/author/`, `/web-stories/`, `/sitemap/`), single pages do not
+  (`/article/x`, `/tag/x`, `/web-stories/x`, `/web-stories/tag/x`, `/gallery/x`, `/page/x`, `/search`), author
+  profiles keep theirs (`/author/x/`), as they were published. The other form answers one 301 to it with the query
+  string unchanged, and every canonical, `og:url` and sitemap address uses it.
+- **Redirects left a site installed in a subfolder.** Every `.htaccess` redirect went to the domain root (`/$1/`,
+  `/web-stories/`, `/author/`, `/about-us.php`, duplicate slashes), and the base address detected without a configured
+  Site URL had no folder. `.htaccess` now finds the folder it is in (`RIDHU_BASE`) and redirects inside it, the base
+  address includes the installation folder (from the server's document root, never from request headers), and its
+  scheme trusts forwarded headers only from a trusted proxy (`app.trusted_proxies`).
+- **A wrong host and a wrong slash took two redirects:** the https / host rules (also the block written by
+  `tools/deploy/cpanel-deploy.sh`, and the one an update keeps on the server) now go straight to the preferred address.
+- **The installation folder could be doubled or lost in absolute URLs:** `Seo::abs()` prefixed the folder to a path
+  that already held it (`/cms/cms/...`), and a development base URL re-pointed at the real domain lost it.
+- **A second canonical from custom `<head>` code** (Settings → Integrations): saving one is refused, and canonical
+  tags in code saved earlier are left out of the page.
+- **Error pages of a subfolder install** pointed at the domain root; the CMS now writes the folder into the
+  `ErrorDocument` paths (first request, and every update keeps them).
 
 ### Changed
 
@@ -54,6 +75,13 @@ works, and prove every unpacked file before anything on the site changes.
   writes, moves, deletes and folders, with each failure naming its own cause.
 - `tools/update-test.php`: a request held open across the maintenance switch; the update run by the cron job; a
   second start while it waits; the web request taking over a job the cron job did not start.
+- `tools/canonical-test.php` (new, in CI on the development server with a live blog and a web story, on Apache at the
+  domain root and on Apache in a subfolder): one self-referencing canonical per page of every route type, `og:url`,
+  one 301 per wrong slash with the query unchanged, no chains or loops, `/index.php`, duplicate slashes, sitemap
+  addresses, a forged Host header.
+- `tools/url-test.php` (new, in CI on PHP 8.1 to 8.5): the preferred form of every route, routes at a domain root, in
+  a subfolder and in a nested folder.
+
 
 ## [1.10.2] - 2026-12-12
 

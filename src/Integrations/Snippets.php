@@ -63,6 +63,12 @@ final class Snippets
     /* ---------------------------------------------------------------- input */
 
     /** @return array<string,mixed> */
+    /** $code without <link rel="canonical"> tags (head code saved before they were refused). */
+    public static function withoutCanonical(string $code): string
+    {
+        return (string) preg_replace('#<link\b(?=[^>]*\brel\s*=\s*["\']?canonical\b)[^>]*>\s*#i', '', $code);
+    }
+
     public static function blank(string $placement = 'head'): array
     {
         return ['id' => 0, 'name' => '', 'description' => '', 'code' => '', 'placement' => isset(self::PLACEMENTS[$placement]) ? $placement : 'head', 'pages' => 'all',
@@ -130,6 +136,9 @@ final class Snippets
                     $err[] = 'JSON-LD block ' . ($i + 1) . ' is not valid JSON (' . json_last_error_msg() . ').';
                 }
             }
+        }
+        if ($placement === 'head' && Snippets::withoutCanonical($code) !== $code) {
+            $err[] = 'A <link rel="canonical"> cannot be added here: every page prints its own canonical address, and a second one makes search engines ignore both.';
         }
         if ($placement === 'head') {
             // anything that is not head content ends <head> early in the browser, and what follows (SEO tags) lands in <body>

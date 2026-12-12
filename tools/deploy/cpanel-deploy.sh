@@ -188,15 +188,15 @@ merge_htaccess() {
     esc="$(printf '%s' "$CANON" | sed 's/\./\\./g')"
     {
       echo "  # BEGIN canonical host (written by tools/deploy/cpanel-deploy.sh for $CANON)"
-      echo "  # every address answers 301 to https://$CANON with the same path and query; certificate checks pass through"
+      echo "  # every address answers 301 to https://$CANON with the preferred path (RIDHU_URI, set above) and the same query; certificate checks pass through"
       echo '  RewriteCond %{REQUEST_URI} !^/\.well-known/'
       echo "  RewriteCond %{HTTP_HOST} !^$esc\$ [NC]"
       echo '  RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]'
-      echo "  RewriteRule ^ https://$CANON%{REQUEST_URI} [R=301,L,NE]"
+      echo "  RewriteRule ^ https://$CANON%{ENV:RIDHU_URI} [R=301,L,NE]"
       echo '  RewriteCond %{REQUEST_URI} !^/\.well-known/'
       echo '  RewriteCond %{HTTPS} off'
       echo '  RewriteCond %{HTTP:X-Forwarded-Proto} !https'
-      echo "  RewriteRule ^ https://$CANON%{REQUEST_URI} [R=301,L,NE]"
+      echo "  RewriteRule ^ https://$CANON%{ENV:RIDHU_URI} [R=301,L,NE]"
       echo '  # END canonical host'
     } > "$blk" || return 1
     grep -q '# BEGIN canonical host' "$SRC/.htaccess" && grep -q '# END canonical host' "$SRC/.htaccess" || { rm -f "$blk"; return 1; }

@@ -235,7 +235,12 @@ function is_https_request(): bool
         || strtolower((string) ($s['REQUEST_SCHEME'] ?? '')) === 'https';
 }
 
-/** Absolute site base URL (no trailing slash); auto-detects host if not configured. */
+/**
+ * Absolute site base URL (no trailing slash), installation folder included: the Site URL (Settings), else
+ * app.base_url, else the request's host when it is one of the site's own hosts, with the folder the CMS is installed
+ * in (App\Url::installPath(), from the server's document root) and the scheme from App\Url::requestIsHttps()
+ * (forwarded headers only from a trusted proxy).
+ */
 function base_url(string $path = ''): string
 {
     // Admin-editable site URL (DB) wins, then config, then host auto-detection.
@@ -255,7 +260,7 @@ function base_url(string $path = ''): string
         $base = (string) config('app.base_url', '');
     }
     if ($base === '') {
-        $scheme = is_https_request() ? 'https' : 'http';
+        $scheme = App\Url::requestIsHttps() ? 'https' : 'http';
         $host   = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
         // Only trust the Host header if it's a known host — a forged Host must not poison
         // generated links / canonicals (Host-header injection).
@@ -268,7 +273,7 @@ function base_url(string $path = ''): string
         if ($canon !== '' && !in_array($bare, $allowed, true) && !$lan) {
             $host = $canon;   // an unknown Host header never ends up in generated links
         }
-        $base = $scheme . '://' . $host;
+        $base = $scheme . '://' . $host . App\Url::installPath();
     }
     $base = rtrim($base, '/');
     return $path === '' ? $base : $base . '/' . ltrim($path, '/');
