@@ -17,6 +17,12 @@ namespace App;
  */
 final class SitemapFast
 {
+    /**
+     * X-Robots-Tag of every sitemap answer (index, sections, news, the stylesheet and their error answers). The XML file
+     * itself is not a search result, but the URLs it lists must be followed: "noindex" alone left that to the crawler.
+     */
+    public const ROBOTS = 'noindex, follow';
+
     public static function serve(): void
     {
         try {
@@ -57,7 +63,7 @@ final class SitemapFast
             $size = (int) filesize($best);
             $etag = '"' . substr(sha1($name . $mtime . $size), 0, 16) . '"';
             header('Content-Type: application/xml; charset=UTF-8');
-            header('X-Robots-Tag: noindex');
+            header('X-Robots-Tag: ' . self::ROBOTS);
             header('X-Ridhu-Sitemap: generated');
             header('X-Ridhu-Cache: SITEMAP');
             header('Cache-Control: public, max-age=300');

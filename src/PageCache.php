@@ -112,6 +112,8 @@ final class PageCache
     private static ?array $cfg = null;
     /** @var list<string> scopes the page being rendered depends on */
     private static array $deps = [];
+    /** Generation when the page being captured started rendering: a change during the render must leave the copy stale. */
+    private static ?int $renderGen = null;
     /** Longest a stored 404 is trusted (seconds). */
     private const NEGATIVE_TTL = 120;
     /** A 404 page larger than this is not stored (a flood of made-up addresses must not fill the disk). */
@@ -241,24 +243,29 @@ final class PageCache
             if (!self::visitorIsNeutral($req)) {
                 self::$req = null;
                 self::$state = 'bypass';
+                if (!headers_sent()) {
+                    header('X-Ridhu-Cache: BYPASS');      // a cacheable address, deliberately rendered for this visitor alone
+                }
                 return;
             }
             $page = self::read($req['key']);
             $gen = self::generation();
+            self::$renderGen = $gen;
             if ($page !== null) {
                 // valid: no content change since it was rendered (neither a site-wide one nor one of its own scopes)
                 $valid = $page['gen'] === $gen && self::scopesUntouched($page['deps'], $page['built']);
                 $fresh = $valid && $page['exp'] > time();
-                // Only a copy that merely EXPIRED may be given out while another request rebuilds it. A copy from before a
-                // content change is never served: the page may have been deleted, moved or edited.
-                if (!$fresh && $valid && !self::claimRebuild($req['key'])) {
-                    $fresh = $page['stored'] > time() - self::cfg()['page_stale_seconds'] - $req['ttl'];   // someone is rebuilding: use the previous copy
-                }
                 if ($fresh) {
                     self::send($page, $req, 'HIT');
                 }
+                // Only a copy that merely EXPIRED may be given out while another request rebuilds it (labelled STALE). A copy
+                // from before a content change is never served: the page may have been deleted, moved or edited.
+                if ($valid && !self::claimRebuild($req['key']) && $page['stored'] > time() - self::cfg()['page_stale_seconds'] - $req['ttl']) {
+                    self::send($page, $req, 'STALE');
+                }
             }
             self::$state = 'miss';
+            self::privateWithoutSession($req);
             DbStats::$cache = 'miss';
             self::$capturing = true;
             ob_start([self::class, 'capture']);
@@ -335,9 +342,10 @@ final class PageCache
             }
             header('X-Request-Id: ' . AppErrors::requestId());
             header('X-Ridhu-Cache: ' . $label);
+            self::privateWithoutSession($req);
         }
-        if ($page['article'] > 0 && $label === 'HIT') {
-            self::countView($page['article']);
+        if ($page['article'] > 0) {
+            self::countView($page['article']);            // a reader, whether the copy is fresh or the previous one
         }
         DbStats::$outcome = $label === 'HIT' ? 'hit' : 'stale';
         DbStats::$cache = $label === 'HIT' ? 'hit' : 'stale';
@@ -345,6 +353,18 @@ final class PageCache
             echo $token === '' ? $page['body'] : str_replace(self::PLACEHOLDER, $token, $page['body']);
         }
         exit;
+    }
+
+    /**
+     * An HTML page carries a per-visitor form token. With a session, PHP marks it "no-store"; without one (robots,
+     * monitors) PHP sent no Cache-Control at all, which let a shared cache (a CDN rule, a proxy) store a copy and hand
+     * it to readers whose session the token does not match. Browsers may keep it but must ask again before reuse.
+     */
+    private static function privateWithoutSession(array $req): void
+    {
+        if ($req['session'] && session_status() !== PHP_SESSION_ACTIVE && !headers_sent()) {
+            header('Cache-Control: private, no-cache');
+        }
     }
 
     /** A story read from the cache is still a reading: counted in a file, added to the database by cron (ViewBuffer). */
@@ -493,6 +513,9 @@ final class PageCache
                 }
             } else {
                 @unlink(self::file(self::$req['key']) . '.rebuild');   // the address now redirects or is gone: nobody is rebuilding it
+                if (self::sessionIsPersonal() && !headers_sent()) {
+                    header('X-Ridhu-Cache: BYPASS');      // the visitor signed in or opened a preview while the page rendered
+                }
             }
         } catch (\Throwable) {
             // a page that cannot be stored is still delivered
@@ -522,7 +545,7 @@ final class PageCache
         if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
             return;
         }
-        $meta = json_encode(['gen' => self::generation(), 'exp' => time() + max(1, $ttl), 'stored' => time(), 'status' => $status, 'headers' => $headers,
+        $meta = json_encode(['gen' => self::$renderGen ?? self::generation(), 'exp' => time() + max(1, $ttl), 'stored' => time(), 'status' => $status, 'headers' => $headers,
             'article' => $article, 'deps' => $deps, 'built' => $built, 'len' => strlen($body), 'crc' => crc32($body)], JSON_UNESCAPED_SLASHES);
         $tmp = $dir . '/.tmp-' . bin2hex(random_bytes(6));
         if (@file_put_contents($tmp, $meta . "\n" . $body, LOCK_EX) === false) {
@@ -560,7 +583,23 @@ final class PageCache
             if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
                 return;
             }
-            @file_put_contents($dir . '/generation', (string) (self::generation() + 1), LOCK_EX);
+            // Read and move it under one lock (generation.lock): two flushes at once must give two steps, or a page rendered
+            // between them could carry the generation of the second change without its content. The new value is renamed
+            // into place, so a reader (generation(), unlocked) never sees an empty or half-written file.
+            $h = @fopen($dir . '/generation.lock', 'c');
+            if ($h === false || !flock($h, LOCK_EX)) {
+                $h === false || fclose($h);
+                return;
+            }
+            try {
+                $tmp = $dir . '/.tmp-gen-' . bin2hex(random_bytes(6));
+                if (@file_put_contents($tmp, (string) (self::generation() + 1)) === false || !@rename($tmp, $dir . '/generation')) {
+                    @unlink($tmp);
+                }
+            } finally {
+                flock($h, LOCK_UN);
+                fclose($h);
+            }
         } catch (\Throwable) {
         }
     }
@@ -805,5 +844,6 @@ final class PageCache
         self::$capturing = false;
         self::$token = '';
         self::$deps = [];
+        self::$renderGen = null;
     }
 }

@@ -296,6 +296,11 @@ $bad = $http('POST', $base . '/contact-us.php', ['jar' => $jarB, 'ua' => $human,
 $check($ok['code'] !== 419 && $ok['code'] < 500 && $bad['code'] === 419, 'the token in a cached page works for its visitor and not for anyone else (CSRF protection intact)', $ok['code'] . ' / ' . $bad['code']);
 $robot = $http('GET', $sUrl, ['ua' => 'Mozilla/5.0 (compatible; Googlebot/2.1)']);
 $check($robot['code'] === 200 && $hdr($robot, 'X-Ridhu-Cache') === 'HIT' && !preg_match('/^Set-Cookie:/mi', $robot['headers']) && !str_contains($robot['body'], 'RIDHU-CSRF'), 'a robot is answered from the cache without a session or cookie');
+$check($hdr($robot, 'Cache-Control') === 'private, no-cache' && str_contains($hdr($rb, 'Cache-Control'), 'no-store'), 'a cached page says it is private (no shared cache may keep a page with a form token); a visitor with a session gets no-store', $hdr($robot, 'Cache-Control') . ' / ' . $hdr($rb, 'Cache-Control'));
+// Cloudflare Speed Brain asks with "Sec-Purpose: prefetch" and refuses (503 at the edge) what it has not cached. The origin itself
+// answers such a request exactly like a navigation: a 503 seen with cf-speculation-refused never came from here.
+$pf = $http('GET', $sUrl, ['ua' => $human, 'headers' => ['Sec-Purpose: prefetch']]);
+$check($pf['code'] === 200 && $hdr($pf, 'X-Ridhu-Cache') === 'HIT' && $strip($pf['body']) === $strip($r2['body']), 'a prefetch request (Sec-Purpose: prefetch) gets the same 200 page from the cache', $pf['code'] . ' ' . $hdr($pf, 'X-Ridhu-Cache'));
 foreach (['/' => 'home', '/category/' . (string) Database::scalar('SELECT slug FROM categories ORDER BY id LIMIT 1') => 'category', '/robots.txt' => 'robots'] as $path => $what) {
     $http('GET', $base . $path, ['ua' => $human]);
     $x = $http('GET', $base . $path, ['ua' => $human]);
@@ -314,6 +319,27 @@ $hits = count(array_filter($rs, static fn ($x) => $hdr($x, 'X-Ridhu-Cache') === 
 $check($allOk($rs) && $hits === 80, '80 simultaneous readers of one story: all 200, all from the cache', "hits $hits");
 $check($conn <= 1, 'and they opened ' . $conn . ' database connections (a request that renders opens one; before the cache: 80)', "connections $conn");
 $check($after['requests'] - $before['requests'] >= 80, 'every request is counted in the statistics');
+// expiry: an expired copy is rebuilt by one request; while it is, the others get the previous copy, labelled STALE (not HIT)
+$keyOf = static function (string $path) use ($base): string {
+    $saved = [$_SERVER['REQUEST_URI'] ?? null, $_SERVER['HTTP_HOST'] ?? null, $_SERVER['REQUEST_METHOD'] ?? null];
+    $_SERVER['REQUEST_URI'] = $path; $_SERVER['HTTP_HOST'] = (string) parse_url($base, PHP_URL_HOST); $_SERVER['REQUEST_METHOD'] = 'GET';
+    App\PageCache::reset(); App\PageCache::$cli = true;
+    $key = (string) (App\PageCache::match()['key'] ?? '');
+    App\PageCache::$cli = false; App\PageCache::reset();
+    [$_SERVER['REQUEST_URI'], $_SERVER['HTTP_HOST'], $_SERVER['REQUEST_METHOD']] = $saved;
+    return App\PageCache::dir() . '/' . substr($key, 0, 2) . '/' . $key . '.page';
+};
+$sFile = $keyOf((string) parse_url($sUrl, PHP_URL_PATH));
+$http('GET', $sUrl, ['ua' => $human]);
+App\PageCache::expireAll();
+touch($sFile . '.rebuild');                                  // another request is rebuilding the page right now
+$e1 = $http('GET', $sUrl, ['ua' => $human]);
+@unlink($sFile . '.rebuild');
+$e2 = $http('GET', $sUrl, ['ua' => $human]);
+$e3 = $http('GET', $sUrl, ['ua' => $human]);
+$check(is_file($sFile) && $e1['code'] === 200 && $hdr($e1, 'X-Ridhu-Cache') === 'STALE' && str_contains($e1['body'], htmlspecialchars((string) $story['title'], ENT_QUOTES)),
+    'an expired page that another request is rebuilding is given out as the previous copy and says so (STALE)', $e1['code'] . ' ' . $hdr($e1, 'X-Ridhu-Cache'));
+$check($hdr($e2, 'X-Ridhu-Cache') === 'MISS' && $hdr($e3, 'X-Ridhu-Cache') === 'HIT', 'an expired page with nobody rebuilding it is rendered again (MISS), then served from the cache (HIT)', $hdr($e2, 'X-Ridhu-Cache') . ' / ' . $hdr($e3, 'X-Ridhu-Cache'));
 // one connection per rendered page
 $p0 = App\DbStats::summary(1);
 App\PageCache::flush();
@@ -390,7 +416,9 @@ $check(str_contains($hr, 'this account: ') && !preg_match('/\d+ of \d+ connectio
 
 // who is not served from the cache
 $adm = $http('GET', $base . '/', ['jar' => $jar, 'ua' => $human]);
-$check($adm['code'] === 200 && $hdr($adm, 'X-Ridhu-Cache') !== 'HIT', 'a signed-in administrator never gets a cached page');
+$check($adm['code'] === 200 && $hdr($adm, 'X-Ridhu-Cache') === 'BYPASS' && str_contains($hdr($adm, 'Cache-Control'), 'no-store'), 'a signed-in administrator never gets a cached page: BYPASS, no-store', $hdr($adm, 'X-Ridhu-Cache') . ' / ' . $hdr($adm, 'Cache-Control'));
+$admStory = $http('GET', $sUrl, ['jar' => $jar, 'ua' => $human]);
+$check($admStory['code'] === 200 && $hdr($admStory, 'X-Ridhu-Cache') === 'BYPASS' && $hdr($http('GET', $sUrl, ['ua' => $human]), 'X-Ridhu-Cache') === 'HIT', 'the administrator\'s view of a story is not stored: the next reader still gets the shared copy', $hdr($admStory, 'X-Ridhu-Cache'));
 $srch = $http('GET', $base . '/search?q=story', ['ua' => $human]);
 $check($srch['code'] === 200 && $hdr($srch, 'X-Ridhu-Cache') === '', 'search results are not cached');
 $prev = $http('GET', $sUrl . '?preview=1', ['ua' => $human]);
@@ -417,6 +445,28 @@ $s3 = $http('GET', $base . '/sitemap.xml');
 $s4 = $http('GET', $base . '/sitemap.xml');
 $check($s3['code'] === 200 && $hdr($s3, 'X-Ridhu-Cache') !== 'SITEMAP' && str_contains($s3['body'], '<sitemapindex') && $hdr($s4, 'X-Ridhu-Cache') === 'SITEMAP', 'after a content change the sitemap is regenerated once, then served from the file again');
 $check($http('GET', $base . '/sitemap.php')['code'] === 301, 'sitemap.php itself still redirects to the public URL');
+// every sitemap answer, generated or straight from its file, GET or HEAD, has exactly one X-Robots-Tag: noindex, follow
+$robotsOf = static fn (array $r): array => preg_match_all('/^X-Robots-Tag:\s*(.*?)\s*$/mi', $r['headers'], $mm) ? $mm[1] : [];
+$smBad = [];
+$smNames = array_merge(['sitemap.xml'], array_column(App\Sitemap::plan(), 'name'));
+App\SitemapStore::dirtyAll();                                // the first request of each is generated by sitemap.php, the next ones come from the file
+foreach ($smNames as $smName) {
+    foreach (['GET', 'GET', 'HEAD'] as $smMethod) {
+        $sr = $http($smMethod, $base . '/' . $smName);
+        if ($sr['code'] !== 200 || $robotsOf($sr) !== ['noindex, follow']) {
+            $smBad[] = "$smMethod /$smName " . $sr['code'] . ' [' . implode(' | ', $robotsOf($sr)) . ']';
+        }
+    }
+}
+foreach (['/sitemap.xsl' => 200, '/nosuch-sitemap.xml' => 404] as $smPath => $smCode) {
+    foreach (['GET', 'HEAD'] as $smMethod) {
+        $sr = $http($smMethod, $base . $smPath);
+        if ($sr['code'] !== $smCode || $robotsOf($sr) !== ['noindex, follow']) {
+            $smBad[] = "$smMethod $smPath " . $sr['code'] . ' [' . implode(' | ', $robotsOf($sr)) . ']';
+        }
+    }
+}
+$check(count($smNames) >= 3 && $smBad === [], 'every sitemap (index, sections, news, pages, the stylesheet and a missing one), GET and HEAD, generated and from the file, sends exactly one "X-Robots-Tag: noindex, follow"', $smBad === [] ? count($smNames) . ' sitemaps' : implode('; ', array_slice($smBad, 0, 4)));
 // the database refuses connections
 $cfgFile = APP_ROOT . '/config/config.local.php';
 $cool = APP_ROOT . '/storage/cache/db-cooldown.json';

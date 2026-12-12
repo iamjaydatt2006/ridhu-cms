@@ -6,6 +6,15 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Sitemaps send `X-Robots-Tag: noindex, follow`** (was `noindex`) on every sitemap answer: the index, the section, news
+  and image files, the stylesheet and a missing sitemap, for GET and HEAD, generated or served from the file. One value in
+  one place (`SitemapFast::ROBOTS`), so a response never carries two.
+- **`X-Ridhu-Cache` says what really happened.** An expired page handed out while another request rebuilds it is now
+  `STALE` (it said `HIT`). A cacheable page rendered for one visitor (signed in, a preview, a flash message) says `BYPASS`
+  (it had no header). The view of a story served as the previous copy is still counted.
+- **Cached HTML without a session sends `Cache-Control: private, no-cache`** (it sent none, so a shared cache could keep a
+  page with a form token). Pages with a session keep PHP's `no-store`.
+
 - **Admin → Reliability is organised and responsive:** a summary row (overall state, database answer time, page
   cache hit ratio, server errors, last cron tick, jobs that need attention; each links to its section), section links,
   label / value lists instead of long run-on lines and two-column tables, the detailed tables (requests by kind,
@@ -15,6 +24,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A page could be stored as fresh with content from before an edit**: when a story or a setting was saved while the page
+  was rendering, the copy was stored under the new generation. It now keeps the generation its render started under.
+- **Two cache flushes at the same moment could count as one** (read and write of `pages/generation` were not under one
+  lock; in a test, 20 processes flushing 200 times each moved it by 65 instead of 4,000). The next request could then accept
+  a page rendered between the two changes. The generation now moves under a lock and is renamed into place.
 - **Images without alt text** (site audits such as Ahrefs reported them): story thumbnails on every card and list
   (home, categories, tags, authors, search, archive, related and sidebar stories, live blogs, category cards), Web
   Stories covers, author pictures, the navigation logo and story-text images had `alt=""` or, for story-text images
@@ -39,6 +53,16 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   server-rendered HTML of every page kind has a real alt text (not empty, not a file name or address).
 - `tools/a11y/article-layout.mjs`: the story layout spans the header's frame and has the same outer edges as the home
   page at every width from 992 px (it used to assert a 1200 px maximum).
+- `tools/reliability-test.php`: one `X-Robots-Tag: noindex, follow` on every sitemap (GET and HEAD, generated and from
+  the file); `STALE`, `MISS` and `HIT` around an expired page; `BYPASS` for a signed-in administrator; a
+  `Sec-Purpose: prefetch` request gets the normal 200; the `Cache-Control` of cached pages; a change during a render;
+  12 processes flushing at once. The concurrent page-write check now counts writers 10 and 11 (it failed about one
+  run in six when one of them wrote last).
+
+### Documentation
+
+- `docs/ERRORS.md`: the `503` with `cf-speculation-refused` comes from Cloudflare Speed Brain refusing a prefetch it has
+  not cached, never from the site; how to turn it off, and why *Cache Everything* must not be used for HTML.
 
 ## [1.10.4] - 2026-12-12
 
@@ -150,7 +174,6 @@ a command-line cron job the update runs outside the web server.
   addresses, a forged Host header.
 - `tools/url-test.php` (new, in CI on PHP 8.1 to 8.5): the preferred form of every route, routes at a domain root, in
   a subfolder and in a nested folder.
-
 
 ## [1.10.2] - 2026-12-12
 
@@ -2207,7 +2230,6 @@ installation from the release ZIP are in README.md.
   - Media library: editable alt text, title, caption and description for each image.
   - Form field borders raised from 1.56:1 to 3.45:1 contrast; solid admin focus ring.
   - Not done: screen reader testing, Lighthouse/WAVE, optional preferences panel. This is not a WCAG conformance claim; see `docs/ACCESSIBILITY.md`.
-
 
 - **Footer redesign**: brand column (logo, about text, editorial identity line, bordered social buttons), category grid that adapts to width, company links, contact details with icons (mailto/tel, optional Google Maps link), editor and PRGI details, and a three-part bottom bar (copyright with the current year, legal links, developer credit). Four columns on desktop, two on tablets, one on phones with 40 px tap targets. Semantic `<footer>`, `<nav>`, `<section>`, `<address>`.
 - Footer options in Appearance → Footer: show/hide the columns, identity line, text and link colours, credit visibility. Site Settings: Telegram and LinkedIn URLs, office Google Maps link; social and map URLs must be https.

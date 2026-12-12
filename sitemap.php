@@ -16,7 +16,7 @@ $name = strtolower((string) ($_GET['file'] ?? 'sitemap.xml'));
 $plain = static function (int $code, string $msg): never {
     http_response_code($code);
     header('Content-Type: text/plain; charset=UTF-8');
-    header('X-Robots-Tag: noindex');
+    header('X-Robots-Tag: ' . App\SitemapFast::ROBOTS);
     header('Cache-Control: no-store');
     if ($code === 503) {
         header('Retry-After: 60');
@@ -93,7 +93,7 @@ try {
 $mtime = (int) filemtime($path);
 $etag  = '"' . substr(sha1($name . $mtime . filesize($path)), 0, 16) . '"';
 header('Content-Type: application/xml; charset=UTF-8');
-header('X-Robots-Tag: noindex');
+header('X-Robots-Tag: ' . App\SitemapFast::ROBOTS);
 header('X-Ridhu-Sitemap: generated');                     // answered by the CMS (the diagnostics tell it from a static copy)
 header('Cache-Control: public, max-age=300');
 header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
