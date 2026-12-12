@@ -36,6 +36,32 @@ git ls-files '*.js' ':!assets/vendor/**' | xargs -n1 node --check && echo "JS OK
 php -d memory_limit=2G phpstan.phar analyse -c phpstan.neon.dist
 ```
 
+### One test environment
+
+Every end-to-end suite runs through one harness, never a hand-started server. `tools/test-env.conf` is the only place
+that names a port, the test database and its account:
+
+| Service | Port | Locally | GitHub Actions |
+|---|---|---|---|
+| Website | 8099 | one PHP server, started by the harness, shared by both engines | the same port in every job |
+| MariaDB | 3306 | the system MariaDB, reused, never stopped by the harness | service container |
+| MySQL | 3307 | MySQL 8.4 LTS in user space (`~/.cache/ridhu-test`), started on demand, stopped afterwards | service container |
+| Fake SMTP | 2526 | `tools/fake-smtp.php`, mail tests only | the same |
+
+```bash
+bash tools/test-env.sh run php tools/admin-routes-test.php --yes --base=http://127.0.0.1:8099 --user=admin --pass=admin123
+bash tools/test-env.sh matrix sh -c 'php tools/site-test.php --yes --any-db --base="$TEST_BASE" --user="$TEST_ADMIN_USER" --pass="$TEST_ADMIN_PASS"'
+bash tools/test-env.sh up mysql      # keep it running while you work; "down" stops what it started
+bash tools/ports-check.sh            # every workflow and script uses the ports above
+```
+
+The harness serves an isolated copy of your working tree (`~/.cache/ridhu-test/site`: tracked and new files, an empty
+`storage/`, its own `config/config.local.php`) and runs the command inside it. Your tree, its configuration and its
+uploads are never written: a restore test, a backup or a maintenance lock stays in the copy. Each run gets a fresh
+`ridhu_test` database from `database/install.sql` and the demo data, created by a limited account; the MySQL tarball
+is downloaded once and checked against MySQL's signing key. A port already held by another process is an error, never
+a reason to use a different port. `matrix` runs the same command on MariaDB and then MySQL, one after the other.
+
 CI also runs the end-to-end suites in `tools/` and `tools/a11y/` (each file says how to run it, always against a
 disposable copy of the site and database), a secret scan, `composer audit`, and a fresh install and an upgrade from the
 release package.
