@@ -924,6 +924,7 @@ jobs:
           unzip -q "/tmp/prev/ridhu-cms-$prev.zip" -d /tmp/old
           unzip -q "$(ls dist/ridhu-cms-*.zip)" -d /tmp/new
           cp router.php /tmp/old/router.php                   # PHP's built-in server stands in for Apache
+          mkdir -p /tmp/old/src && cp -n src/Url.php /tmp/old/src/Url.php   # the router's address table (releases before 1.10.3 lack it; the package replaces it)
           cd /tmp/old
           PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8097 router.php > /tmp/upgrade-php.log 2>&1 &
           for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8097/install.php && break; sleep 1; done

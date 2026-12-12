@@ -198,8 +198,11 @@ final class Seo
         }
         $base = rtrim(base_url(), '/');
         $host = (string) parse_url($base, PHP_URL_HOST);
-        if (self::isLocalHost($host) && !self::isLocalHost()) {
-            $base = 'https://' . (site_domain() ?: strtolower(explode(':', (string) ($_SERVER['HTTP_HOST'] ?? 'localhost'))[0])) . Url::installPath();
+        // a development base URL served on a real host is re-pointed at the site's configured domain only, never at the
+        // request's Host header (anyone can send any Host); without a configured domain it stays, and Seo::head() then
+        // prints no canonical rather than a forged one
+        if (self::isLocalHost($host) && !self::isLocalHost() && site_domain() !== '') {
+            $base = 'https://' . site_domain() . Url::installPath();
         }
         // Preferred hostname and HTTPS from Admin → SEO → Canonical URL settings.
         return $origin = SeoConfig::normalize($base);

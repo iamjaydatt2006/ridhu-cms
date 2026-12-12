@@ -24,7 +24,7 @@ final class ErrorChecks
             ['Unknown story', 'GET', '/article/zz-status-check-missing', 404, ['noindex', 'no-redirect']],
             ['Unknown category', 'GET', '/category/zz-status-check-missing', 404, ['noindex', 'no-redirect']],
             ['Unknown tag', 'GET', '/tag/zz-status-check-missing', 404, ['noindex']],
-            ['Unknown author', 'GET', '/author/zz-status-check-missing', 404, ['noindex']],
+            ['Unknown author', 'GET', '/author/zz-status-check-missing/', 404, ['noindex']],
             ['Unknown web story', 'GET', '/web-stories/zz-status-check-missing', 404, ['noindex']],
             ['Deleted story', 'GET', $gone, 410, ['noindex', 'no-redirect']],
             ['error.php opened directly', 'GET', '/error.php', 404, ['noindex']],
