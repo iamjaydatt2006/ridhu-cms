@@ -71,9 +71,9 @@ if ($dashCode !== 200 || str_contains($dash, 'name="identifier"')) {
 }
 $adm = ['index.php', 'articles.php', 'article-edit.php', 'verify-news.php', 'categories.php', 'tags.php', 'web-stories.php', 'web-story-edit.php', 'live-blogs.php', 'live-tv.php', 'comments.php', 'messages.php', 'push.php',
     'media.php', 'media-trash.php', 'media-galleries.php', 'media-settings.php', 'ads.php', 'reporters.php', 'reporter-edit.php', 'permissions.php', 'pages.php', 'pages.php?edit=about-us', 'profile.php', 'settings.php',
-    'appearance.php', 'appearance.php?tab=home', 'appearance.php?tab=nav', 'appearance.php?tab=footer', 'error-pages.php', 'seo.php', 'seo.php?tab=sitemaps', 'seo.php?tab=robots', 'seo.php?tab=feeds', 'seo.php?tab=canonical',
-    'seo.php?tab=validation', 'seo.php?tab=logs', 'seo-audit.php', 'seo-redirects.php', 'seo-schema.php?url=%2F', 'seo-analyzer.php', 'system.php', 'system.php?tab=cache', 'help-google-analytics.php', 'help-youtube-api.php',
-    'admin.css', 'admin.js', 'editor.js', 'seo-analyzer.js', 'media.js', 'story-editor.js', 'appearance.js', 'seo.js'];
+    'navigation.php', 'error-pages.php', 'seo.php', 'seo.php?tab=sitemaps', 'seo.php?tab=robots', 'seo.php?tab=feeds', 'seo.php?tab=canonical',
+    'seo.php?tab=validation', 'seo-redirects.php', 'seo-schema.php?url=%2F', 'system.php', 'system.php?tab=cache', 'help-google-analytics.php', 'help-youtube-api.php',
+    'admin.css', 'admin.js', 'editor.js', 'media.js', 'story-editor.js', 'seo.js'];
 $na = 0;
 foreach ($adm as $p) {
     [$code, $body, , $to] = $get($base . '/admin/' . $p);

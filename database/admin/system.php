@@ -15,7 +15,7 @@ use App\Media;
 use App\MediaJobs;
 
 Auth::requireRole('admin');
-$tab = in_array($_GET['tab'] ?? '', ['cache', 'logs'], true) ? (string) $_GET['tab'] : 'health';
+$tab = in_array($_GET['tab'] ?? '', ['cache'], true) ? (string) $_GET['tab'] : 'health';
 $cacheDir = APP_ROOT . '/storage/cache';
 
 /** Files and bytes in a folder (non-recursive unless $deep). */
@@ -87,13 +87,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 $flash = $_SESSION['_admin_flash'] ?? null;
 unset($_SESSION['_admin_flash']);
 
-$adminTitle  = ['health' => 'System Health', 'cache' => 'Cache Management', 'logs' => 'Activity Logs'][$tab];
+$adminTitle  = ['health' => 'System Health', 'cache' => 'Cache Management'][$tab];
 $adminActive = 'system-' . $tab;
 require __DIR__ . '/includes/head.php';
 ?>
-<div class="page-head"><div><h1><?= e($adminTitle) ?></h1><p><?= $tab === 'logs' ? 'Media library, SEO and scheduler events, newest first.' : ($tab === 'cache' ? 'Cached pages and data are rebuilt automatically; clear them after changing templates or when something looks out of date.' : 'Checks read from this server just now.') ?></p></div></div>
+<div class="page-head"><div><h1><?= e($adminTitle) ?></h1><p><?= ($tab === 'cache' ? 'Cached pages and data are rebuilt automatically; clear them after changing templates or when something looks out of date.' : 'Checks read from this server just now.') ?></p></div></div>
 <nav class="tabs" aria-label="System sections">
-  <?php foreach (['health' => ['System Health', 'fa-heart-pulse'], 'cache' => ['Cache Management', 'fa-database'], 'logs' => ['Activity Logs', 'fa-clock-rotate-left']] as $k => [$l, $ic]): ?>
+  <?php foreach (['health' => ['System Health', 'fa-heart-pulse'], 'cache' => ['Cache Management', 'fa-database']] as $k => [$l, $ic]): ?>
   <a href="system.php<?= $k !== 'health' ? '?tab=' . $k : '' ?>"<?= $tab === $k ? ' class="on" aria-current="page"' : '' ?>><i class="fa-solid <?= $ic ?>" aria-hidden="true"></i><?= $l ?></a>
   <?php endforeach; ?>
   <a href="hosting.php"><i class="fa-solid fa-server" aria-hidden="true"></i>Hosting &amp; Server</a>
@@ -221,37 +221,5 @@ require __DIR__ . '/includes/head.php';
     <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="engines"><button class="btn ghost" type="submit">Detect again</button></form><p class="hint">Use after installing Imagick, a newer GD or ffmpeg.</p></div></section>
 </div>
 
-<?php else:
-    $src = in_array($_GET['source'] ?? '', ['media', 'seo'], true) ? (string) $_GET['source'] : '';
-    $lvl = in_array($_GET['level'] ?? '', ['info', 'success', 'warning', 'error'], true) ? (string) $_GET['level'] : '';
-    $parts = [];
-    if ($src !== 'seo') { $parts[] = "SELECT 'media' AS src, l.level, l.action AS event, l.message, l.media_id, l.created_at, u.name FROM media_log l LEFT JOIN users u ON u.id = l.user_id"; }
-    if ($src !== 'media') { $parts[] = "SELECT 'seo' AS src, s.level, s.event, s.message, NULL AS media_id, s.created_at, u.name FROM seo_log s LEFT JOIN users u ON u.id = s.user_id"; }
-    $sql = 'SELECT * FROM (' . implode(' UNION ALL ', $parts) . ') x' . ($lvl !== '' ? ' WHERE x.level = :l' : '');
-    $p = $lvl !== '' ? [':l' => $lvl] : [];
-    $total = (int) Database::scalar('SELECT COUNT(*) FROM (' . $sql . ') c', $p);
-    $pg = paginate($total, 50, [25, 50, 100]);
-    $rows = Database::select($sql . ' ORDER BY created_at DESC LIMIT ' . $pg['per_page'] . ' OFFSET ' . $pg['offset'], $p);
-    $mids = array_values(array_unique(array_filter(array_map(static fn (array $r): int => (int) $r['media_id'], $rows))));
-    $liveMedia = $mids === [] ? [] : array_flip(array_map('intval', array_column(Database::select('SELECT id FROM media WHERE id IN (' . implode(',', $mids) . ')'), 'id')));   // log entries outlive deleted files
-?>
-<form method="get" class="filters" action="system.php"><input type="hidden" name="tab" value="logs">
-  <label class="sr-only" for="lSrc">Source</label><select id="lSrc" name="source" data-autosubmit-field><option value="">All sources</option><option value="media"<?= $src === 'media' ? ' selected' : '' ?>>Media library</option><option value="seo"<?= $src === 'seo' ? ' selected' : '' ?>>SEO and scheduler</option></select>
-  <label class="sr-only" for="lLvl">Level</label><select id="lLvl" name="level" data-autosubmit-field><option value="">All levels</option><?php foreach (['info', 'success', 'warning', 'error'] as $l): ?><option value="<?= $l ?>"<?= $lvl === $l ? ' selected' : '' ?>><?= ucfirst($l) ?></option><?php endforeach; ?></select>
-  <noscript><button class="btn ghost sm" type="submit">Apply</button></noscript>
-</form>
-<div class="panel">
-  <?php if ($rows === []): ?><div class="empty"><p>No events.</p></div><?php else: ?>
-  <div class="tbl-wrap"><table class="tbl-cards" data-nosort aria-label="Activity log"><thead><tr><th scope="col">When</th><th scope="col">Source</th><th scope="col">Level</th><th scope="col">Event</th><th scope="col">Message</th><th scope="col">User</th></tr></thead><tbody>
-  <?php foreach ($rows as $r): ?>
-    <tr><td><?= e(fmt_date((string) $r['created_at'], 'j M Y, H:i')) ?></td><td><?= $r['src'] === 'media' ? 'Media' : 'SEO' ?></td>
-      <td><span class="pill <?= ['error' => 'p-rej', 'warning' => 'p-pend', 'success' => 'p-pub'][$r['level']] ?? 'p-draft' ?>"><?= e(ucfirst((string) $r['level'])) ?></span></td>
-      <td><?= e((string) $r['event']) ?></td>
-      <td class="ls-title"><?= e((string) $r['message']) ?><?php if ($r['media_id']): ?> <?= isset($liveMedia[(int) $r['media_id']]) ? '<a href="media-item.php?id=' . (int) $r['media_id'] . '">File #' . (int) $r['media_id'] . '</a>' : 'File #' . (int) $r['media_id'] . ' <span class="muted">(deleted)</span>' ?><?php endif; ?></td>
-      <td><?= e((string) ($r['name'] ?? '—')) ?></td></tr>
-  <?php endforeach; ?></tbody></table></div>
-  <?php endif; ?>
-</div>
-<?= admin_pager_bar($pg, 'system.php', 'events', [25, 50, 100]) ?>
 <?php endif; ?>
 <?php require __DIR__ . '/includes/foot.php';

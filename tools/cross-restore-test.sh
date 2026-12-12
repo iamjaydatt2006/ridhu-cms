@@ -44,15 +44,18 @@ asu php -r '
   $a = $open($argv[1] . "/config/config.php"); $b = $open($argv[2] . "/config/config.php");
   $tables = ["articles", "categories", "tags", "article_category", "article_tag", "article_authors", "users", "comments", "media", "pages", "nav_menus", "nav_items", "redirects", "web_stories", "advertisements", "settings"];
   $skip = "/^(upgrade_signature|install_state|site_url|base_url|.*(_cron_|_token|_secret|_key|_tick|_last|_lock|_at)$)/";
+  // credentials never travel in an unencrypted backup (App\Backup\Catalog::SECRET_PATTERN): the target keeps its own
+  require $argv[1] . "/src/Backup/Catalog.php";
+  $secret = App\Backup\Catalog::SECRET_PATTERN;
   $bad = 0;
   foreach ($tables as $t) {
     $has = static fn (PDO $p): bool => (bool) $p->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = " . $p->quote($t))->fetchColumn();
     if (!$has($a)) { continue; }
     if (!$has($b)) { echo "FAIL $t missing on the target\n"; $bad++; continue; }
-    $sum = static function (PDO $p) use ($t, $skip): array {
+    $sum = static function (PDO $p) use ($t, $skip, $secret): array {
       $n = 0; $acc = 0;
       foreach ($p->query("SELECT * FROM `$t`", PDO::FETCH_ASSOC) as $r) {
-        if ($t === "settings" && preg_match($skip, (string) $r["setting_key"])) { continue; }
+        if ($t === "settings" && (preg_match($skip, (string) $r["setting_key"]) || preg_match($secret, (string) $r["setting_key"]))) { continue; }
         $n++; $acc = ($acc + hexdec(substr(hash("sha256", json_encode(array_map(static fn ($v) => $v === null ? null : (string) $v, $r))), 0, 13))) % 0x3FFFFFFFFFFFFF;
       }
       return [$n, $acc];

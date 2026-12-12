@@ -29,6 +29,8 @@ storage/sessions/
 storage/install-backups/
 storage/db-migration/
 storage/logs/
+storage/test-env/
+storage/updates/
 storage/*-rollback-*.json
 *.log
 

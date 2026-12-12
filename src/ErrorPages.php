@@ -73,9 +73,6 @@ final class ErrorPages
             'show_popular'   => true,
             'show_trending'  => true,
             'show_contact'   => true,
-            'log_enabled'    => true,
-            'log_404'        => true,
-            'retention_days' => 30,
             'retry_after'    => ['429' => 60, '503' => 120],
             'pages'          => [],          // code => [title, desc, image]
         ], is_array($saved) ? $saved : []);
@@ -138,14 +135,11 @@ final class ErrorPages
 
     /**
      * Send the error and stop. Picks the themed page when possible, the standalone page otherwise.
-     * @param array{retry?:int,allow?:string,admin?:bool,log?:bool,message?:string} $o
+     * @param array{retry?:int,allow?:string,admin?:bool,message?:string} $o
      */
     public static function send(int $code, array $o = []): never
     {
         $code = self::known($code) ? $code : 500;
-        if (($o['log'] ?? true) !== true) {
-            self::$noLog = true;              // the status is still sent; it is just not an entry in the error log
-        }
         $keep = class_exists(PageCache::class, false) && PageCache::capturing() && $code === 404;
         if ($keep) {
             // Keep the page-cache capture buffer (its handler is PageCache::capture) and discard
@@ -318,21 +312,21 @@ final class ErrorPages
     {
         $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
         if (!in_array($method, ['GET', 'HEAD', 'POST', 'OPTIONS'], true)) {
-            self::send(501, ['log' => false]);
+            self::send(501);
         }
         $uri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
         if (strlen($uri) > 2048) {
-            self::send(414, ['log' => false]);
+            self::send(414);
         }
         $qs = (string) ($_SERVER['QUERY_STRING'] ?? '');
         if ($qs !== '' && !mb_check_encoding(rawurldecode($qs), 'UTF-8')) {
-            self::send(400, ['log' => false]);
+            self::send(400);
         }
         // PHP drops a POST body bigger than post_max_size and leaves $_POST empty: say so instead of failing silently.
         $len = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
         if ($method === 'POST' && $len > 0 && $len > self::iniBytes((string) ini_get('post_max_size'))) {
             AppErrors::event('http', 'warning', 'POST exceeded post_max_size (' . $len . ' bytes)', ['content_length' => $len], 413);
-            self::send(413, ['log' => false]);
+            self::send(413);
         }
     }
 
@@ -348,304 +342,15 @@ final class ErrorPages
         };
     }
 
-    /* ===================== logging ===================== */
-
-    /** Strip anything secret from a request path before it is stored. */
-    public static function redactUrl(string $uri): string
-    {
-        $path = (string) parse_url($uri, PHP_URL_PATH);
-        $qs   = (string) parse_url($uri, PHP_URL_QUERY);
-        // decoded once; Unicode addresses (Hindi slugs) are kept as they are, only control characters are removed. A path
-        // that is not valid UTF-8 stays percent-encoded, so two different addresses never collapse into one entry.
-        $dec = rawurldecode($path);
-        $path = (mb_check_encoding($dec, 'UTF-8') ? (string) preg_replace('~[\x00-\x1F\x7F]~u', '', $dec) : (string) preg_replace('~[^\x21-\x7E]~', '', $path)) ?: '/';
-        if ($qs !== '') {
-            parse_str($qs, $q);
-            foreach ($q as $k => $v) {
-                if (preg_match('/pass|pwd|token|secret|key|auth|session|csrf|sig|code|email|otp|phone/i', (string) $k)) {
-                    $q[$k] = '[redacted]';
-                } elseif (!is_scalar($v)) {
-                    $q[$k] = '[…]';
-                } else {
-                    $q[$k] = mb_substr((string) $v, 0, 80);
-                    if (filter_var($q[$k], FILTER_VALIDATE_EMAIL)) {
-                        $q[$k] = '[redacted]';
-                    }
-                }
-            }
-            $qs = http_build_query($q);
-        }
-        return mb_substr($path . ($qs !== '' ? '?' . $qs : ''), 0, 500);
-    }
-
-    /** True when this request's status must not become an error-log entry (previews, internal answers). */
-    private static bool $noLog = false;
-
-    /** Keep this request out of the error log (the status itself is unchanged). */
-    public static function noLog(): void
-    {
-        self::$noLog = true;
-    }
-
     /**
-     * The single place where the error log is written, called when the request ends (registered by includes/bootstrap.php
-     * after every other handler). It reads the status that was really sent, after routing, redirects, error pages and
-     * fatal-error handling: an address is never logged as 404 because some code once thought it would be, and a page that
-     * answered 200 is never an entry. 2xx and 3xx answers are counted in the request statistics (DbStats), not here.
-     * A 200 for an address that has an unresolved 404 / 410 entry marks that entry resolved (a file marker, no query).
+     * Remember the status that was really sent for the request statistics (DbStats). Registered last by
+     * includes/bootstrap.php, after the fatal-error page has set its 500.
      */
-    public static function recordFinal(): void
+    public static function captureStatus(): void
     {
-        try {
-            if (PHP_SAPI === 'cli') {
-                return;
-            }
-            $code = (int) http_response_code();
-            DbStats::$status = $code;
-            $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-            if ($code >= 200 && $code < 300 && in_array($method, ['GET', 'HEAD'], true)) {
-                self::noteSuccess((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH), $code);
-                return;
-            }
-            if ($code < 400 || self::$noLog || !self::known($code) || str_contains((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), self::CHECK_AGENT)) {
-                return;
-            }
-            if (($code === 503 && !Database::isOpen()) || !Database::isConfigured()) {
-                return;                       // the database failed or the request ended before DB configuration (cache hit / rate limit / probe)
-            }
-            if (class_exists(PageCache::class, false) && in_array(PageCache::$state, ['hit', 'stale'], true)) {
-                return;                       // cached negative response: already logged on the miss that built it
-            }
-            if (!Database::isOpen()) {
-                Database::reconnect();        // throws instead of ending the request when the database is unreachable
-            }
-            self::log($code);
-        } catch (\Throwable) {
-            // logging must never change the answer
+        if (PHP_SAPI !== 'cli') {
+            DbStats::$status = (int) http_response_code();
         }
-    }
-
-    /** User-Agent of the CMS's own status checks (recheck()): never logged, never a "visitor". */
-    public const CHECK_AGENT = 'RidhuStatusCheck/1.0';
-
-    private static function markerFile(string $path): string
-    {
-        $h = sha1(strtolower(rtrim($path, '/') ?: '/'));
-        return APP_ROOT . '/storage/cache/e404/' . substr($h, 0, 2) . '/' . $h;
-    }
-
-    /** A 200 for an address with an open 404/410 entry: queue it as resolved (cron writes it to the table). */
-    public static function noteSuccess(string $path, int $code = 200): void
-    {
-        $m = self::markerFile($path);
-        if (!is_file($m)) {
-            return;
-        }
-        @unlink($m);
-        @file_put_contents(APP_ROOT . '/storage/cache/e404-resolved.queue', time() . '|' . $code . '|' . mb_substr($path, 0, 480) . "\n", FILE_APPEND | LOCK_EX);
-    }
-
-    /** What kind of address a logged URL is (for filtering and for deciding what an entry means). */
-    public static function kindOf(string $url): string
-    {
-        $p = (string) parse_url($url, PHP_URL_PATH);
-        if (class_exists(Security\Probes::class) && Security\Probes::family($p) !== null) {
-            return 'scanner';
-        }
-        return match (true) {
-            (bool) preg_match('#sitemap[^/]*\.(xml|xsl)$|^/sitemap/?$#', $p) => 'sitemap',
-            (bool) preg_match('#^/(feed|rss)(/|\.|$)|^/atom\.xml$#', $p) => 'feed',
-            (bool) preg_match('#^/(assets|favicon|errors)/|\.(css|js|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|mp4|webm|pdf)$#i', $p) => 'asset',
-            (bool) preg_match('#^/admin(/|$)#', $p) => 'admin',
-            (bool) preg_match('#^/api(/|$)|\.php$#', $p) => 'api',
-            (bool) preg_match('#^/(article|category|tag|author|live|web-stories|web-story|page|gallery|search)(/|$)|^/$#', $p) => 'content',
-            default => 'other',
-        };
-    }
-
-    /**
-     * Write the queued "now answers 200" notes to the table (cron, every minute). @return int entries marked resolved
-     */
-    public static function applyResolved(): int
-    {
-        $q = APP_ROOT . '/storage/cache/e404-resolved.queue';
-        if (!is_file($q) || (int) @filesize($q) === 0) {
-            return 0;
-        }
-        $work = $q . '.' . bin2hex(random_bytes(4));
-        if (!@rename($q, $work)) {
-            return 0;
-        }
-        $n = 0;
-        $seen = [];
-        foreach ((array) @file($work, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $l) {
-            [$at, $code, $path] = array_pad(explode('|', $l, 3), 3, '');
-            if ($path === '' || isset($seen[$path])) {
-                continue;
-            }
-            $seen[$path] = true;
-            $path = self::redactUrl($path);   // the form the entry was stored in (Unicode kept, see redactUrl())
-            $n += Database::execute("UPDATE error_log_entries SET current_code = :c, checked_at = FROM_UNIXTIME(:t), resolved_at = FROM_UNIXTIME(:t2)
-                                      WHERE code IN (404, 410) AND resolved_at IS NULL AND (url = :p OR url LIKE :pq)",
-                [':c' => (int) $code, ':t' => (int) $at, ':t2' => (int) $at, ':p' => $path, ':pq' => addcslashes($path, '%_\\') . '?%'], true);
-        }
-        @unlink($work);
-        return $n;
-    }
-
-    /**
-     * Ask the site itself what these addresses answer now (no redirects followed), and record it. Paced (0.3 s), bounded.
-     * @param list<int> $ids entries to check; [] = the oldest-checked still-failing ones
-     * @return array{checked:int,resolved:int,failing:int,results:array<int,int>}
-     */
-    public static function recheck(array $ids = [], int $limit = 20): array
-    {
-        $limit = max(1, min(100, $limit));
-        $rows = $ids !== []
-            ? Database::select('SELECT id, url, method FROM error_log_entries WHERE id IN (' . implode(',', array_map('intval', array_slice($ids, 0, $limit))) . ')')
-            : Database::select("SELECT id, url, method FROM error_log_entries WHERE resolved_at IS NULL AND code >= 400 AND method IN ('GET', 'HEAD')
-                                  AND last_seen > NOW() - INTERVAL 30 DAY AND (checked_at IS NULL OR checked_at < NOW() - INTERVAL 1 DAY) AND COALESCE(kind, '') <> 'scanner'
-                                ORDER BY checked_at IS NOT NULL, checked_at, last_seen DESC LIMIT " . $limit);
-        $out = ['checked' => 0, 'resolved' => 0, 'failing' => 0, 'results' => []];
-        $origin = rtrim(base_url(), '/');
-        if ($rows !== []) {
-            Database::release();                      // do not hold a MySQL connection idle during paced HTTP checks
-        }
-        $updates = [];
-        foreach ($rows as $i => $r) {
-            if ($i > 0) {
-                usleep(300000);
-            }
-            $url = (string) $r['url'];
-            $parts = explode('?', $url, 2);
-            $target = $origin . implode('/', array_map('rawurlencode', explode('/', $parts[0]))) . (isset($parts[1]) ? '?' . $parts[1] : '');
-            $res = Http::get($target, 'GET', 10, ['headers' => ['User-Agent: ' . self::CHECK_AGENT]]);
-            $code = (int) ($res['code'] ?? 0);
-            if ($code === 0) {
-                continue;                     // no answer: say nothing rather than something wrong
-            }
-            $updates[(int) $r['id']] = $code;
-        }
-        foreach ($updates as $id => $code) {
-            $ok = $code < 400;
-            Database::execute('UPDATE error_log_entries SET current_code = :c, checked_at = NOW(), resolved_at = ' . ($ok ? 'COALESCE(resolved_at, NOW())' : 'NULL') . ' WHERE id = :id',
-                [':c' => $code, ':id' => $id], true);
-            $out['checked']++;
-            $out['results'][$id] = $code;
-            $ok ? $out['resolved']++ : $out['failing']++;
-        }
-        return $out;
-    }
-
-    /** Entries kept at most; the oldest go first (random probe URLs can otherwise add a row each). Setting: error_pages.max_entries. */
-    private const MAX_ENTRIES = 5000;
-
-    public static function log(int $code): void
-    {
-        $c = self::config();
-        if (!$c['log_enabled'] || ($code === 404 && !$c['log_404']) || PHP_SAPI === 'cli') {
-            return;
-        }
-        $rawPath = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
-        // Not faults of this site: /.well-known/ resources nobody here serves (traffic-advice, assetlinks …) and the
-        // site's own crawler checking that a missing page answers 404 (SiteCrawler asks for /no-such-page-xxxxxx).
-        if (str_starts_with($rawPath, '/.well-known/') || (str_contains($rawPath, '/no-such-page-') && str_contains((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 'RidhuSiteCrawl'))) {
-            return;
-        }
-        $url = self::redactUrl((string) ($_SERVER['REQUEST_URI'] ?? '/'));
-        $ref = (string) ($_SERVER['HTTP_REFERER'] ?? '');
-        $ref = $ref !== '' ? self::redactUrl($ref) : '';
-        $refHost = (string) parse_url((string) ($_SERVER['HTTP_REFERER'] ?? ''), PHP_URL_HOST);
-        if ($refHost !== '') {
-            $ref = $refHost . $ref;
-        }
-        $method = substr(strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')), 0, 8);
-        $cat = self::page($code)['category'];
-        $severity = $code >= 500 ? 'error' : (in_array($code, [401, 403, 429], true) ? 'warning' : 'info');
-        $ip = in_array($cat, ['auth', 'rate_limit'], true) ? mb_substr(client_ip(), 0, 45) : null;   // only for access errors
-        $p = [':c' => $code, ':m' => $method, ':u' => $url, ':h' => sha1($code . '|' . $method . '|' . $url), ':r' => mb_substr($ref, 0, 500), ':cat' => $cat];
-        if (in_array($code, [404, 410], true)) {
-            $mk = self::markerFile($rawPath);  // a later 200 for this address will mark the entry resolved (noteSuccess)
-            @mkdir(dirname($mk), 0750, true);
-            @touch($mk);
-        }
-        try {
-            $n = Database::execute(
-                'INSERT INTO error_log_entries (code, method, url, url_hash, referrer, category, kind, severity, request_id, last_ip, last_agent, current_code, checked_at, occurrences, first_seen, last_seen)
-                 VALUES (:c, :m, :u, :h, :r, :cat, :kind, :sev, :rid, :ip, :ua, :c2, NOW(), 1, NOW(), NOW())
-                 ON DUPLICATE KEY UPDATE occurrences = occurrences + 1, last_seen = NOW(), request_id = VALUES(request_id), last_ip = COALESCE(VALUES(last_ip), last_ip), last_agent = COALESCE(VALUES(last_agent), last_agent),
-                        kind = VALUES(kind), current_code = VALUES(current_code), checked_at = NOW(), resolved_at = NULL,
-                        referrer = COALESCE(NULLIF(VALUES(referrer), \'\'), referrer)',
-                $p + [':sev' => $severity, ':rid' => AppErrors::requestId(), ':ip' => $ip, ':ua' => $ip !== null ? mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 120) : null,
-                    ':kind' => self::kindOf($url), ':c2' => $code],
-                true   // a counter that may be one too high after a lost connection is harmless; a lost entry is not
-            );
-            if ($n === 1 && random_int(1, 40) === 1) {            // a new row: now and then make sure the table stays bounded
-                self::enforceLimit();
-            }
-        } catch (\Throwable $e) {
-            if (!($e instanceof \PDOException && (int) ($e->errorInfo[1] ?? 0) === 1054)) {
-                return;                                          // logging must never break the error page
-            }
-            try {                                                // the migration for the new columns has not run yet
-                Database::execute(
-                    'INSERT INTO error_log_entries (code, method, url, url_hash, referrer, category, occurrences, first_seen, last_seen)
-                     VALUES (:c, :m, :u, :h, :r, :cat, 1, NOW(), NOW())
-                     ON DUPLICATE KEY UPDATE occurrences = occurrences + 1, last_seen = NOW()',
-                    $p
-                );
-            } catch (\Throwable) {
-            }
-        }
-    }
-
-    /** Delete the oldest entries beyond the limit (in batches of 500, so no long table lock). */
-    public static function enforceLimit(): int
-    {
-        $max = max(500, (int) (self::config()['max_entries'] ?? self::MAX_ENTRIES));
-        $total = (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries');
-        $removed = 0;
-        while ($total - $removed > $max && $removed < 5000) {
-            $n = Database::execute('DELETE FROM error_log_entries ORDER BY last_seen ASC, id ASC LIMIT ' . min(500, $total - $removed - $max), [], true);
-            if ($n === 0) {
-                break;
-            }
-            $removed += $n;
-        }
-        return $removed;
-    }
-
-    /**
-     * Delete entries not seen within the retention window, in batches of 1,000 (a long DELETE on a big table would hold
-     * locks). Only error_log_entries is touched: never the activity log, the application errors or other tables.
-     * Returns rows removed.
-     */
-    public static function prune(?int $days = null): int
-    {
-        $days = max(1, $days ?? (int) self::config()['retention_days']);
-        $removed = 0;
-        for ($i = 0; $i < 200; $i++) {
-            $n = Database::execute('DELETE FROM error_log_entries WHERE last_seen < (NOW() - INTERVAL ' . $days . ' DAY) LIMIT 1000', [], true);
-            $removed += $n;
-            if ($n < 1000) {
-                break;
-            }
-        }
-        return $removed;
-    }
-
-    /** Empty the error log (batched). Returns rows removed. */
-    public static function clearLog(): int
-    {
-        $removed = 0;
-        for ($i = 0; $i < 500; $i++) {
-            $n = Database::execute('DELETE FROM error_log_entries LIMIT 1000', [], true);
-            $removed += $n;
-            if ($n < 1000) {
-                break;
-            }
-        }
-        return $removed;
     }
 
     /* ===================== rendering ===================== */
@@ -767,12 +472,7 @@ final class ErrorPages
         $icon  = icon($p['icon']);
         $h  = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
         $h .= '<meta name="robots" content="noindex, nofollow"><title>' . e($code . ' ' . $p['title'] . ' | ' . $site) . '</title>';
-        try {
-            $fonts = Appearance::fontLink();                    // the site's interface + editorial fonts
-        } catch (\Throwable) {
-            $fonts = '';                                        // no database: system fonts
-        }
-        $h .= $fonts;
+        $h .= Theme::fontLink();                                // the site's interface + editorial fonts
         $h .= '<style>*{box-sizing:border-box}body{margin:0;font:16px/1.6 "Montserrat",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff;color:#111;display:flex;min-height:100vh;min-height:100dvh;align-items:center;justify-content:center}'
             . 'main{width:min(560px,100%);padding:40px 24px;text-align:center}.logo{display:block;margin:0 auto 32px;height:40px;width:auto;max-width:100%}.wm{display:block;margin:0 0 32px;font-size:24px;font-weight:800;color:#111;text-decoration:none;overflow-wrap:anywhere}'
             . '.ic{width:40px;height:40px;margin:0 auto 12px;color:#636363}.ic svg{width:100%;height:100%;fill:currentColor}'

@@ -83,7 +83,7 @@ locations can be renamed, moved and deleted. The built-in ones cannot be deleted
   page with unsaved changes asks first. When the menu was saved elsewhere in the meantime (another tab or person),
   the save is refused and nothing is overwritten.
 
-Rights: the *Website appearance* permission (`appearance`, Admin → Permissions), as before.
+Rights: the *Menus* permission (`menus`, Admin → Permissions). It was called `appearance` before 1.10.0; the migration `202612120001_menus_permission` renames it in the saved role permissions.
 
 ## Data
 

@@ -483,7 +483,7 @@ final class PageCache
             // rest of the cache when content changes).
             $negative = $status === 404 && (!self::$req['session'] || self::$deps !== []);   // a 404 of a page that named what it was looking for
             $ok = ($status === 200 || ($negative && strlen($buffer) <= self::NEGATIVE_MAX_BYTES)) && strlen($buffer) > 10 && (str_contains($type, 'text/html') || str_contains($type, 'xml') || str_contains($type, 'text/plain') || str_contains($type, 'json') || str_contains($type, 'image/'))
-                && empty($GLOBALS['apPreview']) && !self::sessionIsPersonal();
+                && !self::sessionIsPersonal();
             if ($ok) {
                 $article = (int) ($GLOBALS['__pagecache_article'] ?? 0);
                 self::write(self::$req['key'], $buffer, $keep, $status, $status === 404 ? min(self::$req['ttl'], self::NEGATIVE_TTL) : self::$req['ttl'], $article,

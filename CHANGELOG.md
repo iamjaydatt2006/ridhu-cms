@@ -4,6 +4,63 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-12
+
+A simpler admin panel. Three features were removed completely and the sidebar was regrouped. No content, account or
+setting was deleted, and no table was dropped.
+
+### Removed
+
+- **Error log management.** The *Error log*, *Application errors* and *HTTP status checks* tabs of *Error Pages*, the
+  *Activity Logs* tab of *System*, the *SEO Activity Logs* tab of *SEO* and the error panels of *Reliability*. The database
+  error log (`error_log_entries`: a row on every 4xx/5xx, the hourly re-check, retention and limits) is no longer written,
+  which also removes a database write from every error response. **Kept:** PHP error reporting, `AppErrors` records with
+  reference codes (`storage/logs/app-errors.log`, shown on the 500 page), PHP's `error_log`, the error counts in *System
+  Health* and *Reliability*, the security-probe blocker and its *Security events* tab, and the `seo_log` audit trail (written,
+  pruned after 90 days, no screen). `tools/http-status-check.php` stays as a command-line tool.
+- **Appearance** (header layout, homepage sections, footer columns, typography, page width, theme colours, draft, preview,
+  publish and undo). The site renders its default design: layout, fonts and footer titles are fixed in the templates. Branding
+  (name, logo, tagline, icon, brand colours, footer colour, credits) stays in *Site Settings*. The footer newsletter form,
+  which could only be switched on in Appearance, is removed with `newsletter.php`.
+- **SEO Analyzer** (scores, the live panel in the article editor, reports, history, its API, `src/Analyzer/`) and the **SEO
+  Audit** dashboard with its daily site-crawl cron step. `tools/site-crawl.php` stays for the command line and CI.
+- Unused code: `Settings::overlay()`, `Articles::byIds()`, the `?ap_preview=` robots rule and about 120 lines of admin CSS.
+
+### Kept
+
+Meta titles and descriptions, canonical URLs, Open Graph and Twitter cards, XML sitemaps, robots.txt management, JSON-LD
+(NewsArticle, breadcrumbs), indexing controls, the redirect manager, the Structured Data page, and the SEO fields and
+editorial SEO checks of the article editor.
+
+### Changed
+
+- **Sidebar:** groups Main, News, Engagement, Media, People, SEO, Website, System. *Pages* moved to News; Media is one item
+  (library, galleries, trash and settings are its tabs); SEO has three items (SEO & Sitemaps, Redirects, Structured Data);
+  *Navigation* is now *Menus*; *Cache Management* is a tab of *System Health*.
+- **The permission `appearance` is now `menus`** ("Menus"). Migration `202612120001_menus_permission` renames it in the
+  saved role permissions, so roles that could edit the menus still can.
+
+### Testing
+
+- `tools/test-env.sh` and `tools/test-env.conf`: one test environment with one fixed port per service (website 8099,
+  MariaDB 3306, MySQL 3307, fake SMTP 2526). It serves an isolated copy of the working tree, so restore and backup tests
+  can no longer change the developer's files, and can run any suite on MariaDB, MySQL or both in turn. `tools/ports-check.sh`
+  lists every workflow line that uses another port; the workflows move to the assigned ports in the next release.
+- `tools/admin-routes-test.php` (CI): sign-in, every sidebar link, removed routes answer 404, authorization and the
+  permission migration.
+
+### Upgrade
+
+1. Take a backup (*Admin → Backup & Restore*), then update from *Admin → Updates* or upload the ZIP over the old files
+   (keep `config/`, `storage/` and `assets/uploads/`).
+2. The migration runs on the first request. No table or row is dropped.
+3. Stored `ap_*` and `appearance_*` settings stay in the `settings` table and are ignored. The footer column titles are now
+   "Editorial & Newsroom", "Important Categories" and "Contact & Support", and the copyright line is
+   "© year site name. All rights reserved.".
+4. Optional clean-up after the backup (never run automatically): `DROP TABLE seo_reports, error_log_entries;` and
+   `DELETE FROM settings WHERE setting_key LIKE 'ap\_%' OR setting_key LIKE 'appearance\_%';`
+5. Rollback: restore the pre-update backup. The migration only rewrites the one `role_permissions` setting.
+
 ## [1.9.4] - 2026-12-10
 
 Centralized the update/backup/restore filesystem layer in `App\Infrastructure\Fs` and

@@ -9,7 +9,7 @@ use App\Cache;
 use App\Database;
 
 /**
- * Breaking-news ticker under the header (shown when Appearance → Header → "Breaking news bar" is on).
+ * Breaking-news ticker under the header.
  *
  *   1. Headlines entered in Settings → Article Experience → Ticker that are active and inside their time window,
  *      highest priority first, at most five.

@@ -118,7 +118,7 @@ $fields = [
     'SEO & Structured Data' => [
         'default_meta_desc' => ['Default meta description', 'textarea', 'Used on pages without their own description.'],
     ],
-    'Branding' => [   // header, menu, footer, fonts and layout: Admin → Appearance
+    'Branding' => [
         // five independent colours (App\Theme): each one only changes its own elements
         'brand_color'      => [App\Theme::KEYS['brand_color'][1], 'color'],
         'button_color'     => [App\Theme::KEYS['button_color'][1], 'color'],
@@ -131,7 +131,7 @@ $fields = [
         'app_playstore_url' => ['Android app — Google Play link (adds a Play Store button on /app)', 'text'],
         'og_default_image' => ['Default share image — OpenGraph (PNG / JPG, ~1200×630)', 'image'],
     ],
-    'Branding & Credits' => [   // the footer credit (shown when Appearance → Footer → credit is on) and the CMS name in the admin
+    'Branding & Credits' => [   // the footer credit and the CMS name in the admin
         'credit_text'      => ['Developed By Text', 'text', 'Plain text, up to 80 characters. Blank = “' . App\Cms::CREDIT_DEFAULTS['credit_text'] . '”.', ['maxlength' => 80, 'placeholder' => App\Cms::CREDIT_DEFAULTS['credit_text']]],
         'credit_name'      => ['Developer Name', 'text', 'Plain text, up to 80 characters. Blank = “' . App\Cms::CREDIT_DEFAULTS['credit_name'] . '”.', ['maxlength' => 80, 'placeholder' => App\Cms::CREDIT_DEFAULTS['credit_name']]],
         'credit_cms_name' => ['CMS Name', 'text', 'Shown after the credit, on the admin sign-in page and in the admin. Blank = “' . (string) (config('cms.name', '') ?: App\Cms::CREDIT_DEFAULTS['credit_cms_name']) . '”.', ['maxlength' => 80, 'placeholder' => (string) (config('cms.name', '') ?: App\Cms::CREDIT_DEFAULTS['credit_cms_name'])]],
@@ -472,7 +472,7 @@ $groupIntro = [
     'Organization Information' => 'Who publishes this website. These values build the Organization entity that every page shares in its structured data.',
     'Contact Information'      => 'Shown in the footer and on the contact page, and published as the organization\'s contact points.',
     'Organization Address'     => 'The postal address of the organization, published as its <code>PostalAddress</code>. Fields left empty are left out of the structured data.',
-    'Branding & Credits'       => 'The credit line in the footer\'s bottom bar, for example “Developed by Jaydatt Khodave · Ridhu CMS”. Show or hide it in <a href="appearance.php">Appearance</a> → Footer. Empty fields use the defaults.',
+    'Branding & Credits'       => 'The credit line in the footer\'s bottom bar, for example “Developed by Jaydatt Khodave · Ridhu CMS”. Empty fields use the defaults.',
     'SEO & Structured Data'    => 'Hostname, HTTPS, sitemaps and indexing are on the <a href="seo.php?tab=canonical">SEO</a> pages.',
 ];   // trusted HTML (written here, never from input)
 ?>
@@ -562,7 +562,7 @@ $groupIntro = [
         <a class="btn ghost sm" href="https://validator.schema.org/#url=<?= e(rawurlencode($home)) ?>" target="_blank" rel="noopener"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Schema.org Validator<span class="sr-only"> (opens in a new tab)</span></a></p>
     </div>
     <?php endif; ?>
-    <?php if ($group === 'Branding'): $apFoot = App\Theme::hex(App\Settings::raw('ap_footer_bg') ?? ''); ?>
+    <?php if ($group === 'Branding'): ?>
     <div class="panel-body clr-preview-wrap">
       <h3 class="sub-h">Preview</h3>
       <p class="hint">Updates as you change a colour. Nothing is applied to the website until you save.</p>
@@ -578,7 +578,6 @@ $groupIntro = [
         </div>
         <div class="cp-footer">Footer text on the footer colour <span class="cp-footer-strong">Footer link</span></div>
       </div>
-      <?php if ($apFoot !== ''): ?><p class="hint">Appearance → Footer sets the footer background (<?= e($apFoot) ?>); it takes precedence over the Footer colour here.</p><?php endif; ?>
       <div class="form-actions"><button class="btn ghost sm" type="submit" name="reset_colors" value="1" data-confirm="Reset all five Branding colours to their defaults? Other settings are saved as they are in the form."><i class="fa-solid fa-rotate-left" aria-hidden="true"></i>Reset all colours to default</button></div>
     </div>
     <?php endif; ?>

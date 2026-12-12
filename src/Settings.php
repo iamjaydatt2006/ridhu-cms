@@ -109,7 +109,7 @@ final class Settings
         // the system's own bookkeeping (cron, updates, statistics) changes nothing readers see: cached pages stay
         self::isBookkeeping($key) ? Database::quietly($write) : $write();
         self::$cache[$key] = $value;
-        if (in_array($key, self::SEO_OUTPUT_KEYS, true) || (str_starts_with($key, 'seo_') && !in_array($key, ['seo_sitemap_generated', 'seo_validation', 'seo_cron_last', 'seo_crawl_last'], true) && !preg_match('/_v\d+$/', $key))) {
+        if (in_array($key, self::SEO_OUTPUT_KEYS, true) || (str_starts_with($key, 'seo_') && !in_array($key, ['seo_sitemap_generated', 'seo_validation', 'seo_cron_last'], true) && !preg_match('/_v\d+$/', $key))) {
             SitemapStore::dirtyAll();   // the site URL, name, language or a sitemap/feed option changed
         }
     }
@@ -120,8 +120,8 @@ final class Settings
      */
     private static function isBookkeeping(string $key): bool
     {
-        return (bool) preg_match('/^(cron_|push_cron|push_cleanup|seo_(cron|crawl|validation|sitemap_generated)|update_|cms_|error_log_pruned|upgrade_|opcache_|integrity_|site_icon_v|health_'
-            . '|backup_before_update_tried$|backup_storage_warned$|sitemap_static_synced$|sitemap_diagnostics$|hosting_http_checks$|draft_key_secret$|push_event_secret$|vapid_private$|appearance_draft$|appearance_backup$)'
+        return (bool) preg_match('/^(cron_|push_cron|push_cleanup|seo_(cron|validation|sitemap_generated)|update_|cms_|job_history_pruned|upgrade_|opcache_|integrity_|site_icon_v|health_'
+            . '|backup_before_update_tried$|backup_storage_warned$|sitemap_static_synced$|sitemap_diagnostics$|hosting_http_checks$|draft_key_secret$|push_event_secret$|vapid_private$)'
             . '|_v\d+$|_last$|_at$|_waiting$/', $key);
     }
 
@@ -132,19 +132,6 @@ final class Settings
     public static function all(): array
     {
         return self::load();
-    }
-
-    /**
-     * Override values for the current request only (nothing is written). Used to
-     * preview an unpublished appearance draft.
-     * @param array<string,string> $pairs
-     */
-    public static function overlay(array $pairs): void
-    {
-        self::load();
-        foreach ($pairs as $k => $v) {
-            self::$cache[(string) $k] = (string) $v;
-        }
     }
 
     /** @param array<string,string> $pairs bulk upsert */

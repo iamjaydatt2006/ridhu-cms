@@ -14,14 +14,14 @@ namespace App;
  *  3. Backup & Restore: rolls back a crashed restore, discards interrupted backups, cleans temporary files, runs a
  *     due scheduled backup, applies retention;
  *  4. CMS updates: rolls back an interrupted update, checks GitHub when due, installs when allowed;
- *  5. prunes old bulk-job reports and error-log entries; media library jobs and the Media Trash retention;
- *  6. rebuilds sitemap and feed files whose content changed; daily validation and site crawl.
+ *  5. prunes old bulk-job reports and job history; media library jobs and the Media Trash retention;
+ *  6. rebuilds sitemap and feed files whose content changed; daily validation.
  *
  * Two phases, each with its own exclusive lock, so slow work can never make the next tick miss its schedule:
  *
  *   fast  (storage/cache/cron.lock)        publishing, push notifications, the job queue (App\Jobs), media jobs.
  *                                          Bounded to about a minute; every tick runs it, even while a heavy run is working.
- *   heavy (storage/cache/cron-heavy.lock)  backups, update checks and installs, sitemaps, validation, the site crawl,
+ *   heavy (storage/cache/cron-heavy.lock)  backups, update checks and installs, sitemaps, validation,
  *                                          retention. One at a time; a tick that finds it busy skips it and moves on.
  *
  * Every tick is recorded (App\Jobs\Ticks): start, end, duration, gap since the previous tick and, when the gap shows a
@@ -29,8 +29,7 @@ namespace App;
  * by the tick that was meant to run them). Each step is isolated: a step that throws is logged and the others still run.
  * Heavy work that fails or is killed is not retried every minute: its attempt is stamped first and repeated after a
  * cool-down only. A web run has PHP's time limit: jobs that can take minutes (a scheduled backup, an automatic update)
- * run only when the limit can be lifted, otherwise they wait for a command-line run (Admin → Hosting & Server says so);
- * the site crawl runs from the command line only (it requests every page of the site).
+ * run only when the limit can be lifted, otherwise they wait for a command-line run (Admin → Hosting & Server says so).
  */
 final class Cron
 {
@@ -172,14 +171,6 @@ final class Cron
                 }
             });
 
-            // Addresses that had a 404 / 410 entry and answered 200 since: their entries are marked resolved
-            $step('error log status', static function () use ($log): void {
-                $n = ErrorPages::applyResolved();
-                if ($n > 0) {
-                    $log('error log: ' . $n . ' entr' . ($n === 1 ? 'y' : 'ies') . ' now answer without an error');
-                }
-            });
-
             // Readings counted while pages came from the page cache are added to the stories' view counts
             $step('view counts', static function () use ($log): void {
                 $n = ViewBuffer::flush();
@@ -229,7 +220,7 @@ final class Cron
             if ($heavyLock !== false) {
                 fclose($heavyLock);
             }
-            $log('heavy work (backups, updates, sitemaps, crawl) is still running from an earlier tick; skipped this time');
+            $log('heavy work (backups, updates, sitemaps) is still running from an earlier tick; skipped this time');
         }
 
         $secs = round(microtime(true) - $started, 1);
@@ -306,29 +297,12 @@ final class Cron
             }
         });
 
-        // Still-failing error-log addresses are asked again what they answer (20 an hour, paced): an old 404 for a page that
-        // works now is marked resolved instead of looking like a current fault
-        $step('error log recheck', static function () use ($cooled, $log): void {
-            if (!$cooled('error_log_recheck_at', 3600)) {
-                return;
-            }
-            Settings::set('error_log_recheck_at', (string) time());
-            Database::release();                          // HTTP requests to the site itself follow
-            $r = ErrorPages::recheck([], 20);
-            if ($r['checked'] > 0) {
-                $log('error log recheck: ' . $r['checked'] . ' address(es), ' . $r['resolved'] . ' answer without an error now, ' . $r['failing'] . ' still fail');
-            }
-        });
-
         $step('retention', static function () use ($log): void {
             if (($bj = Bulk\Jobs::prune(30)) > 0) {
                 $log('bulk job reports removed: ' . $bj);
             }
-            // Error log retention (Admin → Error Pages → Options), at most once an hour
-            if ((int) (Settings::raw('error_log_pruned') ?? 0) < time() - 3600) {
-                $n = ErrorPages::prune();
-                Settings::set('error_log_pruned', (string) time());
-                $log('error log: removed ' . $n . ' old entries');
+            if ((int) (Settings::raw('job_history_pruned') ?? 0) < time() - 3600) {
+                Settings::set('job_history_pruned', (string) time());
                 $j = Jobs\Queue::prune(30);
                 $t = Jobs\Ticks::prune(14);
                 if ($j + $t > 0) {
@@ -385,34 +359,6 @@ final class Cron
                 } else {
                     $skipped[] = 'SEO validation';
                 }
-            }
-        });
-
-        // Daily site crawl (Admin → SEO → SEO Audit): broken links, redirect chains, canonical and structured-data errors.
-        // It requests every page of the site, so it is paced (250 ms between requests), stops when the site stops
-        // answering, runs from the command line only (a web run holds a PHP worker for the whole crawl), and its attempt
-        // is stamped BEFORE it starts: a crawl that is killed is tried again after six hours, not every minute.
-        $step('site crawl', static function () use ($web, $budget, $left, $long, &$skipped, $cooled, $log): void {
-            $crawlLast = json_decode((string) (Settings::raw('seo_crawl_last') ?? ''), true);
-            $stale = !is_array($crawlLast) || strtotime((string) ($crawlLast['at'] ?? '')) < time() - 86400;
-            if (!$stale || !$cooled('cron_crawl_attempt', 6 * 3600)) {
-                return;
-            }
-            if ($web && (string) (Settings::raw('cron_web_crawl') ?? '') !== '1') {
-                $skipped[] = 'site crawl (runs from the command-line cron job)';
-                return;
-            }
-            if (!$long()) {
-                $skipped[] = 'site crawl';
-            } elseif (!Http::curlUsable()) {
-                $skipped[] = 'site crawl (needs PHP cURL)';
-            } else {
-                Settings::set('cron_crawl_attempt', (string) time());
-                Database::release();                     // minutes of HTTP requests follow: free the session instead of letting it idle out
-                $cr = SiteCrawler::run(Seo::origin(), ['max' => 2000, 'audit' => true, 'delay_ms' => 250, 'seconds' => $budget === 0 ? 900 : (int) max(60, $left() - 30)]);
-                Settings::set('seo_crawl_last', (string) json_encode(['at' => date('c'), 'pages' => count($cr['pages']), 'codes' => array_count_values($cr['pages']), 'complete' => $cr['complete'], 'stopped' => $cr['stopped'],
-                    'seconds' => $cr['seconds'], 'audited' => $cr['audited'], 'assets' => $cr['assets'], 'problems' => array_slice($cr['problems'], 0, 300), 'problem_count' => count($cr['problems'])], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-                $log('site crawl: ' . count($cr['pages']) . ' pages, ' . count($cr['problems']) . ' problem(s)' . ($cr['stopped'] !== '' ? '; stopped: ' . $cr['stopped'] : ''));
             }
         });
 

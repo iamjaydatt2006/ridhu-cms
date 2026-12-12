@@ -24,7 +24,7 @@ final class MediaUsage
         'page'        => ['pages', 'id', 'title', "'live'", ['body'], ['live'], 'pages.php'],
         'ad'          => ['advertisements', 'id', 'title', "IF(is_active = 1, 'live', 'inactive')", ['image', 'html_code'], ['live'], 'ads.php'],
         'user'        => ['users', 'id', 'name', "'live'", ['avatar'], ['live'], 'reporter-edit.php?id=%d'],
-        'team_member' => ['team_members', 'id', 'name', 'status', ['photo'], ['active', 'published', '1'], 'appearance.php'],
+        'team_member' => ['team_members', 'id', 'name', 'status', ['photo'], ['active', 'published', '1'], 'pages.php'],
         'tv_show'     => ['tv_schedule', 'id', 'title', "'live'", ['image'], ['live'], 'live-tv.php'],
     ];
 

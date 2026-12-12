@@ -117,49 +117,11 @@ CI runs it against a fresh install on every push. External tools still need to b
 - **Redirect manager** (`src/Redirects.php`, Admin → SEO & Distribution → Redirects): used only when an address would be a 404;
   refuses loops, admin/API paths and working pages; collapses chains; counts hits; checks targets.
 - **Structured Data** (Admin): JSON-LD of any page with the built-in checks and links to Google's Rich Results Test and the Schema.org validator.
-- **SEO Audit** (Admin): overview, per-article findings (`SeoAudit`), duplicate titles/descriptions, crawl diagnostics
-  (`SiteCrawler` + `PageAudit`, also run daily by cron and by `tools/site-crawl.php --audit`).
+- **Site crawl** (command line, CI): `tools/site-crawl.php --audit` (`SiteCrawler` + `PageAudit`) reports broken links, redirect chains and metadata errors. The admin has no crawl or audit dashboard.
 - **robots.txt crawler policies**: search, AI search, user fetchers and training crawlers listed separately; each can follow the
   `*` rules, be allowed or be blocked. Allow groups repeat the `*` Disallow lines.
 - **Breaking news feed**: `/feed/breaking.xml`, `.atom`, `.json` (advertised in every page head).
 - Table of contents includes H3 sub-sections; the article source is shown under the story.
 - Tags and the source line are no longer generated automatically (headline words had produced tags such as `as`, `on`, `to`).
-- `tools/seo-validate.php` now uses `App\PageAudit`, the same checks the admin uses.
+- `tools/seo-validate.php` now uses `App\PageAudit`, the same checks as Admin → Structured Data.
 
-## SEO Analyzer
-
-Admin → SEO & Distribution → SEO Analyzer (`database/admin/seo-analyzer.php`, services in `src/Analyzer/`). It checks real HTML
-in three modes:
-
-- **Published URL.** Pages of this site are read through `base_url()`; admin and API paths are refused. Other sites must
-  resolve only to public IP addresses (private, loopback, link-local, CGNAT, mapped IPv6 and unique-local ranges are refused).
-  The connection is pinned to the checked IP, only ports 80/443 and http(s) are allowed, credentials in the URL are refused,
-  redirects are followed by hand (5 at most, loops reported), with a 10 s timeout and a 3 MiB limit.
-- **Article draft.** The unsaved editor form is rendered with the same engine as the published page (`Seo::forArticle`,
-  `Seo::head`, `Html::clean`, `article_toc`). The editor sidebar re-runs it 1.5 s after typing stops.
-- **Pasted HTML or Markdown** (2 MB at most). Markdown uses a small safe subset: text is escaped and only http(s),
-  root-relative and `#` links are kept.
-
-Checks are grouped and weighted: keyword 15, structure 15, GEO/AI readiness 15, technical 15, structured data 15, links 10,
-images 10, accessibility 5. Each check is PASS, WARNING, FAIL or NOT APPLICABLE and says what was checked, what was found, why
-it matters and how to fix it. A pass scores 1, a warning 0.5, a fail 0, multiplied by the check's weight; N/A checks and empty
-categories are left out, and missing information never passes. There is no keyword-density target: repetition is only flagged
-when it is far above natural writing. Schema.org validity is reported separately from Google rich-result eligibility, and the
-structured-data category also runs `App\PageAudit`. AI-crawler access is evaluated from robots.txt per bot (search and
-training crawlers separately). Scores describe the page; they do not predict rankings or AI citations.
-
-**Fixes.** Four one-click fixes, each previewed and applied only after confirmation, by administrators or roles with the
-`publish` permission: a meta description taken from the article's own text, width/height read from local image files, unique
-heading ids, and the lead image's alt text when the media library already has one. Nothing invents alt text, facts, authors
-or sources, and fixes do not change the article's modified time.
-
-**Reports.** "Save report" stores the result the server computed for the session (not one sent by the browser) in
-`seo_reports` with the analyzer version, no copy of the page. Reports can be listed, searched, compared with an earlier report
-of the same target, re-run, and exported as JSON or PDF. The PDF uses the built-in Helvetica font, so non-Latin text
-(e.g. Hindi) is transliterated or dropped.
-
-**Access.** URL and paste modes and reports need the `seo` permission; draft mode is open to anyone who can edit articles
-(reporters only for their own stories). Requests need the CSRF token and are limited per session to 20 URL/paste and 90 draft
-analyses a minute (HTTP 429).
-
-**Tests.** `php tools/analyzer-test.php` (needs the dev server; also run in CI).

@@ -84,8 +84,7 @@ final class Theme
         $p = $r['brand_color']['value'];
         $b = $r['button_color']['value'];
         $i = $r['icon_color']['value'];
-        // Appearance → Footer background, when set, takes precedence over the Branding footer colour (one footer)
-        $f = self::hex(Settings::raw('ap_footer_bg') ?? '') ?: $r['footer_color']['value'];
+        $f = $r['footer_color']['value'];
         $h = $r['heading_color']['value'];
         $btnText = self::readableOn($b);
         $v = [
@@ -112,6 +111,17 @@ final class Theme
     {
         $bg = self::variables()['--color-footer'];
         return self::contrast('#ffffff', $bg) >= self::contrast('#111111', $bg);
+    }
+
+    /**
+     * The web fonts of the site, one request: Montserrat (interface) and Faustina (headlines and article text), both
+     * with a metric-matched local fallback in assets/css/site.css so text does not jump when they arrive.
+     */
+    public static function fontLink(): string
+    {
+        return '<link rel="preconnect" href="https://fonts.googleapis.com">' . "\n"
+            . '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' . "\n"
+            . '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400..800&amp;family=Faustina:ital,wght@0,400..700;1,400..700&amp;display=swap">' . "\n";
     }
 
     /** <style> with the theme variables (site, admin and login page). */

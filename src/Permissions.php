@@ -40,7 +40,7 @@ final class Permissions
         'live_tv'     => ['Live TV',      'Live TV and YouTube videos',                 ['editor']],
         'pages'       => ['Pages',        'Edit About, Privacy, Terms and other pages', ['editor']],
         'seo'         => ['SEO management', 'Sitemaps, feeds, Google News sitemap, indexing settings and validation (robots.txt stays admin-only)', []],
-        'appearance'  => ['Website appearance', 'Branding, menus, homepage sections, footer, typography and theme', []],
+        'menus'       => ['Menus', 'Edit the website\'s menus and where they appear (Admin → Navigation)', []],
     ];
 
     private const SETTING = 'role_permissions';

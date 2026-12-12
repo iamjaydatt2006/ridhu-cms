@@ -17,7 +17,7 @@ Nothing else styles content: `site.css` keeps element defaults for the rest of t
 
 ## Tokens
 
-All tokens are defined on the content containers as `--ty-*`. They fall back to the site's tokens (*Admin → Appearance*: fonts, headline weight, text size, text colour) and to site.css's defaults where those are not defined, as in the admin. `App\Appearance::contentCss()` passes the Appearance choices to the editor.
+All tokens are defined on the content containers as `--ty-*`. They fall back to the site's tokens (fonts, headline weight, text size and text colour are fixed by the theme) and to site.css's defaults where those are not defined, as in the admin. `App\Appearance::contentCss()` passes the Appearance choices to the editor.
 
 - **Families**: `--ty-font-text` (editorial serif), `--ty-font-head`, `--ty-font-ui` (h5, h6, captions, tables, attributions), `--ty-font-mono`.
 - **Sizes**: `--ty-size` (fluid, 17–19 px), `--ty-h1`… `--ty-h6` (h1–h3 fluid with `clamp()`), `--ty-small`, `--ty-caption`, `--ty-table`, `--ty-code`, `--ty-quote`.

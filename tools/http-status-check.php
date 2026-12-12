@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Checks that error responses carry the right HTTP status and headers (no soft 404s,
  * no redirects, noindex, Retry-After). Run against a running site:
  *   php tools/http-status-check.php http://127.0.0.1:8099 [--json]
- * Exit code 1 when a check fails. Admin → Error Pages runs the same checks.
+ * Exit code 1 when a check fails.
  */
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);

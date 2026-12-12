@@ -3,8 +3,7 @@
 declare(strict_types=1);
 
 /**
- * JSON endpoint of Admin → Navigation (navigation.js). Needs the "appearance" right (Website appearance: branding,
- * menus …); every POST needs the admin CSRF token (X-CSRF header). Everything is validated by App\Nav on the server;
+ * JSON endpoint of Admin → Navigation (navigation.js). Needs the "menus" right; every POST needs the admin CSRF token (X-CSRF header). Everything is validated by App\Nav on the server;
  * nothing the browser sends is trusted. Answers {ok:true,…} or {ok:false,error}.
  *
  *   GET  state                                         menus, locations, categories, pages, the option lists
@@ -38,8 +37,8 @@ $fail = static function (string $msg, int $code = 400) use ($out): never {
     $out(['ok' => false, 'error' => $msg], $code);
 };
 
-if (!Auth::check() || !Auth::can('appearance')) {
-    $fail('You do not have the right to change the website’s menus (Website appearance).', 403);
+if (!Auth::check() || !Auth::can('menus')) {
+    $fail('You do not have the right to change the website’s menus (Menus).', 403);
 }
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $raw = $method === 'POST' ? (string) file_get_contents('php://input', false, null, 0, 4_000_000) : '';

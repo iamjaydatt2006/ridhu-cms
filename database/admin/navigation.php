@@ -9,7 +9,7 @@ declare(strict_types=1);
  */
 require __DIR__ . '/includes/guard.php';
 
-App\Auth::requirePermission('appearance');
+App\Auth::requirePermission('menus');
 
 $adminTitle  = 'Navigation';
 $adminActive = 'navigation';

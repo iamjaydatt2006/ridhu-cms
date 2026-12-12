@@ -58,21 +58,6 @@ final class Articles
         return ['prev' => $prev, 'next' => $next];
     }
 
-    /** Published stories by id, in the order given (homepage sections with hand-picked stories). */
-    public static function byIds(array $ids): array
-    {
-        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $i): bool => $i > 0)));
-        if ($ids === []) {
-            return [];
-        }
-        $rows = Database::select(
-            'SELECT ' . self::CARD_COLS . ' ' . self::from() . ' AND a.id IN (' . implode(',', $ids) . ')'
-        );
-        $pos = array_flip($ids);
-        usort($rows, static fn (array $a, array $b): int => $pos[(int) $a['id']] <=> $pos[(int) $b['id']]);
-        return $rows;
-    }
-
     public static function featured(int $limit = 5): array
     {
         return Database::select(

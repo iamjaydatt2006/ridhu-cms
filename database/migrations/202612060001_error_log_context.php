@@ -15,6 +15,9 @@ use App\Database;
 return [
     'description' => 'Error log: severity, request id and source address of access errors',
     'up' => static function (): void {
+        if (Database::select("SHOW TABLES LIKE 'error_log_entries'") === []) {
+            return;   // new installations no longer create the error log table
+        }
         $have = static fn (string $c): bool => Database::select('SHOW COLUMNS FROM error_log_entries WHERE Field = :f', [':f' => $c]) !== [];
         if (!$have('severity')) {
             Database::execute("ALTER TABLE error_log_entries ADD COLUMN severity VARCHAR(8) NOT NULL DEFAULT 'info' AFTER category");

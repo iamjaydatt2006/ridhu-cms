@@ -43,9 +43,8 @@ $wsKeys   = ['ws-all', 'ws-new', 'ws-published', 'ws-scheduled', 'ws-drafts', 'w
 $liveKeys = ['live-all', 'live-new', 'live-active', 'live-scheduled', 'live-drafts', 'live-completed', 'live-updates', 'live-settings', 'live-teams'];
 $nav = [
     'main' => ['Main', [
-        ['index.php',        'dashboard',   'Dashboard',  'fa-gauge-high',   true, 0],
-        ['profile.php',      'profile',     'My Profile', 'fa-circle-user',  true, 0],
-        ['notifications.php', 'notifications', 'Notifications', 'fa-bell',  true, $ntUnread],
+        ['index.php',         'dashboard',     'Dashboard',     'fa-gauge-high', true, 0],
+        ['notifications.php', 'notifications', 'Notifications', 'fa-bell',       true, $ntUnread],
     ]],
     'news' => ['News', [
         ['articles.php',     'articles',    $isReporter ? 'My News' : 'All News', 'fa-newspaper', true, 0],
@@ -54,6 +53,7 @@ $nav = [
         ['assignments.php',  'assignments', 'Assignments', 'fa-clipboard-list', true, $asOpenN],
         ['categories.php',   'categories',  'Categories',  'fa-folder-tree',    $can('categories'), 0],
         ['tags.php',         'tags',        'Tags',        'fa-tags',           $can('tags'), 0],
+        ['pages.php',        'pages',       'Pages',       'fa-file-lines',     $can('pages'), 0],
         ['web-stories.php',  'ws-all',      'Web Stories', 'fa-mobile-screen',  $can('web_stories'), 0, $wsKeys],
         ['live-blogs.php',   'live-all',    'Live Blogs',  'fa-tower-broadcast', $can('live'), 0, $liveKeys],
         ['live-tv.php',      'livetv',      'Live TV',     'fa-tv',             $can('live_tv'), 0],
@@ -62,50 +62,37 @@ $nav = [
         ['comments.php',     'comments',    'Comments',           'fa-comments', $can('comments'), $can('comments') ? (int) App\Database::scalar("SELECT COUNT(*) FROM comments WHERE status = 'pending'") : 0],
         ['messages.php',     'messages',    'Messages',           'fa-envelope', $can('messages'), $unreadMsgN],
         ['push.php',         'push',        'Push Notifications', 'fa-bell',     $can('push'), $can('push') ? (static function (): int { try { return (int) App\Database::scalar("SELECT COUNT(*) FROM push_notifications WHERE status = 'pending_approval'"); } catch (Throwable) { return 0; } })() : 0],
+        ['ads.php',          'ads',         'Ads',                'fa-rectangle-ad', $can('ads'), 0],
     ]],
-    'assets' => ['Assets', [
-        ['media.php',           'media',           'Media Library',  'fa-images',       $can('media'), 0],
-        ['media-galleries.php', 'media-galleries', 'Image Gallery',  'fa-table-cells',  $can('media'), 0],
-        ['media-trash.php',     'media-trash',     'Media Trash',    'fa-trash-can',    $can('media'), 0],
-        ['media-settings.php',  'media-settings',  'Media Settings', 'fa-sliders',      $isAdmin, 0],
-        ['ads.php',             'ads',             'Ads',            'fa-rectangle-ad', $can('ads'), 0],
+    'media' => ['Media', [   // the library, galleries, trash and settings are tabs of one section (includes/media-nav.php)
+        ['media.php',        'media',       'Media Library', 'fa-images', $can('media'), 0, ['media-galleries', 'media-trash', 'media-settings']],
     ]],
     'people' => ['People', [
         ['reporters.php',             'reporters',   'Reporters',   'fa-users',       $isAdmin, 0],
         ['reporters.php?role=author', 'authors',     'Authors',     'fa-user-pen',    $isAdmin, 0],
         ['permissions.php',           'permissions', 'Permissions', 'fa-user-shield', $isAdmin, 0],
     ]],
-    'seo' => ['SEO & Distribution', [
-        ['seo.php',               'seo-dashboard', 'SEO Dashboard',  'fa-chart-line', $can('seo'), 0, ['seo-news', 'seo-images', 'seo-indexing', 'seo-validation', 'seo-logs', 'seo-tools']],
-        ['seo.php?tab=sitemaps',  'seo-sitemaps',  'Sitemap',        'fa-sitemap',    $can('seo'), 0],
-        ['seo.php?tab=robots',    'seo-robots',    'Robots.txt',     'fa-robot',      $can('seo'), 0],
-        ['seo.php?tab=feeds',     'seo-feeds',     'RSS Feeds',      'fa-rss',        $can('seo'), 0],
-        ['seo.php?tab=canonical', 'seo-canonical', 'Canonical URLs', 'fa-link',       $can('seo'), 0],
-        ['seo-redirects.php',     'seo-redirects', 'Redirects',       'fa-diamond-turn-right', $can('seo'), 0],
-        ['seo-schema.php',        'seo-schema',    'Structured Data', 'fa-code',               $can('seo'), 0],
-        ['seo-audit.php',         'seo-audit',     'SEO Audit',       'fa-list-check',         $can('seo'), 0],
-        ['seo-analyzer.php',      'seo-analyzer',  'SEO Analyzer',    'fa-magnifying-glass-chart', $can('seo'), 0],
+    'seo' => ['SEO', [   // sitemaps, robots.txt, feeds, canonical URLs, indexing and validation are tabs of the SEO page
+        ['seo.php',           'seo-dashboard', 'SEO & Sitemaps',  'fa-chart-line',     $can('seo'), 0, ['seo-sitemaps', 'seo-robots', 'seo-feeds', 'seo-news', 'seo-images', 'seo-canonical', 'seo-indexing', 'seo-validation', 'seo-tools']],
+        ['seo-redirects.php', 'seo-redirects', 'Redirects',       'fa-diamond-turn-right', $can('seo'), 0],
+        ['seo-schema.php',    'seo-schema',    'Structured Data', 'fa-code',           $can('seo'), 0],
+    ]],
+    'site' => ['Website', [
+        ['settings.php',            'settings',           'Site Settings',          'fa-gear',              $isAdmin, 0],
+        ['navigation.php',          'navigation',         'Menus',                  'fa-bars-staggered',    $can('menus'), 0],
+        ['integrations.php',        'integrations',       'Integrations & Monetization', 'fa-plug',         $isAdmin, 0],
+        ['article-experience.php',  'article-experience', 'Article Experience',     'fa-book-open-reader',  $isAdmin, 0],
+        ['collab-settings.php',     'collab-settings',    'Newsroom Collaboration', 'fa-people-arrows',     $isAdmin, 0],
+        ['error-pages.php',         'error-pages',        'Error Pages',            'fa-triangle-exclamation', $isAdmin, 0],
     ]],
     'system' => ['System', [
-        ['settings.php',            'settings',       'Site Settings',    'fa-gear',                 $isAdmin, 0],
-        ['integrations.php',        'integrations',   'Integrations & Monetization', 'fa-plug',      $isAdmin, 0],
-        ['article-experience.php',  'article-experience', 'Article Experience', 'fa-book-open-reader', $isAdmin, 0],
-        ['collab-settings.php',     'collab-settings', 'Newsroom Collaboration', 'fa-people-arrows', $isAdmin, 0],
-        ['appearance.php',          'appearance',     'Appearance',       'fa-palette',              $can('appearance'), 0],
-        ['navigation.php',          'navigation',     'Navigation',       'fa-bars-staggered',       $can('appearance'), 0],
-        ['pages.php',               'pages',          'Pages',            'fa-file-lines',           $can('pages'), 0],
-        ['error-pages.php',         'error-pages',    'Error Pages',      'fa-triangle-exclamation', $isAdmin, 0],
-        ['system.php?tab=cache',    'system-cache',   'Cache Management', 'fa-database',             $isAdmin, 0],
-        ['system.php',              'system-health',  'System Health',    'fa-heart-pulse',          $isAdmin, 0],
-        ['reliability.php',         'reliability',    'Reliability & Jobs', 'fa-gauge-high',         $isAdmin, 0],
-        ['hosting.php',             'hosting',        'Hosting & Server', 'fa-server',               $isAdmin, 0],
-        ['backups.php',             'backups',        'Backup & Restore', 'fa-box-archive',          $isAdmin, 0],
-        ['updates.php',             'updates',        'Updates',          'fa-arrows-rotate',        $isAdmin, $updatesN],
-        ['system.php?tab=logs',     'system-logs',    'Activity Logs',    'fa-clock-rotate-left',    $isAdmin, 0],
+        ['system.php',      'system-health', 'System Health',      'fa-heart-pulse', $isAdmin, 0, ['system-cache']],
+        ['reliability.php', 'reliability',   'Reliability & Jobs', 'fa-gauge-high',  $isAdmin, 0],
+        ['hosting.php',     'hosting',       'Hosting & Server',   'fa-server',      $isAdmin, 0],
+        ['backups.php',     'backups',       'Backup & Restore',   'fa-box-archive', $isAdmin, 0],
+        ['updates.php',     'updates',       'Updates',            'fa-arrows-rotate', $isAdmin, $updatesN],
     ]],
 ];
-/* one icon per navigation group (sidebar rail tooltips, dashboard "All sections") */
-$navGroupIcons = ['main' => 'fa-house', 'news' => 'fa-newspaper', 'engagement' => 'fa-comments', 'assets' => 'fa-photo-film', 'people' => 'fa-users', 'seo' => 'fa-magnifying-glass-chart', 'system' => 'fa-gear'];
 foreach ($nav as $k => [$label, $items]) {                     // drop items/groups the user can't see
     $nav[$k][1] = array_values(array_filter($items, static fn (array $i): bool => (bool) $i[4]));
     if ($nav[$k][1] === []) { unset($nav[$k]); }
@@ -139,9 +126,8 @@ foreach ($nav as $k => [, $items]) {
 <?php if (!empty($adminRichText)): /* rich-text editor (editor.js): Jodit's stylesheet (CodeMirror 6 brings its own), the site's
    fonts and the typography system the published text uses, so the text looks as it will on the site */ ?>
 <link rel="stylesheet" href="<?= e(base_url('assets/vendor/jodit/jodit.min.css')) ?>?v=<?= (int) filemtime(APP_ROOT . '/assets/vendor/jodit/jodit.min.css') ?>">
-<?= App\Appearance::fontLink() ?>
+<?= App\Theme::fontLink() ?>
 <link rel="stylesheet" href="<?= e(base_url('assets/css/typography.css')) ?>?v=<?= (int) filemtime(APP_ROOT . '/assets/css/typography.css') ?>">
-<?= App\Appearance::contentCss() ?>
 <?php endif; ?>
 <script src="a11y.js?v=<?= filemtime(dirname(__DIR__) . '/a11y.js') ?>"></script>
 <link rel="stylesheet" href="admin.css?v=<?= filemtime(dirname(__DIR__) . '/admin.css') ?>">

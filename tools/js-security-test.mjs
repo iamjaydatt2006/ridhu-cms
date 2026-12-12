@@ -67,8 +67,6 @@ ok(/DOMPurify\.sanitize\(/.test(read('database/admin/collab.js')) && !/innerHTML
 ok(/DOMPurify\.sanitize\(/.test(read('database/admin/article-kit.js')) && !/d\.innerHTML = html/.test(read('database/admin/article-kit.js')), 'article-kit.js parses the story through DOMPurify');
 ok(/EMBED_SCRIPTS\.indexOf\(src\)/.test(read('assets/js/article.js')) && !/sc\.src = src/.test(read('assets/js/article.js')), 'article.js loads only its three platform scripts');
 ok(/origin === location\.origin/.test(read('assets/js/main.js')) && /origin === location\.origin/.test(read('assets/js/auth.js')), 'main.js and auth.js follow same-origin addresses only');
-const app = read('database/admin/appearance.js');
-ok(/parseInt\(b\.limit, 10\)/.test(app) && /parseInt\(v, 10\)/.test(app), 'appearance.js writes the limit and story ids as whole numbers');
 
 // the allow-list of embed scripts equals the one the server writes
 {

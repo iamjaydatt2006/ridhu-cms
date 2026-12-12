@@ -9,7 +9,7 @@ namespace App;
  * follows internal <a href> links (header, footer, drawer, cards, breadcrumbs, pagination), checks local
  * images, stylesheets and scripts, and runs PageAudit on every HTML page. Reports non-200 pages, redirect
  * chains and loops, broken assets, canonical mismatches and the structured-data / metadata findings.
- * Used by tools/site-crawl.php and Admin → SEO → SEO Audit (results stored in the setting seo_crawl_last).
+ * Used by tools/site-crawl.php (command line and CI).
  */
 final class SiteCrawler
 {

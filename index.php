@@ -18,12 +18,19 @@ use App\Categories;
 
 App\PageCache::depend('home');   // dropped when a visible story changes (StoryInvalidation)
 
-/* ---------- Category sections: Admin → Appearance → Homepage (order, visibility, story count,
-   automatic = newest in the category, manual = hand-picked story ids). Defaults reproduce the
-   original layout. Sub-categories are never used here.
-   type: lead = lead + headline list, grid3 = three pictured + headlines, pair = two half-width blocks,
-   list = headline list. ---------- */
-$mainPlan = array_values(array_filter(App\Appearance::homeBlocks(), static fn (array $b): bool => $b['visible']));
+/* ---------- Category sections: the major sections each get a block, every other menu category is grouped in
+   "More Beats" (a beats block with no categories = every active "Show in menu" category without a block of its own).
+   A block whose category does not exist, or has no story to show, is left out. Sub-categories are never used here.
+   type: lead = lead + headline list, grid3 = three pictured + headlines, beats = several categories side by side. ---------- */
+$mainPlan = [
+    ['type' => 'lead',  'cats' => ['india'],            'limit' => 6],
+    ['type' => 'grid3', 'cats' => ['world'],            'limit' => 6],
+    ['type' => 'grid3', 'cats' => ['sports'],           'limit' => 6],
+    ['type' => 'grid3', 'cats' => ['entertainment'],    'limit' => 6],
+    ['type' => 'grid3', 'cats' => ['business'],         'limit' => 6],
+    ['type' => 'grid3', 'cats' => ['education-career'], 'limit' => 6],
+    ['type' => 'beats', 'cats' => [],                   'limit' => 3, 'title' => 'More Beats'],
+];
 
 $buildSections = static function (array $plan): array {
     $out = [];
@@ -44,15 +51,12 @@ $buildSections = static function (array $plan): array {
             if ($cat === null || !empty($cat['parent_id']) || (int) ($cat['is_active'] ?? 1) !== 1) {
                 continue;
             }
-            $manual = $b['type'] !== 'beats' && $b['source'] === 'manual' && $n === 0 && $b['ids'] !== [];
-            // automatic blocks read extra stories: the page shows each story once (index.php), so a block whose
+            // read extra stories: the page shows each story once (index.php), so a block whose
             // newest stories are already in the top band continues with the next ones of its category
-            $items = $manual
-                ? array_slice(Articles::byIds($b['ids']), 0, $b['limit'])
-                : Articles::byCategory((int) $cat['id'], $b['limit'] + 40, 0, false);
+            $items = Articles::byCategory((int) $cat['id'], $b['limit'] + 40, 0, false);
             if ($items !== []) {
                 if (($b['title'] ?? '') !== '' && $n === 0 && $b['type'] !== 'beats') { $cat['name'] = $b['title']; }
-                $secs[] = ['cat' => $cat, 'items' => $items, 'limit' => (int) $b['limit'], 'manual' => $manual];
+                $secs[] = ['cat' => $cat, 'items' => $items, 'limit' => (int) $b['limit']];
             }
         }
         if ($secs !== []) {
@@ -82,7 +86,7 @@ $latestAll = $home['latestAll'];
 $pick = new App\Layout\Picker();
 $lead = $featured[0] ?? ($latestAll[0] ?? null);
 $top  = ['lead' => $lead, 'rows' => [], 'left' => [], 'justIn' => [], 'ad' => '', 'justInSpare' => [], 'leftSpare' => []];
-if ($lead !== null && App\Appearance::on('ap_home_top')) {
+if ($lead !== null) {
     $pick->mark([$lead]);
     $avail = count($pick->available($latestAll));
     // the centre's story rows set the band's height; with few stories the rows give way so the side columns get some
@@ -105,12 +109,12 @@ while ($mainGroups !== [] && ($mainGroups[array_key_last($mainGroups)]['type'] ?
     array_unshift($tailBeatPlans, array_pop($mainGroups));
 }
 
-/* category blocks: stories not shown above; hand-picked blocks keep the editor's choice */
+/* category blocks: stories not shown above */
 $mainSecs = [];
 foreach ($mainGroups as $grp) {
     $secs = [];
     foreach ($grp['secs'] as $sec) {
-        $items = $sec['manual'] ? $sec['items'] : $pick->take($sec['items'], $sec['limit']);
+        $items = $pick->take($sec['items'], $sec['limit']);
         $pick->mark($items);
         if ($items !== []) {
             $secs[] = ['cat' => $sec['cat'], 'items' => $items];
@@ -125,10 +129,10 @@ $tailBeatDraft = [];
 foreach ($tailBeatPlans as $ti => $grp) {
     $secs = [];
     foreach ($grp['secs'] as $si => $sec) {
-        $leadBeat = $sec['manual'] ? array_slice($sec['items'], 0, 1) : $pick->take($sec['items'], 1);
+        $leadBeat = $pick->take($sec['items'], 1);
         $pick->mark($leadBeat);
         if ($leadBeat !== []) {
-            $secs[$si] = ['cat' => $sec['cat'], 'lead' => $leadBeat, 'pool' => $sec['items'], 'limit' => (int) $sec['limit'], 'manual' => $sec['manual']];
+            $secs[$si] = ['cat' => $sec['cat'], 'lead' => $leadBeat, 'pool' => $sec['items'], 'limit' => (int) $sec['limit']];
         }
     }
     if ($secs !== []) {
@@ -148,18 +152,14 @@ $mainH = 0.0;
 foreach ($mainSecs as $i => $grp) {
     $mainH += ($grp['type'] === 'beats' ? App\Layout\Fit::beats($grp['secs']) : App\Layout\Fit::homeSection($grp['type'], $grp['secs'][0]['items'])) + (isset($midAds[$i]) ? 160 : 0);
 }
-$sideWidgets = App\Appearance::on('ap_home_sidebar')
-    ? App\Layout\Widgets::build($pick, $mainH - count($sideAds) * App\Layout\Fit::AD_BOX)
-    : [];
+$sideWidgets = App\Layout\Widgets::build($pick, $mainH - count($sideAds) * App\Layout\Fit::AD_BOX);
 
 $tailBeats = [];
 foreach ($tailBeatDraft as $grp) {
     $secs = [];
     foreach ($grp['secs'] as $sec) {
         $extraNeed = max(0, $sec['limit'] - count($sec['lead']));
-        $more = $sec['manual']
-            ? array_slice(array_filter($sec['pool'], static fn (array $a): bool => !$pick->seen((int) $a['id'])), 0, $extraNeed)
-            : $pick->take($sec['pool'], $extraNeed);
+        $more = $pick->take($sec['pool'], $extraNeed);
         $pick->mark($more);
         $secs[] = ['cat' => $sec['cat'], 'items' => array_merge($sec['lead'], $more)];
     }
@@ -199,11 +199,9 @@ require __DIR__ . '/includes/partials/header.php';
 <h1 class="sr-only"><?= e(site_name()) ?><?= trim((string) setting('site_tagline', '')) !== '' ? ' — ' . e((string) setting('site_tagline', '')) : '' ?></h1>
 
 <!-- TOP BAND: left headlines · lead story + rows · ad + "Just In" -->
-<?php if (App\Appearance::on('ap_home_top')): ?>
 <div class="wrap">
   <?php home_part('top', $top); ?>
 </div>
-<?php endif; ?>
 
 <?php if ($adHtml = ad_slot('below_hero', '970x90')): ?><aside class="wrap tp-ad" aria-label="Advertisement below the top stories"><div class="lbl" aria-hidden="true">Advertisement</div><?= $adHtml ?></aside><?php endif; ?>
 
@@ -243,9 +241,7 @@ require __DIR__ . '/includes/partials/header.php';
 <?php if ($a = ad_slot('home_mid_3')): ?><aside class="wrap tp-ad" aria-label="Advertisement above web stories"><div class="lbl" aria-hidden="true">Advertisement</div><?= $a ?></aside><?php endif; ?>
 
 <!-- WEB STORIES -->
-<?php if (App\Appearance::on('ap_home_stories')): ?>
 <div class="wrap">
   <?php home_part('visual_stories'); /* published Web Stories only (never articles) */ ?>
 </div>
-<?php endif; ?>
 <?php require __DIR__ . '/includes/partials/footer.php';

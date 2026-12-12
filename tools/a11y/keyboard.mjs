@@ -129,7 +129,7 @@ const live = async urls => { const o = []; for (const u of urls) { try { if ((aw
     const sb = await p.evaluate(() => [...document.querySelectorAll('.sb-sec')].every(b => b.hasAttribute('aria-expanded') && document.getElementById(b.getAttribute('aria-controls'))));
     ok(sb, 'admin sidebar group buttons have aria-expanded and valid aria-controls');
     const dd = [];
-    for (const u of ['index.php', 'articles.php', 'article-edit.php?id=45', 'settings.php', 'appearance.php', 'seo.php', 'media.php', 'messages.php']) {
+    for (const u of ['index.php', 'articles.php', 'article-edit.php?id=45', 'settings.php', 'navigation.php', 'seo.php', 'media.php', 'messages.php']) {
       await p.goto(BASE + '/admin/' + u, { waitUntil: 'load' });
       const r = await p.evaluate(() => { const c = {}; document.querySelectorAll('[id]').forEach(e => { const k = e.getAttribute('id'); c[k] = (c[k] || 0) + 1; }); const d = Object.keys(c).filter(k => c[k] > 1); const b = []; for (const a of ['aria-controls', 'aria-labelledby', 'aria-describedby']) document.querySelectorAll(`[${a}]`).forEach(e => e.getAttribute(a).split(/\s+/).forEach(id => { if (id && !document.getElementById(id)) b.push(`${a}→#${id}`); })); return { d, b: [...new Set(b)] }; });
       if (r.d.length || r.b.length) dd.push(u + ' dup:' + r.d.join(',') + ' broken:' + r.b.join(','));

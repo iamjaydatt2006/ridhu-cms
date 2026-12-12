@@ -217,7 +217,8 @@ try {
     file_put_contents($local, "<?php\n\$c = require __DIR__ . '/config.php';\n\$c['db']['user'] = " . var_export($user, true) . ";\n\$c['db']['pass'] = " . var_export($upass, true) . ";\nreturn \$c;\n");
     @chmod($local, 0640);
     if (function_exists('opcache_reset')) { @opcache_reset(); }
-    $errBefore = count(App\AppErrors::recent(5000));
+    $appErrors = static fn (): array => array_values(array_filter(array_map(static fn (string $l): mixed => json_decode($l, true), (array) @file(App\AppErrors::file(), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES)), 'is_array'));   // records in storage/logs/app-errors.log
+    $errBefore = count($appErrors());
     $jar = (string) tempnam(sys_get_temp_dir(), 'coll');
     $l = http($base . '/admin/login.php', null, $jar);
     preg_match('/name="_csrf" value="([^"]+)"/', $l['body'], $m);
@@ -231,7 +232,7 @@ try {
     ok($bad === [], 'the article editor opens for ' . (count($existing) + 6) . ' stories (existing ones and the test cases) with the limited user and legacy collations', implode('; ', $bad));
     $r = http($base . '/admin/article-edit.php?id=' . $a1, null, $jar);
     ok(str_contains($r['body'], 'Possible duplicate of #' . $a2), 'the editor\'s SEO panel shows the duplicate warning');
-    ok(count(App\AppErrors::recent(5000)) === $errBefore, 'no application error was recorded while editing');
+    ok(count($appErrors()) === $errBefore, 'no application error was recorded while editing');
     $smoke = shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(APP_ROOT . '/tools/package-smoke-test.php') . ' ' . escapeshellarg($base) . ' --user=' . escapeshellarg((string) $o['user'])
         . ' --pass=' . escapeshellarg((string) $o['pass']) . ' --tag=coll' . $tag . ' 2>&1; echo "exit=$?"');
     ok(str_contains((string) $smoke, 'exit=0'), 'a new story is written, saved, published and shown through the editor (tools/package-smoke-test.php)', (string) $smoke);
@@ -245,7 +246,7 @@ try {
         $r = http($base . '/admin/article-edit.php?id=' . $a2, null, $jar);
         ok($r['code'] === 200 && str_contains($r['body'], 'name="title"') && preg_match('/The SEO checks could not run this time \(error reference ([0-9A-F]{8})\)/', $r['body'], $rm) === 1,
             'with a broken duplicate query the editor still opens, and the SEO panel names the error reference', 'HTTP ' . $r['code']);
-        ok(App\AppErrors::find($rm[1]) !== null, 'that failure is recorded under its reference');
+        ok(array_filter($appErrors(), static fn (array $r): bool => ($r['ref'] ?? '') === $rm[1]) !== [], 'that failure is recorded under its reference');
     } finally {
         $root->exec('ALTER TABLE articles RENAME COLUMN content_hash_off TO content_hash');
     }

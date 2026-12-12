@@ -44,7 +44,7 @@ Database::execute("INSERT INTO users (name, email, username, password_hash, role
     [':e' => $tag . '@test.invalid', ':u' => $tag . 'au', ':h' => password_hash('x', PASSWORD_DEFAULT)]);
 $author = Database::lastInsertId();
 $admin = (int) Database::scalar("SELECT id FROM users WHERE role = 'admin' AND status = 'active' ORDER BY id LIMIT 1");
-$keys = array_merge(array_map(static fn ($f) => 'ax_' . $f, array_keys(Config::FEATURES)), array_keys(Config::OPTIONS), ['ap_show_breaking']);
+$keys = array_merge(array_map(static fn ($f) => 'ax_' . $f, array_keys(Config::FEATURES)), array_keys(Config::OPTIONS));
 $saved = [];
 foreach ($keys as $k) { $saved[$k] = Settings::raw($k); }
 $made = [];
@@ -81,7 +81,6 @@ $ld = static function (string $html): array {
 
 try {
     foreach (array_keys(Config::FEATURES) as $f) { Settings::set('ax_' . $f, Config::FEATURES[$f][2] ? '1' : '0'); }
-    Settings::set('ap_show_breaking', '1');
 
     // ------------------------------------------------------------ settings inheritance
     $check(Config::effective([])['share'] === true, 'system default: share on');

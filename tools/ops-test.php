@@ -76,12 +76,14 @@ $cli = shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(APP_ROOT . '
 ok(str_contains((string) $cli, 'exit=0'), 'the command-line cron runs without a token', (string) $cli);
 
 // ---------------------------------------------------------------- application errors
-$before = count(AppErrors::recent(5000));
+$appErrors = static fn (): array => array_values(array_filter(array_map(static fn (string $l): mixed => json_decode($l, true), (array) @file(AppErrors::file(), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES)), 'is_array'));   // records in storage/logs/app-errors.log
+$find = static fn (string $ref): ?array => array_values(array_filter($appErrors(), static fn (array $r): bool => ($r['ref'] ?? '') === $ref))[0] ?? null;
+$before = count($appErrors());
 $secretDb = (string) config('db.pass', '');
 $make = static fn (string $m): RuntimeException => new RuntimeException($m);   // created inside a function: the record has a call stack
 $rec = AppErrors::record($make('ops-test failure; password=hunter2' . ($secretDb !== '' ? ' and ' . $secretDb : '')));
-ok(preg_match('/^[0-9A-F]{8}$/', $rec['ref']) === 1 && count(AppErrors::recent(5000)) === $before + 1, 'an error is recorded with an 8-character reference (' . $rec['ref'] . ')');
-$stored = AppErrors::find($rec['ref']);
+ok(preg_match('/^[0-9A-F]{8}$/', $rec['ref']) === 1 && count($appErrors()) === $before + 1, 'an error is recorded with an 8-character reference (' . $rec['ref'] . ')');
+$stored = $find($rec['ref']);
 ok($stored !== null && !str_contains(json_encode($stored), 'hunter2') && (strlen($secretDb) < 4 || !str_contains(json_encode($stored), $secretDb)), 'the stored record has the password and the database password redacted');
 ok(str_starts_with($stored['where'], 'tools/ops-test.php:') && $stored['trace'] !== [], 'the record names the file and line (relative to the site) and the call stack');
 $f = AppErrors::file();
@@ -89,15 +91,15 @@ ok(is_file($f) && (fileperms($f) & 0007) === 0, 'storage/logs/app-errors.log is 
 $r = http($base . '/storage/logs/app-errors.log');
 ok(in_array($r['code'], [403, 404], true) && !str_contains($r['body'], $rec['ref']), 'the error log is not served over the web (HTTP ' . $r['code'] . ')');
 
-// sign in, then the Application errors tab shows the record
+// sign in; the admin has no screen that lists application errors any more
 $jar = (string) tempnam(sys_get_temp_dir(), 'ops');
 $l = http($base . '/admin/login.php', null, [], $jar);
 preg_match('/name="_csrf" value="([^"]+)"/', $l['body'], $m);
 http($base . '/admin/login.php', ['_csrf' => html_entity_decode($m[1] ?? ''), 'identifier' => $o['user'], 'password' => $o['pass']], [], $jar);
 $r = http($base . '/admin/error-pages.php?tab=app&ref=' . $rec['ref'], null, [], $jar);
-ok($r['code'] === 200 && str_contains($r['body'], $rec['ref']) && str_contains($r['body'], 'ops-test failure') && !str_contains($r['body'], 'hunter2'), 'Error Pages → Application errors lists the record (found by its reference)');
-$anon = http($base . '/admin/error-pages.php?tab=app');
-ok(in_array($anon['code'], [302, 303, 401, 403], true), 'the Application errors page needs an administrator (HTTP ' . $anon['code'] . ')');
+ok($r['code'] === 200 && !str_contains($r['body'], $rec['ref']) && !str_contains($r['body'], 'ops-test failure'), 'Error Pages does not list application errors (the tab is gone; the record stays in the private file)');
+$anon = http($base . '/admin/error-pages.php');
+ok(in_array($anon['code'], [302, 303, 401, 403], true), 'Error Pages needs an administrator (HTTP ' . $anon['code'] . ')');
 
 // a real uncaught exception through the 500 handler: a visitor gets only the reference, an administrator the reason
 $probe = APP_ROOT . '/ops-test-boom-' . bin2hex(random_bytes(4)) . '.php';
@@ -122,7 +124,7 @@ try {
     $j = http($base . '/' . basename($probe), null, ['Accept: application/json']);
     $jj = json_decode($j['body'], true);
     ok($j['code'] === 500 && is_array($jj) && preg_match('/^[0-9A-F]{8}$/', (string) ($jj['error']['ref'] ?? '')) === 1 && !isset($jj['error']['detail']), 'JSON clients get the reference, and no detail without a session');
-    $ref2 = AppErrors::find($ref);
+    $ref2 = $find($ref);
     ok($ref2 !== null && $ref2['class'] === 'LogicException' && $ref2['method'] === 'GET', 'the visitor\'s error is in the record with its request');
 } finally {
     @unlink($probe);

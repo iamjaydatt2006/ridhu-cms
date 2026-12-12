@@ -657,8 +657,8 @@ final class Database
      * bookkeeping keys, which Settings::set writes inside Database::quietly(); comment counts drop only their story
      * (Comments::syncCount).
      */
-    private const INVISIBLE_TABLES = ['error_log_entries', 'login_attempts', 'jobs', 'job_attempts', 'cron_ticks', 'service_circuits', 'schema_migrations',
-        'seo_log', 'seo_reports', 'media_log', 'media_jobs', 'media_usage', 'bulk_jobs', 'bulk_job_items', 'cms_updates', 'backups', 'backup_restores', 'password_resets',
+    private const INVISIBLE_TABLES = ['login_attempts', 'jobs', 'job_attempts', 'cron_ticks', 'service_circuits', 'schema_migrations',
+        'seo_log', 'media_log', 'media_jobs', 'media_usage', 'bulk_jobs', 'bulk_job_items', 'cms_updates', 'backups', 'backup_restores', 'password_resets',
         'article_presence', 'article_drafts', 'article_draft_checkpoints', 'article_draft_closed', 'page_autosaves', 'article_notifications', 'collab_notification_prefs',
         'push_deliveries', 'push_notifications', 'push_subscriptions', 'push_groups', 'push_group_members', 'push_templates', 'staff_push_subscriptions',
         'integration_log', 'comment_log', 'comment_reports', 'comment_likes', 'contact_messages', 'contact_message_replies', 'newsletter_subscribers',

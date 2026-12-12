@@ -19,6 +19,9 @@ use App\Database;
 return [
     'description' => 'Error log: kind of address, current status, last check, resolved time',
     'up' => static function (): void {
+        if (Database::select("SHOW TABLES LIKE 'error_log_entries'") === []) {
+            return;   // new installations no longer create the error log table
+        }
         $have = static fn (string $c): bool => Database::select('SHOW COLUMNS FROM error_log_entries WHERE Field = :f', [':f' => $c]) !== [];
         foreach (['kind' => 'VARCHAR(12) NULL AFTER category', 'current_code' => 'SMALLINT UNSIGNED NULL', 'checked_at' => 'DATETIME NULL', 'resolved_at' => 'DATETIME NULL'] as $col => $def) {
             if (!$have($col)) {

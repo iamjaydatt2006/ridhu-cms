@@ -98,7 +98,7 @@ workflow status in `App\Workflow`.
 - **Publishing in bulk:**
   - It sends no push notifications, so hundreds of stories do not become hundreds of notifications.
   - It submits the published URLs to IndexNow in one request at the end.
-- **Logging:** every finished job is written to *System → Activity Logs* (event `bulk`) with its counts and the first
+- **Logging:** every finished job is written to the audit trail (`seo_log`, event `bulk`) with its counts and the first
   failures. CSV exports are logged too. Job records older than 30 days are removed by cron.
 - **CSV export:** it is streamed in batches and starts with a UTF-8 BOM. Cells starting with `=`, `+`, `-`, `@`, a tab or
   a carriage return get a leading apostrophe, so a spreadsheet does not run them as formulas. It contains only records

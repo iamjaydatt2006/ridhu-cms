@@ -5,8 +5,7 @@ declare(strict_types=1);
 namespace App;
 
 /**
- * Application errors (uncaught exceptions and fatal PHP errors), kept privately so an administrator can see what
- * went wrong without server access: Admin → System → Error Pages → Application errors.
+ * Application errors (uncaught exceptions and fatal PHP errors), kept privately for whoever runs the server.
  *
  * Every error gets a short reference code. The 500 page shows the code (visitors) and, to a signed-in administrator,
  * the error class, message and the file and line where it happened. The full record (stack of file:line frames, no
@@ -216,72 +215,6 @@ final class AppErrors
             return 'database';
         }
         return 'php';
-    }
-
-    /**
-     * The recorded errors of the last $hours hours grouped by what they are (category, class, file and line, the first
-     * words of the message without numbers), most frequent first: 247 records are usually a handful of causes.
-     * @return list<array{count:int,category:string,class:string,where:string,message:string,first:string,last:string,ref:string}>
-     */
-    public static function groups(int $hours = 24, int $limit = 15): array
-    {
-        $since = time() - $hours * 3600;
-        $g = [];
-        foreach (self::recent(3000) as $r) {
-            if (strtotime((string) ($r['at'] ?? '')) < $since) {
-                continue;
-            }
-            $sig = (string) ($r['category'] ?? 'php') . '|' . (string) $r['class'] . '|' . (string) $r['where'] . '|'
-                . mb_substr((string) preg_replace('/\d+/', 'N', (string) $r['message']), 0, 80);
-            if (!isset($g[$sig])) {
-                $g[$sig] = ['count' => 0, 'category' => (string) ($r['category'] ?? 'php'), 'class' => (string) $r['class'], 'where' => (string) $r['where'],
-                    'message' => mb_substr((string) $r['message'], 0, 200), 'first' => (string) $r['at'], 'last' => (string) $r['at'], 'ref' => (string) $r['ref']];
-            }
-            $g[$sig]['count']++;
-            $g[$sig]['first'] = (string) $r['at'];       // recent() is newest first
-        }
-        usort($g, static fn (array $a, array $b): int => $b['count'] <=> $a['count']);
-        return array_slice($g, 0, $limit);
-    }
-
-    /** Newest first. @return list<array<string,mixed>> */
-    public static function recent(int $limit = 100): array
-    {
-        $out = [];
-        foreach ([self::file(), self::file() . '.1', self::file() . '.2', self::file() . '.3'] as $f) {
-            if (!is_file($f)) {
-                continue;
-            }
-            $lines = @file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
-            foreach (array_reverse($lines) as $l) {
-                $r = json_decode($l, true);
-                if (is_array($r) && isset($r['ref'])) {
-                    $out[] = $r;
-                    if (count($out) >= $limit) {
-                        return $out;
-                    }
-                }
-            }
-        }
-        return $out;
-    }
-
-    public static function find(string $ref): ?array
-    {
-        foreach (self::recent(2000) as $r) {
-            if (hash_equals((string) $r['ref'], strtoupper($ref))) {
-                return $r;
-            }
-        }
-        return null;
-    }
-
-    public static function clear(): void
-    {
-        @unlink(self::file());
-        foreach ([1, 2, 3] as $n) {
-            @unlink(self::file() . '.' . $n);
-        }
     }
 
     /** The database password (and passwords in DSN-like text) never reach the log. */

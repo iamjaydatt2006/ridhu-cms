@@ -148,13 +148,9 @@ $wsEmpty = $mkWeb('Authors test visual story without pages', 'published', 'NOW()
 
 // ---------------------------------------------------------------- Visual Stories
 $section('Visual Stories on the homepage');
-// the strip appears from Appearance → Homepage → "shown from" stories (default 4): the content checks run with 1,
-// then the threshold itself is checked, and the site's own value is put back
-$minWas = Database::scalar("SELECT setting_value FROM settings WHERE setting_key = 'ap_home_stories_min'");
-$setMin = static fn (?string $v) => $v === null
-    ? Database::execute("DELETE FROM settings WHERE setting_key = 'ap_home_stories_min'")
-    : Database::execute("INSERT INTO settings (setting_key, setting_value) VALUES ('ap_home_stories_min', :v) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)", [':v' => $v]);
-$setMin('1');
+// the strip appears from four published stories (a row of one or two posters looks unfinished): fillers bring the count
+// to four for the content checks, then the threshold itself is checked
+$wsFill = [$mkWeb('Authors test visual story filler 1', 'published'), $mkWeb('Authors test visual story filler 2', 'published'), $mkWeb('Authors test visual story filler 3', 'published')];
 $home = $http('GET', '/')['body'];
 $vs = preg_match('#<section class="hm-sec vstories ws-strip" aria-labelledby="sec-web-stories">(.*?)</section>#s', $home, $mm) ? $mm[1] : '';
 preg_match_all('#<a class="vs-card" href="([^"]+)"#', $vs, $links);
@@ -170,17 +166,16 @@ Database::execute("UPDATE web_stories SET status = 'published', published_at = N
 $home2 = $http('GET', '/')['body'];
 $check(str_contains($home2, '/web-stories/' . $wsDraft['slug']), 'publishing a draft story puts it in Visual Stories');
 // fewer published stories than the minimum: no strip (a row of one or two posters), /web-stories/ still lists them
-$setMin((string) (count(App\WebStories::viewable(60)) + 1));
+Database::execute("UPDATE web_stories SET status = 'archived' WHERE slug IN (:a, :b, :c)", [':a' => $wsFill[0]['slug'], ':b' => $wsFill[1]['slug'], ':c' => $wsFill[2]['slug']]);
+$below = count(App\WebStories::viewable(60));
 $homeMin = $http('GET', '/')['body'];
-$check(!str_contains($homeMin, 'id="sec-web-stories"') && $http('GET', '/web-stories/')['code'] === 200, 'with fewer published stories than "shown from" the strip is not shown; /web-stories/ still answers');
-$setMin('1');
+$check($below < 4 && !str_contains($homeMin, 'id="sec-web-stories"') && $http('GET', '/web-stories/')['code'] === 200, 'with fewer than four published stories the strip is not shown; /web-stories/ still answers', (string) $below);
 // no published story at all: the section is gone, and no article takes its place
 Database::execute("CREATE TEMPORARY TABLE IF NOT EXISTS ws_keep AS SELECT id, status FROM web_stories");
 Database::pdo()->exec("UPDATE web_stories SET status = 'archived' WHERE status = 'published'");
 $home3 = $http('GET', '/')['body'];
 $check(!str_contains($home3, 'id="sec-web-stories"') && !str_contains($home3, 'class="hm-sec vstories'), 'with no published web story the section is not shown (no news articles instead)');
 Database::pdo()->exec('UPDATE web_stories w JOIN ws_keep k ON k.id = w.id SET w.status = k.status');
-$setMin($minWas === false || $minWas === null ? null : (string) $minWas);
 
 // ---------------------------------------------------------------- directory
 $section('/author/ directory');

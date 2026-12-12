@@ -101,7 +101,7 @@ $cnt = (int) Database::scalar('SELECT COUNT(*) FROM login_attempts');
 $check($cnt === 0, 'a successful sign-in leaves no failed-attempt counters behind');
 
 $section('HTTP: concurrent admin requests and several tabs');
-$pages = ['/admin/index.php', '/admin/articles.php', '/admin/media.php', '/admin/categories.php', '/admin/system.php', '/admin/reliability.php', '/admin/seo-audit.php', '/admin/settings.php'];
+$pages = ['/admin/index.php', '/admin/articles.php', '/admin/media.php', '/admin/categories.php', '/admin/system.php', '/admin/reliability.php', '/admin/seo.php', '/admin/settings.php'];
 $reqs = [];
 for ($i = 0; $i < 32; $i++) { $reqs[] = ['GET', $base . $pages[$i % count($pages)], ['jar' => $jar]]; }
 $rs = $multi($reqs);
@@ -153,15 +153,13 @@ $r = $login($jar3, $adminUser, $adminPass);
 $check($r['code'] === 302, 'and works again when the window is over');
 
 
-$section('HTTP: probes, missing pages, redirects and the error log');
-Database::execute('DELETE FROM error_log_entries');
+$section('HTTP: probes, missing pages and redirects');
 App\Security\Probes::clear();
 $jarP = sys_get_temp_dir() . '/rt-jar-' . getmypid() . '-p'; @unlink($jarP);
 $r = $http('GET', $base . '/wp-admin/install.php?step=1', ['jar' => $jarP]);
 $check(in_array($r['code'], [403, 404], true) && strlen($r['body']) < 50 && !preg_match('/^Set-Cookie:/mi', $r['headers']), 'a WordPress installer probe gets a short 404 with no session and no page', $r['code'] . ' ' . strlen($r['body']) . ' bytes');
 $rs = $multi(array_map(static fn ($p) => ['GET', $base . $p], ['/wp-login.php', '/xmlrpc.php', '/.env', '/phpmyadmin/', '/backup.sql', '/wp-content/plugins/x/shell.php', '/.git/config', '/wp-admin/install.php', '/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php', '/administrator/index.php']));
 $check($allOk($rs, 404) || count(array_filter($rs, static fn ($x) => in_array($x['code'], [403, 404], true))) === count($rs), 'ten different probes at once: all 403/404, none a 500 or 200', implode(',', array_column($rs, 'code')));
-$check((int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 0, 'none of them created an error-log row or a database write');
 $sum = App\Security\Probes::summary();
 $check(($sum['families']['wordpress']['count'] ?? 0) >= 4 && ($sum['families']['dotfiles']['count'] ?? 0) >= 1, 'they are counted as security events, by kind');
 $t0 = microtime(true);
@@ -169,7 +167,7 @@ $rs = $multi(array_fill(0, 40, ['GET', $base . '/wp-login.php']));
 $check($allOk($rs, 404) && microtime(true) - $t0 < 6, '40 simultaneous probes are answered quickly without loading the application', round(microtime(true) - $t0, 2) . ' s');
 $r = $http('GET', $base . '/.well-known/traffic-advice');
 $r2 = $http('GET', $base . '/.well-known/assetlinks.json');
-$check($r['code'] === 404 && $r2['code'] === 404 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 0, '/.well-known/traffic-advice and other unserved .well-known paths are a plain 404, not logged as errors');
+$check($r['code'] === 404 && $r2['code'] === 404, '/.well-known/traffic-advice and other unserved .well-known paths are a plain 404');
 $wk = APP_ROOT . '/.well-known'; $madeWk = !is_dir($wk);
 if ($madeWk) { mkdir($wk, 0755); }
 file_put_contents($wk . '/security.txt', "Contact: mailto:security@example.test\n");
@@ -178,16 +176,9 @@ $check($r['code'] === 200 && str_contains($r['body'], 'Contact:'), 'a real .well
 @unlink($wk . '/security.txt'); if ($madeWk) { @rmdir($wk); }
 $name = '/no-such-page-' . bin2hex(random_bytes(3));
 $r = $http('GET', $base . $name);
-$check($r['code'] === 404 && str_contains($r['body'], '<html') && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries WHERE url = :u', [':u' => $name]) === 1, 'a random missing URL: the themed 404 page and one aggregated log row');
-$r = $http('GET', $base . $name);
-$check((int) Database::scalar('SELECT occurrences FROM error_log_entries WHERE url = :u', [':u' => $name]) === 2 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries WHERE url = :u', [':u' => $name]) === 1, 'repeats are counted in the same row (first / last seen, occurrences)');
-$name2 = '/no-such-page-' . bin2hex(random_bytes(3));
-$r = $http('GET', $base . $name2, ['ua' => 'RidhuSiteCrawl/1.0']);
-$check($r['code'] === 404 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries WHERE url = :u', [':u' => $name2]) === 0, 'the site\'s own crawler checking that missing pages answer 404 does not fill the log');
+$check($r['code'] === 404 && str_contains($r['body'], '<html'), 'a random missing URL: the themed 404 page');
 $r = $http('GET', $base . '/article/this-story-never-existed-1700000000');
 $check($r['code'] === 404 && $http('GET', $base . '/category/no-such-category-' . bin2hex(random_bytes(2)))['code'] === 404 && $http('GET', $base . '/tag/no-such-tag-' . bin2hex(random_bytes(2)))['code'] === 404, 'unknown articles, categories and tags answer 404 (never 200, never 500)');
-$row = Database::selectOne('SELECT code, severity, category, request_id FROM error_log_entries WHERE url = :u', [':u' => $name]);
-$check($row !== null && $row['severity'] === 'info' && $row['category'] === 'not_found' && preg_match('/^[a-f0-9]{16}$/', (string) $row['request_id']) === 1, 'the log row keeps severity, category and the request id');
 
 // a story whose address changed: the old address answers 301 to the new one, one hop
 $cat = (int) Database::scalar('SELECT id FROM categories ORDER BY id LIMIT 1'); $usr = (int) Database::scalar("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
@@ -200,72 +191,30 @@ $check($r['code'] === 301 && str_contains($r['headers'], '/article/' . $newSlug)
 $check($http('GET', $base . '/article/' . $newSlug)['code'] === 200, 'and the current address answers 200');
 Database::execute('DELETE FROM article_redirects WHERE article_id = :a', [':a' => $mid]); Database::execute('DELETE FROM articles WHERE id = :a', [':a' => $mid]); App\Cache::forgetHome();
 
-// the log's retention and clear actions from the admin page
-$old = 0;
-for ($i = 0; $i < 30; $i++) { Database::execute("INSERT INTO error_log_entries (code, method, url, url_hash, category, occurrences, first_seen, last_seen) VALUES (404, 'GET', :u, :h, 'not_found', 1, NOW() - INTERVAL 90 DAY, NOW() - INTERVAL 60 DAY)", [':u' => "/rt-old-$i", ':h' => sha1("rtold$i")]); }
-$recent = (int) Database::scalar("SELECT COUNT(*) FROM error_log_entries WHERE last_seen > NOW() - INTERVAL 1 DAY");
+// the admin has no error-log screens any more: their tabs and actions are gone
 $pg = $http('GET', $base . '/admin/error-pages.php?tab=log', ['jar' => $jar]);
-$tok = $csrfOf($pg['body']);
-$check($pg['code'] === 200 && $tok !== '' && str_contains($pg['body'], 'data-confirm="Delete the whole error log?"'), 'the Error log tab loads and "Clear log" asks for confirmation');
-$r = $http('POST', $base . '/admin/error-pages.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => $tok, 'tab' => 'log', 'action' => 'prune'])]);
-$check(in_array($r['code'], [302, 303], true) && (int) Database::scalar("SELECT COUNT(*) FROM error_log_entries WHERE url LIKE '/rt-old-%'") === 0 && (int) Database::scalar("SELECT COUNT(*) FROM error_log_entries WHERE last_seen > NOW() - INTERVAL 1 DAY") === $recent, '"Remove entries older than 30 days" removes the old rows and keeps every recent one');
-$r = $http('POST', $base . '/admin/error-pages.php', ['jar' => $jar, 'post' => http_build_query(['tab' => 'log', 'action' => 'clear_log'])]);
-$check(in_array($r['code'], [419, 403], true) && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') > 0, 'clearing the log without the CSRF token does nothing');
-$r = $http('POST', $base . '/admin/error-pages.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => $tok, 'tab' => 'log', 'action' => 'clear_log'])]);
-$check((int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 0, '"Clear log" with the token empties the log');
+$check($pg['code'] === 200 && !str_contains($pg['body'], 'Delete the whole error log?') && !str_contains($pg['body'], 'Error log'), 'Error Pages no longer offers an error log (an unknown tab opens the page texts)');
 $r = $http('GET', $base . '/admin/error-pages.php?tab=security', ['jar' => $jar]);
 $check($r['code'] === 200 && str_contains($r['body'], 'Security events') && str_contains($r['body'], 'wordpress'), 'the Security events tab lists the probes by kind');
 $r = $http('GET', $base . '/admin/error-pages.php?tab=app', ['jar' => $jar]);
-$check($r['code'] === 200, 'Application errors still opens');
+$check($r['code'] === 200 && !str_contains($r['body'], 'Application errors'), 'the Application errors tab is gone');
 $r = $http('GET', $base . '/storage/logs/security-events.json');
 $r2 = $http('GET', $base . '/storage/logs/app-errors.log');
 $check(in_array($r['code'], [403, 404], true) && in_array($r2['code'], [403, 404], true) && !str_contains($r['body'], '"families"'), 'the security and application logs are not served over the web');
 App\Security\Probes::clear(); @unlink($jarP);
 
-$section('HTTP: final status in the error log, resolution, recheck, scanners, branding, trusted proxies');
-Database::execute('DELETE FROM error_log_entries');
+$section('HTTP: final status, scanners, branding, trusted proxies');
 App\PageCache::flush();
 $human = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36 RT-final';
 $okPage = $http('GET', $base . '/article/' . $slug, ['ua' => $human]);
-$check($okPage['code'] === 200 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries') === 0, 'a page that answers 200 is never an error-log entry', (string) $okPage['code']);
-$tagSlug = 'rt-final-tag-' . bin2hex(random_bytes(3));
-$t1 = $http('GET', $base . '/tag/' . $tagSlug, ['ua' => $human]);
-App\PageCache::flush();   // force a second miss to verify error-log occurrence counting (cached 404s are verified below)
-$http('GET', $base . '/tag/' . $tagSlug, ['ua' => $human]);
-$row = Database::selectOne('SELECT * FROM error_log_entries WHERE url = :u', [':u' => '/tag/' . $tagSlug]);
-$check($t1['code'] === 404 && $row !== null && (int) $row['occurrences'] === 2 && $row['kind'] === 'content' && (int) $row['current_code'] === 404 && $row['resolved_at'] === null, 'a genuine 404 (a tag that does not exist) is one entry with the status really sent, kind and count', json_encode($row));
+$check($okPage['code'] === 200, 'a published story answers 200', (string) $okPage['code']);
+$t1 = $http('GET', $base . '/tag/rt-final-tag-' . bin2hex(random_bytes(3)), ['ua' => $human]);
+$check($t1['code'] === 404, 'a tag that does not exist answers 404');
 $sc = $multi(array_map(static fn ($p) => ['GET', $base . $p, ['ua' => $human]], ['/secrets.json', '/config.js', '/credentials.yml', '/id_rsa']));
-$check($allOk($sc, 404) && (int) Database::scalar("SELECT COUNT(*) FROM error_log_entries WHERE kind = 'scanner' OR url IN ('/secrets.json', '/config.js')") === 0 && !str_contains($sc[0]['body'], '<html'),
-    'scanners asking for /secrets.json, /config.js, credentials and keys get a short 404 (never a redirect, never a page) and no entry', implode(',', array_column($sc, 'code')));
+$check($allOk($sc, 404) && !str_contains($sc[0]['body'], '<html'),
+    'scanners asking for /secrets.json, /config.js, credentials and keys get a short 404 (never a redirect, never a page)', implode(',', array_column($sc, 'code')));
 $uni = $http('GET', $base . '/article/' . rawurlencode('हिंदी-खबर-rt') . '-1700000001', ['ua' => $human]);
-$check($uni['code'] === 404 && (int) Database::scalar('SELECT COUNT(*) FROM error_log_entries WHERE url = :u', [':u' => '/article/हिंदी-खबर-rt-1700000001']) === 1, 'a missing Hindi address is logged readable, not with its letters stripped');
-// the tag gets a published story: the same address now answers 200, and its entry is marked resolved (history kept)
-Database::execute('INSERT INTO tags (name, slug) VALUES (:n, :s)', [':n' => 'RT final', ':s' => $tagSlug]);
-$tagId = Database::lastInsertId();
-$artId = (int) Database::scalar('SELECT id FROM articles WHERE slug = :s', [':s' => $slug]);
-Database::execute('INSERT INTO article_tag (article_id, tag_id) VALUES (:a, :t)', [':a' => $artId, ':t' => $tagId]);
-$t2 = $http('GET', $base . '/tag/' . $tagSlug, ['ua' => $human]);
-$applied = App\ErrorPages::applyResolved();
-$row = Database::selectOne('SELECT * FROM error_log_entries WHERE url = :u', [':u' => '/tag/' . $tagSlug]);
-$check($t2['code'] === 200 && $applied >= 1 && $row['resolved_at'] !== null && (int) $row['current_code'] === 200 && (int) $row['occurrences'] === 2 && (int) $row['code'] === 404,
-    'once the tag has a published story it answers 200; the old 404 entry is marked resolved, not deleted and not rewritten', json_encode([$t2['code'], $applied, $row['current_code'] ?? null, $row['resolved_at'] ?? null]));
-$pg = $http('GET', $base . '/admin/error-pages.php?tab=log&state=resolved', ['jar' => $jar]);
-$pgOpen = $http('GET', $base . '/admin/error-pages.php?tab=log&state=open', ['jar' => $jar]);
-$check($pg['code'] === 200 && str_contains($pg['body'], '/tag/' . $tagSlug) && str_contains($pg['body'], 'Resolved') && !str_contains($pgOpen['body'], '/tag/' . $tagSlug) && str_contains($pgOpen['body'], 'Open addresses'),
-    'the Error log tab separates open and resolved entries; the summary counts open ones');
-// "Check selected again": asks the site what each address answers now (the check itself is not logged)
-Database::execute('DELETE FROM article_tag WHERE tag_id = :t', [':t' => $tagId]);
-App\PageCache::flush();
-$ids = array_map('intval', array_column(Database::select('SELECT id FROM error_log_entries'), 'id'));
-$before = (int) Database::scalar('SELECT SUM(occurrences) FROM error_log_entries');
-$r = $http('POST', $base . '/admin/error-pages.php', ['jar' => $jar, 'post' => http_build_query(['_csrf' => $csrfOf($pg['body']), 'tab' => 'log', 'action' => 'recheck_entries', 'ids' => $ids])]);
-$row = Database::selectOne('SELECT * FROM error_log_entries WHERE url = :u', [':u' => '/tag/' . $tagSlug]);
-$check(in_array($r['code'], [302, 303], true) && (int) $row['current_code'] === 404 && $row['resolved_at'] === null && $row['checked_at'] !== null && (int) Database::scalar('SELECT SUM(occurrences) FROM error_log_entries') === $before,
-    'checking again records what the address answers now (404 again: open again) and the check requests are not counted as visits', json_encode([$r['code'], $row['current_code'] ?? null]));
-$r = $http('POST', $base . '/admin/error-pages.php', ['jar' => $jar, 'post' => http_build_query(['tab' => 'log', 'action' => 'recheck_entries', 'ids' => $ids])]);
-$check(in_array($r['code'], [403, 419], true), 'the recheck action needs the CSRF token');
-Database::execute('DELETE FROM tags WHERE id = :t', [':t' => $tagId]);
-Database::execute('DELETE FROM error_log_entries');
+$check($uni['code'] === 404, 'a missing Hindi address answers 404');
 
 // Branding & Credits through Admin → Settings (the whole form is sent back, as the browser does)
 $formOf = static function (string $html): array {
@@ -342,9 +291,9 @@ $check($hdr($rb, 'X-Ridhu-Cache') === 'HIT' && $tok($r2['body']) !== '' && $tok(
 $check($tok($r1['body']) === $tok($r2['body']), 'a visitor keeps the same token on the missed and the cached view of the page');
 $strip = static fn (string $html): string => preg_replace(['#content="[a-f0-9]{64}"#', '#value="[a-f0-9]{64}"#', '#data-csrf="[a-f0-9]{64}"#'], '', $html);
 $check($strip($r1['body']) === $strip($r2['body']), 'the cached page is byte for byte the rendered page (apart from the visitor\'s token)');
-$ok = $http('POST', $base . '/newsletter.php', ['jar' => $jarB, 'ua' => $human, 'post' => http_build_query(['_csrf' => $tok($rb['body']), 'email' => 'not-an-email'])]);
-$bad = $http('POST', $base . '/newsletter.php', ['jar' => $jarB, 'ua' => $human, 'post' => http_build_query(['_csrf' => $tok($r2['body']), 'email' => 'not-an-email'])]);
-$check(in_array($ok['code'], [302, 303], true) && $bad['code'] === 419, 'the token in a cached page works for its visitor and not for anyone else (CSRF protection intact)', $ok['code'] . ' / ' . $bad['code']);
+$ok = $http('POST', $base . '/contact-us.php', ['jar' => $jarB, 'ua' => $human, 'post' => http_build_query(['_csrf' => $tok($rb['body'])])]);   // empty form: the page answers with its errors, never 419
+$bad = $http('POST', $base . '/contact-us.php', ['jar' => $jarB, 'ua' => $human, 'post' => http_build_query(['_csrf' => $tok($r2['body'])])]);   // another visitor's token
+$check($ok['code'] !== 419 && $ok['code'] < 500 && $bad['code'] === 419, 'the token in a cached page works for its visitor and not for anyone else (CSRF protection intact)', $ok['code'] . ' / ' . $bad['code']);
 $robot = $http('GET', $sUrl, ['ua' => 'Mozilla/5.0 (compatible; Googlebot/2.1)']);
 $check($robot['code'] === 200 && $hdr($robot, 'X-Ridhu-Cache') === 'HIT' && !preg_match('/^Set-Cookie:/mi', $robot['headers']) && !str_contains($robot['body'], 'RIDHU-CSRF'), 'a robot is answered from the cache without a session or cookie');
 foreach (['/' => 'home', '/category/' . (string) Database::scalar('SELECT slug FROM categories ORDER BY id LIMIT 1') => 'category', '/robots.txt' => 'robots'] as $path => $what) {

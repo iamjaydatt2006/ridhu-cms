@@ -66,14 +66,13 @@ try {
                                       FROM jobs ORDER BY id DESC LIMIT 15");
 } catch (Throwable) {
 }
-$errors = App\AppErrors::recent(15);
 
 $adminTitle = 'Reliability';
 $adminActive = 'reliability';
 require __DIR__ . '/includes/head.php';
 $fmt = static fn (?string $t): string => $t ? e(date('j M, H:i:s', strtotime($t))) : '—';
 ?>
-<div class="page-head"><div><h1>Reliability</h1><p>Health of the website, the cron schedule, background jobs and recent errors. Checked <?= e(date('H:i:s', strtotime($rep['at']))) ?><?= $rep['live'] ? ' (live checks)' : ' (cached for 60 seconds)' ?>.</p></div>
+<div class="page-head"><div><h1>Reliability</h1><p>Health of the website, the cron schedule, background jobs and the error counts of the last day. Checked <?= e(date('H:i:s', strtotime($rep['at']))) ?><?= $rep['live'] ? ' (live checks)' : ' (cached for 60 seconds)' ?>.</p></div>
   <div class="page-actions"><form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="live"><button class="btn" type="submit"><i class="fa-solid fa-stethoscope" aria-hidden="true"></i>Run live checks</button></form></div></div>
 <?php if ($flash): ?><div class="alert alert-success" role="status"><?= e((string) $flash) ?></div><?php endif; ?>
 
@@ -95,9 +94,7 @@ $pc = App\PageCache::status();
 $fl = App\PageCache::flushSummary(24);
 $last = App\DbStats::lastConnected();
 $cool = (array) json_decode((string) @file_get_contents(APP_ROOT . '/storage/cache/db-cooldown.json'), true);
-$dbErrors = array_values(array_filter(App\AppErrors::recent(200), static fn (array $r): bool => ($r['category'] ?? '') === 'database'));
 $slowQ = App\DbStats::slowQueries(10);
-$groups = App\AppErrors::groups(24);
 $ratio = $ds['hit_ratio'];
 $ss = App\Health::dbSessions();
 $dbLive = null;
@@ -190,18 +187,6 @@ $n = static fn (int $v): string => number_format($v);
       <?php foreach (array_slice($ds['per_hour'], -12, null, true) as $h => $v): ?><tr><td><?= e($h) ?></td><td><?= $n($v['requests']) ?></td><td><?= $n($v['connections']) ?></td></tr><?php endforeach; ?>
     </tbody></table></div>
     <?php endif; ?>
-    <?php if ($groups !== []): ?>
-    <h3>Recorded errors in 24 hours, grouped</h3>
-    <div class="tbl-wrap"><table class="tbl-cards" data-nosort><thead><tr><th scope="col">Times</th><th scope="col">Category</th><th scope="col">What</th><th scope="col">Where</th><th scope="col">Last</th><th scope="col">Ref</th></tr></thead><tbody>
-      <?php foreach ($groups as $g): ?><tr><td><b><?= $n($g['count']) ?></b></td><td><?= e($g['category']) ?></td><td><?= e($g['class']) ?>: <?= e($g['message']) ?></td><td><code><?= e($g['where']) ?></code></td><td><?= $fmt($g['last']) ?></td><td><code><?= e($g['ref']) ?></code></td></tr><?php endforeach; ?>
-    </tbody></table></div>
-    <?php endif; ?>
-    <?php if ($dbErrors !== []): ?>
-    <h3>Recent connection and database errors</h3>
-    <div class="tbl-wrap"><table class="tbl-cards" data-nosort><thead><tr><th scope="col">Time</th><th scope="col">Ref</th><th scope="col">What</th></tr></thead><tbody>
-      <?php foreach (array_slice($dbErrors, 0, 8) as $r): ?><tr><td><?= $fmt((string) $r['at']) ?></td><td><code><?= e((string) $r['ref']) ?></code></td><td><?= e(mb_substr((string) $r['message'], 0, 200)) ?> <small class="hint">CMS <?= e((string) ($r['cms'] ?? '')) ?></small></td></tr><?php endforeach; ?>
-    </tbody></table></div>
-    <?php endif; ?>
     <?php if ($slowQ !== []): ?>
     <h3>Slowest recent statements (text only, no values)</h3>
     <div class="tbl-wrap"><table class="tbl-cards" data-nosort><thead><tr><th scope="col">When</th><th scope="col">ms</th><th scope="col">Statement</th></tr></thead><tbody>
@@ -277,13 +262,6 @@ $n = static fn (int $v): string => number_format($v);
     <p>HTTP 500: <b><?= $a['http_500'] ?></b> · HTTP 503: <b><?= $a['http_503'] ?></b> · database failures: <b><?= $a['database_failures'] ?></b> · slow requests: <b><?= $a['slow_requests'] ?></b> · failed background tasks: <b><?= $a['failed_jobs'] ?></b> · cron errors: <b><?= $a['cron_errors'] ?></b> · failed sign-ins: <b><?= $a['failed_logins'] ?></b> · sign-ins refused because the server was busy: <b><?= $a['auth_infrastructure'] ?></b></p>
     <?php $sec = App\Security\Probes::summary(); ?>
     <p>Probes for software this site does not run (answered before the site starts, no database): <b><?= (int) $sec['total_24h'] ?></b> today and yesterday · addresses blocked now: <b><?= (int) $sec['blocked'] ?></b> · <a href="error-pages.php?tab=security">Security events</a></p>
-    <?php if ($errors !== []): ?>
-    <div class="tbl-wrap"><table class="tbl-cards" data-nosort><thead><tr><th>Time</th><th>Ref</th><th>Request</th><th>Severity</th><th>What</th></tr></thead><tbody>
-    <?php foreach ($errors as $r): ?>
-      <tr><td><?= $fmt((string) $r['at']) ?></td><td><code><?= e((string) $r['ref']) ?></code></td><td><code><?= e((string) ($r['request_id'] ?? '')) ?></code></td><td><?= e((string) ($r['severity'] ?? 'error')) ?></td><td><?= e((string) ($r['category'] ?? 'php')) ?>: <?= e(mb_substr((string) $r['message'], 0, 220)) ?></td></tr>
-    <?php endforeach; ?>
-    </tbody></table></div>
-    <?php else: ?><p>No errors recorded.</p><?php endif; ?>
   </div>
 </section>
 <?php require __DIR__ . '/includes/foot.php';

@@ -97,4 +97,4 @@ the end 404. Code: `src/Authors.php`, `authors.php`, `author.php`.
 
 The homepage row shows published Web Stories only (`App\WebStories::viewable`: status published, publish time
 reached, at least one page visible), newest first, with the story's own cover and address. News articles never appear
-there; with no published story the row is not shown. Appearance → Homepage → "Web stories strip" switches it off.
+there; with no published story the row is not shown. The strip appears from four published stories.

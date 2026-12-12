@@ -28,7 +28,7 @@ final class ErrorChecks
             ['Unknown web story', 'GET', '/web-stories/zz-status-check-missing', 404, ['noindex']],
             ['Deleted story', 'GET', $gone, 410, ['noindex', 'no-redirect']],
             ['error.php opened directly', 'GET', '/error.php', 404, ['noindex']],
-            ['GET on a POST-only form', 'GET', '/newsletter.php', 405, ['allow']],
+            ['GET on a POST-only form', 'GET', '/like.php', 405, ['allow']],
             ['Unsupported method', 'PUT', '/', 501, []],
             ['Address over 2048 characters', 'GET', '/?q=' . str_repeat('a', 2100), 414, []],
             ['Broken text encoding in the query', 'GET', '/search?q=%C3%28', 400, []],
@@ -84,7 +84,6 @@ final class ErrorChecks
         }
         Gone::remove($gone);
         $res = ['base' => $base, 'ran_at' => date('c'), 'checks' => $out, 'pass' => $pass, 'fail' => $fail, 'skip' => $skip];
-        Settings::set('error_checks_last', (string) json_encode($res, JSON_UNESCAPED_SLASHES));
         return $res;
     }
 
